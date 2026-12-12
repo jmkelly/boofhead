@@ -791,9 +791,10 @@ inference across statements.
 vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve
 map   init, with_cap, get, set, del, has, clear, keys
 buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str
-str   eq, cmp, sub, find, parse_i64, parse_u64, parse_f64, hash, utf8_valid
+str   eq, cmp, sub, from_bytes, find, parse_i64, parse_u64, parse_f64, hash,
+      utf8_valid
 io    print, eprint, open, close, read_all, write_all, stdin_bytes
-os    args, env, exit, trap
+os    args, env, exit, trap, spawn
 time  mono, wall
 rand  pcg32, next
 sort  by, u64, i64, str
@@ -810,7 +811,8 @@ builtins, and it never converts. `io.print` is the only form that accepts a vari
 number of arguments.
 
 The library also reserves these type names, so a program cannot shadow them: `File`,
-`OpenMode`, `IoErr`, `ParseErr`, and `Rng`. Everything else is declared by the program.
+`OpenMode`, `IoErr`, `OsErr`, `ParseErr`, and `Rng`. Everything else is declared by the
+program.
 
 `io.print` and `io.eprint` are the only variadic forms in the language. They accept any
 number of `str`, integer, `bool`, and float arguments and write their canonical text.
@@ -939,6 +941,7 @@ mechanism.
 | Float results | Strict IEEE-754, no fast math, no reassociation, no contraction across statements |
 | Transcendentals | One implementation shipped with the compiler, identical on every target |
 | Map iteration | Key order (10.4) |
+| Child processes | `os.spawn` only, excluded by `--deny=nondet` |
 | Hash | FNV-1a 64, specified, no random seed (`str.hash`) |
 | PRNG | PCG32, specified constants (`rand.pcg32`) |
 | Resource close order | Reverse open order, per region (5.3) |
@@ -950,13 +953,13 @@ mechanism.
 | Locale | Does not exist |
 
 Threads are absent, so no scheduling nondeterminism exists. Wall clock, monotonic
-clock, process arguments, environment, and stdin are the only nondeterministic inputs.
-They are confined to `os`, `time`, and `io.stdin_bytes`, and `cairn test --deny=nondet`
-rejects any program that imports them.
+clock, process arguments, environment, stdin, and child processes are the only
+nondeterministic inputs. They are confined to `os`, `time`, `io.stdin_bytes`, and
+`os.spawn`, and `cairn test --deny=nondet` rejects any program that imports them.
 
 The executable is reproducible. Two builds of the same sources with the same compiler
 version and the same flags produce byte identical output. This is a target with a gate
-in `ROADMAP.md`, not a measured result.
+in `ROADMAP.md` (G8), not a measured result.
 
 ---
 
@@ -997,12 +1000,14 @@ function.
 
 A conforming implementation MUST provide a native backend and a C emitter.
 
+- C emitter. `cairn build --emit=c` writes one portable C file per module and invokes
+  the system C compiler. This is the bootstrap path, so it is implemented first, before
+  the native backend exists. It is also the ceiling path and the portability path, and
+  it makes the compiler's correctness testable against a second, independent lowering.
 - Native. Cranelift, one function at a time. Fast, and close to C for integer and
   array code. Any performance claim about it is a target until measured (Section 13.4).
-- C emitter. `cairn build --emit=c` writes one portable C file per module and invokes
-  the system C compiler. This is the ceiling path, the bootstrap path, and the
-  portability path. It also makes the compiler's correctness testable against a
-  second, independent lowering.
+  It ships after the compiler is self-hosted, because self-hosting is the goal and
+  codegen quality is not.
 
 ### 13.4 Performance targets
 
@@ -1011,11 +1016,11 @@ them before any of them is quoted.
 
 | Target | Value | Gate |
 | --- | --- | --- |
-| Check throughput | 100k lines per second, single core | G2 |
-| Cold build of 100k lines | under 3 seconds, native backend | G4 |
-| Incremental rebuild after one function edit | under 100ms | G4 |
-| Runtime versus `clang -O2` | median within 20% on 8 benchmarks | G5 |
-| Binary reproducibility | byte identical across two builds | G6 |
+| Check throughput | 100k lines per second, single core | G6 |
+| Self-compile of the compiler | under 2 seconds, C backend | G6 |
+| Edit, rebuild, run the corpus | under 3 seconds | G6 |
+| Runtime versus `clang -O2` | median within 20% on 8 benchmarks, native backend | G7 |
+| Binary reproducibility | byte identical across two builds | G8 |
 
 The runtime target is where the design's costs show up: checked arithmetic, checked
 bounds that are not always provably removable, no inlining across modules without an
@@ -1131,6 +1136,23 @@ afford.
 Only under a gate that measures the cost. Candidates are networking, a `par` construct
 with deterministic reduction, and generics as type parameters with explicit
 instantiation. Each one is rejected for version 1 in `DESIGN.md`.
+
+### 16.5 Self-hosting
+
+The compiler MUST be written in Cairn once the Cairn-written compiler exists
+(`BOOTSTRAP.md` S2). The
+self-compiled build is therefore the primary conformance test, and the compiler is the
+largest program in the language.
+
+Three rules follow.
+
+- Where the compiler and this document disagree, this document wins and the compiler is
+  wrong.
+- A change to this document MUST land with a compiler change that compiles itself. The
+  fixpoint gate (`ROADMAP.md` G5) is run on every such change.
+- The staged subset in `BOOTSTRAP.md` is not part of this specification. It is a
+  temporary restriction with its own diagnostic codes, and it disappears when its
+  features land.
 
 ---
 

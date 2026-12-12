@@ -229,11 +229,46 @@ traversal became a take and re-box. Indices into a `Vec` are faster, cache frien
 serialisable, and have no ownership question at all. Cutting a type from the core is
 cheaper than living with an awkward one everywhere.
 
+**22. A full native backend before self-hosting.** Rejected by ordering, not by merit.
+Emitting C is a small fraction of the work of emitting machine code, and it puts
+instruction selection, register allocation, and the linker in a mature tool. The
+compiler therefore exists earlier, and the language is under test earlier. The native
+backend arrives at M6, after the fixpoint, when codegen quality starts to matter and
+when there is a working compiler to regress against.
+
+---
+
+## 3a. Self-hosting, and why it comes early
+
+The plan is to write the compiler in Cairn within four milestones of a working
+compiler, which is unusual. The usual order is language, library, compiler, self-host,
+because self-hosting is treated as a badge. Here it is a measurement.
+
+The argument for early self-hosting is that the compiler is the only program that
+exercises the whole language on every build, and iteration speed in the target language
+is the actual product. A language that cannot carry its own compiler has an undetected
+defect. A language that carries its compiler in four seconds has a defect that shows up
+on every edit.
+
+The cost is real and is stated in `BOOTSTRAP.md` Section 6. A young language makes the
+compiler uncomfortable to write, and the discomfort creates pressure to add features
+before the design is tested. The mitigations are structural. The host compiler is
+written to be deleted, the subset is fenced with `B0xxx` codes, and any feature that
+enters the subset has to be added to a table with a date and a gate.
+
+The throwaway compiler deserves its own defence, because it looks like waste. It is not.
+Writing the checker and the C emitter once for a subset, then porting, splits the
+hardest problem in two. Stage 0 settles the semantics, the layout, the diagnostics, and
+the corpus. Stage 1 is then a mechanical port, and the port itself is the test of the
+language. The alternative, writing the compiler in Cairn and iterating through an
+interpreter, produces a slow loop for the entire duration of the most active
+development, which is the opposite of the goal.
+
 ---
 
 ## 4. The compiler cost model
 
-Inferred from the feature list, not measured. The gate G4 must replace this table with
+Inferred from the feature list, not measured. The gate G6 must replace this table with
 measured numbers.
 
 | Phase | Cost driver in Cairn | What is not there |
@@ -327,26 +362,35 @@ Each risk has a gate in `ROADMAP.md` that can falsify it. None of these has been
 tested, because there is no implementation.
 
 1. **Authoring quality.** A model may write worse Cairn than Rust for lack of training
-   data. Falsified by G7, an authoring benchmark across models, measuring first-attempt
+   data. Falsified by G9, an authoring benchmark across models, measuring first-attempt
    and after-repair success.
 2. **Statement-scoped views are too restrictive.** Some real programs may need borrows
-   across a block often enough that the workarounds dominate. Falsified by G7's
+   across a block often enough that the workarounds dominate. Falsified by G9's
    corpus pass rate on programs that are natural in Rust.
 3. **Checked arithmetic and bounds cost more than expected.** The 20 percent target in
-   G5 may be optimistic for tight loops. Falsified or confirmed by G5, and mitigated by
+   G7 may be optimistic for tight loops. Falsified or confirmed by G7, and mitigated by
    `wrapping` arithmetic and proven-in-range elision.
 4. **Region memory growth in long loops.** Bulk free trades memory for speed. The
    per-iteration `region` pattern is the answer, but a model may not reach for it.
-   Measured by G5's peak resident memory column, and by G7's frequency of the pattern.
+   Measured by G7's peak resident memory column, and by G9's frequency of the pattern.
 5. **Sorted map iteration is a real cost.** Determinism is worth something, but a
-   large map on a hot path may not be. Measured by G5.
+   large map on a hot path may not be. Measured by G6 and G7.
 6. **Cranelift cannot reach the target.** Mitigated structurally by the C emitter, which
    makes the worst case a compile time problem rather than an impossible one.
 7. **No generics forces duplication.** Repeated concrete container code may inflate
-   source size and compile time. Measured by G7's line count and G4's build time on
+   source size and compile time. Measured by G9's line count and G6's build time on
    generated programs.
+8. **The self-hosted compiler is too slow to iterate with.** This is the risk that
+   matters most, because it defeats the reason for self-hosting early. Measured at G6,
+   and the response is a compiler or emitter change, never a language change made to
+   chase a timing.
+9. **Self-hosting pressure corrupts the design.** A young language plus a large program
+   produces pressure to add features before the design is tested. The `B0xxx` fence and
+   the rule that subset changes carry a date and a gate are the structural answer. The
+   behavioural answer is that a missing feature is an argument for a workaround first
+   and a language change second.
 
 The design is falsifiable in a specific way, which is the most useful property a
-language spec can have before an implementation exists. If G7 shows a model writes
+language spec can have before an implementation exists. If G9 shows a model writes
 Rust better than Cairn by a wide margin, this design loses, and the honest response is
 to add a borrow region or closures and re-measure rather than to defend the thesis.

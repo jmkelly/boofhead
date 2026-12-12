@@ -1,8 +1,9 @@
-speclint: 2133 checks, 0 failures
+speclint: 2146 checks, 0 failures
   keywords: 26
   diagnostic and trap codes: 43
   builtin modules: 12
   examples: 8
+  bootstrap subset codes: 5
   verdict: documents agree
 
 speclint selftest: each mutation must be caught
@@ -14,4 +15,5 @@ speclint selftest: each mutation must be caught
   CAUGHT examples/sum.crn: annotated
   CAUGHT examples/sum.crn: statement starts
   CAUGHT README.md: em dash
-  restored: 2133 checks, 0 failures
+  CAUGHT BOOTSTRAP.md: bootstrap code
+  restored: 2146 checks, 0 failures

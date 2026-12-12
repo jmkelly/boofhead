@@ -6,6 +6,11 @@ compiles, near C performance, few semantics, and the same answer every time.
 Status. Specification only. There is no compiler in this repository and none has been
 written. `ROADMAP.md` records the stop line.
 
+Build strategy. The compiler is written in Cairn as early as the language can carry it,
+so that every later iteration happens in Cairn. `BOOTSTRAP.md` owns the stage plan, the
+four-milestone path to a self-compiled compiler, and the budgets that make the loop
+fast enough to be worth having.
+
 ## The trade
 
 Rust already offers compile time safety without a collector. It is slow to compile
@@ -69,6 +74,7 @@ while running {
 
 - `SPEC.md` is normative. Sections 4 through 11 are the whole language.
 - `DESIGN.md` is the reasoning, the rejected designs, and the soundness sketch.
+- `BOOTSTRAP.md` is the self-hosting plan, the Cairn-0 subset, and the loop budgets.
 - `ROADMAP.md` is the milestone and gate plan. Everything after M0 is not started.
 - `grammar/cairn.ebnf` is the machine readable grammar, copied from Section 3.
 - `examples/` is one program per feature. Illustrative, not yet compiler checked.
@@ -82,10 +88,12 @@ python3 tools/speclint.py
 
 The check compares the keyword table with the grammar, the diagnostic codes cited in
 the documents with the code table, the modules used in examples with the declared
-library, and the canonical form of every example. Its output is recorded in
-`gates/G1.txt`.
+library, the bootstrap subset with the library, and the canonical form of every example.
+Its output is recorded in `gates/G1.txt`.
 
 ## Next
 
 A human reads `SPEC.md` Section 5 and either accepts the memory model or replaces it.
-Everything after that point is expensive to change.
+Everything after that point is expensive to change. After that, M1 writes the throwaway
+host compiler for the Cairn-0 subset, and the path to a self-compiled compiler is four
+milestones long.
