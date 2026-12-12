@@ -1,0 +1,18 @@
+use io;
+use mem;
+use vec;
+
+struct Pair {
+  a: Vec[i64],
+  b: Vec[i64]
+}
+
+fn main() -> i32 {
+  let p: Pair = Pair { a: vec.with_cap(2), b: vec.with_cap(2) };
+  call vec.push(mut p.a, 1);
+  call vec.push(mut p.b, 2);
+  let tmp: Vec[i64] = vec.with_cap(0);
+  call mem.swap(mut p.a, mut tmp);
+  call io.print(tmp.len, " ", p.a.len, "\n");
+  ret 0;
+}

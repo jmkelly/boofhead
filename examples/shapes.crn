@@ -1,0 +1,30 @@
+use io;
+
+struct Point {
+  x: i64,
+  y: i64
+}
+
+enum Shape {
+  Circle(i64),
+  Rect(i64, i64),
+  Empty
+}
+
+fn area(s: Shape) -> i64 {
+  let a: i64 = 0;
+  match s {
+    Circle(r) => { set a = 3 * r * r; },
+    Rect(w, h) => { set a = w * h; },
+    Empty => { set a = 0; }
+  }
+  ret a;
+}
+
+fn main() -> i32 {
+  let p: Point = Point { x: 1, y: 2 };
+  let c: Shape = Circle(3);
+  let e: Shape = Empty;
+  call io.print(p.x, " ", p.y, " ", area(c), " ", area(e), "\n");
+  ret 0;
+}

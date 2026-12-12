@@ -1,0 +1,17 @@
+speclint: 2133 checks, 0 failures
+  keywords: 26
+  diagnostic and trap codes: 43
+  builtin modules: 12
+  examples: 8
+  verdict: documents agree
+
+speclint selftest: each mutation must be caught
+  CAUGHT examples/hello.crn: canonical
+  CAUGHT SPEC.md: cited code
+  CAUGHT grammar/cairn.ebnf: keyword table
+  CAUGHT examples/hello.crn: declared module
+  CAUGHT examples/shapes.crn: return type
+  CAUGHT examples/sum.crn: annotated
+  CAUGHT examples/sum.crn: statement starts
+  CAUGHT README.md: em dash
+  restored: 2133 checks, 0 failures

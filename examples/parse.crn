@@ -1,0 +1,76 @@
+use io;
+use str;
+
+struct BadNumber {
+  at: u64
+}
+
+struct Parser {
+  src: str,
+  pos: u64
+}
+
+enum Token {
+  Word(str),
+  Num(i64),
+  End
+}
+
+fn is_space(b: u8) -> bool {
+  ret b == 32 or b == 9 or b == 10;
+}
+
+fn is_digit(b: u8) -> bool {
+  ret b >= 48 and b <= 57;
+}
+
+fn skip_space(p: mut Parser) -> unit {
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    if not is_space(b) {
+      ret ();
+    }
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn next(p: mut Parser) -> Res[Token, BadNumber] {
+  call skip_space(mut p);
+  if p.pos >= p.src.len {
+    ret Ok(End);
+  }
+  let at: u64 = p.pos;
+  let b: u8 = p.src[p.pos];
+  if is_digit(b) {
+    while p.pos < p.src.len and is_digit(p.src[p.pos]) {
+      set p.pos = p.pos + 1;
+    }
+    let digits: str = str.sub(p.src, at, p.pos);
+    match str.parse_i64(digits) {
+      Ok(n) => { ret Ok(Num(n)); },
+      Err(_) => { ret Err(BadNumber { at: at }); }
+    }
+  }
+  while p.pos < p.src.len and not is_space(p.src[p.pos]) {
+    set p.pos = p.pos + 1;
+  }
+  let word: str = str.sub(p.src, at, p.pos);
+  ret Ok(Word(word));
+}
+
+fn main() -> i32 {
+  let src: str = "12 ab 7";
+  let p: Parser = Parser { src: src, pos: 0 };
+  let i: u64 = 0;
+  while i < 8 {
+    match next(mut p) {
+      Ok(End) => { ret 0; },
+      Ok(Word(w)) => { call io.print("word ", w, "\n"); },
+      Ok(Num(n)) => { call io.print("num ", n, "\n"); },
+      Err(e) => { call io.print("bad number at ", e.at, "\n"); ret 1; }
+    }
+    set i = i + 1;
+  }
+  ret 2;
+}

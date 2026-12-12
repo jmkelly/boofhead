@@ -1,0 +1,34 @@
+use io;
+use vec;
+
+fn fill(n: u64) -> Vec[i64] {
+  let v: Vec[i64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, i as i64);
+    set i = i + 1;
+  }
+  ret v;
+}
+
+fn burn(rounds: u64) -> i64 {
+  let acc: i64 = 0;
+  let r: u64 = 0;
+  while r < rounds {
+    region {
+      let v: Vec[i64] = fill(1024);
+      let i: u64 = 0;
+      while i < v.len {
+        set acc = acc + v[i];
+        set i = i + 1;
+      }
+    }
+    set r = r + 1;
+  }
+  ret acc;
+}
+
+fn main() -> i32 {
+  call io.print("acc = ", burn(4), "\n");
+  ret 0;
+}

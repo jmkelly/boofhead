@@ -1,0 +1,32 @@
+use io;
+use vec;
+
+struct Node {
+  left: i32,
+  right: i32,
+  value: i64
+}
+
+fn push(nodes: mut Vec[Node], v: i64) -> i32 {
+  call vec.push(mut nodes, Node { left: -1, right: -1, value: v });
+  ret nodes.len as i32 - 1;
+}
+
+fn total(nodes: []Node, at: i32) -> i64 {
+  if at < 0 {
+    ret 0;
+  }
+  let n: Node = nodes[at as u64];
+  ret n.value + total(nodes, n.left) + total(nodes, n.right);
+}
+
+fn main() -> i32 {
+  let nodes: Vec[Node] = vec.with_cap(4);
+  let root: i32 = push(mut nodes, 5);
+  let left: i32 = push(mut nodes, 3);
+  let right: i32 = push(mut nodes, 4);
+  set nodes[root as u64].left = left;
+  set nodes[root as u64].right = right;
+  call io.print("total = ", total(nodes, root), "\n");
+  ret 0;
+}

@@ -1,0 +1,45 @@
+use buf;
+use io;
+use map;
+use vec;
+
+const MASK: u32 = 0x0f;
+
+fn add(a: i64, b: i64) -> i64 {
+  ret a + b;
+}
+
+fn fold(v: []i64, at: u64, f: fn(i64, i64) -> i64) -> i64 {
+  let acc: i64 = 0;
+  for i in at..v.len {
+    set acc = f(acc, v[i]);
+  }
+  ret acc;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(16);
+  for i in 0..8 {
+    if i == 6 {
+      break;
+    } else if i > 100 {
+      cont;
+    }
+    if i % 2 == 0 {
+      cont;
+    }
+    call vec.push(mut v, i as i64);
+  }
+  let counts: Map[str, u64] = map.init();
+  call map.set(mut counts, "odd", v.len);
+  let total: i64 = fold(v, 0, add);
+  let flags: u32 = (v.len as u32) & MASK;
+  let b: Buf = buf.init();
+  call buf.push_u64(mut b, v.len);
+  if total > 10 {
+    call io.print("total=", total, " flags=", flags, " n=", buf.str(b), "\n");
+  } else {
+    call io.print("small total\n");
+  }
+  ret 0;
+}

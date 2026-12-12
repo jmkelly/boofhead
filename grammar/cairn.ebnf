@@ -1,0 +1,81 @@
+(* Cairn grammar, machine readable copy of SPEC.md Section 3.
+   Terminals in double quotes are literal tokens. IDENT, INT, FLOAT, STR, BYTE,
+   UIDENT are lexer tokens. UIDENT is an identifier whose first letter is uppercase.
+   EOF is end of file. *)
+
+program     = item* EOF .
+item        = use_item | const_item | struct_item | enum_item | fn_item .
+use_item    = "use" mod_path ";" .
+mod_path    = IDENT ( "." IDENT )* .
+const_item  = "const" IDENT ":" type "=" expr ";" .
+struct_item = "struct" IDENT "{" field_list "}" .
+field_list  = ( field "," )* .
+field       = IDENT ":" type .
+enum_item   = "enum" IDENT "{" variant_list "}" .
+variant_list= ( variant "," )* .
+variant     = IDENT | IDENT "(" type_list ")" .
+type_list   = ( type "," )* .
+fn_item     = "fn" IDENT "(" param_list ")" "->" type block .
+param_list  = ( param "," )* .
+param       = IDENT ":" mode? type .
+mode        = "view" | "mut" .
+type        = "[" type ";" const_int "]"
+            | "[" type "]"
+            | "fn" "(" type_list ")" "->" type
+            | IDENT
+            | IDENT "[" type_list "]" .
+const_int   = INT | IDENT .
+
+block       = "{" stmt* "}" .
+stmt        = let_stmt | set_stmt | if_stmt | while_stmt | for_stmt
+            | match_stmt | ret_stmt | break_stmt | cont_stmt | call_stmt
+            | region_stmt .
+let_stmt    = "let" IDENT ":" type "=" expr ";" .
+set_stmt    = "set" place "=" expr ";" .
+place       = IDENT ( "." IDENT | "[" expr "]" )* .
+if_stmt     = "if" expr block ( "else" ( block | if_stmt ) )? .
+while_stmt  = "while" expr block .
+for_stmt    = "for" IDENT "in" for_src block .
+for_src     = expr ".." expr | place .
+match_stmt  = "match" expr "{" arm_list "}" .
+arm_list    = ( arm "," )* .
+arm         = pattern "=>" block .
+ret_stmt    = "ret" expr ";" .
+break_stmt  = "break" ";" .
+cont_stmt   = "cont" ";" .
+call_stmt   = "call" call_expr ";" .
+region_stmt = "region" block .
+
+expr        = or_expr .
+or_expr     = and_expr ( "or" and_expr )* .
+and_expr    = not_expr ( "and" not_expr )* .
+not_expr    = "not"* cmp_expr .
+cmp_expr    = bitor_expr ( cmp_op bitor_expr )? .
+cmp_op      = "==" | "!=" | "<" | "<=" | ">" | ">=" .
+bitor_expr  = bitxor_expr ( "|" bitxor_expr )* .
+bitxor_expr = bitand_expr ( "^" bitand_expr )* .
+bitand_expr = shift_expr ( "&" shift_expr )* .
+shift_expr  = add_expr ( ( "<<" | ">>" ) add_expr )* .
+add_expr    = mul_expr ( add_op mul_expr )* .
+add_op      = "+" | "-" | "+%" | "-%" .
+mul_expr    = cast_expr ( mul_op cast_expr )* .
+mul_op      = "*" | "/" | "%" | "*%" .
+cast_expr   = unary_expr ( "as" type )* .
+unary_expr  = ( "-" | "~" )* postfix_expr .
+postfix_expr= primary ( "." IDENT | "[" expr "]" )* .
+primary     = INT | FLOAT | STR | BYTE | "true" | "false" | "()"
+            | "(" expr ")"
+            | call_expr | struct_lit | variant_lit | array_lit
+            | UIDENT | IDENT .
+call_expr   = ( IDENT "." )? IDENT "(" expr_list ")" .
+expr_list   = ( expr "," )* .
+struct_lit  = UIDENT "{" field_init_list "}" .
+field_init_list = ( ( IDENT ":" )? expr "," )* .
+variant_lit = UIDENT "(" expr_list ")" .
+array_lit   = "[" ( expr_list | expr ";" expr ) "]" .
+
+pattern     = "_" | INT | STR | "true" | "false"
+            | IDENT
+            | UIDENT
+            | UIDENT "(" pattern_list ")" .
+pattern_list= ( pattern "," )* .
