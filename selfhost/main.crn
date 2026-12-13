@@ -1,0 +1,36 @@
+use io;
+use os;
+use str;
+
+// cairn-c command line. This is the skeleton the driver beat replaces; it parses
+// arguments and reports that the compiler is not wired yet.
+
+fn usage() -> unit {
+  call io.eprint("usage:\n");
+  call io.eprint("  cairn-c check <root.crn> [--format=json]\n");
+  call io.eprint("  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n");
+  call io.eprint("  cairn-c run   <root.crn> [-- ARGS...]\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  if args.len == 0 {
+    call usage();
+    ret 2;
+  }
+  let command: str = args[0];
+  if str.eq(command, "check") or str.eq(command, "build") or str.eq(command, "run") {
+    call io.eprint("cairn-c: not wired yet\n");
+    ret 3;
+  }
+  if str.eq(command, "-h") or str.eq(command, "--help") or str.eq(command, "help") {
+    call usage();
+    ret 0;
+  }
+  call io.eprint("cairn-c: unknown command `");
+  call io.eprint(command);
+  call io.eprint("`\n");
+  call usage();
+  ret 2;
+}

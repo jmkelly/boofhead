@@ -1,0 +1,13 @@
+use io;
+use program;
+
+// Program probe. Proves the checked-program records and accessors build before
+// the checker fills them.
+
+fn main() -> i32 {
+  let p: Program = program.program_init();
+  let uid: u64 = program.new_uid(mut p);
+  let bind: Bind = program.binding_of(p, 7);
+  call io.print("uid ", uid, " unit ", p.types.recs.len, " bind ", bind.uid, "\n");
+  ret 0;
+}

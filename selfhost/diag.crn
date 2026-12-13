@@ -134,6 +134,48 @@ fn error_count(d: view Diags) -> u64 {
   ret out;
 }
 
+fn snapshot_sources(d: view Diags) -> Vec[FileRef] {
+  let out: Vec[FileRef] = vec.with_cap(d.sources.len);
+  let i: u64 = 0;
+  while i < d.sources.len {
+    call vec.push(mut out, d.sources[i]);
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn snapshot_lines(d: view Diags) -> Vec[u64] {
+  let out: Vec[u64] = vec.with_cap(d.lines.len);
+  let i: u64 = 0;
+  while i < d.lines.len {
+    call vec.push(mut out, d.lines[i]);
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn line_col_from(sources: []FileRef, lines: []u64, file: u32, offset: u64) -> Pos {
+  let src: FileRef = sources[file as u64];
+  let lo: u64 = 0;
+  let hi: u64 = src.ls_len as u64;
+  if hi == 0 {
+    ret Pos { line: 1, col: 1 };
+  }
+  set hi = hi - 1;
+  while lo < hi {
+    let mid: u64 = (lo + hi + 1) / 2;
+    if lines[src.ls_start as u64 + mid] <= offset {
+      set lo = mid;
+    } else {
+      set hi = mid - 1;
+    }
+  }
+  ret Pos {
+    line: lo + 1,
+    col: offset - lines[src.ls_start as u64 + lo] + 1,
+  };
+}
+
 fn diag_cmp(a: DiagRec, b: DiagRec) -> i32 {
   if a.file != b.file {
     if a.file < b.file {

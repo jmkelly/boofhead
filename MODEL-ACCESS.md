@@ -14,15 +14,22 @@ permission_error`. Re-probe before trusting this table.
 | Hy4 flash | `pi/opencode-go/hy4-flash` | `off`, `high` only |
 | SubQ Savant 1.4 Free | `pi/opencode-go/subq-savant-1.4-free` | `low`, `high`, `max` (default `high`) |
 
+## Re-probed on 2026-12-13
+
+`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, and `minimax-m4` now return
+`permission_error` and are not usable. `deepseek-v4.1-flash`, `hy4-flash`, and
+`step-5` answered. The step tier is the available heavy option for the hardest
+beats.
+
 Kelso mode's own default agrees. Use the parent agent's model unless the task says
 otherwise, and reach for DeepSeek V4.1 Flash when unsure.
 
 ## Also allowed
 
-`beam-contributor`, `deepseek-v4-pro`, `glm-5.3`, `glm-5.3-flash`, `glm-5.4`, `hy4`,
+`beam-contributor`, `glm-5.3`, `glm-5.3-flash`, `hy4`,
 `iceman-contributor-free`, `longcat-2.5`, `mimo-v2.6-flash`, `mimo-v2.6-pro`,
 `minimax-m3`, `minimax-m3.1-flash`, `minimax-m4`, `muse-ember-1.1-free`,
-`muse-spark-1.3-contributor`, `qwen3.8-flash`, `qwen3.8-max`, `qwen4-max`, `step-5`.
+`muse-spark-1.3-contributor`, `qwen3.8-flash`, `qwen3.8-max`, `step-5`.
 
 The pro and max tier models here are heavier than the preferred three. Reach for one
 when the task is genuinely hard rather than routine.

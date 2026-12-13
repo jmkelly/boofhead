@@ -125,6 +125,15 @@ traversal order exactly:
 - Type declarations are emitted in first-`need` order over `expr_types` values sorted
   by `display`, then function parameters and returns in `funcs` order.
 - Diagnostics sort by `(file, start, code)` with a stable sort.
+- Binding uids are assigned in the host's order: function parameters during item
+collection, then `let`, `for`, and pattern bindings during body checking in source
+order. The C names are `v1..vN`, so this order is output.
+- Template counters reset per function and increase in emission order. `tN` and
+`sN` numbering is output.
+- Type declarations are emitted in first-`need` order, which follows the sorted
+`expr_types` values by display text and then function parameters and returns.
+- The header line says the host compiler. cairn-c emits it unchanged, because the
+gate compares whole files.
 
 Any table whose order reaches the output is a `Vec`. Any dedup that must not reorder
 is a scan, not a `Map` iteration.

@@ -1,0 +1,22 @@
+use diag;
+use program;
+
+// Checked program construction. Replaced by the checker beat. The shape helper
+// signatures are the codegen contract; the sizes are placeholders until the
+// checker fills the struct and enum tables.
+
+fn copy_shaped(p: view Program, t: u32) -> bool {
+  ret true;
+}
+
+fn contains_pointer(p: view Program, t: u32) -> bool {
+  ret false;
+}
+
+fn size_align(p: view Program, t: u32) -> Size {
+  ret Size { size: 8, align: 8 };
+}
+
+fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
+  ret ();
+}

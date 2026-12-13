@@ -1,0 +1,322 @@
+use ast;
+use map;
+use types;
+use vec;
+
+// The checked program, filled by checker.crn and read by codegen.crn. Every
+// record is copy-shaped, so a Map value can be a record and a Vec element can be
+// copied out. Ordered data lives in Vecs; Maps are lookups only.
+//
+// Node ids are the AST arena ids. Type ids are interned ids from types.crn.
+// Binding uids are assigned in the host checker's order because codegen names
+// locals `v{uid}`.
+
+// A binding's declaration site, which codegen renders differently.
+const decl_let: u32 = 0;
+const decl_param: u32 = 1;
+const decl_mut_param: u32 = 2;
+const decl_view_param: u32 = 3;
+
+// A call target.
+const target_direct: u32 = 0;
+const target_indirect: u32 = 1;
+const target_builtin: u32 = 2;
+
+// A constant's value.
+const const_int: u32 = 0;
+const const_str: u32 = 1;
+const const_bool: u32 = 2;
+const const_byte: u32 = 3;
+
+// A `for` source.
+const for_range: u32 = 0;
+const for_iter: u32 = 1;
+
+// A name that resolved to a non-local value.
+const ref_binding: u32 = 0;
+const ref_const: u32 = 1;
+const ref_func: u32 = 2;
+
+struct Bind {
+  uid: u64,
+  name: str,
+  ty: u32,
+  depth: u64,
+  mutable: bool,
+  decl: u32,
+  mode: u32,
+  has_span: bool,
+  file: u32,
+  start: u64,
+  end: u64
+}
+
+struct FieldRec {
+  name: str,
+  ty: u32
+}
+
+struct StructRec {
+  name: str,
+  module: str,
+  decl: u32,
+  fields_start: u32,
+  nfields: u32,
+  builtin: bool
+}
+
+struct VariantRec {
+  name: str,
+  params_start: u32,
+  nparams: u32
+}
+
+struct EnumRec {
+  name: str,
+  module: str,
+  decl: u32,
+  variants_start: u32,
+  nvariants: u32,
+  builtin: bool
+}
+
+struct FuncRec {
+  module: str,
+  name: str,
+  params_start: u32,
+  nparams: u32,
+  ret_ty: u32,
+  decl: u32
+}
+
+struct ConstRec {
+  module: str,
+  name: str,
+  ty: u32,
+  kind: u32,
+  ival: u64,
+  negative: bool,
+  bval: bool,
+  sval: str,
+  decl: u32
+}
+
+struct Target {
+  kind: u32,
+  module: str,
+  name: str,
+  func: u32,
+  ty: u32,
+  inst: [u32; 3],
+  ninst: u32,
+  copies: u32
+}
+
+struct Size {
+  size: u64,
+  align: u64
+}
+
+struct Ref {
+  kind: u32,
+  uid: u64,
+  decl: u32,
+  index: u32
+}
+
+struct ForRec {
+  uid: u64,
+  var_ty: u32,
+  kind: u32
+}
+
+struct ArmRec {
+  subject_ty: u32,
+  tag: i32,
+  payload_start: u32,
+  npayload: u32
+}
+
+struct Program {
+  ast: Ast,
+  types: Types,
+  root: str,
+  module_nodes: Vec[u32],
+  module_names: Map[str, u32],
+  structs: Vec[StructRec],
+  fields: Vec[FieldRec],
+  enums: Vec[EnumRec],
+  variants: Vec[VariantRec],
+  variant_params: Vec[u32],
+  funcs: Vec[FuncRec],
+  params: Vec[Bind],
+  consts: Vec[ConstRec],
+  struct_names: Map[str, u32],
+  enum_names: Map[str, u32],
+  fn_names: Map[str, u32],
+  const_names: Map[str, u32],
+  expr_types: Map[u64, u32],
+  bindings: Map[u64, Bind],
+  let_bindings: Map[u64, Bind],
+  pattern_bindings: Map[u64, Bind],
+  call_targets: Map[u64, Target],
+  fn_refs: Map[u64, u32],
+  const_refs: Map[u64, u32],
+  bare_variants: Map[u64, u32],
+  variant_refs: Map[u64, Ref],
+  for_info: Map[u64, ForRec],
+  arm_info: Map[u64, ArmRec],
+  sig_builtin: Map[u64, Target],
+  uid: u64
+}
+
+fn program_init() -> Program {
+  ret Program {
+    ast: ast.ast_init(),
+    types: types.types_init(),
+    root: "",
+    module_nodes: vec.with_cap(8),
+    module_names: map.with_cap(8),
+    structs: vec.with_cap(32),
+    fields: vec.with_cap(64),
+    enums: vec.with_cap(16),
+    variants: vec.with_cap(32),
+    variant_params: vec.with_cap(32),
+    funcs: vec.with_cap(64),
+    params: vec.with_cap(128),
+    consts: vec.with_cap(16),
+    struct_names: map.with_cap(32),
+    enum_names: map.with_cap(16),
+    fn_names: map.with_cap(64),
+    const_names: map.with_cap(16),
+    expr_types: map.with_cap(512),
+    bindings: map.with_cap(256),
+    let_bindings: map.with_cap(128),
+    pattern_bindings: map.with_cap(64),
+    call_targets: map.with_cap(256),
+    fn_refs: map.with_cap(64),
+    const_refs: map.with_cap(32),
+    bare_variants: map.with_cap(16),
+    variant_refs: map.with_cap(64),
+    for_info: map.with_cap(16),
+    arm_info: map.with_cap(64),
+    sig_builtin: map.with_cap(64),
+    uid: 0,
+  };
+}
+
+fn new_uid(p: mut Program) -> u64 {
+  set p.uid = p.uid + 1;
+  ret p.uid;
+}
+
+fn struct_index(p: view Program, name: str) -> u32 {
+  match map.get(p.struct_names, name) {
+    Some(i) => { ret i; },
+    None => {}
+  }
+  ret 0;
+}
+
+fn struct_rec(p: view Program, name: str) -> StructRec {
+  match map.get(p.struct_names, name) {
+    Some(i) => { ret p.structs[i as u64]; },
+    None => {}
+  }
+  ret StructRec {
+    name: "", module: "", decl: 0, fields_start: 0, nfields: 0, builtin: false,
+  };
+}
+
+fn struct_field(p: view Program, name: str, i: u64) -> FieldRec {
+  let info: StructRec = struct_rec(p, name);
+  ret p.fields[info.fields_start as u64 + i];
+}
+
+fn struct_count(p: view Program, name: str) -> u64 {
+  let info: StructRec = struct_rec(p, name);
+  ret info.nfields as u64;
+}
+
+fn enum_rec(p: view Program, name: str) -> EnumRec {
+  match map.get(p.enum_names, name) {
+    Some(i) => { ret p.enums[i as u64]; },
+    None => {}
+  }
+  ret EnumRec {
+    name: "", module: "", decl: 0, variants_start: 0, nvariants: 0,
+    builtin: false,
+  };
+}
+
+fn variant_at(p: view Program, name: str, tag: u64) -> VariantRec {
+  let info: EnumRec = enum_rec(p, name);
+  ret p.variants[info.variants_start as u64 + tag];
+}
+
+fn variant_count(p: view Program, name: str) -> u64 {
+  let info: EnumRec = enum_rec(p, name);
+  ret info.nvariants as u64;
+}
+
+fn variant_param(p: view Program, v: VariantRec, i: u64) -> u32 {
+  ret p.variant_params[v.params_start as u64 + i];
+}
+
+fn func_at(p: view Program, index: u32) -> FuncRec {
+  ret p.funcs[index as u64];
+}
+
+fn param_at(p: view Program, f: FuncRec, i: u64) -> Bind {
+  ret p.params[f.params_start as u64 + i];
+}
+
+fn const_at(p: view Program, index: u32) -> ConstRec {
+  ret p.consts[index as u64];
+}
+
+fn expr_type_or(p: view Program, id: u64, fallback: u32) -> u32 {
+  match map.get(p.expr_types, id) {
+    Some(t) => { ret t; },
+    None => {}
+  }
+  ret fallback;
+}
+
+fn binding_of(p: view Program, id: u64) -> Bind {
+  match map.get(p.bindings, id) {
+    Some(b) => { ret b; },
+    None => {}
+  }
+  ret Bind {
+    uid: 0, name: "", ty: 0, depth: 0, mutable: false, decl: decl_let,
+    mode: 0, has_span: false, file: 0, start: 0, end: 0,
+  };
+}
+
+fn has_binding(p: view Program, id: u64) -> bool {
+  match map.get(p.bindings, id) {
+    Some(_) => { ret true; },
+    None => {}
+  }
+  ret false;
+}
+
+fn has_let_binding(p: view Program, id: u64) -> bool {
+  match map.get(p.let_bindings, id) {
+    Some(_) => { ret true; },
+    None => {}
+  }
+  ret false;
+}
+
+fn let_binding_of(p: view Program, id: u64) -> Bind {
+  match map.get(p.let_bindings, id) {
+    Some(b) => { ret b; },
+    None => {}
+  }
+  ret Bind {
+    uid: 0, name: "", ty: 0, depth: 0, mutable: false, decl: decl_let,
+    mode: 0, has_span: false, file: 0, start: 0, end: 0,
+  };
+}
