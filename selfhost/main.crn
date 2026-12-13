@@ -299,6 +299,37 @@ fn emit_message(emit: str) -> str {
   ret buf.str(out);
 }
 
+fn flag_message(root: str, message: str) -> unit {
+  call io.eprint("error[B0003] ", root, ":1:1: ", message, "\n");
+  ret ();
+}
+
+// The native optimiser level. `--opt` selects the native backend, because the C
+// backend has no level of ours: it is the C compiler's -O2, and accepting a level
+// there would change nothing. Level 0 is the plain emitter, 1 adds division by a
+// constant, and 2 adds index bounds the block proves.
+fn opt_level(flags: view Vec[str], root: str) -> Opt[u32] {
+  let raw: str = flag_value(flags, "--opt");
+  if raw.len == 0 {
+    if has_flag(flags, "--opt") {
+      call flag_message(root, "`--opt` needs a level: 0, 1, or 2");
+      ret None;
+    }
+    ret Some(0);
+  }
+  if str.eq(raw, "0") {
+    ret Some(0);
+  }
+  if str.eq(raw, "1") {
+    ret Some(1);
+  }
+  if str.eq(raw, "2") {
+    ret Some(2);
+  }
+  call flag_message(root, codegen.cat3("`--opt=", raw, "` is not a level: 0, 1, or 2"));
+  ret None;
+}
+
 // ------------------------------------------------------------------- diagnostics
 
 fn emit_diagnostics(d: view Diags, as_json: bool) -> unit {
@@ -326,7 +357,7 @@ fn emit_diagnostics(d: view Diags, as_json: bool) -> unit {
 // source-less span does not have. The line is written here in the host's shape
 // until diag.crn can carry a source-less diagnostic.
 fn reject_flag(root: str, message: str) -> i32 {
-  call io.eprint("error[B0003] ", root, ":1:1: ", message, "\n");
+  call flag_message(root, message);
   ret 1;
 }
 
@@ -633,7 +664,7 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
 
 // The assembly text for one program, or "" after the diagnostics have been written.
 // `why` is set when the program is outside what the backend covers yet.
-fn compile_to_asm(root: str, why: mut str) -> Opt[str] {
+fn compile_to_asm(root: str, why: mut str, opt: u32) -> Opt[str] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   call checker.check_root(mut p, root, mut d);
@@ -641,7 +672,7 @@ fn compile_to_asm(root: str, why: mut str) -> Opt[str] {
     call emit_diagnostics(d, false);
     ret None;
   }
-  let text: str = asm.generate(p, d, mut why);
+  let text: str = asm.generate(p, d, mut why, opt);
   if text.len == 0 {
     ret None;
   }
@@ -765,9 +796,9 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   ret 0;
 }
 
-fn build_asm(root: str, out: str, cc: str) -> i32 {
+fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[str] = compile_to_asm(root, mut why);
+  let text: Opt[str] = compile_to_asm(root, mut why, opt);
   let body: str = "";
   match text {
     Some(value) => { set body = value; },
@@ -803,25 +834,38 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     ret fail_usage("build takes one root file");
   }
   let root: str = positional[0];
+  let opt_given: bool = has_value_flag(flags, "--opt");
   let emit: str = flag_value(flags, "--emit");
   if emit.len == 0 {
-    set emit = "c";
+    // A level has no meaning for the C backend, so `--opt` alone asks for the
+    // backend it does apply to.
+    if opt_given {
+      set emit = "asm";
+    } else {
+      set emit = "c";
+    }
   }
   // `native` names the same path as `asm`: assembly text assembled and linked by
   // the system toolchain. The name stays because M6 made it mean machine code.
   if str.eq(emit, "asm") or str.eq(emit, "native") {
+    let native_level: Opt[u32] = opt_level(flags, root);
+    let level: u32 = 0;
+    match native_level {
+      Some(value) => { set level = value; },
+      None => { ret 1; }
+    }
     let native_cc: str = choose_cc(flag_value(flags, "--cc"));
     let native_out: str = flag_value(flags, "-o");
     if native_out.len == 0 {
       set native_out = default_out(root);
     }
-    ret build_asm(root, native_out, native_cc);
+    ret build_asm(root, native_out, native_cc, level);
   }
   if not str.eq(emit, "c") {
     ret reject_flag(root, emit_message(emit));
   }
-  if has_value_flag(flags, "--opt") {
-    ret reject_flag(root, "`--opt` is not in Cairn-0");
+  if opt_given {
+    ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
   let cc: str = choose_cc(flag_value(flags, "--cc"));
   let out: str = flag_value(flags, "-o");
@@ -870,9 +914,9 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   ret 0;
 }
 
-fn run_asm(root: str, tail: view Vec[str]) -> i32 {
+fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[str] = compile_to_asm(root, mut why);
+  let text: Opt[str] = compile_to_asm(root, mut why, opt);
   let body: str = "";
   match text {
     Some(value) => { set body = value; },
@@ -911,9 +955,9 @@ fn run_asm(root: str, tail: view Vec[str]) -> i32 {
   ret 3;
 }
 
-fn run_program(root: str, tail: view Vec[str], use_asm: bool) -> i32 {
+fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   if use_asm {
-    ret run_asm(root, tail);
+    ret run_asm(root, tail, opt);
   }
   let text: Opt[str] = compile_to_c(root);
   let c: str = "";
@@ -961,7 +1005,8 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool) -> i32 {
 }
 
 fn uses_native_backend(flags: view Vec[str]) -> bool {
-  ret has_flag(flags, "--emit=asm") or has_flag(flags, "--emit=native");
+  ret has_flag(flags, "--emit=asm") or has_flag(flags, "--emit=native")
+    or has_value_flag(flags, "--opt");
 }
 
 fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
@@ -972,7 +1017,18 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   if positional.len != 1 {
     ret fail_usage("run takes one root file");
   }
-  ret run_program(positional[0], tail, uses_native_backend(flags));
+  let root: str = positional[0];
+  let emit: str = flag_value(flags, "--emit");
+  if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
+    ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
+  }
+  let level: Opt[u32] = opt_level(flags, root);
+  let opt: u32 = 0;
+  match level {
+    Some(value) => { set opt = value; },
+    None => { ret 1; }
+  }
+  ret run_program(root, tail, uses_native_backend(flags), opt);
 }
 
 fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
@@ -984,6 +1040,10 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
     ret fail_usage("test takes one root file");
   }
   let root: str = positional[0];
+  let emit: str = flag_value(flags, "--emit");
+  if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
+    ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
+  }
   if has_flag(flags, "--deny=nondet") {
     let p: Program = program.program_init();
     let d: Diags = diag.diag_init();
@@ -996,7 +1056,13 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
       ret 1;
     }
   }
-  ret run_program(root, tail, uses_native_backend(flags));
+  let level: Opt[u32] = opt_level(flags, root);
+  let opt: u32 = 0;
+  match level {
+    Some(value) => { set opt = value; },
+    None => { ret 1; }
+  }
+  ret run_program(root, tail, uses_native_backend(flags), opt);
 }
 
 fn main() -> i32 {

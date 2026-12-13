@@ -11,8 +11,9 @@ M3's gate was G4, corpus parity plus identical emitted C against the host, recor
 
 `cairn-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
 only compiler after M4 deleted the host. `--emit=c` is the release backend, and
-`--emit=asm` and `--emit=native` are the x86-64 development backend. `--opt` is the only
-remaining rejection.
+`--emit=asm` and `--emit=native` are the x86-64 development backend. `--opt` selects
+the native optimiser level: 1 strength reduces division by a constant, 2 also drops a
+proven index bound.
 
 ## Build shape
 

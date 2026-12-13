@@ -128,7 +128,7 @@ statements.
 
 | Code | Excluded |
 | --- | --- |
-| B0003 | an unknown `--emit=` value and `--opt` |
+| B0003 | an unknown `--emit` or `--opt` value, and `--opt` with `--emit=c` |
 
 Included in the library for Cairn-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
 `rand`, `mem`, `math`, `sort`, and `test`, with `f32` and `f64` in every type position.

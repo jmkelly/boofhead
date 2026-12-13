@@ -6,9 +6,9 @@ compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
-is the development path, and `--emit=native` names the same one. `--opt` and an unknown
-`--emit` value are rejected with `B0003`. Floats, `math`, `time`, `rand`, and the fixed
-sorts are in.
+is the development path, and `--emit=native` names the same one. `--opt` names the
+native optimiser level, and an unknown `--emit` or `--opt` value is `B0003`, as is
+`--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
 
 ## Driver and command line
 
@@ -18,8 +18,8 @@ command below is that binary's, and `SPEC.md` Section 14 fixes what each one doe
 
 ```
 cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--cc CC]
-cairn run   <root.crn> [--emit=c|asm|native] [-- ARGS...]
+cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+cairn run   <root.crn> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
 cairn test  <root.crn> [--deny=nondet]
 cairn fmt   <root.crn> [--check]
 cairn grammar

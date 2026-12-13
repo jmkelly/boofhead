@@ -1031,13 +1031,12 @@ A conforming implementation MUST provide a native backend and a C emitter.
 
 ### 13.4 Performance targets
 
-These are targets. None is measured. `ROADMAP.md` names the gates that must measure
-them before any of them is quoted.
+These are targets; `ROADMAP.md` and `gates/` name the measurement for each.
 
 | Target | Value | Gate |
 | --- | --- | --- |
 | Check throughput | 100k lines per second, single core | G6 |
-| Self-compile of the compiler | under 2 seconds, C backend | G6 |
+| Self-compile of the compiler | under 2 seconds, native backend | G6 |
 | Edit, rebuild, run the corpus | under 3 seconds | G6 |
 | Runtime versus `clang -O2` | median within 20% on 8 benchmarks, native backend | G7 |
 | Binary reproducibility | byte identical across two builds | G8 |
@@ -1053,8 +1052,8 @@ is the fallback for hot modules.
 
 ```
 cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=native|c] [--opt=0|1|2]
-cairn run   <root.crn> [-- ARGS...]
+cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+cairn run   <root.crn> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
 cairn test  <root.crn> [--deny=nondet]
 cairn fmt   <root.crn> [--check]
 cairn grammar
@@ -1064,6 +1063,9 @@ Exit codes. 0 success, 1 diagnostics, 2 usage error, 3 internal error.
 
 `--opt` levels change code generation only. They MUST NOT change program output,
 traps, or diagnostics. There is no `--release`; overflow traps at every level.
+`--opt` names the native optimiser: a level with no `--emit` selects `--emit=asm`, and
+one with `--emit=c` is `B0003`, since the C backend's level is `cc`'s. Level 0 is plain,
+1 strength reduces `/` and `%` by a constant, and 2 drops a proven index bound.
 
 `cairn grammar` prints the EBNF, the keyword table, the diagnostic code table, and the
 trap table as one JSON document, so a tool can be generated from the spec rather than

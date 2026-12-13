@@ -110,10 +110,13 @@ def targets(needle: str) -> list[dict]:
     return found
 
 
-def observe(target: dict, backend: str, compiler: Path) -> dict:
+def observe(target: dict, backend: str, compiler: Path, opt: str = "") -> dict:
     """Run one program through one backend and return what an observer sees."""
     root = target["root"].relative_to(target["cwd"]).as_posix()
-    argv = [compiler, "run", root, "--emit=" + backend, "--", *target["args"]]
+    argv = [compiler, "run", root, "--emit=" + backend]
+    if opt:
+        argv.append(f"--opt={opt}")
+    argv += ["--", *target["args"]]
     done = run(argv, target["cwd"], target["env"], target["stdin"])
     stderr = done.stderr
     if done.returncode == 3 and UNSUPPORTED in stderr:
@@ -130,9 +133,9 @@ def observe(target: dict, backend: str, compiler: Path) -> dict:
     }
 
 
-def compare(target: dict, compiler: Path) -> dict:
+def compare(target: dict, compiler: Path, opt: str = "") -> dict:
     c = observe(target, "c", compiler)
-    native = observe(target, "asm", compiler)
+    native = observe(target, "asm", compiler, opt)
     if c["status"] != "ok":
         return {"name": target["name"], "status": "broken",
                 "why": f"the C backend failed: {c.get('why', c)}"}
@@ -156,14 +159,17 @@ def compare(target: dict, compiler: Path) -> dict:
     return {"name": target["name"], "status": "ok"}
 
 
-def self_host(compiler: Path) -> tuple[list[str], bool]:
+def self_host(compiler: Path, opt: str = "") -> tuple[list[str], bool]:
     """Build the compiler three times with the native backend and compare stages."""
     stages = []
     builder: Path = compiler
     for number in (1, 2, 3):
         target = ROOT / "build" / f"g7-self-{number}"
-        done = run([builder, "build", "selfhost/main.crn", "--emit=asm",
-                    "-o", target], ROOT)
+        build_argv = [builder, "build", "selfhost/main.crn", "--emit=asm",
+                      "-o", target]
+        if opt:
+            build_argv.append(f"--opt={opt}")
+        done = run(build_argv, ROOT)
         if done.returncode != 0:
             raise Failure(f"stage {number} build exited {done.returncode}: "
                           f"{done.stderr.decode('utf-8', 'replace').strip()}")
@@ -225,6 +231,8 @@ def main(argv: list[str]) -> int:
                         help="also build the compiler three times with --emit=asm")
     parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
                         help="the compiler to judge, default ./cairn")
+    parser.add_argument("--opt", default="", metavar="LEVEL",
+                        help="native optimiser level for the native side")
     try:
         opts = parser.parse_args(argv)
     except SystemExit as exc:
@@ -237,15 +245,17 @@ def main(argv: list[str]) -> int:
         chosen = targets(opts.filter)
         if opts.jobs > 1:
             with ThreadPoolExecutor(max_workers=opts.jobs) as pool:
-                results = list(pool.map(lambda t: compare(t, compiler), chosen))
+                results = list(pool.map(
+                    lambda t: compare(t, compiler, opts.opt), chosen))
         else:
-            results = [compare(target, compiler) for target in chosen]
+            results = [compare(target, compiler, opts.opt) for target in chosen]
         if opts.self_host:
-            self_host_lines, self_host_ok = self_host(compiler)
+            self_host_lines, self_host_ok = self_host(compiler, opts.opt)
     except Failure as exc:
         sys.stderr.write(f"g7: {exc}\n")
         return 3
     lines = report(results)
+    lines.append(f"native optimiser level: {opts.opt or '0'}")
     lines.extend(self_host_lines)
     failed = any(result["status"] in ("difference", "broken") for result in results)
     if not self_host_ok:

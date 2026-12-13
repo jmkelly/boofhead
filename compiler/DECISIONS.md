@@ -96,7 +96,12 @@ maintainer does not re-litigate them; the corpus is the evidence.
 - **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
   assembly, assembles it to a hash-named object, links the runtime object, and keeps both
   texts. `--emit=native` names the same path, because the assembler does produce the
-  machine code. `--emit=c` stays the release path, and `--opt` is still `B0003`.
+  machine code. `--emit=c` stays the release path. `--opt=0|1|2` is the native
+  optimiser level, and it selects the native backend when `--emit` is absent.
+- **The optimiser tiers are gated, and its proof is local.** Level 1 rewrites `/` and
+  `%` by a constant below 2^31 to a magic multiply and a shift; at or over it, the
+  hardware divide stays. Level 2 drops a bound only when a block wrote `i < place.len`
+  and no call or assignment moved the epoch since. `tools/optdiff.py` proves both.
 - **The asm backend covers what it claims.** `tools/g7.py --require-all` agrees with the
   C backend on every program it covers, and its three native stages are byte identical.
   A construct outside the subset sets a reason and exits 3 with `the asm backend does not
@@ -117,8 +122,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
   itself, so a checkout builds with a C compiler alone, and it cannot expire the way a
   frozen host would. `tools/bootstrap.py --check` fails on a stale copy and G5 runs the
   corpus through stage 0, so a bootstrap that no longer compiles the source fails loudly.
-- **`fmt --check` shows one hunk.** It prints the first line that differs under a
-  two-line header, not the host's full unified diff. G5 compares the verdicts.
+- **`fmt --check` shows one hunk.** The first line that differs, under a two-line
+  header. G5 compares the verdicts.
 
 ## Evidence
 

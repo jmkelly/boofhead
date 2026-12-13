@@ -25,12 +25,12 @@ DOCS = [
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 130, "live implementation choices"),
+    ("compiler/DECISIONS.md", 135, "live implementation choices"),
     ("selfhost/PORT.md", 220, "cairn-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 260
+START_BUDGET = 265
 TOTAL_BUDGET = 3100
 SHINGLE = 10
 

@@ -28,6 +28,15 @@ use vec;
 
 const outgoing_area: u64 = 64;
 
+// A proven index bound. `idx < place.len` holds wherever the fact is live, and
+// the fact dies when the epoch moves under it: any call, or any assignment after
+// it, may have changed the index or the length.
+struct Fact {
+  idx: u64,
+  place: u64,
+  epoch: u64
+}
+
 struct Asm {
   p: Program,
   srcs: Vec[FileRef],
@@ -52,6 +61,9 @@ struct Asm {
   breaks: Vec[str],
   conts: Vec[str],
   loop_bases: Vec[u64],
+  ranges: Vec[Fact],
+  range_epoch: u64,
+  opt: u32,
   i64_ty: u32,
   u8_ty: u32,
   f64_ty: u32,
@@ -66,7 +78,7 @@ struct Asm {
   why: str
 }
 
-fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64]) -> Asm {
+fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
   let q: Program = p;
   let i64_ty: u32 = types.prim(mut q.types, "i64");
   let f64_ty: u32 = types.prim(mut q.types, "f64");
@@ -98,6 +110,9 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64]) -> Asm {
     breaks: vec.with_cap(4),
     conts: vec.with_cap(4),
     loop_bases: vec.with_cap(4),
+    ranges: vec.with_cap(4),
+    range_epoch: 0,
+    opt: opt,
     i64_ty: i64_ty,
     u8_ty: u8_ty,
     f64_ty: f64_ty,
@@ -1090,6 +1105,12 @@ fn reg32(reg: str) -> str {
   if str.eq(reg, "%r9") {
     ret "%r9d";
   }
+  if str.eq(reg, "%r10") {
+    ret "%r10d";
+  }
+  if str.eq(reg, "%r11") {
+    ret "%r11d";
+  }
   if str.eq(reg, "%rax") {
     ret "%eax";
   }
@@ -1293,6 +1314,82 @@ fn index_elem(a: view Asm, bt: u32) -> u32 {
   ret a.u8_ty;
 }
 
+// The binding a name node refers to, or 0. Two occurrences of `i` are different
+// nodes, so a fact is keyed by the binding, not by the node id.
+fn binding_uid(a: view Asm, id: u32) -> u64 {
+  let at: u32 = ast.unparen(a.p.ast, id);
+  if program.has_binding(a.p, at as u64) {
+    ret program.binding_of(a.p, at as u64).uid;
+  }
+  ret 0;
+}
+
+// `i < v.len`, where both sides are plain bindings of an unsigned index. That
+// is the whole fact: a comparison, not a range analysis.
+fn fact_of(a: view Asm, cond: u32) -> Opt[Fact] {
+  let at: u32 = ast.unparen(a.p.ast, cond);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind != nk_binary or not str.eq(n.text, "<") {
+    ret None;
+  }
+  let lhs: u32 = ast.unparen(a.p.ast, n.a);
+  if ast.node(a.p.ast, lhs).kind != nk_name {
+    ret None;
+  }
+  let rhs: u32 = ast.unparen(a.p.ast, n.b);
+  let rn: Node = ast.node(a.p.ast, rhs);
+  if rn.kind != nk_field_expr or not str.eq(rn.text, "len") {
+    ret None;
+  }
+  let idx: u64 = binding_uid(a, lhs);
+  let place: u64 = binding_uid(a, rn.a);
+  if idx == 0 or place == 0 {
+    ret None;
+  }
+  ret Some(Fact { idx: idx, place: place, epoch: a.range_epoch });
+}
+
+fn push_fact(a: mut Asm, cond: u32, mark: mut u64) -> unit {
+  set mark = a.ranges.len;
+  match fact_of(a, cond) {
+    Some(f) => { call vec.push(mut a.ranges, f); },
+    None => {}
+  }
+  ret ();
+}
+
+fn drop_facts(a: mut Asm, mark: u64) -> unit {
+  while a.ranges.len > mark {
+    let _f: Opt[Fact] = vec.pop(mut a.ranges);
+  }
+  ret ();
+}
+
+// True when `idx` is a plain unsigned binding and the enclosing block proved
+// `idx < base.len`, and nothing since then could have changed either one.
+fn range_ok(a: view Asm, idx: u32, base: u32) -> bool {
+  let iu: u64 = binding_uid(a, idx);
+  if iu == 0 {
+    ret false;
+  }
+  let pu: u64 = binding_uid(a, base);
+  if pu == 0 {
+    ret false;
+  }
+  if types.is_signed(a.p.types, store_ty(a, expr_ty(a, idx))) {
+    ret false;
+  }
+  let i: u64 = 0;
+  while i < a.ranges.len {
+    let f: Fact = a.ranges[i];
+    if f.epoch == a.range_epoch and f.idx == iu and f.place == pu {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
 fn addr_index(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let bt: u32 = store_ty(a, expr_ty(a, n.a));
@@ -1309,20 +1406,24 @@ fn addr_index(a: mut Asm, id: u32) -> unit {
   let is_array: bool = types.is_array(a.p.types, bt);
   // A plain base and a leaf index need no slots: the index goes in %r8, the base
   // header address in %rax, and the length in %r9, so a read costs two loads, a
-  // compare, the bounds branch, and the address.
+  // compare, the bounds branch, and the address. At level 2 a block that proved
+  // the index in range drops the length load, the compare, and the branch.
+  let checked: bool = not (a.opt >= 2 and range_ok(a, n.b, n.a));
   if plain_place(a, n.a) and leaf_ok(a, n.b) {
     call gen_reg(mut a, n.b, "%r8");
     call addr(mut a, n.a);
-    let bad: str = next_label(mut a, "ix");
-    if is_array {
-      call ins(mut a, "movq", codegen.cat3("$", codegen.deci(types.array_len(a.p.types, bt)), ", %r9"));
-    } else {
-      call load_ptr_q(mut a, "%rax", 8, "%r9");
+    if checked {
+      let bad: str = next_label(mut a, "ix");
+      if is_array {
+        call ins(mut a, "movq", codegen.cat3("$", codegen.deci(types.array_len(a.p.types, bt)), ", %r9"));
+      } else {
+        call load_ptr_q(mut a, "%rax", 8, "%r9");
+      }
+      call ins(mut a, "cmpq", "%r9, %r8");
+      call ins(mut a, "jae", bad);
+      call cold(mut a, codegen.cat2(bad, ":"));
+      call cold_bounds(mut a, n, "%r8", "%r9");
     }
-    call ins(mut a, "cmpq", "%r9, %r8");
-    call ins(mut a, "jae", bad);
-    call cold(mut a, codegen.cat2(bad, ":"));
-    call cold_bounds(mut a, n, "%r8", "%r9");
     if not is_array {
       call load_ptr_q(mut a, "%rax", 0, "%rax");
     }
@@ -1341,17 +1442,19 @@ fn addr_index(a: mut Asm, id: u32) -> unit {
   call gen_expr(mut a, n.b);
   call load_slot_scalar(mut a, idx_off, idx_ty);
 
-  if is_array {
-    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(types.array_len(a.p.types, bt)), ", %rdx"));
-  } else {
-    call load_slot_q(mut a, base, 0, "%rdx");
-    call load_ptr_q(mut a, "%rdx", 8, "%rdx");
+  if checked {
+    if is_array {
+      call ins(mut a, "movq", codegen.cat3("$", codegen.deci(types.array_len(a.p.types, bt)), ", %rdx"));
+    } else {
+      call load_slot_q(mut a, base, 0, "%rdx");
+      call load_ptr_q(mut a, "%rdx", 8, "%rdx");
+    }
+    call ins(mut a, "cmpq", "%rdx, %rax");
+    let bad: str = next_label(mut a, "ix");
+    call ins(mut a, "jae", bad);
+    call cold(mut a, codegen.cat2(bad, ":"));
+    call cold_bounds(mut a, n, "%rax", "%rdx");
   }
-  call ins(mut a, "cmpq", "%rdx, %rax");
-  let bad: str = next_label(mut a, "ix");
-  call ins(mut a, "jae", bad);
-  call cold(mut a, codegen.cat2(bad, ":"));
-  call cold_bounds(mut a, n, "%rax", "%rdx");
 
   call load_slot_scalar(mut a, idx_off, idx_ty);
   call ins(mut a, "movq", "%rax, %rdx");
@@ -1621,6 +1724,100 @@ fn int_min_text(bits: u32) -> str {
   ret "-2147483648";
 }
 
+fn log2_u64(v: u64) -> u32 {
+  let k: u32 = 0;
+  let p: u64 = 1;
+  while p < v {
+    set p = p * 2;
+    set k = k + 1;
+  }
+  ret k;
+}
+
+// The constant divisor of `n.b`, or 0. Bounded to 2^31 so the immediate forms
+// fit and `a - q0*d` wraps back into the signed range where the correction can
+// test its sign. A named constant counts, because `literal_of` reads it.
+fn const_divisor(a: view Asm, id: u32, t: u32) -> u64 {
+  if store_ty(a, expr_ty(a, id)) != t {
+    ret 0;
+  }
+  match literal_of(a, id) {
+    Some(v) => {
+      if v >= 2 and v <= 2147483647 {
+        ret v;
+      }
+    },
+    None => {}
+  }
+  ret 0;
+}
+
+// `%` and `/` by a constant, as a multiply-high and one correction. With
+// M = ceil(2^64 / d), `mulhi(a, M)` is floor(a/d) or one more, so one test of
+// the negative remainder fixes both. A signed value is halved to its magnitude
+// first and the sign is put back afterwards, which is exactly C's truncation.
+// The divisor is positive, so only the dividend's sign moves.
+fn const_div(a: mut Asm, n: Node, op: str, t: u32, d: u64) -> bool {
+  if not types.is_integer(a.p.types, t) {
+    ret false;
+  }
+  let bits: u32 = types.int_bits(a.p.types, t);
+  if bits == 0 or bits > 64 {
+    ret false;
+  }
+  let signed: bool = types.is_signed(a.p.types, t);
+  let rem: bool = str.eq(op, "%");
+  let pow2: bool = (d & (d - 1)) == 0;
+  // %rax holds the dividend. %rcx is the sign mask, %r10 the divisor or the
+  // magic, %r11 the magnitude and then the remainder.
+  if signed {
+    call ins(mut a, "movq", "%rax, %rcx");
+    call ins(mut a, "sarq", "$63, %rcx");
+    call ins(mut a, "movq", "%rax, %r11");
+    call ins(mut a, "addq", "%rcx, %r11");
+    call ins(mut a, "xorq", "%rcx, %r11");
+  } else {
+    call ins(mut a, "movq", "%rax, %r11");
+  }
+  if pow2 {
+    let k: u64 = log2_u64(d) as u64;
+    call ins(mut a, "movq", "%r11, %rax");
+    call ins(mut a, "shrq", codegen.cat3("$", codegen.deci(k), ", %rax"));
+    if rem {
+      call ins(mut a, "andq", codegen.cat3("$", codegen.deci(d - 1), ", %r11"));
+      call ins(mut a, "movq", "%r11, %rax");
+    }
+  } else {
+    let max: u64 = 0 -% 1;
+    let magic: u64 = max / d + 1;
+    call set_reg(mut a, "%r10", magic);
+    call ins(mut a, "movq", "%r11, %rax");
+    call ins(mut a, "mulq", "%r10");
+    call ins(mut a, "movq", "%rdx, %rax");
+    // The product goes to %r10: %rax still has to hold the quotient when the
+    // correction below decides it was one too high.
+    call ins(mut a, "movq", "%rax, %r10");
+    call ins(mut a, "imulq", codegen.cat3("$", codegen.deci(d), ", %r10"));
+    call ins(mut a, "subq", "%r10, %r11");
+    let ok: str = next_label(mut a, "cd");
+    call ins(mut a, "testq", "%r11, %r11");
+    call ins(mut a, "jns", ok);
+    call ins(mut a, "addq", codegen.cat3("$", codegen.deci(d), ", %r11"));
+    if not rem {
+      call ins(mut a, "subq", "$1, %rax");
+    }
+    call raw(mut a, codegen.cat2(ok, ":"));
+    if rem {
+      call ins(mut a, "movq", "%r11, %rax");
+    }
+  }
+  if signed {
+    call ins(mut a, "xorq", "%rcx, %rax");
+    call ins(mut a, "subq", "%rcx, %rax");
+  }
+  ret true;
+}
+
 // %rax holds the exact result of an operation, wider than the type. Jump to
 // `bad` when it does not fit, which is what the C runtime's range check does;
 // a value that fits is already canonical, so no normalize follows.
@@ -1649,8 +1846,9 @@ fn range_check(a: mut Asm, bad: str, t: u32) -> unit {
 // by calling a helper with five arguments. Inline, the check is one flag test
 // after the operation and the trap is on the cold path, so a program that does
 // not overflow pays the operation and a not-taken branch. False when the type
-// has no inline form, so the caller keeps the runtime call.
-fn gen_checked(a: mut Asm, n: Node, op: str, t: u32) -> bool {
+// has no inline form, so the caller keeps the runtime call. `cd` is the
+// constant divisor `gen_binary` already proved, or 0.
+fn gen_checked(a: mut Asm, n: Node, op: str, t: u32, cd: u64) -> bool {
   if not types.is_integer(a.p.types, t) {
     ret false;
   }
@@ -1662,6 +1860,9 @@ fn gen_checked(a: mut Asm, n: Node, op: str, t: u32) -> bool {
   let mul: bool = str.eq(op, "*");
   let wide: bool = bits == 64;
   if str.eq(op, "/") or str.eq(op, "%") {
+    if a.opt >= 1 and cd >= 2 and const_div(mut a, n, op, t, cd) {
+      ret true;
+    }
     // T0003 covers both a zero divisor and the one quotient that overflows, so
     // the trap the hardware raises for it has to be turned into a check first.
     let name: str = codegen.cat3(arith_name(op), "_", types.name_of(a.p.types, t));
@@ -2123,7 +2324,17 @@ fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
     ret ();
   }
   if register_op(a, op, t) {
-    call gen_operands(mut a, n.a, lt, n.b, rt);
+    // A constant divisor is known here, so the right operand is never built:
+    // `const_div` reads only %rax, and `cd` is exactly the test it applies.
+    let cd: u64 = 0;
+    if a.opt >= 1 and (str.eq(op, "/") or str.eq(op, "%")) {
+      set cd = const_divisor(a, n.b, t);
+    }
+    if cd >= 2 {
+      call gen_value(mut a, n.a);
+    } else {
+      call gen_operands(mut a, n.a, lt, n.b, rt);
+    }
     if is_cmp(op) {
       call ins(mut a, "cmpq", "%rcx, %rax");
       call set_cc(mut a, op, types.is_signed(a.p.types, lt));
@@ -2154,7 +2365,7 @@ fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
       call put(mut a, off, t);
       ret ();
     }
-    if gen_checked(mut a, n, op, t) {
+    if gen_checked(mut a, n, op, t, cd) {
       call put(mut a, off, t);
       ret ();
     }
@@ -2850,6 +3061,9 @@ fn gen_indirect(a: mut Asm, id: u32, t: Target) -> unit {
 }
 
 fn gen_call(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  // A call may write through a `mut` argument, which can move an index or a
+  // length the block proved, so it ends every fact before its own arguments.
+  set a.range_epoch = a.range_epoch + 1;
   match map.get(a.p.call_targets, id as u64) {
     Some(target) => {
       if target.kind == target_direct {
@@ -3841,6 +4055,7 @@ fn gen_math(a: mut Asm, id: u32, t: Target, out_off: u64) -> unit {
 }
 
 fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  set a.range_epoch = a.range_epoch + 1;
   if str.eq(t.module, "vec") {
     call gen_vec(mut a, id, t, ret_ty, out_off);
     ret ();
@@ -3956,7 +4171,7 @@ fn stmt_let(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
-fn stmt_set(a: mut Asm, id: u32) -> unit {
+fn set_emit(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let target_ty: u32 = store_ty(a, expr_ty(a, n.a));
   let src_ty: u32 = store_ty(a, expr_ty(a, n.b));
@@ -4020,6 +4235,15 @@ fn stmt_set(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
+// Any assignment may have changed an index or a length the block proved, so it
+// moves the epoch. The assignment itself is emitted first: `set k = k + 1` must
+// not kill the fact `v[k]` used earlier in the same body.
+fn stmt_set(a: mut Asm, id: u32) -> unit {
+  call set_emit(mut a, id);
+  set a.range_epoch = a.range_epoch + 1;
+  ret ();
+}
+
 fn stmt_ret(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   if n.a != 0 {
@@ -4059,7 +4283,10 @@ fn stmt_if(a: mut Asm, id: u32) -> unit {
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "je", els);
   }
+  let mark: u64 = 0;
+  call push_fact(mut a, n.a, mut mark);
   call block(mut a, n.b);
+  call drop_facts(mut a, mark);
   call ins(mut a, "jmp", done);
   call raw(mut a, codegen.cat2(els, ":"));
   if n.c != 0 {
@@ -4087,7 +4314,10 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "je", done);
   }
+  let mark: u64 = 0;
+  call push_fact(mut a, n.a, mut mark);
   call block(mut a, n.b);
+  call drop_facts(mut a, mark);
   call ins(mut a, "jmp", start);
   call raw(mut a, codegen.cat2(done, ":"));
   let _b: Opt[str] = vec.pop(mut a.breaks);
@@ -4471,11 +4701,11 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   ret ();
 }
 
-fn generate(p: Program, d: view Diags, why: mut str) -> str {
+fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
   let srcs: Vec[FileRef] = diag.snapshot_sources(d);
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
-  let a: Asm = asm_init(q, srcs, marks);
+  let a: Asm = asm_init(q, srcs, marks, opt);
   let i: u64 = 0;
   while i < a.p.funcs.len {
     let f: FuncRec = program.func_at(a.p, i as u32);
