@@ -65,28 +65,42 @@ live in those documents, and the corpus is the evidence.
   `display` strings match. The checker's container rules and codegen's mangling read
   the interned id.
 - **Emitter order is contract.** String interning, type declaration order, binding
-  uids, and temp numbering reproduce the host's traversal order, because G4 compares
-  whole C files.
-- **`fmt` and `grammar` are host only.** `cairn-c` implements `check`, `build`, `run`,
-  and `test`, including `--deny=nondet`. A fixed-point compiler cannot call Python, so
-  M4 needs those two commands in Cairn or a recorded scope cut.
+  uids, and temp numbering reproduce the host's traversal order, because G4 compared
+  whole C files while the host existed.
+- **`fmt` and `grammar` are in Cairn, not the host.** A fixed-point compiler cannot
+  call Python, so both commands moved before the host goes.
 - **Temp C files persist.** Cairn-0 has no file removal, so `cairn-c` writes
   `/tmp/cairn-<hash>.c` keyed by the emitted text and leaves it.
-- **Invalid UTF-8 text output differs.** The host prints U+FFFD in the caret excerpt;
-  `cairn-c` prints the raw byte. JSON diagnostics and every code and span agree.
+- **Invalid UTF-8 prints the raw byte.** A caret excerpt echoes the source bytes, so
+  text output carries them unchanged. JSON diagnostics and every code and span agree
+  either way, and the corpus compares those, not the excerpt.
 - **The parser keeps one unreachable node.** The host's non-associative comparison
   recovery discards a parsed operand; the arena keeps it, unreferenced.
-- **The self-build cost is the C compiler.** On 2026-12-13, `cairn-c` checked 13,128
-  lines in 1.05s, emitted C in 1.13s, and GCC 16.2 at `-O2` took 17.8s on the 1.68MB,
-  42,427-line single translation unit. The 19 to 20 second stage build is therefore
-  the system C compiler, not the Cairn code. M5 decides whether the G6 self-compile
-  target covers the C compiler, and M6 removes it from the development loop.
+- **The self-build cost is the C compiler.** G6 measured it on 2026-12-13: the front
+  end takes 1.13s and emit brings that to 1.21s, while the C compiler at `-O2` takes
+  19.23s on the 1.84MB, 46,433-line single translation unit and 3.59s at `-O0`. A
+  self-compile is therefore 20.5s, 94 percent of it the C compiler. The G6 targets
+  stand as written and two of the four are met; the two misses name the C compiler as
+  the limiter, and M6 removes it.
+- **The binary is not reproducible, the C is.** The C compiler embeds the path of the
+  file it compiles, so the same C at two paths gives two binaries. `cairn-c` names its
+  temporary C by the hash of the text, so every stage after the bootstrap compiles the
+  same path and the binaries match. Stage 0 compiles `bootstrap/cairn-c.c`, so G5
+  compares it by emitted C and stages 1 to 3 by binary.
+- **Stage 0 is committed C, not the host.** `bootstrap/cairn-c.c` is the C the compiler
+  emits for itself, so a checkout builds with a C compiler alone, and it cannot expire
+  the way a frozen Python host would when the language moves past Cairn-0.
+  `tools/bootstrap.py --check` fails on a stale copy and G5 runs the corpus through
+  stage 0, so a bootstrap that no longer compiles the current source fails loudly.
+- **`fmt --check` names one line, not a diff.** The host printed a unified diff from
+  difflib, which is Python only. `cairn-c` prints the first line that differs and its
+  number. Exit codes agree; the text does not, and G5 compares exit codes.
 
 ## Evidence
 
-`python3 -m unittest discover -s compiler/tests` covers the front end, checker, codegen,
-and runtime. `python3 tools/corpus.py` compares diagnostics by `(code, file, start,
-end)` and compares stdout, stderr, and exit exactly. `python3 tools/strict.py` holds the
-emitted C to `-Werror` and the sanitizers. `python3 tools/g4.py --c` compares the host's
-C with `cairn-c`'s byte for byte, and `--corpus` runs both compilers. `gates/G2.txt`,
-`gates/G4.txt`, and `gates/coverage.txt` are the recorded runs.
+`python3 tools/corpus.py` compares diagnostics by `(code, file, start, end)` and
+compares stdout, stderr, and exit exactly. `python3 tools/strict.py` holds the emitted C
+to `-Werror` and the sanitizers. `python3 tools/g5.py` runs the stages, the corpus,
+`fmt`, and `grammar`, and `python3 tools/g6.py` measures the loop. `gates/G5.txt` and
+`gates/G6.txt` are the recorded runs; `G2.txt`, `G4.txt`, and `coverage.txt` were
+recorded against the host before it was deleted and cannot be reproduced.

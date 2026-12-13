@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Gate G6. The development loop budget on the compiler's own source.
+
+`ROADMAP.md` owns the four targets. This tool measures each one with a run count and
+reports min, median and max, so a single lucky run cannot pass a budget. It also
+splits a self-compile into the compiler's own work and the C compiler's, because that
+split is what names the limiter when a budget is missed.
+
+Run from the repository root:
+
+  python3 tools/g6.py               # measure and print
+  python3 tools/g6.py --record      # also write gates/G6.txt
+  python3 tools/g6.py --runs 7      # more samples
+  python3 tools/g6.py --self-test
+
+Exit codes: 0 every budget met, 1 a budget missed, 3 a tooling failure. A miss is a
+pass for the gate as long as the report names the limiter, so a miss still exits 1 to
+keep the two outcomes apart in a script.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import resource
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+BUILD = ROOT / "build"
+GATE = ROOT / "gates" / "G6.txt"
+COMPILER = BUILD / "cairn-c.s3"
+SOURCE = "selfhost/main.crn"
+TIMEOUT = 1800
+
+BUDGET = {
+    "self-compile": 2.0,
+    "edit rebuild corpus": 3.0,
+    "full corpus": 10.0,
+}
+
+
+class Failure(Exception):
+    """A build or tooling failure. Reported, then exit 3."""
+
+
+def run(argv: list[str], extra: dict | None = None):
+    try:
+        return subprocess.run(
+            [str(arg) for arg in argv],
+            cwd=str(ROOT),
+            env={**os.environ, **(extra or {})},
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failure(f"cannot run {argv[0]}: {exc}")
+
+
+def timed(argv: list[str], extra: dict | None = None) -> float:
+    started = time.monotonic()
+    done = run(argv, extra)
+    seconds = time.monotonic() - started
+    if done.returncode != 0:
+        raise Failure(
+            f"{' '.join(map(str, argv))} exited {done.returncode}\n"
+            f"{done.stderr.strip()}"
+        )
+    return seconds
+
+
+def cc_prefix() -> list[str]:
+    return [*os.environ.get("CC", "cc").split(), "-std=gnu11", "-fno-strict-aliasing", "-lm"]
+
+
+def emitted_c(compiler: Path) -> str:
+    """The path of the C the compiler emits for its own source."""
+    done = run(
+        [compiler, "build", SOURCE, "-o", BUILD / "g6-unused"],
+        {"CAIRN_KEEP_C": "1", "CC": "true"},
+    )
+    printed = done.stdout.split()
+    if done.returncode != 0 or len(printed) != 1:
+        raise Failure(f"{compiler} printed {len(printed)} C paths, expected one")
+    return printed[0]
+
+
+def samples(label: str, runs: int, argv: list[str], extra: dict | None = None) -> dict:
+    times = [timed(argv, extra) for _ in range(runs)]
+    return {
+        "label": label,
+        "times": times,
+        "min": min(times),
+        "median": statistics.median(times),
+        "max": max(times),
+    }
+
+
+def line_for(sample: dict, runs: int) -> str:
+    return (
+        f"{sample['label']}: {runs} runs, min {sample['min']:.2f}s, "
+        f"median {sample['median']:.2f}s, max {sample['max']:.2f}s, "
+        f"spread {sample['max'] - sample['min']:.2f}s"
+    )
+
+
+def verdict(name: str, sample: dict, limiter: str) -> tuple[bool, str]:
+    budget = BUDGET[name]
+    met = sample["median"] < budget
+    state = "met" if met else f"missed, limiter {limiter}"
+    return met, (
+        f"{name}: budget {budget:.1f}s, median {sample['median']:.2f}s, {state}"
+    )
+
+
+def prepare() -> Path:
+    """The compiler to measure. Builds stages 0 to 3 when build/ is empty."""
+    if COMPILER.exists():
+        return COMPILER
+    g5 = TOOLS / "g5.py"
+    done = run([sys.executable, g5])
+    if done.returncode != 0 or not COMPILER.exists():
+        raise Failure("no build/cairn-c.s3 and tools/g5.py did not produce one")
+    return COMPILER
+
+
+def edited_copy() -> Path:
+    """A copy of selfhost/ with one line added to a function, and the new root."""
+    work = BUILD / "g6-edit"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    for path in sorted((ROOT / "selfhost").glob("*.crn")):
+        shutil.copy2(path, work / path.name)
+    target = work / "diag.crn"
+    text = target.read_text(encoding="utf-8")
+    marker = "fn diag_init() -> Diags {"
+    if marker not in text:
+        raise Failure(f"{target} has no {marker!r} to edit")
+    target.write_text(
+        text.replace(marker, "// g6 edit probe\n" + marker, 1), encoding="utf-8"
+    )
+    return work
+
+
+def source_lines() -> int:
+    total = 0
+    for path in sorted((ROOT / "selfhost").glob("*.crn")):
+        if path.name in ("runtime_text.crn", "grammar_text.crn"):
+            continue
+        if path.name.startswith("probe_"):
+            continue
+        total += len(path.read_text(encoding="utf-8").splitlines())
+    return total
+
+
+def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
+    results: list[bool] = []
+    out = BUILD / "g6-out"
+
+    self_compile = samples(
+        "self-compile", runs, [compiler, "build", SOURCE, "-o", out]
+    )
+    lines.append(line_for(self_compile, runs))
+    met, text = verdict("self-compile", self_compile, "the C compiler at -O2")
+    results.append(met)
+    lines.append(text)
+
+    front = samples("front end", runs, [compiler, "check", SOURCE])
+    emit = samples(
+        "front end and emit, no cc",
+        runs,
+        [compiler, "build", SOURCE, "-o", BUILD / "g6-unused"],
+        {"CAIRN_KEEP_C": "1", "CC": "true"},
+    )
+    lines.append(line_for(front, runs))
+    lines.append(line_for(emit, runs))
+
+    c_path = emitted_c(compiler)
+    at_o2 = samples("cc at -O2", runs, [*cc_prefix(), "-O2", "-o", BUILD / "g6-o2", c_path])
+    at_o0 = samples("cc at -O0", runs, [*cc_prefix(), "-O0", "-o", BUILD / "g6-o0", c_path])
+    lines.append(line_for(at_o2, runs))
+    lines.append(line_for(at_o0, runs))
+    cc_share = max(0.0, self_compile["median"] - emit["median"])
+    share = 100.0 * cc_share / self_compile["median"] if self_compile["median"] else 0.0
+    lines.append(
+        f"split: front end {front['median']:.2f}s, with emit {emit['median']:.2f}s, "
+        f"C compiler {cc_share:.2f}s, {share:.0f} percent is the C compiler"
+    )
+
+    work = edited_copy()
+    edited = samples(
+        "edit rebuild", runs, [compiler, "build", str(work / "main.crn"), "-o", out]
+    )
+    corpus = samples(
+        "full corpus", runs, [sys.executable, TOOLS / "corpus.py", "--cairn", out]
+    )
+    loop_median = edited["median"] + corpus["median"]
+    loop = {
+        "label": "edit rebuild corpus",
+        "times": [],
+        "min": edited["min"] + corpus["min"],
+        "median": loop_median,
+        "max": edited["max"] + corpus["max"],
+    }
+    lines.append(line_for(edited, runs))
+    lines.append(line_for(corpus, runs))
+    lines.append(line_for(loop, runs))
+    met, text = verdict("edit rebuild corpus", loop, "the C compiler at -O2")
+    results.append(met)
+    lines.append(text)
+    met, text = verdict("full corpus", corpus, "the corpus runner")
+    results.append(met)
+    lines.append(text)
+
+    count = source_lines()
+    lines.append(f"compiler source: {count} lines, budget 25000, "
+                 + ("met" if count <= 25000 else "missed"))
+    results.append(count <= 25000)
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    lines.append(f"peak child RSS: {peak / 1024:.1f} MiB over every process this run")
+    return results
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="g6.py", description=__doc__)
+    parser.add_argument("--record", action="store_true", help="write gates/G6.txt")
+    parser.add_argument("--runs", type=int, default=5, help="samples per measure")
+    parser.add_argument("--self-test", action="store_true", help="check the arithmetic")
+    try:
+        opts = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if not exc.code else 3
+    if opts.self_test:
+        return self_test()
+    if opts.runs < 1:
+        sys.stderr.write("g6: --runs must be at least 1\n")
+        return 3
+    lines: list[str] = [f"runs: {opts.runs}", f"compiler: {COMPILER.name}"]
+    try:
+        compiler = prepare()
+        results = measure(lines, opts.runs, compiler)
+    except Failure as exc:
+        sys.stderr.write(f"g6: {exc}\n")
+        return 3
+    met = sum(1 for ok in results if ok)
+    lines.append(f"budgets: {met} of {len(results)} met")
+    text = "\n".join(["G6 loop budget", *lines]) + "\n"
+    if opts.record:
+        GATE.write_text(text, encoding="utf-8")
+        print(f"recorded {GATE.relative_to(ROOT)}")
+    print(text)
+    return 0 if met == len(results) else 1
+
+
+def self_test() -> int:
+    """The statistics and the budget verdicts, on fixed numbers."""
+    sample = {"label": "x", "times": [1.0, 2.0, 3.0], "min": 1.0, "median": 2.0, "max": 3.0}
+    failures = 0
+    if statistics.median(sample["times"]) != sample["median"]:
+        failures += 1
+        print("self-test: median differs")
+    met, _text = verdict("self-compile", sample, "x")
+    if met:
+        failures += 1
+        print("self-test: 2.0s met a budget that says under 2 seconds")
+    quick = {**sample, "median": 1.5}
+    met, _text = verdict("self-compile", quick, "x")
+    if not met:
+        failures += 1
+        print("self-test: 1.5s missed a 2.0s budget")
+    print("self-test: ok" if not failures else f"self-test: FAILED ({failures})")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

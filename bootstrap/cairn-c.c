@@ -2622,7 +2622,7 @@ static const uint8_t s1304[] = { 32,32,32,32,99,97,105,114,110,95,105,110,105,11
 static const uint8_t s1305[] = { 32,32,32,32,114,101,116,117,114,110,32,40,105,110,116,41,99,97,105,114,110,95,109,97,105,110,40,41,59,10 };
 static const uint8_t s1306[] = { 92,120 };
 static const uint8_t s1307[] = { 38,40 };
-static const uint8_t s1308[] = { 47,42,32,71,101,110,101,114,97,116,101,100,32,98,121,32,116,104,101,32,67,97,105,114,110,32,104,111,115,116,32,99,111,109,112,105,108,101,114,46,32,68,111,32,110,111,116,32,101,100,105,116,46,32,42,47 };
+static const uint8_t s1308[] = { 47,42,32,71,101,110,101,114,97,116,101,100,32,98,121,32,99,97,105,114,110,45,99,46,32,68,111,32,110,111,116,32,101,100,105,116,46,32,42,47 };
 static const uint8_t s1309[] = { 35,105,110,99,108,117,100,101,32,60,115,116,100,105,110,116,46,104,62 };
 static const uint8_t s1310[] = { 35,105,110,99,108,117,100,101,32,60,115,116,100,100,101,102,46,104,62 };
 static const uint8_t s1311[] = { 35,105,110,99,108,117,100,101,32,60,115,116,114,105,110,103,46,104,62 };
@@ -28929,7 +28929,7 @@ static cairn_unit F_checker_check_root(T_s_Program *v1321, cairn_str v1322, T_s_
 }
 
 static cairn_unit F_runtime_text_add(cairn_buf *v1324) {
-  cairn_enter("add", "selfhost/runtime_text.crn", 5, 1);
+  cairn_enter("add", "selfhost/runtime_text.crn", 7, 1);
   cairn_str t0 = ((cairn_str){ (const uint8_t *)s14, 1 });
   cairn_buf_push_str(&((*v1324)), t0);
   (void)(((cairn_unit){0}));
@@ -33045,7 +33045,7 @@ static cairn_str F_codegen_run(T_s_Gen *v1344) {
   }
   cairn_vec v3162 = cairn_vec_with_cap(((u64)8ULL), sizeof(cairn_str));
   (void)v3162;
-  cairn_str t35 = ((cairn_str){ (const uint8_t *)s1308, 56 });
+  cairn_str t35 = ((cairn_str){ (const uint8_t *)s1308, 40 });
   cairn_vec_push(&(v3162), &(t35), sizeof(cairn_str));
   (void)(((cairn_unit){0}));
   cairn_str t36 = ((cairn_str){ (const uint8_t *)s1309, 19 });

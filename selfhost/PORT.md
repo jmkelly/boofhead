@@ -1,15 +1,16 @@
-# Cairn port contract (M3)
+# Cairn compiler contract
 
-`SPEC.md` is normative. `compiler/CONTRACT.md` owns the host interfaces. This file owns
-the Cairn-written compiler, `cairn-c`, its data model, and the order the port lands.
+`SPEC.md` is normative. `compiler/CONTRACT.md` owns the command line, the library, the C
+ABI, and the corpus format. This file owns the compiler's modules, its data model, and
+the interfaces between them.
 
-M3 gate is G4, recorded in `gates/G4.txt`. The two measures are corpus parity and
-identical emitted C. `ROADMAP.md` owns the gate.
+M3's gate was G4, corpus parity plus identical emitted C against the host, recorded in
+`gates/G4.txt`. `ROADMAP.md` owns the gates.
 
 ## Scope
 
-`cairn-c` implements `check`, `build`, `run`, and `test`. `fmt` and `grammar` stay
-in the host until M4; `compiler/DECISIONS.md` records the scope cut and why.
+`cairn-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
+only compiler after M4 deleted the host.
 
 The C emitter is the only backend. Floats, `math`, `time`, and `rand` remain `B0xxx`
 rejections, unchanged from the host.
@@ -20,14 +21,19 @@ One Cairn program, one binary, modules from `selfhost/`.
 
 ```
 ./cairn build selfhost/main.crn -o /tmp/cairn-c
-python3 tools/g4.py --c          # byte diff of emitted C, examples and accepting cases
-python3 tools/g4.py --corpus     # corpus through cairn-c
-python3 tools/g4.py --record     # gates/G4.txt
+python3 tools/g5.py              # four stages, corpus, fmt and grammar
+python3 tools/bootstrap.py --check   # stage 0 C matches a fresh emit
+python3 tools/embed_grammar.py --check
 ```
 
-The runtime C text is embedded. `selfhost/runtime_text.crn` is generated from
-`compiler/cairn/runtime.py` by `tools/embed_runtime.py`, so the embedded bytes are the
-host's bytes by construction.
+`./cairn` compiles `bootstrap/cairn-c.c` into `build/cairn-c` when it is missing or
+older, then runs it, so a checkout needs a C compiler and nothing else.
+
+Two texts are embedded as Cairn string chunks. `selfhost/runtime_text.crn` is the
+runtime C, and `selfhost/grammar_text.crn` is `grammar/cairn.ebnf`. Generation was
+`tools/embed_runtime.py`'s until the host went; after that the runtime text is the
+source, and `selfhost/probe_grammar.crn` with `tools/embed_grammar.py --check` proves the
+grammar copy still matches the file.
 
 ## Modules
 
@@ -43,7 +49,10 @@ host's bytes by construction.
 | `library.crn` | builtin signatures and builtin module tables |
 | `checker.crn` | module graph, signature tables, body checking, `Program` |
 | `codegen.crn` | C text, byte identical to the host emitter |
+| `fmt.crn` | canonical formatting, byte identical to the host |
+| `grammar.crn` | the `grammar` JSON, from the tables and the embedded EBNF |
 | `runtime_text.crn` | generated runtime C chunks |
+| `grammar_text.crn` | generated EBNF chunks |
 
 Dependencies point down this list only. `checker.crn` defines `Program`, the record
 `codegen.crn` reads. `main.crn` owns process boundaries and nothing else.
@@ -172,7 +181,9 @@ the constants ride along.
 ## Beats
 
 Each beat ends with a command, a recorded result, and a commit. A later beat may not
-start from a red earlier one. All eight landed.
+start from a red earlier one. All eight landed. The commands below were the host-era
+runners: `tools/g4.py`, `tools/gate2.py`, and the runtime round trip all went with the
+host, and `tools/g5.py` holds the same ground now.
 
 | Beat | Work | Evidence |
 | --- | --- | --- |
@@ -192,13 +203,12 @@ Recorded 2026-12-13. The gate is green.
 - Corpus through `cairn-c`: 96 of 96.
 - Byte identical C: 63 of 63, the eight examples plus the 55 accepting corpus cases.
 - The eight examples print their recorded stdout under both compilers.
-- `cairn-c` builds itself in 20.5 seconds; stage 2 and a rebuild of stage 2 are byte
-  identical binaries. That is M4 smoke evidence, not the G5 gate.
-- The compiler is 13,128 lines, excluding `runtime_text.crn` and the probes.
+- `cairn-c` builds itself in 20.5 seconds, and stages 1 to 3 are byte identical
+  binaries. G5 records that from the committed bootstrap C.
+- The compiler was 13,128 lines at G4, excluding the generated text and the probes.
+  With `fmt` and `grammar` in Cairn it is 14,548, still inside the 25k budget.
 
 ## Known limitations to record
-
-- `fmt` and `grammar` are host only until M4.
 - Temp files are keyed by the FNV hash of the emitted C under `/tmp`. There is no
   file removal in Cairn-0, so they persist. `CAIRN_KEEP_C` behaviour is unchanged.
 - Module paths are built from the root's directory string. Absolute roots stay

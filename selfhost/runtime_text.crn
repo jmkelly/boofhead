@@ -1,4 +1,6 @@
-// Generated from compiler/cairn/runtime.py by tools/embed_runtime.py; do not edit.
+// The runtime C text, one string literal per line. codegen.crn pastes it into the
+// single translation unit. It was generated from the host's runtime.py until M4
+// deleted the host, so it is the source now, and the corpus is what exercises it.
 
 use buf;
 

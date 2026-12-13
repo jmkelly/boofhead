@@ -16,7 +16,7 @@ Add a new document there and to this list.
 - `DESIGN.md` is why the language is shaped this way.
 - `ROADMAP.md` is the milestones, the Cairn-0 subset, and the gates.
 - `SPEC.md` is normative for the language.
-- `compiler/CONTRACT.md` is the host compiler interfaces.
+- `compiler/CONTRACT.md` is the compiler interfaces, library, and C ABI.
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Cairn-written compiler contract.
 - `MODEL-ACCESS.md` is the delegation models and the re-probe script.

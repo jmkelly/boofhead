@@ -17,8 +17,7 @@ environment does not depend on the host.
 A case carrying `build_flags` is a host-flag rejection: `cairn build main.crn <flags>`
 must exit 1 with a `B0003` diagnostic naming `main.crn`. Those flags have no source
 span, so the code and the file are the whole evidence. `--cairn` and `--corpus` exist
-so the runner can be tested against a fake compiler and a synthetic corpus; see
-compiler/tests/test_corpus.py.
+so the runner can be tested against a fake compiler and a synthetic corpus.
 """
 
 from __future__ import annotations

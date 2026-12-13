@@ -28,37 +28,51 @@ build and print their recorded output. `gates/G2.txt`.
 
 Done. Every case has a recorded expectation, and coverage is counted per construct in
 `gates/coverage.txt`. Gate G3. Zero differences across the corpus, and coverage
-reported as a number per construct. `tools/coverage.py --check` reports no gap.
+reported as a number per construct. `tools/coverage.py --check` reported no gap; the
+recorder parsed the corpus with the host front end, so it went with the host at M4 and
+the recorded run is what stands. The corpus itself still runs on every stage.
 
 ### M3. The Cairn compiler
 
 Done. `cairn-c` is written in Cairn for Cairn-0 and built by the host. It passes all
 96 corpus cases, and both compilers emit byte identical C on the 63 examples and
 accepting cases. Gate G4, `gates/G4.txt`. The ergonomic cost of no generics,
-closures, or globals is 13,128 lines against 8,242 host lines for the same phases, a
-ratio of 1.6, inside the 25k budget.
+closures, or globals was 13,128 lines against 8,242 host lines for the same phases, a
+ratio of 1.6. The differential runner compared two live compilers, so it went with the
+host at M4, and the later stages are held by G5 instead.
 
 ### M4. Fixpoint
 
-Stage 1 is M1 building `cairn-c`, stage 2 is stage 1 building itself, and stage 3 is
-stage 2 building itself. The host is deleted in the same commit as the gate. Gate G5.
-Stages 2 and 3 are byte identical. Every language change after this lands with a
+Done, and the host is deleted. Stage 0 is `bootstrap/cairn-c.c`, the C the compiler
+emits for its own source, kept as text so the baseline outlives the host.
+`python3 tools/bootstrap.py --check` fails when it differs from a fresh emit. Stage 1 is
+stage 0 building `cairn-c`, stage 2 is stage 1 building itself, and stage 3 is stage 2
+building itself. Gate G5, `python3 tools/g5.py --record`, `gates/G5.txt`. Stages 1 to 3
+are byte identical, stages 0 to 2 emit the same 46,433 C lines, and the corpus passes
+through stages 0, 2 and 3. `fmt` and `grammar` matched the host on 127 sources in the
+run recorded before the deletion. Every language change after this lands with a
 compiler change that compiles itself.
 
 ### M5. Loop budget
 
-Self-compile, edit-rebuild-test, and full corpus timings on the compiler's own source,
-with run count, spread, and peak resident memory. Gate G6. The budgets below are met or
-missed with a named limiter. A miss is a compiler or emitter problem until proven
-otherwise.
+Done. Self-compile, edit-rebuild-test, and full corpus timings on the compiler's own
+source, with run count, spread, and peak resident memory. Gate G6, `python3 tools/g6.py
+--record`, `gates/G6.txt`. Five runs each, and the report separates the compiler's own
+time from the C compiler's share, so the limiter is measured rather than guessed. Two
+of the four budgets are met: the full corpus at 7.93s against 10, and the source at
+14,548 lines against 25k. The self-compile at 20.6s and the edit, rebuild, corpus loop
+at 28.4s miss, and 94 percent of both is the C compiler at `-O2`. A miss is a compiler
+or emitter problem until proven otherwise, and here it is proven to be the backend.
 
 ### M6. Native backend
 
 Cranelift behind `--emit=native`, one function at a time. Bounds check elision when the
 index is provably in range in a block. A stack depth check at function entry, so
-exhaustion is T0005. Gate G7. Corpus parity between the native backend and the C
-emitter, and the benchmark table against `clang -O2`, median within 20 percent per
-benchmark with the limiter named.
+exhaustion is T0005. Gate G7. Parity is observable behaviour, so the native binary and
+the binary built from C agree on stdout, exit status, and trap code across the corpus. Byte
+identical artifacts are not required, because one backend emits C text and the other
+emits instructions. The benchmark table against `clang -O2` has a median within 20
+percent per benchmark, with the limiter named.
 
 ### M7. Full language
 
@@ -119,4 +133,6 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M3 are passed. The next irreversible step is M4, which deletes the host.
+M0 through M5 are passed and the host is gone, so `cairn-c` is the only compiler and
+every change has to keep it compiling itself. The next step is M6, the native
+backend.

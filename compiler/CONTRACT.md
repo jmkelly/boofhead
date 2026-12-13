@@ -1,17 +1,19 @@
-# Cairn host compiler contract
+# Cairn compiler contract
 
-`SPEC.md` is normative and wins over this file. This file fixes the host compiler
-interfaces, the library signatures the spec leaves open, the C ABI, and the corpus
-format.
+`SPEC.md` is normative and wins over this file. This file fixes the command line, the
+library signatures the spec leaves open, the C ABI, and the corpus format. The
+compiler's own modules and data model are `selfhost/PORT.md`'s.
 
-Scope. The host compiler implements the Cairn-0 subset in `ROADMAP.md` with the C
-backend. Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and the incremental
-cache are rejected with their `B0xxx` code. `cairn build` always emits C and invokes
-the system C compiler.
+Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with the C backend.
+Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and the incremental cache are
+rejected with their `B0xxx` code. `cairn build` always emits C and invokes the system C
+compiler.
 
 ## Driver and command line
 
-`./cairn` is a Python launcher. It calls `cairn.driver.main(argv) -> int`.
+`./cairn` is a shell launcher. It compiles `bootstrap/cairn-c.c`, the committed stage 0
+C, into `build/cairn-c` when that is missing or older than the C, then execs it. Every
+command below is that binary's, and `SPEC.md` Section 14 fixes what each one does.
 
 ```
 cairn check <root.crn> [--format=json] [--format]
@@ -24,13 +26,13 @@ cairn grammar
 
 Exit codes. 0 success, 1 diagnostics, 2 usage, 3 internal error. `--format=json`
 prints one diagnostic object per line to stdout. Text diagnostics go to stderr.
-`cairn fmt` writes the canonical source to stdout, or with `--check` prints a diff to
-stdout and exits 1 when the file is not canonical. `cairn grammar` prints one JSON
+`cairn fmt` writes the canonical source to stdout, or with `--check` names the first
+line that differs and exits 1. `cairn grammar` prints one JSON
 object with keys `keywords`, `grammar`, `codes`, `traps` to stdout.
 
-`cairn build` writes C to a temporary file, invokes `cc` with
-`-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and removes the temporary
-file. The default output is `<stem>` beside the root file. `cairn run` builds to a
+`cairn build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
+with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and leaves the file, because
+Cairn-0 has no file removal. The default output is `<stem>` beside the root file. `cairn run` builds to a
 temporary directory, runs the binary with the remaining arguments, and returns the
 child's exit code. `cairn test` is `cairn run` with `--deny=nondet` checking that the
 program imports none of `os`, `time`, `rand`.
@@ -39,92 +41,12 @@ Module display paths. Are the path as opened, normalized relative to the current
 working directory when possible. `Span.file` is that string. Sort diagnostics by
 `(file, start, code)`.
 
-## Front end interface
+## Front end phases
 
-```python
-# lexer.py
-def lex(source: Source, diags: Diagnostics) -> list[Token]
-
-# parser.py
-def parse_module(source: Source, diags: Diagnostics) -> ast.Module | None
-def parse_file(path: str, data: bytes, diags: Diagnostics) -> ast.Module | None
-
-# fmt.py
-def format_module(module: ast.Module, source: Source) -> str
-```
-
-`Source` is constructed by the driver and registered in `Diagnostics.sources` before
-parsing. The lexer reports lexical errors and still returns tokens (a `bad` token can
-be skipped by the parser). The parser reports syntax errors and recovers at `;`, `}`,
-or the next item keyword. It returns a module with whatever parsed; the driver only
-checks when the parser produced no error diagnostic.
-
-`parse_file` computes the module name from the file stem and sets `Module.path` from
-the source path. Comments are collected in `Module.comments` in source order.
-
-## Semantic types
-
-`types.py` is frozen. Named structs and enums are `Struct(name)` and `Enum(name)`.
-`Opt[T]` and `Res[T,E]` are `Opt(t)` and `Res(ok, err)`, not user enums. Views are
-`View(inner, mutable)` for `view T` and `mut T`, and `Slice(elem)` for `[]T`. `str`,
-`Buf`, `Vec`, `Map` are their own classes. Copy-shape and pointer reachability come
-from `copy_shaped(t, ctx)` and `contains_pointer(t, ctx)`.
-
-The checker implements `TypeContext`:
-
-```python
-class CheckedProgram(TypeContext):
-    structures: dict[str, StructInfo]   # fields in declaration order
-    enumerations: dict[str, EnumInfo]   # variants in declaration order
-    ...
-```
-
-## Checker output
-
-The checker returns `(CheckedProgram, Diagnostics)`. `CheckedProgram` is the only
-input to codegen in addition to the modules. It must expose at least:
-
-```python
-program.modules: dict[str, ast.Module]            # by leaf/module name
-program.module_order: list[str]                   # dependency order
-program.structures: dict[str, StructInfo]         # name -> fields, decl
-program.enumerations: dict[str, EnumInfo]         # name -> variants, decl
-program.functions: dict[tuple[str, str], FuncInfo]  # (module, name)
-program.constants: dict[tuple[str, str], ConstInfo]
-program.expr_types: dict[int, Type]               # id(expr) -> type
-program.call_targets: dict[int, CallTarget]        # id(Call) -> target
-program.bindings: dict[int, Binding]              # id(Name expr or Decl) -> binding
-program.let_bindings: dict[int, Binding]           # id(Let) -> binding
-program.for_info: dict[int, ForInfo]               # id(For) -> info
-program.pattern_bindings: dict[int, Binding]       # id(PBind/PVariant payload) -> binding
-program.arm_info: dict[int, ArmInfo]               # id(Arm) -> subject/variant data
-```
-
-`Binding` has `uid: int`, `name`, `type`, `decl: str` (`local`, `param`, `mut_param`,
-`view_param`, `slice_param`, `pattern`), and `mutable: bool`. `uid` is unique in the
-program and codegen uses it for the C name `v<uid>`.
-
-`CallTarget` is one of:
-
-```python
-Direct(func: FuncInfo)
-Indirect(fn_type: FnPtr)
-Builtin(module: str, name: str, inst: tuple[Type, ...])
-```
-
-`inst` supplies the concrete generic arguments. For `vec.push` it is `(Vec(elem),)`;
-for `map.get` it is `(Map(k, v),)`; for `sort.by` it is `(elem,)`. Codegen is allowed
-to inspect argument types from `expr_types` for the rest.
-
-`ForInfo` has `uid`, `var_type`, and `kind` (`"range"` or `"iter"`). `ArmInfo` has
-`subject_type`, and for enum arms `tag: int`, `payload_types: tuple[Type, ...]`.
-Integer and bool arms carry `tag = -1` and codegen compares the pattern value.
-
-The checker must emit every diagnostic code in Appendix C that the subset can reach,
-with the exact code and span. It must not stop at the first error. It must reject
-floats, the excluded modules, native/opt/cache flags, and the excluded sort functions
-with `B0001`, `B0002`, `B0003`, and `B0005` as specified in `ROADMAP.md`. `B0004` is
-never emitted.
+Four phases, one entry point each: lex, parse, format, check. `selfhost/PORT.md` names
+the modules and the signatures, and `compiler/DECISIONS.md` records the choices that
+keep them sound. The parser reports a syntax error and recovers at `;`, `}`, or the
+next item keyword, so the checker only runs on a tree with no lexical or syntax error.
 
 ## Library surface and signatures
 
@@ -219,8 +141,8 @@ in `DECISIONS.md`.
 
 ## C ABI between codegen and runtime
 
-`runtime.py` exposes `RUNTIME_C: str`, a C11 source fragment with no `main` symbol
-conflict. It defines `int32_t cairn_main(void)` as an external declaration and a
+`selfhost/runtime_text.crn` holds the runtime as text, and codegen pastes it into the
+one translation unit. It is a C11 source fragment with no `main` symbol conflict. It defines `int32_t cairn_main(void)` as an external declaration and a
 `int main(int argc, char **argv)` that calls `cairn_init(argc, argv)` then
 `cairn_main()`, returning its result.
 

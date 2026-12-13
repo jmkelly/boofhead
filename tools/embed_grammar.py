@@ -48,7 +48,7 @@ NEWLINE = b"\n"
 
 
 def escape(data: bytes) -> str:
-    """Escape one string literal body, ASCII only, mirroring embed_runtime.py."""
+    """Escape one string literal body. ASCII only, like the runtime text generator."""
     out = []
     for byte in data:
         if byte == 0x5C:

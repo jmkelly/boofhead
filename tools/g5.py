@@ -94,10 +94,10 @@ def same(label: str, left: bytes | str, right: bytes | str) -> None:
 
 
 def examples_table() -> dict[str, tuple[str, int]]:
-    """The eight examples with their recorded output, owned by tools/gate2.py."""
-    import gate2
+    """The eight examples with their recorded output, owned by tools/examples.py."""
+    from examples import EXAMPLES
 
-    return gate2.EXAMPLES
+    return EXAMPLES
 
 
 # ------------------------------------------------------------------ the stages

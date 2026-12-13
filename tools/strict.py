@@ -39,7 +39,7 @@ EXAMPLES_DIR = ROOT / "examples"
 
 sys.path.insert(0, str(ROOT / "tools"))
 
-from gate2 import EXAMPLES  # noqa: E402
+from examples import EXAMPLES  # noqa: E402
 
 COMPILER = ROOT / "cairn"
 

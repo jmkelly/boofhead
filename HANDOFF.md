@@ -1,24 +1,20 @@
 # Cairn handoff
 
-`README.md` is the overview, `SPEC.md` is normative, `compiler/CONTRACT.md` holds
-the host interfaces, and `selfhost/PORT.md` holds the Cairn compiler's. This file is
-the brief for the next agent.
+`README.md` is the overview, `SPEC.md` is normative, `compiler/CONTRACT.md` holds the
+compiler interfaces, and `selfhost/PORT.md` holds the Cairn compiler's own. This file
+is the brief for the next agent.
 
 ## Commands
 
 ```
-python3 -m unittest discover -s compiler/tests -q
 python3 tools/corpus.py
 python3 tools/strict.py
-python3 tools/gate2.py
-python3 tools/coverage.py
 python3 tools/speclint.py
 python3 tools/priming.py
-python3 tools/g4.py --self-test
-python3 tools/g4.py --c
-python3 tools/g4.py --corpus
-python3 tools/g4.py --record
-python3 tools/embed_runtime.py --check
+python3 tools/embed_grammar.py --check
+python3 tools/bootstrap.py --check
+python3 tools/g5.py --record
+python3 tools/g6.py --record
 ./cairn build selfhost/main.crn -o /tmp/cairn-c
 ./cairn run examples/parse.crn
 ./cairn check examples/parse.crn --format=json
@@ -28,8 +24,9 @@ python3 tools/embed_runtime.py --check
 CAIRN_KEEP_C=1 ./cairn build examples/sum.crn -o /tmp/sum
 ```
 
-`cairn` is the host, written in Python. `cairn-c` is the Cairn-written compiler,
-built by the host or by itself. `cairn run` builds to a temporary directory.
+`./cairn` is a shell launcher that builds the stage 0 compiler and runs it.
+`compiler/CONTRACT.md` owns the launcher, the commands, and the exit codes.
+`cairn run` builds to a temporary directory.
 `CAIRN_KEEP_C=1` keeps the generated C and prints its path. `CC` selects the C
 compiler. The build flags are `-std=gnu11 -O2 -fno-strict-aliasing -lm`.
 
@@ -37,13 +34,14 @@ compiler. The build flags are `-std=gnu11 -O2 -fno-strict-aliasing -lm`.
 
 | Path | Role |
 | --- | --- |
-| `compiler/cairn/` | Python host compiler, C backend, and runtime |
-| `selfhost/` | Cairn-written `cairn-c`, generated runtime text, and probes |
+| `selfhost/` | `cairn-c` in Cairn, generated runtime and grammar text, probes |
+| `bootstrap/` | stage 0, the C the compiler emits for itself |
 | `corpus/` | conformance cases with recorded expectations |
-| `tools/` | corpus, coverage, strict, gate2, g4, speclint, priming |
-| `gates/` | recorded G1, G2, G4, and coverage runs |
+| `tools/` | corpus, strict, g5, g6, bootstrap, embed_grammar, speclint, priming |
+| `gates/` | recorded G1, G2, G4, G5, G6, and coverage runs |
 | `examples/` | eight programs, one per feature |
 | `grammar/` | machine readable grammar |
+| `compiler/` | the interface and decision documents |
 | `SPEC.md`, `DESIGN.md`, `ROADMAP.md` | language, rationale, plan |
 
 ## Rules
@@ -54,29 +52,28 @@ weakened. The failing pattern is
 
 ## Open work
 
-**M4. Fixpoint.** `ROADMAP.md` owns the stages and gate G5. A smoke run on
-2026-12-13 self-built stage 2 in 20.5 seconds and stage 3 was byte identical; both
-passed the corpus and the C comparison. The host deletion is the irreversible step,
-and `fmt` and `grammar` are still host only, so M4 needs them in Cairn or a recorded
-scope cut before the host goes.
+**M5. Loop budget.** Gate G6 is recorded and two of its four budgets are met. The
+self-compile and the edit, rebuild, corpus loop miss, and 94 percent of their time is
+the C compiler at `-O2`, measured in `gates/G6.txt`. The loop is 20 to 28 seconds
+until M6 removes that step.
 
-**M6 and M7.** Not started. `ROADMAP.md` owns the gates. `compiler/DECISIONS.md`
-lists the known limitations that come before them.
+**M6. Native backend.** Not started. `ROADMAP.md` owns the gate and
+`compiler/DECISIONS.md` lists the limitations that come before it.
 
 ## State
 
-M1, M2, and M3 are done. The host compiler is Python and emits C. It is throwaway by
-design; `cairn-c` is the Cairn port.
+M1 to M4 are done. The Python host is deleted, so `cairn-c` is the only compiler.
 
-- The corpus has 96 cases and passes through both compilers.
-- `cairn-c` and the host emit byte identical C for the 63 examples and accepting
-  cases `tools/g4.py --c` selects.
-- The eight example programs build and print their recorded stdout under both.
-- The unit suite has 227 tests and all pass.
-- `tools/speclint.py` and `tools/priming.py` pass.
+- The corpus has 96 cases and passes through stages 0, 2 and 3.
+- G5: stages 1, 2 and 3 are byte identical binaries, and stages 0, 1 and 2 emit the
+  same 46,433 lines of C for the compiler's own source.
+- `cairn-c fmt` and `cairn-c grammar` matched the host byte for byte on 127 sources.
+  That parity is in `gates/G5.txt`, recorded before the host was deleted.
+- The eight example programs build and print their recorded stdout.
 - `tools/strict.py` builds 57 of 57 cases clean under `clang -Wall -Wextra -Werror`
-  with `-fsanitize=address,undefined`, on host output.
-- `tools/coverage.py` reports 172 of 172 required constructs.
-- The compiler is 13,128 lines in Cairn, excluding the generated runtime text and the
-  probes, against the 25k budget.
-- Recorded runs are `gates/G1.txt`, `G2.txt`, `coverage.txt`, and `G4.txt`.
+  with `-fsanitize=address,undefined`, on cairn-c's own C.
+- The compiler is 14,548 lines in Cairn, excluding the generated text and the probes,
+  against the 25k budget.
+- Recorded runs are `gates/G1.txt`, `G2.txt`, `G4.txt`, `coverage.txt`, `G5.txt`, and
+  `G6.txt`. G2, G4, and coverage needed the host, so they are history now; `ROADMAP.md`
+  says what replaced each one.
