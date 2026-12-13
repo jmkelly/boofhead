@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Gate G5. The Cairn compiler rebuilds itself.
 
-Stage 1 is the host building `selfhost/main.crn`. Stage 2 is stage 1 building it.
-Stage 3 is stage 2 building it. Stages 2 and 3 must be byte identical, and every
-surface the compiler owns must agree across the stages: emitted C, the corpus, the
-eight examples, `fmt`, and `grammar`.
+Stage 0 is the committed C at `bootstrap/cairn-c.c` built by the system C compiler.
+Stage 1 is stage 0 building `selfhost/main.crn`. Stage 2 is stage 1 building it, and
+stage 3 is stage 2 building it. Stages 2 and 3 must be byte identical, and every
+stage must emit the same C for the compiler's own source. The corpus runs through
+stage 0, 2 and 3, and the examples, `fmt` and `grammar` through stage 3.
 
-Stage 1 is not compared as a binary. The C compiler embeds the path of the file it
-compiles, the host names that temporary C file differently from `cairn-c`, so the
-same C at two paths produces two binaries. The gate compares stages 1 and 2 on the C
-they emit, which is the property the fixpoint needs. `compiler/DECISIONS.md` records
-that.
+A binary is only compared where the input path is the same, because the C compiler
+embeds the path of the file it compiles. Stage 0 compiles `bootstrap/cairn-c.c` while
+stages 1 to 3 compile a content-hashed `/tmp` file, so stage 0's binary can never
+match stage 1's. The same rule is why stage 1's binary matches stage 2's: both inputs
+carry the same hash. `compiler/DECISIONS.md` records it.
+
+While the Python host is still in the tree, every parity check also runs against it,
+which is what proves `fmt` and `grammar` match the host byte for byte.
 
 Run from the repository root:
 
@@ -36,13 +40,15 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 BUILD = ROOT / "build"
 GATE = ROOT / "gates" / "G5.txt"
-HOST = ROOT / "cairn"
+LAUNCHER = ROOT / "cairn"
+BOOTSTRAP = ROOT / "bootstrap" / "cairn-c.c"
+HOST_PACKAGE = ROOT / "compiler" / "cairn"
 ROOT_SOURCE = "selfhost/main.crn"
 TIMEOUT = 1800
 
 sys.path.insert(0, str(TOOLS))
-import gate2  # noqa: E402  the eight examples and their recorded output
 
+CC_FLAGS = ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-lm"]
 CORPUS_GLOB = "corpus/*/*/main.crn"
 
 
@@ -61,11 +67,15 @@ def run(argv: list[str], cwd: Path = ROOT, extra: dict | None = None):
             cwd=str(cwd),
             env={**os.environ, **(extra or {})},
             capture_output=True,
-            text=True,
             timeout=TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Failure(f"cannot run {argv[0]}: {exc}")
+
+
+def text_of(data: bytes) -> str:
+    """Decode a child's output. A diagnostic excerpt can carry a raw source byte."""
+    return data.decode("utf-8", "replace")
 
 
 def sha256(path: Path) -> str:
@@ -83,11 +93,36 @@ def same(label: str, left: bytes | str, right: bytes | str) -> None:
         )
 
 
+def examples_table() -> dict[str, tuple[str, int]]:
+    """The eight examples with their recorded output, owned by tools/gate2.py."""
+    import gate2
+
+    return gate2.EXAMPLES
+
+
 # ------------------------------------------------------------------ the stages
 
 
-def build(compiler: Path, out: Path) -> float:
-    """Build the compiler and return the wall seconds it took."""
+def stage_zero(lines: list[str]) -> Path:
+    """Compile the committed bootstrap C with the system C compiler."""
+    if not BOOTSTRAP.exists():
+        raise Failure(f"no {BOOTSTRAP.relative_to(ROOT)}; run tools/bootstrap.py")
+    out = BUILD / "cairn-c.s0"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cc = os.environ.get("CC", "cc").split()
+    started = time.monotonic()
+    done = run([*cc, *CC_FLAGS, "-o", str(out), str(BOOTSTRAP)])
+    seconds = time.monotonic() - started
+    if done.returncode != 0:
+        raise Failure(
+            f"{' '.join(cc)} rejected the bootstrap C\n{text_of(done.stderr).strip()}"
+        )
+    lines.append(f"stage 0 bootstrap: {seconds:.2f}s {sha256(out)[:16]} {out.name}")
+    return out
+
+
+def build(compiler: Path, out: Path, stage: str, lines: list[str]) -> Path:
+    """Build the compiler with `compiler` and record the time and hash."""
     out.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     done = run([compiler, "build", ROOT_SOURCE, "-o", out])
@@ -95,11 +130,12 @@ def build(compiler: Path, out: Path) -> float:
     if done.returncode != 0:
         raise Failure(
             f"{compiler} build {ROOT_SOURCE} exited {done.returncode}\n"
-            f"{done.stderr.strip()}"
+            f"{text_of(done.stderr).strip()}"
         )
     if not out.exists():
         raise Failure(f"{compiler} build {ROOT_SOURCE} wrote no {out}")
-    return seconds
+    lines.append(f"stage {stage}: {seconds:.2f}s {sha256(out)[:16]} {out.name}")
+    return out
 
 
 def emit_c(compiler: Path) -> bytes:
@@ -110,7 +146,7 @@ def emit_c(compiler: Path) -> bytes:
     )
     if done.returncode != 0:
         raise Failure(f"{compiler} build {ROOT_SOURCE} exited {done.returncode}")
-    printed = done.stdout.split()
+    printed = text_of(done.stdout).split()
     if len(printed) != 1:
         raise Failure(f"{compiler} printed {len(printed)} C paths, expected one")
     path = Path(printed[0])
@@ -121,16 +157,14 @@ def emit_c(compiler: Path) -> bytes:
 
 
 def corpus(compiler: Path) -> str:
-    """The corpus summary line, or a Failure when a case fails."""
+    """The corpus summary line. A failure raises with the runner's output."""
     done = run([sys.executable, TOOLS / "corpus.py", "--cairn", compiler])
-    line = next(
-        (text for text in done.stdout.splitlines() if text.startswith("corpus: ")),
-        "",
-    )
+    stdout = text_of(done.stdout)
+    line = next((text for text in stdout.splitlines() if text.startswith("corpus: ")), "")
     if done.returncode != 0 or not line:
         raise Difference(
             f"corpus through {compiler.name} exited {done.returncode}\n"
-            f"{done.stdout.strip()}\n{done.stderr.strip()}"
+            f"{stdout.strip()}\n{text_of(done.stderr).strip()}"
         )
     return line
 
@@ -145,17 +179,17 @@ def corpus_counts(line: str) -> tuple[int, int]:
 
 def examples(compiler: Path) -> str:
     """Build and run the eight examples, comparing recorded stdout and exit."""
-    good = 0
-    for name, (want_out, want_code) in gate2.EXAMPLES.items():
+    table = examples_table()
+    for name, (want_out, want_code) in table.items():
         path = f"examples/{name}"
         ran = run([compiler, "run", path])
-        if ran.returncode != want_code or ran.stdout != want_out:
+        got = text_of(ran.stdout)
+        if ran.returncode != want_code or got != want_out:
             raise Difference(
                 f"{path} through {compiler.name}: exit {ran.returncode}, "
-                f"stdout {ran.stdout!r}, want exit {want_code}, {want_out!r}"
+                f"stdout {got!r}, want exit {want_code}, {want_out!r}"
             )
-        good += 1
-    return f"examples: {good} of {len(gate2.EXAMPLES)} match their recorded output"
+    return f"examples: {len(table)} of {len(table)} match their recorded output"
 
 
 # ------------------------------------------------------------------ parity
@@ -170,86 +204,82 @@ def sources() -> list[str]:
     return found
 
 
-def fmt_parity(host: Path, other: Path) -> str:
-    """The canonical text for every source, byte for byte, and the --check verdicts."""
+def fmt_parity(left_compiler: Path, right_compiler: Path, label: str) -> str:
+    """Canonical text and --check verdicts for every source, both compilers."""
     every = sources()
     for path in every:
-        left = run([host, "fmt", path])
-        right = run([other, "fmt", path])
+        left = run([left_compiler, "fmt", path])
+        right = run([right_compiler, "fmt", path])
         if left.returncode != right.returncode:
             raise Difference(
-                f"fmt {path}: host exit {left.returncode}, "
-                f"{other.name} exit {right.returncode}"
+                f"fmt {path}: {label} exit {left.returncode}, "
+                f"{right_compiler.name} exit {right.returncode}"
             )
         same(f"fmt {path}", left.stdout, right.stdout)
-        left = run([host, "fmt", "--check", path])
-        right = run([other, "fmt", "--check", path])
+        left = run([left_compiler, "fmt", "--check", path])
+        right = run([right_compiler, "fmt", "--check", path])
         if left.returncode != right.returncode:
             raise Difference(
-                f"fmt --check {path}: host exit {left.returncode}, "
-                f"{other.name} exit {right.returncode}"
+                f"fmt --check {path}: {label} exit {left.returncode}, "
+                f"{right_compiler.name} exit {right.returncode}"
             )
-    return f"fmt parity: {len(every)} files, canonical text and --check verdicts agree"
+    return (f"fmt parity against {label}: {len(every)} files, canonical text and "
+            "--check verdicts agree")
 
 
-def grammar_parity(host: Path, other: Path) -> str:
-    left = run([host, "grammar"])
-    right = run([other, "grammar"])
+def grammar_parity(left_compiler: Path, right_compiler: Path, label: str) -> str:
+    left = run([left_compiler, "grammar"])
+    right = run([right_compiler, "grammar"])
     if left.returncode != right.returncode:
-        raise Difference(f"grammar: host exit {left.returncode}, {other.name} exit {right.returncode}")
+        raise Difference(
+            f"grammar: {label} exit {left.returncode}, "
+            f"{right_compiler.name} exit {right.returncode}"
+        )
     same("grammar", left.stdout, right.stdout)
-    return f"grammar parity: {len(left.stdout)} bytes agree"
+    return f"grammar parity against {label}: {len(left.stdout)} bytes agree"
 
 
 # ------------------------------------------------------------------ gate
 
 
-def checks(host: Path, lines: list[str]) -> list[str]:
+def checks(lines: list[str]) -> list[str]:
     """Run every G5 check, appending report lines as it goes, or raise."""
-    stage1 = BUILD / "cairn-c.s1"
-    stage2 = BUILD / "cairn-c.s2"
-    stage3 = BUILD / "cairn-c.s3"
+    host = LAUNCHER if HOST_PACKAGE.exists() else None
+    lines.append(f"host: {'present at ' + str(LAUNCHER.relative_to(ROOT)) if host else 'absent'}")
 
-    for label, compiler, out in (
-        ("1 host builds", host, stage1),
-        ("2 stage 1 builds", stage1, stage2),
-        ("3 stage 2 builds", stage2, stage3),
-    ):
-        seconds = build(compiler, out)
-        lines.append(
-            f"stage {label}: {seconds:.2f}s {sha256(out)[:16]} {out.name}"
-        )
+    s0 = stage_zero(lines)
+    s1 = build(s0, BUILD / "cairn-c.s1", "1", lines)
+    s2 = build(s1, BUILD / "cairn-c.s2", "2", lines)
+    s3 = build(s2, BUILD / "cairn-c.s3", "3", lines)
 
-    first, second, third = sha256(stage1), sha256(stage2), sha256(stage3)
+    first, second, third = sha256(s1), sha256(s2), sha256(s3)
     same("stage 2 and stage 3 binaries", second, third)
     lines.append("fixpoint: stage 2 and stage 3 are byte identical")
-    if first == second:
-        lines.append("stage 1: matches stage 2")
-    else:
-        lines.append(
-            "stage 1: differs from stage 2 in the binary only; the C compiler "
-            "embeds its input path and the host names that path differently"
-        )
 
-    emitted = emit_c(stage1)
-    same("emitted C, stage 1 and stage 2", emitted, emit_c(stage2))
+    emitted = emit_c(s0)
+    same("emitted C, stage 0 and stage 1", emitted, emit_c(s1))
+    same("emitted C, stage 1 and stage 2", emitted, emit_c(s2))
     c_lines = emitted.count(b"\n")
-    lines.append(f"emit: {c_lines} C lines identical from stages 1 and 2")
+    lines.append(f"emit: {c_lines} C lines identical from stages 0, 1 and 2")
 
-    for stage, compiler in (("1", stage1), ("2", stage2), ("3", stage3)):
+    for stage, compiler in (("0", s0), ("2", s2), ("3", s3)):
         line = corpus(compiler)
         _passed, failed = corpus_counts(line)
         if failed:
             raise Difference(f"corpus through stage {stage}: {line}")
         lines.append(f"corpus stage {stage}: {line}")
-    lines.append(examples(stage3))
+    lines.append(examples(s3))
 
-    if host.exists():
-        lines.append(fmt_parity(host, stage3))
-        lines.append(grammar_parity(host, stage3))
-        lines.append("host: present, parity checks ran")
-    else:
-        lines.append("host: absent, fmt and grammar parity checks skipped")
+    if host is not None:
+        lines.append(fmt_parity(host, s3, "the host"))
+        lines.append(grammar_parity(host, s3, "the host"))
+    lines.append(fmt_parity(s0, s3, "stage 0"))
+    lines.append(grammar_parity(s0, s3, "stage 0"))
+
+    launcher = run([LAUNCHER, "check", "examples/hello.crn"])
+    if launcher.returncode != 0:
+        raise Difference(f"./cairn check examples/hello.crn exited {launcher.returncode}")
+    lines.append("launcher: ./cairn checks examples/hello.crn")
     return lines
 
 
@@ -268,12 +298,9 @@ def main(argv: list[str]) -> int:
 
     if opts.self_test:
         return self_test()
-    if not HOST.exists():
-        sys.stderr.write("g5: no ./cairn to start from; M4 deletes it after G5\n")
-        return 3
     lines: list[str] = []
     try:
-        lines = checks(HOST, lines)
+        checks(lines)
     except Difference as exc:
         text = report([*lines, f"failed: {exc}"], "difference")
         print(text)
