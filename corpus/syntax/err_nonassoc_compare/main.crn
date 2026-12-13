@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let a: i64 = 1;
+  let b: bool = a < a < a;
+  ret 0;
+}

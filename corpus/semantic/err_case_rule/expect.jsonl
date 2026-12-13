@@ -1,0 +1,1 @@
+{"code":"E0208","severity":"error","file":"main.crn","line":4,"col":7,"start":34,"end":35,"message":"binding must start lowercase","text":"X"}

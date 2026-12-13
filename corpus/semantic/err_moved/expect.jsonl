@@ -1,0 +1,1 @@
+{"code":"E0410","severity":"error","file":"main.crn","line":8,"col":17,"start":143,"end":144,"message":"use of a moved value","text":"a"}

@@ -5,7 +5,6 @@ speclint: 2146 checks, 0 failures
   examples: 8
   bootstrap subset codes: 5
   verdict: documents agree
-
 speclint selftest: each mutation must be caught
   CAUGHT examples/hello.crn: canonical
   CAUGHT SPEC.md: cited code

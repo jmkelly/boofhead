@@ -1,0 +1,6 @@
+use io;
+
+fn main() -> i32 {
+  call io.print("opt\n");
+  ret 0;
+}

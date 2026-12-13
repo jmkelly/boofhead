@@ -9,3 +9,7 @@ build/
 *.gate.lock*
 
 .beads/
+
+__pycache__/
+*.pyc
+compiler/tests/.tmp*

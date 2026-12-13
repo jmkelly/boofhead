@@ -1,0 +1,6 @@
+use lib.b;
+
+fn fa() -> unit {
+  call b.fb();
+  ret ();
+}

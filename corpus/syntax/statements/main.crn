@@ -1,0 +1,58 @@
+use buf;
+use io;
+use vec;
+
+enum Mode {
+  Off,
+  On(i64)
+}
+
+fn twice(n: i64) -> i64 {
+  ret n * 2;
+}
+
+fn main() -> i32 {
+  let n: i64 = 0;
+  set n = twice(2);
+  if n == 4 {
+    call io.print("let set if ", n, "\n");
+  } else {
+    call io.print("bad\n");
+  }
+  let i: u64 = 0;
+  while i < 3 {
+    set i = i + 1;
+  }
+  call io.print("while ", i, "\n");
+  let total: i64 = 0;
+  for k in 0..4 {
+    if k == 3 {
+      break;
+    }
+    if k == 1 {
+      cont;
+    }
+    set total = total + k as i64;
+  }
+  call io.print("for ", total, "\n");
+  let v: Vec[i64] = vec.with_cap(3);
+  call vec.push(mut v, 1);
+  call vec.push(mut v, 2);
+  call vec.push(mut v, 3);
+  for e in v {
+    set total = total + e;
+  }
+  call io.print("iter ", total, "\n");
+  let m: Mode = On(7);
+  match m {
+    Off => { call io.print("off\n"); },
+    On(x) => { call io.print("match ", x, "\n"); }
+  }
+  region {
+    let b: Buf = buf.init();
+    call buf.push_str(mut b, "region");
+    call io.print(buf.str(b), "\n");
+  }
+  call io.print("call stmt\n");
+  ret 0;
+}

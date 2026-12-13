@@ -1,0 +1,670 @@
+Cairn-0 construct coverage
+corpus: corpus
+cases: 78 (36 accepting, 42 rejection), files parsed: 82, files with front end errors: 8
+parser and metadata problems: 0
+
+group: statements  17 constructs, 16 covered, 1 uncovered
+  [x] stmt.let                   56  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0005_sort,
+                                     semantic/bool_unit, semantic/casts, semantic/consts,
+                                     semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_fn_arity,
+                                     semantic/err_implicit_numeric, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/structs, semantic/views,
+                                     semantic/widths, syntax/err_literal_range,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/lists, syntax/precedence, syntax/statements,
+                                     traps/bounds, traps/bounds_str, traps/divzero, traps/overflow,
+                                     traps/shift
+  [x] stmt.set                   13  runtime/file_io, runtime/regions, semantic/arrays,
+                                     semantic/consts, semantic/enums, semantic/err_deep_store,
+                                     semantic/err_readonly_place, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/structs,
+                                     semantic/views, syntax/statements
+  [x] stmt.if                     5  runtime/sort_by, semantic/bool_unit, semantic/opt_res,
+                                     syntax/err_struct_condition, syntax/statements
+  [x] stmt.if_else                1  syntax/statements
+  [ ] stmt.else_if                0  -
+  [x] stmt.while                  3  runtime/regions, semantic/arrays, syntax/statements
+  [x] stmt.for_range              4  runtime/map_ops, runtime/sort_by, semantic/views,
+                                     syntax/statements
+  [x] stmt.for_place              4  semantic/arrays, semantic/consts, semantic/views,
+                                     syntax/statements
+  [x] stmt.match                 11  runtime/file_io, runtime/map_ops, runtime/str_lib,
+                                     runtime/vec_ops, semantic/enums, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/match_bool_int, semantic/opt_res, syntax/statements
+  [x] stmt.match_enum             9  runtime/file_io, runtime/map_ops, runtime/str_lib,
+                                     runtime/vec_ops, semantic/enums, semantic/err_match_cover,
+                                     semantic/err_match_unreachable, semantic/opt_res,
+                                     syntax/statements
+  [x] stmt.match_scalar           1  semantic/match_bool_int
+  [x] stmt.region                 4  runtime/regions, semantic/err_deep_store,
+                                     semantic/err_region_escape, syntax/statements
+  [x] stmt.ret                   78  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0002_math,
+                                     semantic/b0002_rand, semantic/b0002_time, semantic/b0003_native,
+                                     semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_deep_store, semantic/err_duplicate_let,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_no_expected_type, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/err_view_return, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_bad_escape,
+                                     syntax/err_bad_utf8, syntax/err_literal_range,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/err_struct_condition, syntax/err_unexpected_token,
+                                     syntax/err_unterminated_string, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] stmt.ret_unit               8  semantic/bool_unit, semantic/err_alias_view,
+                                     semantic/err_deep_store, semantic/err_import_cycle,
+                                     semantic/err_readonly_place, semantic/err_slice_let,
+                                     semantic/modules, semantic/views
+  [x] stmt.break                  1  syntax/statements
+  [x] stmt.cont                   1  syntax/statements
+  [x] stmt.call                  60  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_missing_annotation,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_readonly_place, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_unresolved,
+                                     semantic/err_unused_use, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_literal_range,
+                                     syntax/lists, syntax/precedence, syntax/statements,
+                                     traps/bounds, traps/bounds_str, traps/divzero, traps/explicit,
+                                     traps/overflow, traps/shift, traps/stack
+
+group: expressions  27 constructs, 26 covered, 1 uncovered
+  [x] expr.int_lit               78  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0002_math,
+                                     semantic/b0002_rand, semantic/b0002_time, semantic/b0003_native,
+                                     semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_deep_store, semantic/err_duplicate_let,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_no_expected_type, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/err_view_return, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_bad_escape,
+                                     syntax/err_bad_utf8, syntax/err_literal_range,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/err_struct_condition, syntax/err_unexpected_token,
+                                     syntax/err_unterminated_string, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] expr.str_lit               51  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/bool_unit, semantic/casts, semantic/consts,
+                                     semantic/enums, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_implicit_numeric, semantic/err_match_subject,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unused_use, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_literal_range,
+                                     syntax/lists, syntax/precedence, syntax/statements,
+                                     traps/bounds, traps/bounds_str, traps/divzero, traps/explicit,
+                                     traps/overflow, traps/shift, traps/stack
+  [ ] expr.byte_lit               0  -
+  [x] expr.bool_lit               4  semantic/bool_unit, semantic/casts, semantic/err_type_mismatch,
+                                     semantic/match_bool_int
+  [x] expr.unit_lit               9  semantic/bool_unit, semantic/err_alias_view,
+                                     semantic/err_deep_store, semantic/err_import_cycle,
+                                     semantic/err_readonly_place, semantic/err_slice_let,
+                                     semantic/err_unit_value, semantic/modules, semantic/views
+  [x] expr.name                  59  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_fn_arity,
+                                     semantic/err_implicit_numeric, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_readonly_place, semantic/err_region_escape,
+                                     semantic/err_slice_let, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_view_return,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_literal_range, syntax/err_missing_semicolon,
+                                     syntax/err_nonassoc_compare, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/overflow, traps/shift, traps/stack
+  [x] expr.paren                  1  syntax/precedence
+  [x] expr.field                 21  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+                                     runtime/nondet, runtime/regions, runtime/sort_by,
+                                     runtime/str_lib, runtime/vec_ops, semantic/err_alias_mut,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/modules, semantic/moves,
+                                     semantic/opt_res, semantic/structs, semantic/views,
+                                     syntax/lists, traps/bounds, traps/bounds_str
+  [x] expr.len_field             15  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+                                     runtime/nondet, runtime/regions, runtime/sort_by,
+                                     runtime/str_lib, runtime/vec_ops, semantic/err_module_no_use,
+                                     semantic/err_moved, semantic/moves, semantic/views,
+                                     traps/bounds, traps/bounds_str
+  [x] expr.cap_field              1  runtime/vec_ops
+  [x] expr.index                 15  runtime/args, runtime/file_io, runtime/map_ops, runtime/mem_ops,
+                                     runtime/regions, runtime/sort_by, runtime/str_lib,
+                                     runtime/vec_ops, semantic/arrays, semantic/err_affine_copy,
+                                     semantic/err_array_length, semantic/views, syntax/lists,
+                                     traps/bounds, traps/bounds_str
+  [x] expr.call                  61  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_missing_annotation,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_readonly_place, semantic/err_region_escape,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_literal_range, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] expr.call_qualified        59  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_missing_annotation,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_region_escape, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_unused_use,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_literal_range, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] expr.call_indirect          1  semantic/fnptr
+  [x] expr.fn_value               3  runtime/sort_by, semantic/err_fn_arity, semantic/fnptr
+  [x] expr.struct_lit             8  semantic/err_alias_mut, semantic/err_move_field,
+                                     semantic/modules, semantic/moves, semantic/structs,
+                                     semantic/views, syntax/err_struct_condition, syntax/lists
+  [x] expr.struct_lit_named       8  semantic/err_alias_mut, semantic/err_move_field,
+                                     semantic/modules, semantic/moves, semantic/structs,
+                                     semantic/views, syntax/err_struct_condition, syntax/lists
+  [x] expr.struct_lit_shorthand   1  semantic/structs
+  [x] expr.struct_lit_empty       2  semantic/structs, syntax/lists
+  [x] expr.variant_lit            7  runtime/file_io, semantic/enums, semantic/err_case_rule,
+                                     semantic/err_match_cover, semantic/err_match_unreachable,
+                                     semantic/opt_res, syntax/statements
+  [x] expr.opt_ctor               1  semantic/opt_res
+  [x] expr.res_ctor               1  semantic/opt_res
+  [x] expr.array_lit              4  semantic/arrays, semantic/consts, semantic/err_array_length,
+                                     syntax/lists
+  [x] expr.array_repeat           2  semantic/arrays, syntax/lists
+  [x] expr.add_wrap               1  syntax/precedence
+  [x] expr.sub_wrap               1  syntax/precedence
+  [x] expr.mul_wrap               1  syntax/precedence
+
+group: precedence  13 constructs, 13 covered, 0 uncovered
+  [x] prec.postfix               61  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_missing_annotation,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_readonly_place, semantic/err_region_escape,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_literal_range, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] prec.unary                  7  runtime/buf_str, runtime/map_ops, runtime/sort_by,
+                                     semantic/casts, semantic/structs, semantic/widths,
+                                     syntax/precedence
+  [x] prec.cast                   4  semantic/casts, semantic/err_bad_cast, syntax/precedence,
+                                     syntax/statements
+  [x] prec.mul                   10  semantic/arrays, semantic/consts, semantic/enums,
+                                     semantic/fnptr, semantic/modules, semantic/opt_res,
+                                     semantic/widths, syntax/precedence, syntax/statements,
+                                     traps/divzero
+  [x] prec.add                   15  runtime/args, runtime/file_io, runtime/regions, semantic/arrays,
+                                     semantic/consts, semantic/fnptr, semantic/modules,
+                                     semantic/nested_modules, semantic/views, semantic/widths,
+                                     syntax/lists, syntax/precedence, syntax/statements,
+                                     traps/overflow, traps/stack
+  [x] prec.shift                  2  syntax/precedence, traps/shift
+  [x] prec.bitand                 1  syntax/precedence
+  [x] prec.bitxor                 1  syntax/precedence
+  [x] prec.bitor                  1  syntax/precedence
+  [x] prec.cmp                   11  runtime/regions, runtime/sort_by, runtime/str_lib,
+                                     runtime/vec_ops, semantic/arrays, semantic/bool_unit,
+                                     semantic/opt_res, semantic/widths, syntax/err_nonassoc_compare,
+                                     syntax/precedence, syntax/statements
+  [x] prec.not                    2  semantic/bool_unit, syntax/precedence
+  [x] prec.and                    2  semantic/bool_unit, syntax/precedence
+  [x] prec.or                     2  semantic/bool_unit, syntax/precedence
+
+group: types  26 constructs, 22 covered, 4 uncovered
+  [x] type.i8                     3  semantic/casts, semantic/widths, syntax/precedence
+  [x] type.i16                    1  semantic/widths
+  [x] type.i32                   78  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0002_math,
+                                     semantic/b0002_rand, semantic/b0002_time, semantic/b0003_native,
+                                     semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_deep_store, semantic/err_duplicate_let,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_no_expected_type, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/err_view_return, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_bad_escape,
+                                     syntax/err_bad_utf8, syntax/err_literal_range,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/err_struct_condition, syntax/err_unexpected_token,
+                                     syntax/err_unterminated_string, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] type.i64                   45  runtime/map_ops, runtime/mem_ops, runtime/sort_by,
+                                     runtime/vec_ops, semantic/arrays, semantic/b0005_sort,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_deep_store, semantic/err_duplicate_let,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_view_return, semantic/fnptr, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/err_struct_condition, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/divzero, traps/stack
+  [x] type.u8                    10  runtime/mem_ops, runtime/str_lib, semantic/arrays,
+                                     semantic/casts, semantic/match_bool_int, semantic/widths,
+                                     syntax/err_literal_range, syntax/precedence, traps/overflow,
+                                     traps/shift
+  [x] type.u16                    3  semantic/casts, semantic/widths, syntax/precedence
+  [x] type.u32                    1  semantic/widths
+  [x] type.u64                    9  runtime/map_ops, runtime/regions, semantic/arrays,
+                                     semantic/b0005_sort, semantic/consts, semantic/moves,
+                                     semantic/widths, syntax/statements, traps/stack
+  [x] type.bool                   4  semantic/bool_unit, semantic/casts, semantic/match_bool_int,
+                                     syntax/err_nonassoc_compare
+  [x] type.unit                  10  semantic/bool_unit, semantic/err_alias_view,
+                                     semantic/err_deep_store, semantic/err_import_cycle,
+                                     semantic/err_missing_annotation, semantic/err_readonly_place,
+                                     semantic/err_slice_let, semantic/err_unit_value,
+                                     semantic/modules, semantic/views
+  [x] type.str                   13  runtime/args, runtime/file_io, runtime/map_ops, runtime/nondet,
+                                     runtime/sort_by, runtime/str_lib, semantic/b0005_sort,
+                                     semantic/consts, semantic/err_bad_cast,
+                                     semantic/err_match_subject, semantic/match_bool_int,
+                                     semantic/opt_res, traps/bounds_str
+  [x] type.vec                   21  runtime/args, runtime/map_ops, runtime/mem_ops, runtime/nondet,
+                                     runtime/regions, runtime/sort_by, runtime/str_lib,
+                                     runtime/vec_ops, semantic/b0005_sort, semantic/err_affine_copy,
+                                     semantic/err_alias_view, semantic/err_deep_store,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_region_escape,
+                                     semantic/err_slice_let, semantic/moves, semantic/views,
+                                     syntax/statements, traps/bounds
+  [x] type.buf                    2  runtime/buf_str, syntax/statements
+  [x] type.map                    1  runtime/map_ops
+  [x] type.opt                    1  semantic/opt_res
+  [x] type.res                    1  semantic/opt_res
+  [x] type.array                  4  semantic/arrays, semantic/consts, semantic/err_array_length,
+                                     syntax/lists
+  [x] type.slice                  4  semantic/err_alias_view, semantic/err_slice_let,
+                                     semantic/err_view_return, semantic/views
+  [x] type.fn_ptr                 2  semantic/err_fn_arity, semantic/fnptr
+  [x] type.struct                 7  semantic/err_alias_mut, semantic/err_move_field,
+                                     semantic/modules, semantic/moves, semantic/structs,
+                                     semantic/views, syntax/lists
+  [x] type.enum                   4  semantic/enums, semantic/err_match_cover,
+                                     semantic/err_match_unreachable, syntax/statements
+  [ ] type.file                   0  -
+  [ ] type.openmode               0  -
+  [ ] type.ioerr                  0  -
+  [ ] type.oserr                  0  -
+  [x] type.parseerr               1  semantic/opt_res
+
+group: declarations  14 constructs, 13 covered, 1 uncovered
+  [x] decl.use                   62  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0002_math, semantic/b0002_rand,
+                                     semantic/b0002_time, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_missing_annotation,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_region_escape, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_unused_use,
+                                     semantic/fnptr, semantic/match_bool_int, semantic/modules,
+                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
+                                     semantic/structs, semantic/views, semantic/widths,
+                                     syntax/err_literal_range, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] decl.use_nested             3  semantic/err_import_cycle, semantic/modules,
+                                     semantic/nested_modules
+  [x] decl.const                  1  semantic/consts
+  [x] decl.struct                 8  semantic/err_alias_mut, semantic/err_move_field,
+                                     semantic/modules, semantic/moves, semantic/structs,
+                                     semantic/views, syntax/err_struct_condition, syntax/lists
+  [x] decl.struct_empty           2  semantic/structs, syntax/lists
+  [x] decl.enum                   4  semantic/enums, semantic/err_match_cover,
+                                     semantic/err_match_unreachable, syntax/statements
+  [x] decl.enum_variant_unit      4  semantic/enums, semantic/err_match_cover,
+                                     semantic/err_match_unreachable, syntax/statements
+  [x] decl.enum_variant_payload   2  semantic/enums, syntax/statements
+  [x] decl.fn                    78  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0002_math,
+                                     semantic/b0002_rand, semantic/b0002_time, semantic/b0003_native,
+                                     semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_deep_store, semantic/err_duplicate_let,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_import_cycle, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_no_expected_type, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unresolved, semantic/err_unused_use,
+                                     semantic/err_view_return, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_bad_escape,
+                                     syntax/err_bad_utf8, syntax/err_literal_range,
+                                     syntax/err_missing_semicolon, syntax/err_nonassoc_compare,
+                                     syntax/err_struct_condition, syntax/err_unexpected_token,
+                                     syntax/err_unterminated_string, syntax/lists, syntax/precedence,
+                                     syntax/statements, traps/bounds, traps/bounds_str,
+                                     traps/divzero, traps/explicit, traps/overflow, traps/shift,
+                                     traps/stack
+  [x] param.plain                19  runtime/sort_by, semantic/arrays, semantic/bool_unit,
+                                     semantic/enums, semantic/err_alias_view, semantic/err_fn_arity,
+                                     semantic/err_readonly_place, semantic/err_slice_let,
+                                     semantic/err_view_return, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/views,
+                                     syntax/lists, syntax/statements, traps/stack
+  [x] param.mut                   4  semantic/err_alias_view, semantic/err_deep_store,
+                                     semantic/modules, semantic/views
+  [x] param.view                  1  semantic/views
+  [x] param.slice                 3  semantic/err_alias_view, semantic/err_view_return,
+                                     semantic/views
+  [ ] param.view_slice            0  -
+
+group: builtins  57 constructs, 45 covered, 12 uncovered
+  [x] builtin.vec.init            4  runtime/vec_ops, semantic/b0005_sort, semantic/err_affine_copy,
+                                     semantic/err_module_no_use
+  [x] builtin.vec.with_cap       14  runtime/mem_ops, runtime/regions, runtime/sort_by,
+                                     runtime/str_lib, runtime/vec_ops, semantic/err_alias_view,
+                                     semantic/err_deep_store, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_region_escape, semantic/moves,
+                                     semantic/views, syntax/statements, traps/bounds
+  [x] builtin.vec.push            9  runtime/mem_ops, runtime/regions, runtime/sort_by,
+                                     runtime/str_lib, runtime/vec_ops, semantic/moves,
+                                     semantic/views, syntax/statements, traps/bounds
+  [x] builtin.vec.pop             1  runtime/vec_ops
+  [x] builtin.vec.clear           4  runtime/vec_ops, semantic/err_affine_copy,
+                                     semantic/err_deep_store, semantic/err_move_field
+  [x] builtin.vec.insert          1  runtime/vec_ops
+  [x] builtin.vec.remove          1  runtime/vec_ops
+  [x] builtin.vec.take            1  runtime/vec_ops
+  [x] builtin.vec.copy            1  runtime/vec_ops
+  [x] builtin.vec.reserve         1  runtime/vec_ops
+  [x] builtin.map.init            1  runtime/map_ops
+  [x] builtin.map.with_cap        1  runtime/map_ops
+  [x] builtin.map.get             1  runtime/map_ops
+  [x] builtin.map.set             1  runtime/map_ops
+  [x] builtin.map.del             1  runtime/map_ops
+  [x] builtin.map.has             1  runtime/map_ops
+  [x] builtin.map.clear           1  runtime/map_ops
+  [x] builtin.map.keys            1  runtime/map_ops
+  [x] builtin.buf.init            2  runtime/buf_str, syntax/statements
+  [x] builtin.buf.push            1  runtime/buf_str
+  [x] builtin.buf.push_str        2  runtime/buf_str, syntax/statements
+  [x] builtin.buf.push_u64        1  runtime/buf_str
+  [x] builtin.buf.push_i64        1  runtime/buf_str
+  [x] builtin.buf.clear           1  runtime/buf_str
+  [x] builtin.buf.str             2  runtime/buf_str, syntax/statements
+  [x] builtin.str.eq              1  runtime/str_lib
+  [x] builtin.str.cmp             2  runtime/sort_by, runtime/str_lib
+  [x] builtin.str.sub             1  runtime/str_lib
+  [x] builtin.str.from_bytes      2  runtime/file_io, runtime/str_lib
+  [x] builtin.str.find            1  runtime/str_lib
+  [x] builtin.str.parse_i64       2  runtime/str_lib, semantic/opt_res
+  [x] builtin.str.parse_u64       1  runtime/str_lib
+  [ ] builtin.str.hash            0  -
+  [x] builtin.str.utf8_valid      1  runtime/str_lib
+  [x] builtin.io.print           51  runtime/args, runtime/buf_str, runtime/exit_code,
+                                     runtime/file_io, runtime/hello, runtime/map_ops,
+                                     runtime/mem_ops, runtime/nondet, runtime/regions,
+                                     runtime/sort_by, runtime/str_lib, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/bool_unit, semantic/casts, semantic/consts,
+                                     semantic/enums, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_case_rule,
+                                     semantic/err_duplicate_let, semantic/err_implicit_numeric,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_moved, semantic/err_no_expected_type,
+                                     semantic/err_type_mismatch, semantic/err_unit_value,
+                                     semantic/err_unused_use, semantic/fnptr,
+                                     semantic/match_bool_int, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/views, semantic/widths, syntax/err_literal_range,
+                                     syntax/lists, syntax/precedence, syntax/statements,
+                                     traps/bounds, traps/bounds_str, traps/divzero, traps/explicit,
+                                     traps/overflow, traps/shift, traps/stack
+  [ ] builtin.io.eprint           0  -
+  [x] builtin.io.open             1  runtime/file_io
+  [x] builtin.io.close            1  runtime/file_io
+  [x] builtin.io.read_all         1  runtime/file_io
+  [ ] builtin.io.write_all        0  -
+  [ ] builtin.io.stdin_bytes      0  -
+  [x] builtin.os.args             2  runtime/args, runtime/nondet
+  [ ] builtin.os.env              0  -
+  [x] builtin.os.exit             1  runtime/exit_code
+  [x] builtin.os.trap             1  traps/explicit
+  [ ] builtin.os.spawn            0  -
+  [x] builtin.mem.swap            3  runtime/mem_ops, semantic/err_alias_mut, semantic/moves
+  [x] builtin.mem.copy            1  runtime/mem_ops
+  [x] builtin.mem.fill            1  runtime/mem_ops
+  [x] builtin.mem.eq_bytes        1  runtime/mem_ops
+  [x] builtin.sort.by             1  runtime/sort_by
+  [ ] builtin.test.assert         0  -
+  [ ] builtin.test.eq_i64         0  -
+  [ ] builtin.test.eq_u64         0  -
+  [ ] builtin.test.eq_str         0  -
+  [ ] builtin.test.eq_bytes       0  -
+  [ ] builtin.test.fail           0  -
+
+group: traps  7 constructs, 6 covered, 1 uncovered
+  [x] trap.T0001                  2  traps/bounds, traps/bounds_str
+  [x] trap.T0002                  1  traps/overflow
+  [x] trap.T0003                  1  traps/divzero
+  [x] trap.T0004                  1  traps/explicit
+  [x] trap.T0005                  1  traps/stack
+  [x] trap.T0006                  1  traps/shift
+  [ ] trap.T0007                  0  -  (not required)
+
+group: diagnostics  13 constructs, 11 covered, 2 uncovered
+  [x] diag.syntax                 8  syntax/err_bad_escape, syntax/err_bad_utf8,
+                                     syntax/err_literal_range, syntax/err_missing_semicolon,
+                                     syntax/err_nonassoc_compare, syntax/err_struct_condition,
+                                     syntax/err_unexpected_token, syntax/err_unterminated_string  reject-only
+  [x] diag.types                  8  semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
+                                     semantic/err_missing_annotation, semantic/err_no_expected_type,
+                                     semantic/err_type_mismatch, semantic/err_unit_value  reject-only
+  [x] diag.names                  6  semantic/err_case_rule, semantic/err_duplicate_let,
+                                     semantic/err_import_cycle, semantic/err_module_no_use,
+                                     semantic/err_unresolved, semantic/err_unused_use  reject-only
+  [x] diag.memory                 5  semantic/err_deep_store, semantic/err_readonly_place,
+                                     semantic/err_region_escape, semantic/err_slice_let,
+                                     semantic/err_view_return  reject-only
+  [x] diag.ownership              5  semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_move_field,
+                                     semantic/err_moved  reject-only
+  [x] diag.control                3  semantic/err_match_cover, semantic/err_match_subject,
+                                     semantic/err_match_unreachable  reject-only
+  [ ] diag.warning                0  -
+  [x] diag.bootstrap              7  semantic/b0001_float, semantic/b0002_math, semantic/b0002_rand,
+                                     semantic/b0002_time, semantic/b0003_native, semantic/b0003_opt,
+                                     semantic/b0005_sort  reject-only
+  [x] diag.B0001                  1  semantic/b0001_float  reject-only
+  [x] diag.B0002                  3  semantic/b0002_math, semantic/b0002_rand, semantic/b0002_time  reject-only
+  [x] diag.B0003                  2  semantic/b0003_native, semantic/b0003_opt  reject-only
+  [ ] diag.B0004                  0  -  (not required)
+  [x] diag.B0005                  1  semantic/b0005_sort  reject-only
+
+total: 174 constructs, 152 covered, 22 uncovered
+required: 172 constructs, 20 uncovered
+
+gaps: 20 required constructs with no case
+  stmt.else_if               statements  else if chain
+  expr.byte_lit              expressions  byte literal
+  type.file                  types  File
+  type.openmode              types  OpenMode
+  type.ioerr                 types  IoErr
+  type.oserr                 types  OsErr
+  param.view_slice           declarations  view slice parameter view []T
+  builtin.str.hash           builtins  str.hash
+  builtin.io.eprint          builtins  io.eprint
+  builtin.io.write_all       builtins  io.write_all
+  builtin.io.stdin_bytes     builtins  io.stdin_bytes
+  builtin.os.env             builtins  os.env
+  builtin.os.spawn           builtins  os.spawn
+  builtin.test.assert        builtins  test.assert
+  builtin.test.eq_i64        builtins  test.eq_i64
+  builtin.test.eq_u64        builtins  test.eq_u64
+  builtin.test.eq_str        builtins  test.eq_str
+  builtin.test.eq_bytes      builtins  test.eq_bytes
+  builtin.test.fail          builtins  test.fail
+  diag.warning               diagnostics  W000x warning family

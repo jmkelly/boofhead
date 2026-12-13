@@ -1,0 +1,19 @@
+use io;
+use vec;
+
+fn main() -> i32 {
+  let total: u64 = 0;
+  let i: u64 = 0;
+  while i < 3 {
+    region {
+      let v: Vec[u64] = vec.with_cap(4);
+      call vec.push(mut v, i + 1);
+      call vec.push(mut v, i + 2);
+      call io.print(v.len, ":");
+      set total = total + v[0];
+    }
+    set i = i + 1;
+  }
+  call io.print(total, "\n");
+  ret 0;
+}

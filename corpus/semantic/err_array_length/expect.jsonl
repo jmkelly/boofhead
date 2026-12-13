@@ -1,0 +1,1 @@
+{"code":"E0104","severity":"error","file":"main.crn","line":4,"col":21,"start":48,"end":54,"message":"array length does not match","text":"[1, 2]"}

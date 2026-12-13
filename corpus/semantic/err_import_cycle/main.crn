@@ -1,0 +1,6 @@
+use lib.a;
+
+fn main() -> i32 {
+  call a.fa();
+  ret 0;
+}

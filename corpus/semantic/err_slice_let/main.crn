@@ -1,0 +1,8 @@
+fn take(_v: Vec[i64]) -> unit {
+  let _s: []i64 = _v;
+  ret ();
+}
+
+fn main() -> i32 {
+  ret 0;
+}

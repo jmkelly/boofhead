@@ -1,0 +1,1 @@
+{"code":"B0002","severity":"error","file":"main.crn","line":1,"col":1,"start":0,"end":9,"message":"math is not in Cairn-0","text":"use math;"}

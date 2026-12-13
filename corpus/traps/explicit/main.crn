@@ -1,0 +1,8 @@
+use io;
+use os;
+
+fn main() -> i32 {
+  call io.print("before\n");
+  call os.trap("boom");
+  ret 0;
+}

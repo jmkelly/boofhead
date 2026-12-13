@@ -3,8 +3,10 @@
 A systems language for language models. Static safety, no garbage collector, fast
 compiles, near C performance, few semantics, and the same answer every time.
 
-Status. Specification only. There is no compiler in this repository and none has been
-written. `ROADMAP.md` records the stop line.
+Status. M1 host compiler. The Cairn-0 subset compiles through the C backend in
+`compiler/`. All eight example programs and 78 conformance cases pass. The compiler is
+written in Python and is throwaway by design. The Cairn-written compiler is M3.
+`gates/G2.txt` is the recorded gate. `HANDOFF.md` is the state, the open work, and the first hour for the next maintainer.
 
 Build strategy. The compiler is written in Cairn as early as the language can carry it,
 so that every later iteration happens in Cairn. `BOOTSTRAP.md` owns the stage plan, the
@@ -75,25 +77,32 @@ while running {
 - `SPEC.md` is normative. Sections 4 through 11 are the whole language.
 - `DESIGN.md` is the reasoning, the rejected designs, and the soundness sketch.
 - `BOOTSTRAP.md` is the self-hosting plan, the Cairn-0 subset, and the loop budgets.
-- `ROADMAP.md` is the milestone and gate plan. Everything after M0 is not started.
+- `ROADMAP.md` is the milestone and gate plan. M1 is implemented; M2 is next.
 - `grammar/cairn.ebnf` is the machine readable grammar, copied from Section 3.
-- `examples/` is one program per feature. Illustrative, not yet compiler checked.
+- `examples/` is one program per feature. All eight build and run through M1.
+- `compiler/` is the host compiler, C runtime, tests, and its implementation notes.
+- `corpus/` is 78 cases with recorded diagnostics, stdout, and exit codes.
+- `gates/` holds the recorded runs for G1 and G2.
 - `tools/speclint.py` checks the documents against each other.
+- `tools/corpus.py` runs the conformance corpus; `tools/gate2.py` records G2.
 
 ## Verification
 
 ```
+python3 -m unittest discover -s compiler/tests -v
+python3 tools/corpus.py
+python3 tools/gate2.py
 python3 tools/speclint.py
 ```
 
-The check compares the keyword table with the grammar, the diagnostic codes cited in
-the documents with the code table, the modules used in examples with the declared
-library, the bootstrap subset with the library, and the canonical form of every example.
-Its output is recorded in `gates/G1.txt`.
+The unit suite covers the lexer, parser, formatter, checker, C runtime, codegen, and
+the corpus runner. The corpus compares diagnostics by code, file, start, and end, and
+compares stdout and exit code exactly. `tools/gate2.py` builds the eight examples
+through the C backend, checks their recorded output, runs the corpus, and writes
+`gates/G2.txt`. `tools/speclint.py` output is recorded in `gates/G1.txt`.
 
 ## Next
 
-A human reads `SPEC.md` Section 5 and either accepts the memory model or replaces it.
-Everything after that point is expensive to change. After that, M1 writes the throwaway
-host compiler for the Cairn-0 subset, and the path to a self-compiled compiler is four
-milestones long.
+M2 turns the corpus into a coverage number per construct and closes the remaining
+Cairn-0 gaps. M3 ports the host compiler to Cairn and is the first real test of the
+language. The path to a self-compiled compiler is three milestones from here.

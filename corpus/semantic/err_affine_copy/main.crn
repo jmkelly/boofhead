@@ -1,0 +1,8 @@
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[Vec[i64]] = vec.init();
+  let w: Vec[i64] = v[0];
+  call vec.clear(mut w);
+  ret 0;
+}

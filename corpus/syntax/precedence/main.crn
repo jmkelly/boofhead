@@ -1,0 +1,32 @@
+use io;
+
+fn main() -> i32 {
+  let a: i64 = 2;
+  let b: i64 = 3;
+  let c: i64 = 4;
+  call io.print(a + b * c, "\n");
+  call io.print((a + b) * c, "\n");
+  call io.print(a - b - c, "\n");
+  call io.print(a - (b - c), "\n");
+  let seven: i64 = 7;
+  let two: i64 = 2;
+  call io.print(seven / two, "\n");
+  call io.print(seven % two, "\n");
+  let x: u8 = 1;
+  let n: u8 = 3;
+  call io.print(x << n, "\n");
+  call io.print(n << x, "\n");
+  call io.print(x | n & 1, "\n");
+  call io.print(x ^ n | 4, "\n");
+  call io.print(a < b, " ", a >= c, " ", a != b, "\n");
+  call io.print(not a == b, " ", not (a == b), "\n");
+  call io.print(a < b and b < c, "\n");
+  call io.print(a > b or b < c, "\n");
+  call io.print(-a, " ", ~x, "\n");
+  call io.print(a as u8 as u16, "\n");
+  let m: i8 = -5;
+  call io.print(m as u8, "\n");
+  let z: u8 = 255;
+  call io.print(z +% 1, " ", z *% 2, " ", z -% 255, "\n");
+  ret 0;
+}

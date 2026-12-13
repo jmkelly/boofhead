@@ -1,0 +1,25 @@
+use io;
+
+fn main() -> i32 {
+  let i8v: i8 = -127 - 1;
+  let i16v: i16 = -32767 - 1;
+  let i32v: i32 = -2147483647 - 1;
+  let i64v: i64 = -9223372036854775807 - 1;
+  let u8v: u8 = 255;
+  let u16v: u16 = 65535;
+  let u32v: u32 = 4294967295;
+  let u64v: u64 = 18446744073709551615;
+  call io.print(i8v, " ", i16v, " ", i32v, " ", i64v, "\n");
+  call io.print(u8v, " ", u16v, " ", u32v, " ", u64v, "\n");
+  let a: u8 = u8v - 254;
+  let b: u16 = u16v / 5;
+  let c: u32 = u32v % 7;
+  let dd: u64 = u64v / 3;
+  let e: i8 = i8v + 127;
+  let f: i16 = i16v + 1;
+  let g: i32 = i32v + 1;
+  call io.print(a, " ", b, " ", c, " ", dd, "\n");
+  call io.print(e, " ", f, " ", g, "\n");
+  call io.print(u64v > 0, "\n");
+  ret 0;
+}

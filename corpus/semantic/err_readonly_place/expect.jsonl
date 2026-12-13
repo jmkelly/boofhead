@@ -1,0 +1,1 @@
+{"code":"E0311","severity":"error","file":"main.crn","line":2,"col":7,"start":32,"end":33,"message":"parameter is not mut","text":"p"}

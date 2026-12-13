@@ -1,0 +1,36 @@
+use io;
+use str;
+
+fn half(n: i64) -> Opt[i64] {
+  if n % 2 == 0 {
+    ret Some(n / 2);
+  }
+  ret None;
+}
+
+fn parse(s: str) -> Res[i64, ParseErr] {
+  match str.parse_i64(s) {
+    Ok(n) => { ret Ok(n); },
+    Err(e) => { ret Err(e); }
+  }
+}
+
+fn main() -> i32 {
+  match half(8) {
+    Some(v) => { call io.print("half ", v, "\n"); },
+    None => { call io.print("no half\n"); }
+  }
+  match half(9) {
+    Some(v) => { call io.print("half ", v, "\n"); },
+    None => { call io.print("no half\n"); }
+  }
+  match parse("41") {
+    Ok(n) => { call io.print("parsed ", n, "\n"); },
+    Err(_e) => { call io.print("bad\n"); }
+  }
+  match parse("x") {
+    Ok(n) => { call io.print("parsed ", n, "\n"); },
+    Err(e) => { call io.print("err ", e.kind, "\n"); }
+  }
+  ret 0;
+}

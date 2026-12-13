@@ -1,0 +1,26 @@
+use io;
+
+fn label(b: bool) -> str {
+  let out: str = "?";
+  match b {
+    true => { set out = "yes"; },
+    false => { set out = "no"; }
+  }
+  ret out;
+}
+
+fn digit(n: u8) -> str {
+  let out: str = "other";
+  match n {
+    0 => { set out = "zero"; },
+    1 => { set out = "one"; },
+    _ => { set out = "many"; }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  call io.print(label(true), " ", label(false), "\n");
+  call io.print(digit(0), " ", digit(1), " ", digit(9), "\n");
+  ret 0;
+}

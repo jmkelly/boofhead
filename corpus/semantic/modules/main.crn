@@ -1,0 +1,9 @@
+use io;
+use lib.util;
+
+fn main() -> i32 {
+  let c: Counter = Counter { n: 0 };
+  call util.bump(mut c, 3);
+  call io.print(util.value(c), " ", util.twice(c.n), "\n");
+  ret 0;
+}

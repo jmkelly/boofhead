@@ -1,0 +1,15 @@
+use io;
+
+const n: u64 = 3;
+const base: i64 = 7;
+const name: str = "cairn";
+
+fn main() -> i32 {
+  let a: [i64; n] = [1, 2, 3];
+  let t: i64 = 0;
+  for e in a {
+    set t = t + e;
+  }
+  call io.print(t, " ", base * 2, " ", name, " ", n, "\n");
+  ret 0;
+}

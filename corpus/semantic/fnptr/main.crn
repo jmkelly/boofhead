@@ -1,0 +1,22 @@
+use io;
+
+fn add(a: i64, b: i64) -> i64 {
+  ret a + b;
+}
+
+fn mul(a: i64, b: i64) -> i64 {
+  ret a * b;
+}
+
+fn apply(f: fn(i64, i64) -> i64, a: i64, b: i64) -> i64 {
+  ret f(a, b);
+}
+
+fn main() -> i32 {
+  let f: fn(i64, i64) -> i64 = add;
+  call io.print(apply(f, 3, 4), "\n");
+  set f = mul;
+  call io.print(apply(f, 3, 4), "\n");
+  call io.print(f(5, 6), "\n");
+  ret 0;
+}

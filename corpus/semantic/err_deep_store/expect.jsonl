@@ -1,0 +1,1 @@
+{"code":"E0302","severity":"error","file":"main.crn","line":6,"col":15,"start":115,"end":120,"message":"deeper value into a shallower place","text":"inner"}

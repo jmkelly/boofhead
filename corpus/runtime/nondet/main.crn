@@ -1,0 +1,8 @@
+use io;
+use os;
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  call io.print(args.len, "\n");
+  ret 0;
+}

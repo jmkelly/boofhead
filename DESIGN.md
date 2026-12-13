@@ -358,8 +358,8 @@ experiment, not an argument.
 
 ## 7. Open risks
 
-Each risk has a gate in `ROADMAP.md` that can falsify it. None of these has been
-tested, because there is no implementation.
+Each risk has a gate in `ROADMAP.md` that can falsify it. The M1 host compiler exists
+in `compiler/`, so the risks can now be measured. None has been tested yet.
 
 1. **Authoring quality.** A model may write worse Cairn than Rust for lack of training
    data. Falsified by G9, an authoring benchmark across models, measuring first-attempt

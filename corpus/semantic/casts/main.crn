@@ -1,0 +1,21 @@
+use io;
+
+fn main() -> i32 {
+  let big: i64 = 300;
+  let small: u8 = big as u8;
+  let neg: i64 = -1;
+  let un: u8 = neg as u8;
+  let back: i64 = un as i64;
+  let w: u16 = big as u16;
+  let n200: i64 = 200;
+  let narrow: i8 = n200 as i8;
+  let t: bool = true;
+  let tb: u8 = t as u8;
+  let z: u8 = 0;
+  let zb: bool = z as bool;
+  let nz: u8 = 9;
+  let nb: bool = nz as bool;
+  call io.print(small, " ", un, " ", back, " ", w, "\n");
+  call io.print(narrow, " ", tb, " ", zb, " ", nb, "\n");
+  ret 0;
+}

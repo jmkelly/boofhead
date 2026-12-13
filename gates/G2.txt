@@ -1,0 +1,98 @@
+speclint exit 0
+
+examples
+PASS examples/hello.crn: exit 0, stdout 'hello, cairn\n'
+PASS examples/sum.crn: exit 0, stdout 'total = 42\n'
+PASS examples/shapes.crn: exit 0, stdout '1 2 27 0\n'
+PASS examples/tree.crn: exit 0, stdout 'total = 12\n'
+PASS examples/scan.crn: exit 0, stdout 'small total\n'
+PASS examples/owned.crn: exit 0, stdout '1 0\n'
+PASS examples/arena.crn: exit 0, stdout 'acc = 2095104\n'
+PASS examples/parse.crn: exit 0, stdout 'num 12\nword ab\nnum 7\n'
+
+check time for eight examples: 1.078s
+
+corpus exit 0
+ok   runtime/args
+ok   runtime/buf_str
+ok   runtime/exit_code
+ok   runtime/file_io
+ok   runtime/hello
+ok   runtime/map_ops
+ok   runtime/mem_ops
+ok   runtime/nondet
+ok   runtime/regions
+ok   runtime/sort_by
+ok   runtime/str_lib
+ok   runtime/vec_ops
+ok   semantic/arrays
+ok   semantic/b0001_float
+ok   semantic/b0002_math
+ok   semantic/b0002_rand
+ok   semantic/b0002_time
+ok   semantic/b0003_native
+ok   semantic/b0003_opt
+ok   semantic/b0005_sort
+ok   semantic/bool_unit
+ok   semantic/casts
+ok   semantic/consts
+ok   semantic/enums
+ok   semantic/err_affine_copy
+ok   semantic/err_alias_mut
+ok   semantic/err_alias_view
+ok   semantic/err_array_length
+ok   semantic/err_bad_cast
+ok   semantic/err_case_rule
+ok   semantic/err_deep_store
+ok   semantic/err_duplicate_let
+ok   semantic/err_fn_arity
+ok   semantic/err_implicit_numeric
+ok   semantic/err_import_cycle
+ok   semantic/err_match_cover
+ok   semantic/err_match_subject
+ok   semantic/err_match_unreachable
+ok   semantic/err_missing_annotation
+ok   semantic/err_module_no_use
+ok   semantic/err_move_field
+ok   semantic/err_moved
+ok   semantic/err_no_expected_type
+ok   semantic/err_readonly_place
+ok   semantic/err_region_escape
+ok   semantic/err_slice_let
+ok   semantic/err_type_mismatch
+ok   semantic/err_unit_value
+ok   semantic/err_unresolved
+ok   semantic/err_unused_use
+ok   semantic/err_view_return
+ok   semantic/fnptr
+ok   semantic/match_bool_int
+ok   semantic/modules
+ok   semantic/moves
+ok   semantic/nested_modules
+ok   semantic/opt_res
+ok   semantic/structs
+ok   semantic/views
+ok   semantic/widths
+ok   syntax/err_bad_escape
+ok   syntax/err_bad_utf8
+ok   syntax/err_literal_range
+ok   syntax/err_missing_semicolon
+ok   syntax/err_nonassoc_compare
+ok   syntax/err_struct_condition
+ok   syntax/err_unexpected_token
+ok   syntax/err_unterminated_string
+ok   syntax/lists
+ok   syntax/precedence
+ok   syntax/statements
+ok   traps/bounds
+ok   traps/bounds_str
+ok   traps/divzero
+ok   traps/explicit
+ok   traps/overflow
+ok   traps/shift
+ok   traps/stack
+corpus: 78 cases, 78 passed, 0 failed in 7.99s (j=8)
+
+
+elapsed 18.787s
+verdict: PASS

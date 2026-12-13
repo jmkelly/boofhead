@@ -1,0 +1,41 @@
+use io;
+use sort;
+use str;
+use vec;
+
+fn desc(a: i64, b: i64) -> i32 {
+  if a > b {
+    ret -1;
+  }
+  if a < b {
+    ret 1;
+  }
+  ret 0;
+}
+
+fn asc(a: str, b: str) -> i32 {
+  ret str.cmp(a, b);
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 3);
+  call vec.push(mut v, 1);
+  call vec.push(mut v, 4);
+  call vec.push(mut v, 2);
+  call sort.by(mut v, desc);
+  for i in 0..v.len {
+    call io.print(v[i], " ");
+  }
+  call io.print("\n");
+  let s: Vec[str] = vec.with_cap(3);
+  call vec.push(mut s, "pear");
+  call vec.push(mut s, "apple");
+  call vec.push(mut s, "fig");
+  call sort.by(mut s, asc);
+  for i in 0..s.len {
+    call io.print(s[i], " ");
+  }
+  call io.print("\n");
+  ret 0;
+}

@@ -1,0 +1,1 @@
+{"code":"E0203","severity":"error","file":"main.crn","line":4,"col":21,"start":48,"end":58,"message":"module used without use","text":"vec.init()"}

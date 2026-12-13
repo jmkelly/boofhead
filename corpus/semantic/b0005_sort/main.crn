@@ -1,0 +1,12 @@
+use sort;
+use vec;
+
+fn main() -> i32 {
+  let a: Vec[u64] = vec.init();
+  let b: Vec[i64] = vec.init();
+  let c: Vec[str] = vec.init();
+  call sort.u64(a);
+  call sort.i64(b);
+  call sort.str(c);
+  ret 0;
+}

@@ -1,7 +1,7 @@
 # Cairn Language Specification
 
 Version 0.1.0-draft
-Status: normative draft, no compiler exists
+Status: normative draft, M1 host compiler for the Cairn-0 subset exists
 Editor: James
 
 This document is the single source of truth for Cairn. Where this document and any
@@ -136,8 +136,10 @@ name. Three points need one further token, and none needs backtracking.
 3. A leading `-` is unary minus, never part of a literal.
 
 An implementation MUST reject input that the grammar does not derive. An
-implementation MUST NOT accept extensions. The machine readable copy of this grammar
-is `grammar/cairn.ebnf`.
+implementation MUST NOT accept extensions. A module-qualified call may name a
+function that is also a keyword, which is how `map.set` is written. A call argument
+may carry a `mut` or `view` marker (Section 5.5). The machine readable copy of this
+grammar is `grammar/cairn.ebnf`.
 
 ```ebnf
 program     = item* EOF .
@@ -157,7 +159,7 @@ param_list  = ( param "," )* .
 param       = IDENT ":" mode? type .
 mode        = "view" | "mut" .
 type        = "[" type ";" const_int "]" 
-            | "[" type "]" 
+            | "[" "]" type
             | "fn" "(" type_list ")" "->" type 
             | IDENT 
             | IDENT "[" type_list "]" .
@@ -204,7 +206,10 @@ primary     = INT | FLOAT | STR | BYTE | "true" | "false" | "()"
             | "(" expr ")" 
             | call_expr | struct_lit | variant_lit | array_lit 
             | UIDENT | IDENT .
-call_expr   = ( IDENT "." )? IDENT "(" expr_list ")" .
+call_expr   = IDENT "." ( IDENT | "set" ) "(" arg_list ")"
+            | IDENT "(" arg_list ")" .
+arg_list    = ( arg "," )* .
+arg         = mode? expr .
 expr_list   = ( expr "," )* .
 struct_lit  = UIDENT "{" field_init_list "}" .
 field_init_list = ( ( IDENT ":" )? expr "," )* .
@@ -261,7 +266,7 @@ There is no `i128`, `u128`, `isize`, `usize`, or `char`.
 
 ```
 [T; N]        array of N values, N a constant integer expression
-[T]           run of T, parameter position only (Section 5.5)
+[]T           run of T, parameter position only (Section 5.5)
 struct S      nominal product
 enum E        nominal sum with explicit, ordered variants
 fn(A, B) -> R function pointer, no captured state
@@ -291,7 +296,7 @@ the one this language is shaped around (Section 10.7).
 patterns.
 
 A constructor requires an expected type. `let x: Opt[i64] = Some(1);` is legal.
-`let v: Vec[Opt[i64]] = vec.new(); call vec.push(mut v, Some(1));` is legal because the
+`let v: Vec[Opt[i64]] = vec.init(); call vec.push(mut v, Some(1));` is legal because the
 parameter type supplies the expectation. A bare `Some(1)` with no expected type is
 `E0101`. There is no inference beyond this.
 
@@ -391,7 +396,10 @@ The three allocation patterns are:
 
 1. Per-iteration region. `while c { region { ... } }` bounds memory at one iteration.
 2. Retained container. A `Vec` or `Map` declared outside the loop, reused with
-   `vec.clear` and `map.clear`, which keep capacity.
+   `vec.clear` and `map.clear`, which keep capacity. Growing it inside a deeper
+   `region` is rejected (`E0302`), because the new data would live in that region and
+   the outer header would outlive it. Reserve before the region, or keep the container
+   at the region's depth.
 3. Program region. One long lived arena for data that lives for the whole run.
 
 ### 5.4 Depth and escape
@@ -427,6 +435,12 @@ A parameter may be prefixed with a mode.
 - `view T` gives read-only access for the duration of the call.
 - `[]T` is the read-only run type. It plays the role of `view` for contiguous data and
   is written without the keyword. `[]T` is not storable.
+
+At a call, an argument bound to a `mut` parameter MUST carry the `mut` marker, as in
+`call vec.push(mut v, x);`. The marker is part of the call syntax and is what makes a
+mutation visible in the caller. An argument bound to `view` or `[]T` is written without
+a marker and converts implicitly from a place. A `mut` or `view` marker on an argument
+whose parameter is not that mode is `E0101`.
 
 A view CANNOT be stored. Specifically, a `let` whose type is `view T`, `mut T`, or
 `[]T` is rejected (`E0312`), and a view cannot be returned by a function. A view
@@ -770,11 +784,11 @@ manager.
 ### 10.1 Representations
 
 ```
-Vec[T]   { data: *T, len: u64, cap: u64 }     32 bytes
-Buf      { data: *u8, len: u64, cap: u64 }    32 bytes
+Vec[T]   { data: *T, len: u64, cap: u64 }     24 bytes
+Buf      { data: *u8, len: u64, cap: u64 }    24 bytes
 str      { data: *u8, len: u64 }              16 bytes
 Map      { root: *Node, len: u64 }             16 bytes
-[T]      { data: *T, len: u64 }               16 bytes, parameter position only
+[]T      { data: *T, len: u64 }               16 bytes, parameter position only
 ```
 
 Read-only intrinsic fields: `v.len` and `v.cap` on `Vec` and `Buf`, `v.len` on `[]T`,
@@ -1000,7 +1014,7 @@ function.
 
 A conforming implementation MUST provide a native backend and a C emitter.
 
-- C emitter. `cairn build --emit=c` writes one portable C file per module and invokes
+- C emitter. `cairn build --emit=c` writes one portable C file for the program and invokes
   the system C compiler. This is the bootstrap path, so it is implemented first, before
   the native backend exists. It is also the ceiling path and the portability path, and
   it makes the compiler's correctness testable against a second, independent lowering.
@@ -1032,11 +1046,11 @@ is the fallback for hot modules.
 ## 14. Command line
 
 ```
-cairn check <root.crn>
+cairn check <root.crn> [--format=json] [--format]
 cairn build <root.crn> [-o PATH] [--emit=native|c] [--opt=0|1|2]
 cairn run   <root.crn> [-- ARGS...]
 cairn test  <root.crn> [--deny=nondet]
-cairn fmt   <root.crn>
+cairn fmt   <root.crn> [--check]
 cairn grammar
 ```
 
@@ -1188,7 +1202,7 @@ change the grouping.
 | `i32` `u32` `f32` | 4 | 4 |
 | `i64` `u64` `f64` `fn` | 8 | 8 |
 | `str` | 16 | 8 |
-| `Vec` `Buf` | 32 | 8 |
+| `Vec` `Buf` | 24 | 8 |
 | `Map` | 16 | 8 |
 | `[T; N]` | `size(T) * N` | `align(T)` |
 | struct | declared order | max field |

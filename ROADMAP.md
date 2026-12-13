@@ -1,7 +1,8 @@
 # Cairn Roadmap
 
-Status today: **M0, spec only.** No compiler source exists in this repository and none
-has been written. Implementation begins only after a human signs off on `SPEC.md`.
+Status today: **M1 done, M2 in progress.** `compiler/` is the M1 host compiler for the
+Cairn-0 subset. All eight examples and 78 corpus cases pass. `gates/G2.txt` is the
+recorded gate. M0 was signed off by the request that started M1.
 
 Each milestone ends in a gate with a number. A gate is a script or a recorded run, not
 an opinion. A milestone is not done until its gate output is checked in under `gates/`.
@@ -17,6 +18,8 @@ only gate that can still kill the design.
 ---
 
 ## M0. Spec freeze
+
+Status: done. `gates/G1.txt` records the lint and its selftest.
 
 Deliverables. This milestone.
 
@@ -42,20 +45,28 @@ memory model or replaces it. Everything after this point is expensive to change.
 
 ## M1. Host compiler
 
+Status: done. `compiler/` is the throwaway host compiler, written in Python. Its choices
+are recorded in `compiler/CONTRACT.md` and `compiler/README.md`.
+
 One throwaway compiler, in the host language, for the Cairn-0 subset. Written to be
 deleted.
 
 - Lexer, parser, checker, C emitter, and a driver that invokes the system C compiler.
 - The subset's `B0xxx` rejections.
 - `cairn fmt`, because canonical form is a reading tool for the compiler's own work.
-- No incremental cache, no optimisation, no native backend, no JSON diagnostics.
+- No incremental cache, no optimisation, and no native backend. JSON diagnostics are
+  implemented for the corpus despite the `B0004` subset entry.
 
 Gate G2. The corpus's syntax and semantic cases pass in both directions, and the eight
-example programs build and produce their recorded stdout and exit code.
+example programs build and produce their recorded stdout and exit code. Recorded in
+`gates/G2.txt`.
 
 ---
 
 ## M2. Corpus parity
+
+Status: in progress. 78 cases with recorded expectations pass. Coverage per construct
+is not yet reported.
 
 - Recorded expectations for every case. stdout, stderr, exit code, and diagnostics as
   `.jsonl`.
@@ -159,7 +170,6 @@ Each is rejected today in `DESIGN.md` and stays rejected until its gate passes.
 
 ## Stop line
 
-M0 is the deliverable for this request. There is no lexer, parser, checker, backend, or
-corpus in this repository. Adding one before a human has read `SPEC.md` Section 5 would
-be building on an unaccepted foundation, and the whole point of the spec is to be cheap
-to reject.
+The M0 stop line is passed. The M1 host compiler and the Cairn-0 corpus are the
+deliverable here. The next irreversible step is M3, porting the compiler to Cairn, and
+that starts only with M2 green.

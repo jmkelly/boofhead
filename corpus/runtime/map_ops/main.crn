@@ -1,0 +1,38 @@
+use io;
+use map;
+
+fn main() -> i32 {
+  let m: Map[str, u64] = map.init();
+  call map.set(mut m, "b", 2);
+  call map.set(mut m, "a", 1);
+  call map.set(mut m, "c", 3);
+  call io.print(m.len, " ", map.has(m, "a"), " ", map.has(m, "z"), "\n");
+  match map.get(m, "b") {
+    Some(v) => { call io.print("b=", v, "\n"); },
+    None => { call io.print("b none\n"); }
+  }
+  let ks: Vec[str] = map.keys(m);
+  for i in 0..ks.len {
+    call io.print(ks[i], ";");
+  }
+  call io.print("\n");
+  match map.del(mut m, "a") {
+    Some(v) => { call io.print("del ", v, "\n"); },
+    None => { call io.print("del none\n"); }
+  }
+  call io.print(m.len, "\n");
+  call map.clear(mut m);
+  call io.print(m.len, "\n");
+  let n: Map[u64, i64] = map.with_cap(4);
+  call map.set(mut n, 10, -1);
+  call map.set(mut n, 2, -2);
+  let nk: Vec[u64] = map.keys(n);
+  for i in 0..nk.len {
+    match map.get(n, nk[i]) {
+      Some(v) => { call io.print(nk[i], ":", v, " "); },
+      None => { call io.print("miss "); }
+    }
+  }
+  call io.print("\n");
+  ret 0;
+}

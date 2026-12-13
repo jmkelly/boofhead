@@ -1,0 +1,16 @@
+use buf;
+use io;
+
+fn main() -> i32 {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "n=");
+  call buf.push_u64(mut b, 42);
+  call buf.push(mut b, 33);
+  call buf.push_str(mut b, " i=");
+  call buf.push_i64(mut b, -7);
+  call io.print(buf.str(b), " ", b.len, "\n");
+  call buf.clear(mut b);
+  call io.print(b.len, "\n");
+  call io.print(buf.str(b).len, "\n");
+  ret 0;
+}

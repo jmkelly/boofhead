@@ -1,0 +1,9 @@
+use io;
+
+fn main() -> i32 {
+  let x: u8 = 255;
+  call io.print(x, "\n");
+  let y: u8 = x + 1;
+  call io.print(y, "\n");
+  ret 0;
+}

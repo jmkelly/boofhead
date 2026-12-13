@@ -1,0 +1,9 @@
+fn bump(p: i64) -> unit {
+  set p = 1;
+  ret ();
+}
+
+fn main() -> i32 {
+  call bump(1);
+  ret 0;
+}

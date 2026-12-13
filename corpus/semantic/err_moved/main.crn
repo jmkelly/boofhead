@@ -1,0 +1,10 @@
+use io;
+use vec;
+
+fn main() -> i32 {
+  let a: Vec[i64] = vec.with_cap(1);
+  let b: Vec[i64] = a;
+  call io.print(b.len, "\n");
+  call io.print(a.len, "\n");
+  ret 0;
+}

@@ -1,0 +1,25 @@
+use io;
+use mem;
+use vec;
+
+struct Holder {
+  v: Vec[i64]
+}
+
+fn take_vec(v: Vec[i64]) -> u64 {
+  ret v.len;
+}
+
+fn main() -> i32 {
+  let a: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut a, 7);
+  let n: u64 = take_vec(a);
+  call io.print(n, "\n");
+  let h: Holder = Holder { v: vec.with_cap(2) };
+  call vec.push(mut h.v, 5);
+  call vec.push(mut h.v, 6);
+  let t: Vec[i64] = vec.with_cap(0);
+  call mem.swap(mut h.v, mut t);
+  call io.print(t.len, " ", h.v.len, "\n");
+  ret 0;
+}

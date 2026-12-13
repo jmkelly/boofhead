@@ -1,0 +1,7 @@
+use io;
+use lib.a.b;
+
+fn main() -> i32 {
+  call io.print(b.inc(4), " ", b.dec(4), "\n");
+  ret 0;
+}

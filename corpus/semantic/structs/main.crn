@@ -1,0 +1,27 @@
+use io;
+
+struct Empty {
+}
+
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+struct Rect {
+  a: Point,
+  b: Point,
+  tag: Empty,
+}
+
+fn main() -> i32 {
+  let x: i64 = 2;
+  let y: i64 = 3;
+  let p: Point = Point { x, y };
+  let q: Point = Point { x: 10, y: -4 };
+  let r: Rect = Rect { a: p, b: q, tag: Empty { } };
+  call io.print(p.x, " ", p.y, " ", r.a.x, " ", r.b.y, "\n");
+  set r.a.x = 7;
+  call io.print(p.x, " ", r.a.x, "\n");
+  ret 0;
+}

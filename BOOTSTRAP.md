@@ -4,8 +4,10 @@ The goal is a Cairn compiler written in Cairn, as early as the language can carr
 Everything after that point is iteration in the target language, which is the fastest
 way to find out whether the language is good.
 
-Status. Not started. This document fixes the order of work, the subset, the budgets,
-and the gates. It is subordinate to `SPEC.md` and does not change the language.
+Status. S0 is implemented in `compiler/`, written in Python rather than Rust. S1 corpus
+parity is in progress with 78 cases. S2 through S7 are not started. This document fixes
+the order of work, the subset, the budgets, and the gates. It is subordinate to
+`SPEC.md` and does not change the language.
 
 ---
 
@@ -45,8 +47,9 @@ has been tested. Section 6 is the answer to that.
   backend, and the authoring eval all happen after the fixpoint.
 
 The host language is Rust by working assumption. Any language with a comfortable
-byte buffer and a decent linker story would do. The constraint is that the bootstrap is
-throwaway, so its idioms do not leak into Cairn.
+byte buffer and a decent linker story would do. The host here is Python, which has no
+build step and keeps the whole compiler readable as a diff. The constraint is that the
+bootstrap is throwaway, so its idioms do not leak into Cairn.
 
 ---
 
@@ -54,7 +57,8 @@ throwaway, so its idioms do not leak into Cairn.
 
 **S0. Host compiler.** Lex, parse, check, emit C, invoke the system C compiler to
 link. Implements the subset in Section 4. Assumed size under 15k lines, target not
-measurement.
+measurement. Implemented in `compiler/` at 8.8k lines of Python. Gate G2 is recorded in
+`gates/G2.txt`.
 
 Gate G2. The corpus's syntax and semantic cases pass, and the eight example programs
 build and produce their recorded output.
@@ -129,7 +133,9 @@ Excluded, with the code the host compiler reports.
 | B0005 | `sort.u64`, `sort.i64`, and `sort.str`, which need a shared element order |
 
 Included in the library for Cairn-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `mem`, `sort`
-(through `sort.by`), and `test`. That is what the compiler itself uses.
+(through `sort.by`), and `test`. That is what the compiler itself uses. `B0004` is not
+emitted: JSON diagnostics are implemented for the corpus, as recorded in
+`compiler/CONTRACT.md`.
 
 Excluding floats is the biggest single reduction. A compiler does no floating point
 arithmetic, so the first two compilers carry none, and float support arrives at S6 as a

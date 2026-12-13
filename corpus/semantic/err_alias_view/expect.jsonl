@@ -1,0 +1,1 @@
+{"code":"E0402","severity":"error","file":"main.crn","line":9,"col":20,"start":145,"end":146,"message":"mut and view of one root","text":"v"}

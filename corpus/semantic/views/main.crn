@@ -1,0 +1,49 @@
+use io;
+use vec;
+
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+fn total(v: []i64) -> i64 {
+  let t: i64 = 0;
+  for e in v {
+    set t = t + e;
+  }
+  ret t;
+}
+
+fn bump(p: mut Point) -> unit {
+  set p.x = p.x + 1;
+  ret ();
+}
+
+fn px(p: view Point) -> i64 {
+  ret p.x;
+}
+
+fn sum2(v: []Point) -> i64 {
+  let t: i64 = 0;
+  for i in 0..v.len {
+    set t = t + v[i].x;
+  }
+  ret t;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 1);
+  call vec.push(mut v, 2);
+  call vec.push(mut v, 3);
+  call io.print(total(v), "\n");
+  let p: Point = Point { x: 1, y: 2 };
+  call bump(mut p);
+  call io.print(px(p), "\n");
+  let ps: Vec[Point] = vec.with_cap(2);
+  call vec.push(mut ps, Point { x: 4, y: 0 });
+  call vec.push(mut ps, Point { x: 5, y: 0 });
+  call io.print(sum2(ps), "\n");
+  call io.print(px(ps[0]), "\n");
+  ret 0;
+}

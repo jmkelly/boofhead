@@ -1,0 +1,28 @@
+use io;
+
+struct Empty {
+}
+
+struct Pair {
+  a: i64,
+  b: i64,
+}
+
+fn add(a: i64, b: i64,) -> i64 {
+  ret a + b;
+}
+
+fn none() -> i64 {
+  ret 0;
+}
+
+fn main() -> i32 {
+  let _e: Empty = Empty { };
+  let p: Pair = Pair { a: 1, b: 2, };
+  let z: [i64; 3] = [0; 3];
+  let l: [i64; 3] = [4, 5, 6,];
+  let s: i64 = add(1, 2,);
+  let n: i64 = none();
+  call io.print(p.a, p.b, z[0], l[2], s, n, "\n");
+  ret 0;
+}

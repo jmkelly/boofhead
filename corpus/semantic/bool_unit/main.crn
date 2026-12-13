@@ -1,0 +1,35 @@
+use io;
+
+fn flag(b: bool) -> bool {
+  ret not b;
+}
+
+fn nothing() -> unit {
+  ret ();
+}
+
+fn bomb() -> bool {
+  call io.print("bomb\n");
+  ret true;
+}
+
+fn main() -> i32 {
+  let t: bool = true;
+  let f: bool = false;
+  let _u: unit = ();
+  let a: bool = t and f;
+  let b: bool = t or f;
+  let c: bool = not t;
+  let dd: bool = flag(t);
+  let e: bool = t == true;
+  let g: bool = f != true;
+  call io.print(a, " ", b, " ", c, " ", dd, " ", e, " ", g, "\n");
+  call nothing();
+  if f and bomb() {
+    call io.print("never\n");
+  }
+  if t or bomb() {
+    call io.print("short\n");
+  }
+  ret 0;
+}

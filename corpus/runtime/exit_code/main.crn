@@ -1,0 +1,8 @@
+use io;
+use os;
+
+fn main() -> i32 {
+  call io.print("bye\n");
+  call os.exit(7);
+  ret 0;
+}

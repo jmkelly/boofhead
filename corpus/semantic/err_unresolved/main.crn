@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  call nope();
+  ret 0;
+}

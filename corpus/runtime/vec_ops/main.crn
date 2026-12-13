@@ -1,0 +1,34 @@
+use io;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.init();
+  call vec.push(mut v, 10);
+  call vec.push(mut v, 20);
+  call vec.push(mut v, 30);
+  call io.print(v.len, " ", v.cap >= v.len, "\n");
+  match vec.pop(mut v) {
+    Some(x) => { call io.print("pop ", x, "\n"); },
+    None => { call io.print("pop none\n"); }
+  }
+  call vec.insert(mut v, 0, 5);
+  call io.print(v[0], " ", v[1], " ", v.len, "\n");
+  let r: i64 = vec.remove(mut v, 1);
+  call io.print("removed ", r, "\n");
+  match vec.take(mut v, 0) {
+    Some(x) => { call io.print("took ", x, "\n"); },
+    None => { call io.print("took none\n"); }
+  }
+  call io.print(v.len, "\n");
+  let src: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut src, 1);
+  call vec.push(mut src, 2);
+  let dst: Vec[i64] = vec.init();
+  call vec.copy(mut dst, src);
+  call io.print(dst.len, " ", dst[1], "\n");
+  call vec.reserve(mut dst, 16);
+  call io.print(dst.cap >= 16, "\n");
+  call vec.clear(mut dst);
+  call io.print(dst.len, " ", v.len, "\n");
+  ret 0;
+}

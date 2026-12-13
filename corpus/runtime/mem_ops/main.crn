@@ -1,0 +1,28 @@
+use io;
+use mem;
+use vec;
+
+fn main() -> i32 {
+  let a: i64 = 1;
+  let b: i64 = 2;
+  call mem.swap(mut a, mut b);
+  call io.print(a, " ", b, "\n");
+  let x: Vec[u8] = vec.with_cap(4);
+  call vec.push(mut x, 0);
+  call vec.push(mut x, 0);
+  call vec.push(mut x, 0);
+  call vec.push(mut x, 0);
+  call mem.fill(mut x, 9);
+  call io.print(x[0], x[3], "\n");
+  let y: Vec[u8] = vec.with_cap(4);
+  call vec.push(mut y, 0);
+  call vec.push(mut y, 0);
+  call vec.push(mut y, 0);
+  call vec.push(mut y, 0);
+  call mem.copy(mut y, x);
+  call io.print(y[1], "\n");
+  call io.print(mem.eq_bytes(x, y), "\n");
+  call vec.push(mut y, 1);
+  call io.print(mem.eq_bytes(x, y), "\n");
+  ret 0;
+}

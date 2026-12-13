@@ -1,0 +1,8 @@
+use io;
+
+fn main() -> i32 {
+  let s: str = "abc";
+  call io.print(s.len, "\n");
+  call io.print(s[3], "\n");
+  ret 0;
+}

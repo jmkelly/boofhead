@@ -1,0 +1,7 @@
+use io;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.init();
+  call io.print(v.len, "\n");
+  ret 0;
+}

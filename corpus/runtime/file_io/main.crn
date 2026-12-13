@@ -1,0 +1,26 @@
+use io;
+use str;
+
+fn main() -> i32 {
+  let missing: i32 = 0;
+  match io.open("no_such_file.txt", Read) {
+    Ok(f) => { call io.close(f); },
+    Err(e) => { set missing = e.kind; }
+  }
+  call io.print("missing ", missing, "\n");
+  match io.open("lib/data.txt", Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(b) => {
+          call io.close(f);
+          let text: str = str.from_bytes(b);
+          call io.print("len ", text.len, " first ", text[0], " last ", text[text.len - 1], "\n");
+          call io.print(text);
+        },
+        Err(e) => { call io.print("read error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); }
+  }
+  ret 0;
+}

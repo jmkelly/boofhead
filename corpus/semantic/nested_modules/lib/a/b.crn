@@ -1,0 +1,7 @@
+fn inc(n: i64) -> i64 {
+  ret n + 1;
+}
+
+fn dec(n: i64) -> i64 {
+  ret n - 1;
+}

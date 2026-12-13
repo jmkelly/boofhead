@@ -166,6 +166,12 @@ names. It is normative for this compiler. `T` is any copy-shaped or affine type 
 noted. Builtin calls resolve from argument types and the expected type. There is no
 inference across statements.
 
+Call argument modes. The parser stores `mut` or `view` on an argument expression as
+the dynamic attribute `arg_mode`. A `mut` marker is required when the parameter is
+`mut` and is an error on any other parameter. A `view` marker is allowed only for a
+`view` or `[]T` parameter. A missing marker is the implicit conversion for `view` and
+`[]T` parameters. `SPEC.md` Section 5.5 now states this.
+
 ```
 vec.init() -> Vec[T]
 vec.with_cap(n: u64) -> Vec[T]
@@ -220,8 +226,8 @@ os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
-mem.copy(dst: []T, src: []T) -> unit
-mem.fill(dst: []T, value: T) -> unit
+mem.copy(mut dst: []T, src: []T) -> unit
+mem.fill(mut dst: []T, value: T) -> unit
 mem.eq_bytes(a: []u8, b: []u8) -> bool
 
 sort.by(v: mut Vec[T], cmp: fn(T, T) -> i32) -> unit
@@ -242,6 +248,17 @@ inc: u64 }.
 `io.print` accepts `str`, every integer width, `bool`. Floats are `B0001`. It writes
 the value with no padding and no separator. `bool` prints `true` or `false`.
 
+Depth rule for builtin stores. Allocating builtins require the container to live at
+the caller's current depth: `vec.push`, `vec.insert`, `vec.copy`, `vec.reserve`,
+`map.set`, and the allocating `buf.push*` family. Growth allocates in the current
+region, so a shallower container would be left pointing into a region that exits.
+Non-allocating builtins use precise checks: `vec.clear`, `vec.pop`, `vec.remove`,
+`vec.take`, `map.clear`, `map.del`, `buf.clear`, `mem.copy`, `mem.fill`, and `sort.by`.
+`mem.swap` requires both places at the same depth. `vec.push` and `vec.insert` also
+require `depth(value) <= depth(vec)`; `map.set` requires the key and value at most the
+map depth; `buf.push_str` requires the string at most the buffer depth; `vec.copy` and
+`mem.copy` require the source at most the destination.
+
 Depth rule for user function calls. A function body is checked at relative depth 0.
 Entering `region` adds one. At a call, the callee body is at the caller's current
 depth. A pointer carrying value passed as a `mut` parameter requires the argument's
@@ -250,6 +267,22 @@ or copy-shaped argument may be shallower; the call copies or borrows only. A cal
 result has the caller's current depth when its type can carry a pointer, else depth 0.
 This is the implementation choice that keeps the one integer model sound without
 per-parameter depth symbols. Document it in `DESIGN`-style notes, not in SPEC.
+
+Builtin depth rules. A builtin that may grow its container keeps the equal depth rule
+above, because growth allocates in the current region and would leave a shallower
+header pointing into memory the region frees. That set is `vec.push`, `vec.insert`,
+`vec.copy`, `vec.reserve`, `map.set`, and `buf.push`, `buf.push_str`, `buf.push_u64`,
+`buf.push_i64`. A builtin that does not allocate uses a precise store check instead: for
+`mem.copy` and `mem.fill` the source or value depth must be at most the destination
+depth, and `mem.swap` requires equal depths. `vec.clear`, `vec.pop`, `vec.remove`,
+`vec.take`, `map.clear`, `map.del`, `buf.clear`, and `sort.by` have no depth rule beyond
+the mutability of their place. Consequence: a container declared outside a region
+cannot be grown inside it. Reuse with `clear` is safe because it keeps capacity.
+
+`File` is a resource handle, not a plain `i32`. Its C representation is `int32_t`, but
+the checker treats it as pointer carrying for depth, so a `File`, or any type containing
+one, cannot escape the region that opened it. `IoErr`, `OsErr`, and `ParseErr` stay
+pointer free structs with one `kind: i32` field.
 
 ## C ABI between codegen and runtime
 
@@ -291,7 +324,7 @@ void cairn_bounds(uint64_t index, uint64_t len, const char *file, int line, int 
 void cairn_overflow(const char *op, const char *file, int line, int col);
 void cairn_divzero(const char *op, const char *file, int line, int col);
 void cairn_shift(uint64_t amount, uint64_t width, const char *file, int line, int col);
-void cairn_trap(const char *code, const char *file, int line, int col, const char *fmt, ...);
+void cairn_trap(const char *code, const char *cause, const char *file, int line, int col, const char *fmt, ...);
 ```
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
@@ -398,6 +431,7 @@ void cairn_io_stdin_bytes(cairn_buf *out);
 void cairn_os_args(cairn_vec *out);
 int cairn_os_env(cairn_str name, cairn_str *out);
 _Noreturn void cairn_os_exit(int32_t code);
+void cairn_os_trap_at(cairn_str msg, const char *f, int l, int c);
 _Noreturn void cairn_os_trap(cairn_str msg);
 int cairn_os_spawn(cairn_slice argv, int32_t *status);
 
@@ -423,6 +457,13 @@ Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation.
 `ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv,
 waits for the child, writes its exit status, and returns 0 or an errno.
+
+`cairn_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
+KiB, the same way `cairn_buf_append` does. A whole file read is therefore linear in
+time, and the runs it grows through leave less than twice the file size in the region.
+A short read is a partial `Buf`, not an error. Any other runtime that reads a whole
+file must keep this property: reserving the exact length per read instead holds
+`N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
 `cairn_trap` prints exactly:
 

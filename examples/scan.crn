@@ -3,7 +3,7 @@ use io;
 use map;
 use vec;
 
-const MASK: u32 = 0x0f;
+const mask: u32 = 0x0f;
 
 fn add(a: i64, b: i64) -> i64 {
   ret a + b;
@@ -33,7 +33,7 @@ fn main() -> i32 {
   let counts: Map[str, u64] = map.init();
   call map.set(mut counts, "odd", v.len);
   let total: i64 = fold(v, 0, add);
-  let flags: u32 = (v.len as u32) & MASK;
+  let flags: u32 = (v.len as u32) & mask;
   let b: Buf = buf.init();
   call buf.push_u64(mut b, v.len);
   if total > 10 {

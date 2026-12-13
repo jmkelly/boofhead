@@ -20,7 +20,7 @@ param_list  = ( param "," )* .
 param       = IDENT ":" mode? type .
 mode        = "view" | "mut" .
 type        = "[" type ";" const_int "]"
-            | "[" type "]"
+            | "[" "]" type
             | "fn" "(" type_list ")" "->" type
             | IDENT
             | IDENT "[" type_list "]" .
@@ -67,7 +67,10 @@ primary     = INT | FLOAT | STR | BYTE | "true" | "false" | "()"
             | "(" expr ")"
             | call_expr | struct_lit | variant_lit | array_lit
             | UIDENT | IDENT .
-call_expr   = ( IDENT "." )? IDENT "(" expr_list ")" .
+call_expr   = IDENT "." ( IDENT | "set" ) "(" arg_list ")"
+            | IDENT "(" arg_list ")" .
+arg_list    = ( arg "," )* .
+arg         = mode? expr .
 expr_list   = ( expr "," )* .
 struct_lit  = UIDENT "{" field_init_list "}" .
 field_init_list = ( ( IDENT ":" )? expr "," )* .

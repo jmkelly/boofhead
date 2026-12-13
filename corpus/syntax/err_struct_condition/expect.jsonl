@@ -1,0 +1,1 @@
+{"code":"E0006","severity":"error","file":"main.crn","line":6,"col":6,"start":51,"end":65,"message":"struct literal in a condition","text":"Point { x: 1 }"}

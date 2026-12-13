@@ -1,0 +1,43 @@
+use io;
+use str;
+use vec;
+
+fn main() -> i32 {
+  let s: str = "hello world";
+  call io.print(s.len, " ", s[0], "\n");
+  call io.print(str.eq(s, "hello world"), " ", str.eq(s, "x"), "\n");
+  call io.print(str.cmp("a", "b") < 0, " ", str.cmp("b", "a") > 0, " ", str.cmp("a", "a") == 0, "\n");
+  let w: str = str.sub(s, 6, 11);
+  call io.print(w, "\n");
+  match str.find(s, "o") {
+    Some(i) => { call io.print("at ", i, "\n"); },
+    None => { call io.print("none\n"); }
+  }
+  match str.find(s, "z") {
+    Some(i) => { call io.print("at ", i, "\n"); },
+    None => { call io.print("none\n"); }
+  }
+  match str.parse_i64("-123") {
+    Ok(n) => { call io.print("i ", n, "\n"); },
+    Err(e) => { call io.print("bad ", e.kind, "\n"); }
+  }
+  match str.parse_u64("99") {
+    Ok(n) => { call io.print("u ", n, "\n"); },
+    Err(e) => { call io.print("bad ", e.kind, "\n"); }
+  }
+  match str.parse_u64("12x") {
+    Ok(n) => { call io.print("u ", n, "\n"); },
+    Err(e) => { call io.print("bad ", e.kind, "\n"); }
+  }
+  match str.parse_u64("99999999999999999999999") {
+    Ok(n) => { call io.print("u ", n, "\n"); },
+    Err(e) => { call io.print("bad ", e.kind, "\n"); }
+  }
+  let v: Vec[u8] = vec.with_cap(3);
+  call vec.push(mut v, 104);
+  call vec.push(mut v, 105);
+  call vec.push(mut v, 33);
+  let t: str = str.from_bytes(v);
+  call io.print(t, " ", str.utf8_valid(v), "\n");
+  ret 0;
+}

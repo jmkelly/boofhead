@@ -1,0 +1,8 @@
+fn add(a: i64) -> i64 {
+  ret a;
+}
+
+fn main() -> i32 {
+  let _f: fn(i64, i64) -> i64 = add;
+  ret 0;
+}

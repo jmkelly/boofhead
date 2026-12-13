@@ -1,0 +1,1 @@
+{"code":"E0401","severity":"error","file":"main.crn","line":10,"col":30,"start":123,"end":126,"message":"two mut accesses to one root","text":"p.b"}

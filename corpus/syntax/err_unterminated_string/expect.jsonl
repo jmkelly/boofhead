@@ -1,0 +1,1 @@
+{"code":"E0003","severity":"error","file":"main.crn","line":4,"col":1,"start":30,"end":35,"message":"unterminated string","text":"\"oops"}

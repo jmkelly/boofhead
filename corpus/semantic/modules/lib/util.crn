@@ -1,0 +1,16 @@
+struct Counter {
+  n: i64
+}
+
+fn bump(c: mut Counter, by: i64) -> unit {
+  set c.n = c.n + by;
+  ret ();
+}
+
+fn value(c: Counter) -> i64 {
+  ret c.n;
+}
+
+fn twice(n: i64) -> i64 {
+  ret n * 2;
+}
