@@ -35,33 +35,32 @@ fn is_punct(t: Tok, text: str) -> bool {
   ret t.kind == tk_punct and str.eq(t.text, text);
 }
 
+// The keyword set, in sorted order. One table: the lexer scans it and `grammar`
+// prints it, so the two cannot drift.
+fn keyword_count() -> u64 {
+  ret 26;
+}
+
+fn keyword_at(i: u64) -> str {
+  let words: [str; 26] = [
+    "and", "as", "break", "call", "const",
+    "cont", "else", "enum", "false", "fn",
+    "for", "if", "in", "let", "match",
+    "mut", "not", "or", "region", "ret",
+    "set", "struct", "true", "use", "view",
+    "while",
+  ];
+  ret words[i];
+}
+
 fn is_keyword(text: str) -> bool {
-  if str.eq(text, "and") { ret true; }
-  if str.eq(text, "as") { ret true; }
-  if str.eq(text, "break") { ret true; }
-  if str.eq(text, "call") { ret true; }
-  if str.eq(text, "const") { ret true; }
-  if str.eq(text, "cont") { ret true; }
-  if str.eq(text, "else") { ret true; }
-  if str.eq(text, "enum") { ret true; }
-  if str.eq(text, "false") { ret true; }
-  if str.eq(text, "fn") { ret true; }
-  if str.eq(text, "for") { ret true; }
-  if str.eq(text, "if") { ret true; }
-  if str.eq(text, "in") { ret true; }
-  if str.eq(text, "let") { ret true; }
-  if str.eq(text, "match") { ret true; }
-  if str.eq(text, "mut") { ret true; }
-  if str.eq(text, "not") { ret true; }
-  if str.eq(text, "or") { ret true; }
-  if str.eq(text, "region") { ret true; }
-  if str.eq(text, "ret") { ret true; }
-  if str.eq(text, "set") { ret true; }
-  if str.eq(text, "struct") { ret true; }
-  if str.eq(text, "true") { ret true; }
-  if str.eq(text, "use") { ret true; }
-  if str.eq(text, "view") { ret true; }
-  if str.eq(text, "while") { ret true; }
+  let i: u64 = 0;
+  while i < keyword_count() {
+    if str.eq(text, keyword_at(i)) {
+      ret true;
+    }
+    set i = i + 1;
+  }
   ret false;
 }
 

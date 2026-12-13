@@ -3,6 +3,7 @@ use buf;
 use checker;
 use codegen;
 use diag;
+use grammar;
 use io;
 use map;
 use os;
@@ -12,10 +13,10 @@ use vec;
 
 // cairn-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations; compiler/cairn/driver.py is the host behaviour
-// this mirrors. fmt and grammar stay in the host until M4 (selfhost/PORT.md), so
-// they are unknown commands here.
+// this mirrors. fmt stays in the host until the port lands, so it is an unknown
+// command here.
 
-const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n";
+const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c grammar\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -554,6 +555,10 @@ fn main() -> i32 {
   }
   if str.eq(command, "test") {
     ret cmd_test(args, 1);
+  }
+  if str.eq(command, "grammar") {
+    call grammar.print_grammar();
+    ret 0;
   }
   call io.eprint("cairn-c: unknown command `", command, "`\n");
   call usage_stderr();

@@ -1,0 +1,186 @@
+use buf;
+use diag;
+use grammar_text;
+use io;
+use tokens;
+use vec;
+
+// `cairn-c grammar`: one JSON object on stdout, byte for byte the output of the
+// host's compiler/cairn/grammar.py. Key order, the 2-space indentation, and the
+// keyword order are contract, and tools/g5.py compares the two outputs.
+//
+// The keyword set is the lexer's own table in tokens.crn, so this file cannot drift
+// from it. Nothing else reads the code and trap tables, so they live here.
+//
+// SPEC.md Section 14 owns `cairn grammar`. Clause level detail is in SPEC.md Section 15.
+
+struct Row {
+  key: str,
+  value: str
+}
+
+fn rows_push(rows: mut Vec[Row], key: str, value: str) -> unit {
+  call vec.push(mut rows, Row { key: key, value: value });
+  ret ();
+}
+
+// ------------------------------------------------------------------- tables
+
+fn code_rows() -> Vec[Row] {
+  let codes: Vec[Row] = vec.with_cap(45);
+  call rows_push(mut codes, "E0001", "unexpected token");
+  call rows_push(mut codes, "E0002", "missing semicolon");
+  call rows_push(mut codes, "E0003", "unterminated string");
+  call rows_push(mut codes, "E0004", "source is not valid UTF-8");
+  call rows_push(mut codes, "E0005", "literal out of range for its type or character");
+  call rows_push(mut codes, "E0006", "struct literal in a condition must be parenthesised");
+  call rows_push(mut codes, "E0007", "unknown string escape");
+  call rows_push(mut codes, "E0101", "type mismatch, or a value with no expected type");
+  call rows_push(mut codes, "E0102", "implicit numeric conversion is not allowed");
+  call rows_push(mut codes, "E0103", "invalid `as` cast");
+  call rows_push(mut codes, "E0104", "array length does not match its type");
+  call rows_push(mut codes, "E0105", "missing type annotation");
+  call rows_push(mut codes, "E0106", "`unit` used where a value is required");
+  call rows_push(mut codes, "E0107", "function pointer arity or type mismatch");
+  call rows_push(mut codes, "E0201", "unresolved name");
+  call rows_push(mut codes, "E0203", "module used without `use`");
+  call rows_push(mut codes, "E0204", "duplicate module leaf name in one program");
+  call rows_push(mut codes, "E0205", "unused `use`");
+  call rows_push(mut codes, "E0206", "import cycle");
+  call rows_push(mut codes, "E0207", "duplicate definition in one scope");
+  call rows_push(mut codes, "E0208", "case rule violated");
+  call rows_push(mut codes, "E0301", "value escapes its region");
+  call rows_push(mut codes, "E0302", "value at a deeper depth stored into a shallower place");
+  call rows_push(mut codes, "E0311", "assignment to a read-only place");
+  call rows_push(mut codes, "E0312", "`let` of a view type");
+  call rows_push(mut codes, "E0313", "view returned from a function");
+  call rows_push(mut codes, "E0401", "two `mut` accesses to one root in one statement");
+  call rows_push(mut codes, "E0402", "`mut` and a view of one root in one call");
+  call rows_push(mut codes, "E0410", "use of a moved value");
+  call rows_push(mut codes, "E0411", "move out of a field or element");
+  call rows_push(mut codes, "E0412", "copy or iteration of an affine value");
+  call rows_push(mut codes, "E0501", "non-exhaustive match");
+  call rows_push(mut codes, "E0502", "unreachable pattern");
+  call rows_push(mut codes, "E0503", "match subject type is not matchable");
+  call rows_push(mut codes, "W0001", "unused binding, unless its name begins with `_`");
+  call rows_push(mut codes, "W0002", "unused constant");
+  call rows_push(mut codes, "B0001", "f32, f64, floats, and float arithmetic are not in Cairn-0");
+  call rows_push(mut codes, "B0002", "math, time, and rand are not in Cairn-0");
+  call rows_push(mut codes, "B0003", "native emission, optimisation, and the cache are not in Cairn-0");
+  call rows_push(mut codes, "B0004", "JSON diagnostics are not in Cairn-0");
+  call rows_push(mut codes, "B0005", "sort.u64, sort.i64, and sort.str are not in Cairn-0");
+  ret codes;
+}
+
+fn trap_rows() -> Vec[Row] {
+  let traps: Vec[Row] = vec.with_cap(7);
+  call rows_push(mut traps, "T0001", "index out of range");
+  call rows_push(mut traps, "T0002", "integer overflow");
+  call rows_push(mut traps, "T0003", "division by zero or overflow");
+  call rows_push(mut traps, "T0004", "explicit trap");
+  call rows_push(mut traps, "T0005", "stack exhausted");
+  call rows_push(mut traps, "T0006", "shift amount too large");
+  call rows_push(mut traps, "T0007", "float to integer out of range");
+  ret traps;
+}
+
+fn keyword_rows() -> Vec[str] {
+  let words: Vec[str] = vec.with_cap(32);
+  let i: u64 = 0;
+  while i < tokens.keyword_count() {
+    call vec.push(mut words, tokens.keyword_at(i));
+    set i = i + 1;
+  }
+  ret words;
+}
+
+// ------------------------------------------------------------------- json
+
+fn push_indent(out: mut Buf, depth: u64) -> unit {
+  let i: u64 = 0;
+  while i < depth {
+    call buf.push_str(mut out, "  ");
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// json.dumps(indent=2) writes an empty container on one line and every member on
+// its own, with no comma after the last.
+fn push_string_array(out: mut Buf, depth: u64, items: view Vec[str]) -> unit {
+  if items.len == 0 {
+    call buf.push_str(mut out, "[]");
+    ret ();
+  }
+  call buf.push_str(mut out, "[\n");
+  let i: u64 = 0;
+  while i < items.len {
+    call push_indent(mut out, depth + 1);
+    call diag.json_str(mut out, items[i]);
+    if i + 1 < items.len {
+      call buf.push_str(mut out, ",");
+    }
+    call buf.push_str(mut out, "\n");
+    set i = i + 1;
+  }
+  call push_indent(mut out, depth);
+  call buf.push_str(mut out, "]");
+  ret ();
+}
+
+fn push_object(out: mut Buf, depth: u64, rows: view Vec[Row]) -> unit {
+  if rows.len == 0 {
+    call buf.push_str(mut out, "{}");
+    ret ();
+  }
+  call buf.push_str(mut out, "{\n");
+  let i: u64 = 0;
+  while i < rows.len {
+    call push_indent(mut out, depth + 1);
+    call diag.json_str(mut out, rows[i].key);
+    call buf.push_str(mut out, ": ");
+    call diag.json_str(mut out, rows[i].value);
+    if i + 1 < rows.len {
+      call buf.push_str(mut out, ",");
+    }
+    call buf.push_str(mut out, "\n");
+    set i = i + 1;
+  }
+  call push_indent(mut out, depth);
+  call buf.push_str(mut out, "}");
+  ret ();
+}
+
+fn push_member(out: mut Buf, name: str) -> unit {
+  call push_indent(mut out, 1);
+  call buf.push_str(mut out, "\"");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, "\": ");
+  ret ();
+}
+
+fn grammar_json() -> str {
+  let out: Buf = buf.init();
+  let words: Vec[str] = keyword_rows();
+  let codes: Vec[Row] = code_rows();
+  let traps: Vec[Row] = trap_rows();
+  call buf.push_str(mut out, "{\n");
+  call push_member(mut out, "keywords");
+  call push_string_array(mut out, 1, words);
+  call buf.push_str(mut out, ",\n");
+  call push_member(mut out, "grammar");
+  call diag.json_str(mut out, grammar_text.ebnf_text());
+  call buf.push_str(mut out, ",\n");
+  call push_member(mut out, "codes");
+  call push_object(mut out, 1, codes);
+  call buf.push_str(mut out, ",\n");
+  call push_member(mut out, "traps");
+  call push_object(mut out, 1, traps);
+  call buf.push_str(mut out, "\n}");
+  ret buf.str(out);
+}
+
+fn print_grammar() -> unit {
+  call io.print(grammar_json(), "\n");
+  ret ();
+}
