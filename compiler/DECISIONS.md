@@ -76,6 +76,11 @@ live in those documents, and the corpus is the evidence.
   `cairn-c` prints the raw byte. JSON diagnostics and every code and span agree.
 - **The parser keeps one unreachable node.** The host's non-associative comparison
   recovery discards a parsed operand; the arena keeps it, unreferenced.
+- **The self-build cost is the C compiler.** On 2026-12-13, `cairn-c` checked 13,128
+  lines in 1.05s, emitted C in 1.13s, and GCC 16.2 at `-O2` took 17.8s on the 1.68MB,
+  42,427-line single translation unit. The 19 to 20 second stage build is therefore
+  the system C compiler, not the Cairn code. M5 decides whether the G6 self-compile
+  target covers the C compiler, and M6 removes it from the development loop.
 
 ## Evidence
 
