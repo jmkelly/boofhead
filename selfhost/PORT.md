@@ -83,9 +83,11 @@ writing the parser, checker, or emitter. It provides `node()`, `kid()`, `kid_cou
 ### The type arena
 
 `types.crn` provides interned ids for `Prim`, `Array`, `Slice`, `FnPtr`, `Struct`,
-`Enum`, `Vec`, `Buf`, `str`, `Map`, `Opt`, `Res`, and `View`, plus `display`,
-`size_align`, `copy_shaped`, and `contains_pointer`. The fixed ids are `UNIT` 0, then
-the prims interned in this order: `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit`.
+`Enum`, `Vec`, `Buf`, `str`, `Map`, `Opt`, `Res`, and `View`, plus `display` and the
+kind predicates. Layout, copy shape, and pointer reachability need the program's
+struct and enum tables, so `checker.crn` provides `size_align`, `copy_shaped`, and
+`contains_pointer`. The fixed ids are `UNIT` 0, then the prims interned in this order:
+`i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit`.
 
 ### `Program`
 

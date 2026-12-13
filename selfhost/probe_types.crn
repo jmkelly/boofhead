@@ -1,0 +1,614 @@
+use buf;
+use io;
+use library;
+use types;
+use vec;
+
+// Fixed-table probe for the type arena and the builtin resolver. It prints one
+// line per type constructor, per intern check, per predicate, and per builtin
+// call, so a diff against the host can be one command. `/tmp/cairn-probe/
+// probe_types.py` is the counterpart, built on compiler/cairn/types.py and
+// library.py.
+//
+// The call line prints at most three parameter entries, matching `Sig`: `n=` is
+// the authoritative count and `io.print` can carry more arguments than slots.
+
+fn flag(v: bool) -> str {
+  if v {
+    ret "1";
+  }
+  ret "0";
+}
+
+fn dash(s: str) -> str {
+  if s.len == 0 {
+    ret "-";
+  }
+  ret s;
+}
+
+fn show(t: view Types, id: u32) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "ty ");
+  call buf.push_u64(mut out, id as u64);
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, types.display(t, id));
+  call io.print(buf.str(out), "\n");
+  ret ();
+}
+
+fn same_id(t: view Types, a: u32, b: u32) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "same ");
+  call buf.push_u64(mut out, a as u64);
+  call buf.push_str(mut out, " ");
+  call buf.push_u64(mut out, b as u64);
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, flag(a == b));
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, types.display(t, a));
+  call io.print(buf.str(out), "\n");
+  ret ();
+}
+
+fn pred(t: view Types, id: u32) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "pred ");
+  call buf.push_str(mut out, types.display(t, id));
+  call buf.push_str(mut out, " prim=");
+  call buf.push_str(mut out, flag(types.is_prim(t, id)));
+  call buf.push_str(mut out, " int=");
+  call buf.push_str(mut out, flag(types.is_integer(t, id)));
+  call buf.push_str(mut out, " float=");
+  call buf.push_str(mut out, flag(types.is_float(t, id)));
+  call buf.push_str(mut out, " num=");
+  call buf.push_str(mut out, flag(types.is_numeric(t, id)));
+  call buf.push_str(mut out, " signed=");
+  call buf.push_str(mut out, flag(types.is_signed(t, id)));
+  call buf.push_str(mut out, " bits=");
+  call buf.push_u64(mut out, types.int_bits(t, id) as u64);
+  call buf.push_str(mut out, " view=");
+  call buf.push_str(mut out, flag(types.is_view_type(t, id)));
+  call buf.push_str(mut out, " storable=");
+  call buf.push_str(mut out, flag(types.is_storable(t, id)));
+  call io.print(buf.str(out), "\n");
+  ret ();
+}
+
+fn h0() -> Vec[Hint] {
+  ret vec.with_cap(0);
+}
+
+fn h1(a: Hint) -> Vec[Hint] {
+  let v: Vec[Hint] = vec.with_cap(1);
+  call vec.push(mut v, a);
+  ret v;
+}
+
+fn h2(a: Hint, b: Hint) -> Vec[Hint] {
+  let v: Vec[Hint] = vec.with_cap(2);
+  call vec.push(mut v, a);
+  call vec.push(mut v, b);
+  ret v;
+}
+
+fn h3(a: Hint, b: Hint, c: Hint) -> Vec[Hint] {
+  let v: Vec[Hint] = vec.with_cap(3);
+  call vec.push(mut v, a);
+  call vec.push(mut v, b);
+  call vec.push(mut v, c);
+  ret v;
+}
+
+fn h4(a: Hint, b: Hint, c: Hint, d: Hint) -> Vec[Hint] {
+  let v: Vec[Hint] = vec.with_cap(4);
+  call vec.push(mut v, a);
+  call vec.push(mut v, b);
+  call vec.push(mut v, c);
+  call vec.push(mut v, d);
+  ret v;
+}
+
+fn print_call(t: view Types, label: str, args: []Hint, exp: Hint, s: Sig) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "call ");
+  call buf.push_str(mut out, label);
+  call buf.push_str(mut out, " args=");
+  if args.len == 0 {
+    call buf.push_str(mut out, "-");
+  } else {
+    let i: u64 = 0;
+    while i < args.len {
+      if i > 0 {
+        call buf.push_str(mut out, " ~ ");
+      }
+      if args[i].has {
+        call buf.push_str(mut out, types.display(t, args[i].ty));
+      } else {
+        call buf.push_str(mut out, "?");
+      }
+      set i = i + 1;
+    }
+  }
+  call buf.push_str(mut out, " exp=");
+  if exp.has {
+    call buf.push_str(mut out, types.display(t, exp.ty));
+  } else {
+    call buf.push_str(mut out, "-");
+  }
+  call buf.push_str(mut out, " found=");
+  call buf.push_str(mut out, flag(s.found));
+  call buf.push_str(mut out, " ok=");
+  call buf.push_str(mut out, flag(s.ok));
+  call buf.push_str(mut out, " code=");
+  call buf.push_str(mut out, dash(s.code));
+  call buf.push_str(mut out, " at=");
+  if s.has_at {
+    call buf.push_u64(mut out, s.bad_at as u64);
+  } else {
+    call buf.push_str(mut out, "-");
+  }
+  call buf.push_str(mut out, " msg=");
+  call buf.push_str(mut out, dash(s.message));
+  call buf.push_str(mut out, " ret=");
+  if s.ok {
+    call buf.push_str(mut out, types.display(t, s.ret_ty));
+  } else {
+    call buf.push_str(mut out, "-");
+  }
+  call buf.push_str(mut out, " var=");
+  call buf.push_str(mut out, flag(s.variadic));
+  call buf.push_str(mut out, " n=");
+  call buf.push_u64(mut out, s.nparams as u64);
+  call buf.push_str(mut out, " params=");
+  if s.nparams == 0 {
+    call buf.push_str(mut out, "-");
+  } else {
+    let lim: u64 = library.param_slots(s);
+    let k: u64 = 0;
+    while k < lim {
+      if k > 0 {
+        call buf.push_str(mut out, " ~ ");
+      }
+      let p: SigParam = s.params[k];
+      if p.mode == arg_view {
+        call buf.push_str(mut out, "view ");
+      } else if p.mode == arg_mut {
+        call buf.push_str(mut out, "mut ");
+      }
+      call buf.push_str(mut out, types.display(t, p.ty));
+      set k = k + 1;
+    }
+  }
+  call buf.push_str(mut out, " inst=");
+  if s.ninst == 0 {
+    call buf.push_str(mut out, "-");
+  } else {
+    let k: u64 = 0;
+    while k < s.ninst as u64 {
+      if k > 0 {
+        call buf.push_str(mut out, " ~ ");
+      }
+      call buf.push_str(mut out, types.display(t, s.inst[k]));
+      set k = k + 1;
+    }
+  }
+  call buf.push_str(mut out, " copies=");
+  if s.has_copies {
+    call buf.push_str(mut out, types.display(t, s.copies));
+  } else {
+    call buf.push_str(mut out, "-");
+  }
+  call io.print(buf.str(out), "\n");
+  ret ();
+}
+
+fn scenario(t: mut Types, label: str, module: str, name: str, args: Vec[Hint], exp: Hint) -> unit {
+  let s: Sig = library.resolve(mut t, module, name, args, exp);
+  call print_call(t, label, args, exp, s);
+  ret ();
+}
+
+
+fn flag_row(out: mut Buf, name: str, v: bool) -> unit {
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, "=");
+  call buf.push_str(mut out, flag(v));
+  ret ();
+}
+
+// The builtin module sets, the excluded module codes, and the two reserved
+// type-name sets.
+fn set_rows() -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "mod");
+  call flag_row(mut out, "vec", library.is_builtin_module("vec"));
+  call flag_row(mut out, "map", library.is_builtin_module("map"));
+  call flag_row(mut out, "buf", library.is_builtin_module("buf"));
+  call flag_row(mut out, "str", library.is_builtin_module("str"));
+  call flag_row(mut out, "io", library.is_builtin_module("io"));
+  call flag_row(mut out, "os", library.is_builtin_module("os"));
+  call flag_row(mut out, "mem", library.is_builtin_module("mem"));
+  call flag_row(mut out, "sort", library.is_builtin_module("sort"));
+  call flag_row(mut out, "test", library.is_builtin_module("test"));
+  call flag_row(mut out, "math", library.is_builtin_module("math"));
+  call buf.push_str(mut out, "\nexcl");
+  call flag_row(mut out, "math", library.excluded_code("math").len > 0);
+  call flag_row(mut out, "time", library.excluded_code("time").len > 0);
+  call flag_row(mut out, "rand", library.excluded_code("rand").len > 0);
+  call buf.push_str(mut out, " math=");
+  call buf.push_str(mut out, dash(library.excluded_code("math")));
+  call buf.push_str(mut out, " time=");
+  call buf.push_str(mut out, dash(library.excluded_code("time")));
+  call buf.push_str(mut out, " rand=");
+  call buf.push_str(mut out, dash(library.excluded_code("rand")));
+  call buf.push_str(mut out, " nope=");
+  call buf.push_str(mut out, dash(library.excluded_code("nope")));
+  call buf.push_str(mut out, "\nfloat");
+  call flag_row(mut out, "buf.push_f64", library.is_float_builtin("buf.push_f64"));
+  call flag_row(mut out, "str.parse_f64", library.is_float_builtin("str.parse_f64"));
+  call flag_row(mut out, "buf.push", library.is_float_builtin("buf.push"));
+  call buf.push_str(mut out, "\nsort");
+  call flag_row(mut out, "sort.u64", library.is_sort_fixed("sort.u64"));
+  call flag_row(mut out, "sort.i64", library.is_sort_fixed("sort.i64"));
+  call flag_row(mut out, "sort.str", library.is_sort_fixed("sort.str"));
+  call flag_row(mut out, "sort.by", library.is_sort_fixed("sort.by"));
+  call buf.push_str(mut out, "\nalloc");
+  call flag_row(mut out, "vec.push", library.is_allocating_mut("vec.push"));
+  call flag_row(mut out, "vec.insert", library.is_allocating_mut("vec.insert"));
+  call flag_row(mut out, "vec.copy", library.is_allocating_mut("vec.copy"));
+  call flag_row(mut out, "vec.reserve", library.is_allocating_mut("vec.reserve"));
+  call flag_row(mut out, "map.set", library.is_allocating_mut("map.set"));
+  call flag_row(mut out, "buf.push", library.is_allocating_mut("buf.push"));
+  call flag_row(mut out, "buf.push_str", library.is_allocating_mut("buf.push_str"));
+  call flag_row(mut out, "buf.push_u64", library.is_allocating_mut("buf.push_u64"));
+  call flag_row(mut out, "buf.push_i64", library.is_allocating_mut("buf.push_i64"));
+  call flag_row(mut out, "buf.push_f64", library.is_allocating_mut("buf.push_f64"));
+  call flag_row(mut out, "vec.pop", library.is_allocating_mut("vec.pop"));
+  call flag_row(mut out, "map.get", library.is_allocating_mut("map.get"));
+  call buf.push_str(mut out, "\nreserved");
+  call flag_row(mut out, "File", library.is_reserved_type("File"));
+  call flag_row(mut out, "OpenMode", library.is_reserved_type("OpenMode"));
+  call flag_row(mut out, "IoErr", library.is_reserved_type("IoErr"));
+  call flag_row(mut out, "OsErr", library.is_reserved_type("OsErr"));
+  call flag_row(mut out, "ParseErr", library.is_reserved_type("ParseErr"));
+  call flag_row(mut out, "Rng", library.is_reserved_type("Rng"));
+  call flag_row(mut out, "Point", library.is_reserved_type("Point"));
+  call buf.push_str(mut out, "\ncontainer");
+  call flag_row(mut out, "Vec", library.is_builtin_container("Vec"));
+  call flag_row(mut out, "Buf", library.is_builtin_container("Buf"));
+  call flag_row(mut out, "str", library.is_builtin_container("str"));
+  call flag_row(mut out, "Map", library.is_builtin_container("Map"));
+  call flag_row(mut out, "Opt", library.is_builtin_container("Opt"));
+  call flag_row(mut out, "Res", library.is_builtin_container("Res"));
+  call flag_row(mut out, "File", library.is_builtin_container("File"));
+  call buf.push_str(mut out, "\n");
+  call io.print(buf.str(out));
+  ret ();
+}
+
+// Builtin struct and enum tables, by name and field type.
+fn type_rows(t: mut Types) -> unit {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < library.builtin_struct_count() {
+    let name: str = library.builtin_struct_name(i);
+    let nf: u64 = library.builtin_struct_field_count(name);
+    call buf.push_str(mut out, "struct ");
+    call buf.push_u64(mut out, i);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, nf);
+    let f: u64 = 0;
+    while f < nf {
+      let fty: u32 = library.builtin_struct_field_ty(mut t, name, f);
+      call buf.push_str(mut out, " ");
+      call buf.push_str(mut out, library.builtin_struct_field(name, f));
+      call buf.push_str(mut out, "=");
+      call buf.push_str(mut out, types.display(t, fty));
+      set f = f + 1;
+    }
+    call buf.push_str(mut out, "\n");
+    set i = i + 1;
+  }
+  let e: u64 = 0;
+  while e < library.builtin_enum_count() {
+    let name: str = library.builtin_enum_name(e);
+    let nv: u64 = library.builtin_variant_count(name);
+    call buf.push_str(mut out, "enum ");
+    call buf.push_u64(mut out, e);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, nv);
+    let v: u64 = 0;
+    while v < nv {
+      call buf.push_str(mut out, " ");
+      call buf.push_str(mut out, library.builtin_variant(name, v));
+      call buf.push_str(mut out, ":");
+      call buf.push_u64(mut out, library.builtin_variant_payload_count(name, v));
+      set v = v + 1;
+    }
+    call buf.push_str(mut out, "\n");
+    set e = e + 1;
+  }
+  call io.print(buf.str(out));
+  ret ();
+}
+
+fn main() -> i32 {
+  let t: Types = types.types_init();
+  let no: Hint = library.no_hint();
+
+  // Fixed ids: 0 is unit, then the prims in PORT.md order.
+  call show(t, unit_id);
+  let i8t: u32 = types.prim(mut t, "i8");
+  call show(t, i8t);
+  let i16t: u32 = types.prim(mut t, "i16");
+  call show(t, i16t);
+  let i32t: u32 = types.prim(mut t, "i32");
+  call show(t, i32t);
+  let i64t: u32 = types.prim(mut t, "i64");
+  call show(t, i64t);
+  let u8t: u32 = types.prim(mut t, "u8");
+  call show(t, u8t);
+  let u16t: u32 = types.prim(mut t, "u16");
+  call show(t, u16t);
+  let u32t: u32 = types.prim(mut t, "u32");
+  call show(t, u32t);
+  let u64t: u32 = types.prim(mut t, "u64");
+  call show(t, u64t);
+  let f32t: u32 = types.prim(mut t, "f32");
+  call show(t, f32t);
+  let f64t: u32 = types.prim(mut t, "f64");
+  call show(t, f64t);
+  let boolt: u32 = types.prim(mut t, "bool");
+  call show(t, boolt);
+
+  let strt: u32 = types.str_ty(mut t);
+  call show(t, strt);
+  let buft: u32 = types.buf_ty(mut t);
+  call show(t, buft);
+
+  let point: u32 = types.struct_ty(mut t, "Point");
+  call show(t, point);
+  let shape: u32 = types.enum_ty(mut t, "Shape");
+  call show(t, shape);
+  let file_ty: u32 = types.struct_ty(mut t, "File");
+  call show(t, file_ty);
+  let ioerr: u32 = types.struct_ty(mut t, "IoErr");
+  call show(t, ioerr);
+  let oserr: u32 = types.struct_ty(mut t, "OsErr");
+  call show(t, oserr);
+  let parseerr: u32 = types.struct_ty(mut t, "ParseErr");
+  call show(t, parseerr);
+  let rng: u32 = types.struct_ty(mut t, "Rng");
+  call show(t, rng);
+  let openmode: u32 = types.enum_ty(mut t, "OpenMode");
+  call show(t, openmode);
+
+  let arr_i32_4: u32 = types.array_of(mut t, i32t, 4);
+  call show(t, arr_i32_4);
+  let arr_str_2: u32 = types.array_of(mut t, strt, 2);
+  call show(t, arr_str_2);
+  let slice_u8: u32 = types.slice_ty(mut t, u8t);
+  call show(t, slice_u8);
+  let slice_str: u32 = types.slice_ty(mut t, strt);
+  call show(t, slice_str);
+
+  let p_i32_2: Vec[u32] = vec.with_cap(2);
+  call vec.push(mut p_i32_2, i32t);
+  call vec.push(mut p_i32_2, i32t);
+  let fn_i32_2: u32 = types.fnptr(mut t, p_i32_2, i32t);
+  call show(t, fn_i32_2);
+  let p_none: Vec[u32] = vec.with_cap(1);
+  let fn_none: u32 = types.fnptr(mut t, p_none, unit_id);
+  call show(t, fn_none);
+  let p_i64_3: Vec[u32] = vec.with_cap(3);
+  call vec.push(mut p_i64_3, i64t);
+  call vec.push(mut p_i64_3, i64t);
+  call vec.push(mut p_i64_3, i64t);
+  let fn_i64_3: u32 = types.fnptr(mut t, p_i64_3, i64t);
+  call show(t, fn_i64_3);
+
+  let v_i64: u32 = types.vec_ty(mut t, i64t);
+  call show(t, v_i64);
+  let v_point: u32 = types.vec_ty(mut t, point);
+  call show(t, v_point);
+  let v_vi64: u32 = types.vec_ty(mut t, v_i64);
+  call show(t, v_vi64);
+  let v_u8: u32 = types.vec_ty(mut t, u8t);
+  call show(t, v_u8);
+  let v_str: u32 = types.vec_ty(mut t, strt);
+  call show(t, v_str);
+
+  let m_str_u32: u32 = types.map_ty(mut t, strt, u32t);
+  call show(t, m_str_u32);
+  let m_str_vu8: u32 = types.map_ty(mut t, strt, v_u8);
+  call show(t, m_str_vu8);
+  let opt_i64: u32 = types.opt_ty(mut t, i64t);
+  call show(t, opt_i64);
+  let opt_vu8: u32 = types.opt_ty(mut t, v_u8);
+  call show(t, opt_vu8);
+  let res_i64_pe: u32 = types.res_ty(mut t, i64t, parseerr);
+  call show(t, res_i64_pe);
+  let res_unit_ioerr: u32 = types.res_ty(mut t, unit_id, ioerr);
+  call show(t, res_unit_ioerr);
+
+  let view_i32: u32 = types.view_ty(mut t, i32t, false);
+  call show(t, view_i32);
+  let mut_i32: u32 = types.view_ty(mut t, i32t, true);
+  call show(t, mut_i32);
+  let view_vi64: u32 = types.view_ty(mut t, v_i64, false);
+  call show(t, view_vi64);
+  let mut_m_str_u32: u32 = types.view_ty(mut t, m_str_u32, true);
+  call show(t, mut_m_str_u32);
+
+  // Intern stability: a second construction of the same type is the same id.
+  call same_id(t, types.prim(mut t, "i64"), i64t);
+  call same_id(t, types.vec_ty(mut t, i64t), v_i64);
+  call same_id(t, types.map_ty(mut t, strt, u32t), m_str_u32);
+  call same_id(t, types.fnptr(mut t, p_i32_2, i32t), fn_i32_2);
+  call same_id(t, types.view_ty(mut t, v_i64, false), view_vi64);
+  call same_id(t, types.buf_ty(mut t), buft);
+  call same_id(t, types.str_ty(mut t), strt);
+  call same_id(t, types.slice_ty(mut t, u8t), slice_u8);
+  call same_id(t, types.res_ty(mut t, i64t, parseerr), res_i64_pe);
+
+  call pred(t, i8t);
+  call pred(t, i64t);
+  call pred(t, u64t);
+  call pred(t, f64t);
+  call pred(t, boolt);
+  call pred(t, buft);
+  call pred(t, strt);
+  call pred(t, slice_u8);
+  call pred(t, view_i32);
+  call pred(t, mut_i32);
+  call pred(t, point);
+  call pred(t, opt_i64);
+  call pred(t, fn_i32_2);
+
+  call set_rows();
+  call type_rows(mut t);
+
+  let p_i64_2: Vec[u32] = vec.with_cap(2);
+  call vec.push(mut p_i64_2, i64t);
+  call vec.push(mut p_i64_2, i64t);
+  let fn_i64_i32: u32 = types.fnptr(mut t, p_i64_2, i32t);
+
+  call scenario(mut t, "vec.push", "vec", "push",
+    h2(library.hint(v_i64), library.hint(i64t)), no);
+  call scenario(mut t, "vec.push literal", "vec", "push",
+    h2(library.hint(v_i64), no), no);
+  call scenario(mut t, "vec.push one", "vec", "push", h1(library.hint(v_i64)), no);
+  call scenario(mut t, "vec.init exp", "vec", "init", h0(), library.hint(v_u8));
+  call scenario(mut t, "vec.init none", "vec", "init", h0(), no);
+  call scenario(mut t, "vec.with_cap", "vec", "with_cap", h1(no), library.hint(v_i64));
+  call scenario(mut t, "vec.pop", "vec", "pop", h1(library.hint(v_i64)), no);
+  call scenario(mut t, "vec.copy", "vec", "copy",
+    h2(library.hint(v_i64), library.hint(v_i64)), no);
+  call scenario(mut t, "vec.insert", "vec", "insert",
+    h3(library.hint(v_point), library.hint(u64t), library.hint(point)), no);
+  call scenario(mut t, "map.get", "map", "get",
+    h2(library.hint(m_str_u32), library.hint(strt)), no);
+  call scenario(mut t, "map.get noncopy", "map", "get",
+    h2(library.hint(m_str_vu8), library.hint(strt)), no);
+  call scenario(mut t, "map.set", "map", "set",
+    h3(library.hint(m_str_u32), library.hint(strt), library.hint(u32t)), no);
+  call scenario(mut t, "map.get opt exp", "map", "get",
+    h2(library.hint(strt), library.hint(strt)), library.hint(opt_i64));
+  call scenario(mut t, "map.del", "map", "del",
+    h2(library.hint(m_str_u32), library.hint(strt)), no);
+  call scenario(mut t, "map.keys", "map", "keys", h1(library.hint(m_str_u32)), no);
+  call scenario(mut t, "buf.str", "buf", "str", h1(library.hint(buft)), no);
+  call scenario(mut t, "buf.push", "buf", "push",
+    h2(library.hint(buft), library.hint(u8t)), no);
+  call scenario(mut t, "buf.push_f64", "buf", "push_f64",
+    h2(library.hint(buft), library.hint(f64t)), no);
+  call scenario(mut t, "str.from_bytes", "str", "from_bytes", h1(library.hint(slice_u8)), no);
+  call scenario(mut t, "str.from_bytes buf", "str", "from_bytes", h1(library.hint(buft)), no);
+  call scenario(mut t, "str.sub two", "str", "sub",
+    h2(library.hint(strt), library.hint(u64t)), no);
+  call scenario(mut t, "str.parse_i64", "str", "parse_i64", h1(library.hint(strt)), no);
+  call scenario(mut t, "str.parse_f64", "str", "parse_f64", h1(library.hint(strt)), no);
+  call scenario(mut t, "sort.by", "sort", "by",
+    h2(library.hint(v_i64), library.hint(fn_i64_i32)), no);
+  call scenario(mut t, "sort.by fn only", "sort", "by",
+    h2(no, library.hint(fn_i64_i32)), no);
+  call scenario(mut t, "sort.u64", "sort", "u64", h1(library.hint(v_u8)), no);
+  call scenario(mut t, "sort.by no elem", "sort", "by", h2(no, no), no);
+  call scenario(mut t, "os.spawn", "os", "spawn", h1(library.hint(slice_str)), no);
+  call scenario(mut t, "os.args", "os", "args", h0(), no);
+  call scenario(mut t, "os.env", "os", "env", h1(library.hint(strt)), no);
+  call scenario(mut t, "io.open", "io", "open",
+    h2(library.hint(strt), library.hint(openmode)), no);
+  call scenario(mut t, "io.close", "io", "close", h1(library.hint(file_ty)), no);
+  call scenario(mut t, "io.read_all", "io", "read_all", h1(library.hint(file_ty)), no);
+  call scenario(mut t, "io.write_all", "io", "write_all",
+    h2(library.hint(file_ty), library.hint(slice_u8)), no);
+  call scenario(mut t, "io.stdin_bytes", "io", "stdin_bytes", h0(), no);
+  call scenario(mut t, "io.print", "io", "print",
+    h3(library.hint(strt), library.hint(i64t), library.hint(boolt)), no);
+  call scenario(mut t, "io.print four", "io", "print",
+    h4(library.hint(strt), library.hint(i64t), library.hint(u64t), library.hint(boolt)), no);
+  call scenario(mut t, "io.print float", "io", "print",
+    h2(library.hint(strt), library.hint(f64t)), no);
+  call scenario(mut t, "io.print no hint", "io", "print",
+    h2(library.hint(strt), no), no);
+  call scenario(mut t, "io.print vec", "io", "print",
+    h2(library.hint(strt), library.hint(v_u8)), no);
+  call scenario(mut t, "io.print empty", "io", "print", h0(), no);
+  call scenario(mut t, "mem.swap", "mem", "swap",
+    h2(library.hint(i64t), library.hint(i64t)), no);
+  call scenario(mut t, "mem.swap mismatch", "mem", "swap",
+    h2(library.hint(i64t), library.hint(u64t)), no);
+  call scenario(mut t, "mem.swap no hint", "mem", "swap",
+    h2(no, library.hint(i64t)), no);
+  call scenario(mut t, "mem.copy", "mem", "copy",
+    h2(library.hint(v_u8), library.hint(slice_u8)), no);
+  call scenario(mut t, "mem.fill buf", "mem", "fill",
+    h2(library.hint(buft), library.hint(u8t)), no);
+  call scenario(mut t, "mem.eq_bytes", "mem", "eq_bytes",
+    h2(library.hint(slice_u8), library.hint(slice_u8)), no);
+  call scenario(mut t, "test.eq_i64", "test", "eq_i64",
+    h2(library.hint(i64t), library.hint(i64t)), no);
+  call scenario(mut t, "test.assert", "test", "assert",
+    h2(library.hint(boolt), library.hint(strt)), no);
+  call scenario(mut t, "math.abs", "math", "abs", h1(library.hint(i64t)), no);
+  call scenario(mut t, "time.mono", "time", "mono", h0(), no);
+  call scenario(mut t, "vec.nope", "vec", "nope", h1(library.hint(v_i64)), no);
+  call scenario(mut t, "vec.clear", "vec", "clear", h1(library.hint(v_i64)), no);
+  call scenario(mut t, "vec.remove", "vec", "remove",
+    h2(library.hint(v_i64), library.hint(u64t)), no);
+  call scenario(mut t, "vec.take", "vec", "take",
+    h2(library.hint(v_i64), library.hint(u64t)), no);
+  call scenario(mut t, "vec.reserve", "vec", "reserve",
+    h2(library.hint(v_i64), library.hint(u64t)), no);
+  call scenario(mut t, "map.init exp", "map", "init", h0(), library.hint(m_str_u32));
+  call scenario(mut t, "map.init none", "map", "init", h0(), no);
+  call scenario(mut t, "map.get opt arg", "map", "get",
+    h2(library.hint(opt_i64), library.hint(strt)), no);
+  call scenario(mut t, "map.with_cap exp", "map", "with_cap",
+    h1(library.hint(u64t)), library.hint(m_str_u32));
+  call scenario(mut t, "map.has", "map", "has",
+    h2(library.hint(m_str_u32), library.hint(strt)), no);
+  call scenario(mut t, "map.clear", "map", "clear", h1(library.hint(m_str_u32)), no);
+  call scenario(mut t, "buf.init", "buf", "init", h0(), no);
+  call scenario(mut t, "buf.push_str", "buf", "push_str",
+    h2(library.hint(buft), library.hint(strt)), no);
+  call scenario(mut t, "buf.push_u64", "buf", "push_u64",
+    h2(library.hint(buft), library.hint(u64t)), no);
+  call scenario(mut t, "buf.push_i64", "buf", "push_i64",
+    h2(library.hint(buft), library.hint(i64t)), no);
+  call scenario(mut t, "buf.clear", "buf", "clear", h1(library.hint(buft)), no);
+  call scenario(mut t, "str.eq", "str", "eq",
+    h2(library.hint(strt), library.hint(strt)), no);
+  call scenario(mut t, "str.cmp", "str", "cmp",
+    h2(library.hint(strt), library.hint(strt)), no);
+  call scenario(mut t, "str.sub", "str", "sub",
+    h3(library.hint(strt), library.hint(u64t), library.hint(u64t)), no);
+  call scenario(mut t, "str.find", "str", "find",
+    h2(library.hint(strt), library.hint(strt)), no);
+  call scenario(mut t, "str.parse_u64", "str", "parse_u64", h1(library.hint(strt)), no);
+  call scenario(mut t, "str.hash", "str", "hash", h1(library.hint(strt)), no);
+  call scenario(mut t, "str.utf8_valid", "str", "utf8_valid", h1(library.hint(slice_u8)), no);
+  call scenario(mut t, "io.eprint", "io", "eprint",
+    h2(library.hint(strt), library.hint(i64t)), no);
+  call scenario(mut t, "os.exit", "os", "exit", h1(library.hint(i32t)), no);
+  call scenario(mut t, "os.trap", "os", "trap", h1(library.hint(strt)), no);
+  call scenario(mut t, "sort.i64", "sort", "i64", h1(library.hint(v_i64)), no);
+  call scenario(mut t, "sort.str", "sort", "str", h1(library.hint(v_str)), no);
+  call scenario(mut t, "test.eq_u64", "test", "eq_u64",
+    h2(library.hint(u64t), library.hint(u64t)), no);
+  call scenario(mut t, "test.eq_str", "test", "eq_str",
+    h2(library.hint(strt), library.hint(strt)), no);
+  call scenario(mut t, "test.eq_bytes", "test", "eq_bytes",
+    h2(library.hint(slice_u8), library.hint(slice_u8)), no);
+  call scenario(mut t, "test.fail", "test", "fail", h1(library.hint(strt)), no);
+  call scenario(mut t, "rand.pcg32", "rand", "pcg32", h0(), no);
+
+  ret 0;
+}

@@ -1,0 +1,1020 @@
+use buf;
+use str;
+use types;
+use vec;
+
+// Builtin library signatures and resolution from argument and expected types.
+// This is the port of `compiler/cairn/library.py`. Every diagnostic code, every
+// message, and every argument index is the host's.
+//
+// A no-hint argument is `Hint { has: false, ty: 0 }`, the port of Python's
+// `None`: an argument whose type cannot be known without the expected type,
+// such as an integer literal. `no_hint()` builds one.
+//
+// `Sig` is copy-shaped with three parameter slots, which covers every fixed
+// builtin signature in the language. `nparams` is authoritative, and `params`
+// is readable below `param_slots(s)`. The variadic forms `io.print` and
+// `io.eprint` set `variadic` and report the true argument count, which can
+// exceed the slots. A variadic parameter is its own argument type with mode
+// `arg_none`, so a caller types argument i from the argument itself.
+//
+// `SigParam.mode` uses the same values as `ast.crn`: 0 none, 1 view, 2 mut,
+// named `arg_none`, `arg_view`, and `arg_mut` here.
+//
+// `found` false means `module.name` is not a builtin, the port of Python's
+// `None`. `ok` false with a code set is a diagnostic for the caller to report
+// at the call span; `has_at` and `bad_at` name the offending argument when the
+// host raises an index.
+
+const arg_none: u32 = 0;
+const arg_view: u32 = 1;
+const arg_mut: u32 = 2;
+
+struct Hint {
+  has: bool,
+  ty: u32
+}
+
+struct SigParam {
+  ty: u32,
+  mode: u32
+}
+
+struct Sig {
+  found: bool,
+  ok: bool,
+  code: str,
+  message: str,
+  has_at: bool,
+  bad_at: u32,
+  variadic: bool,
+  ret_ty: u32,
+  has_copies: bool,
+  copies: u32,
+  ninst: u32,
+  inst: [u32; 3],
+  nparams: u32,
+  params: [SigParam; 3]
+}
+
+struct Elem {
+  ok: bool,
+  ty: u32
+}
+
+fn hint(ty: u32) -> Hint {
+  ret Hint { has: true, ty: ty };
+}
+
+fn no_hint() -> Hint {
+  ret Hint { has: false, ty: 0 };
+}
+
+fn ok_sig(ret_ty: u32) -> Sig {
+  ret Sig {
+    found: true, ok: true, code: "", message: "", has_at: false, bad_at: 0,
+    variadic: false, ret_ty: ret_ty, has_copies: false, copies: 0,
+    ninst: 0, inst: [0, 0, 0], nparams: 0,
+    params: [
+      SigParam { ty: 0, mode: 0 },
+      SigParam { ty: 0, mode: 0 },
+      SigParam { ty: 0, mode: 0 },
+    ],
+  };
+}
+
+fn unresolved() -> Sig {
+  let s: Sig = ok_sig(0);
+  set s.found = false;
+  set s.ok = false;
+  ret s;
+}
+
+fn reject(code: str, message: str) -> Sig {
+  let s: Sig = ok_sig(0);
+  set s.ok = false;
+  set s.code = code;
+  set s.message = message;
+  ret s;
+}
+
+fn reject_at(code: str, message: str, at: u64) -> Sig {
+  let s: Sig = reject(code, message);
+  set s.has_at = true;
+  set s.bad_at = at as u32;
+  ret s;
+}
+
+fn put(s: mut Sig, ty: u32, mode: u32) -> unit {
+  if s.nparams < 3 {
+    set s.params[s.nparams as u64].ty = ty;
+    set s.params[s.nparams as u64].mode = mode;
+  }
+  set s.nparams = s.nparams + 1;
+  ret ();
+}
+
+// The number of filled entries in `params`. `nparams` is the true count, which
+// a variadic call pushes past the three slots, so index `params` below this.
+fn param_slots(s: Sig) -> u64 {
+  let n: u64 = s.nparams as u64;
+  if n > 3 {
+    ret 3;
+  }
+  ret n;
+}
+
+fn inst1(s: mut Sig, ty: u32) -> unit {
+  set s.inst[0] = ty;
+  set s.ninst = 1;
+  ret ();
+}
+
+fn copies_of(s: mut Sig, ty: u32) -> unit {
+  set s.copies = ty;
+  set s.has_copies = true;
+  ret ();
+}
+
+fn qualified(module: str, name: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, module);
+  call buf.push_str(mut b, ".");
+  call buf.push_str(mut b, name);
+  ret buf.str(b);
+}
+
+// "`key`tail", for the two forms that name the builtin they reject.
+fn ticked(key: str, tail: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "`");
+  call buf.push_str(mut b, key);
+  call buf.push_str(mut b, "`");
+  call buf.push_str(mut b, tail);
+  ret buf.str(b);
+}
+
+fn arity_message(want: u64, got: u64) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "expected ");
+  call buf.push_u64(mut b, want);
+  if want == 1 {
+    call buf.push_str(mut b, " argument, got ");
+  } else {
+    call buf.push_str(mut b, " arguments, got ");
+  }
+  call buf.push_u64(mut b, got);
+  ret buf.str(b);
+}
+
+fn arity_fail(want: u64, got: u64) -> Sig {
+  ret reject("E0101", arity_message(want, got));
+}
+
+fn no_elem() -> Sig {
+  ret reject("E0101", "cannot infer the element type");
+}
+
+fn no_map() -> Sig {
+  ret reject("E0101", "cannot infer the map type");
+}
+
+// The first of the first `limit` arguments whose type has `kind`, then the
+// expected type. This is Python's `_first(args[:limit], expected, kind)`.
+fn first_kind(t: view Types, args: []Hint, limit: u64, expected: Hint, kind: u32) -> Elem {
+  let i: u64 = 0;
+  while i < limit and i < args.len {
+    if args[i].has and types.is_kind(t, args[i].ty, kind) {
+      ret Elem { ok: true, ty: args[i].ty };
+    }
+    set i = i + 1;
+  }
+  if expected.has and types.is_kind(t, expected.ty, kind) {
+    ret Elem { ok: true, ty: expected.ty };
+  }
+  ret Elem { ok: false, ty: 0 };
+}
+
+// The expected type first, then the arguments, which is Python's
+// `_first([expected] + args, None, Opt)`.
+fn first_opt(t: view Types, args: []Hint, limit: u64, expected: Hint) -> Elem {
+  if expected.has and types.is_opt(t, expected.ty) {
+    ret Elem { ok: true, ty: expected.ty };
+  }
+  ret first_kind(t, args, limit, no_hint(), ty_opt);
+}
+
+fn elem_of(t: view Types, args: []Hint, limit: u64, expected: Hint) -> Elem {
+  let found: Elem = first_kind(t, args, limit, expected, ty_vec);
+  if not found.ok {
+    ret found;
+  }
+  ret Elem { ok: true, ty: types.elem(t, found.ty) };
+}
+
+// A `Map[K, V]` from the arguments or the expected type. An expected `Opt[V]`
+// supplies the value when an argument supplies the key, which is how a `get`
+// types its result without an annotation.
+fn map_of(t: mut Types, args: []Hint, limit: u64, expected: Hint) -> Elem {
+  let found: Elem = first_kind(t, args, limit, expected, ty_map);
+  if found.ok {
+    ret found;
+  }
+  let opt: Elem = first_opt(t, args, limit, expected);
+  if not opt.ok {
+    ret found;
+  }
+  let i: u64 = 0;
+  while i < limit and i < args.len {
+    if args[i].has {
+      let aty: u32 = args[i].ty;
+      if not types.is_vec(t, aty) and not types.is_map(t, aty) {
+        let v: u32 = types.elem(t, opt.ty);
+        ret Elem { ok: true, ty: types.map_ty(mut t, aty, v) };
+      }
+    }
+    set i = i + 1;
+  }
+  ret found;
+}
+
+// The element type of a run: a `Vec`, array, or slice argument, a `Buf` or
+// `str` as `u8`, then the expected type. Python's `_slice_elem`.
+fn slice_elem(t: mut Types, args: []Hint, expected: Hint) -> Elem {
+  let i: u64 = 0;
+  while i < args.len {
+    if args[i].has {
+      let aty: u32 = args[i].ty;
+      let is_run: bool = types.is_vec(t, aty) or types.is_array(t, aty)
+        or types.is_slice(t, aty);
+      if is_run {
+        ret Elem { ok: true, ty: types.elem(t, aty) };
+      }
+      if types.is_buf(t, aty) or types.is_str(t, aty) {
+        ret Elem { ok: true, ty: types.prim(mut t, "u8") };
+      }
+    }
+    set i = i + 1;
+  }
+  if expected.has {
+    let ety: u32 = expected.ty;
+    if types.is_vec(t, ety) or types.is_array(t, ety) or types.is_slice(t, ety) {
+      ret Elem { ok: true, ty: types.elem(t, ety) };
+    }
+  }
+  ret Elem { ok: false, ty: 0 };
+}
+
+fn resolve(t: mut Types, module: str, name: str, args: []Hint, expected: Hint) -> Sig {
+  let key: str = qualified(module, name);
+  if is_float_builtin(key) {
+    ret reject("B0001", ticked(key, " is float only, which is not in Cairn-0"));
+  }
+  if is_sort_fixed(key) {
+    ret reject("B0005", ticked(key, " needs a shared element order, not in Cairn-0"));
+  }
+  if str.eq(module, "vec") {
+    ret resolve_vec(mut t, name, args, expected);
+  }
+  if str.eq(module, "map") {
+    ret resolve_map(mut t, name, args, expected);
+  }
+  if str.eq(module, "buf") {
+    ret resolve_buf(mut t, name, args);
+  }
+  if str.eq(module, "str") {
+    ret resolve_str(mut t, name, args);
+  }
+  if str.eq(module, "io") {
+    ret resolve_io(mut t, name, args);
+  }
+  if str.eq(module, "os") {
+    ret resolve_os(mut t, name, args);
+  }
+  if str.eq(module, "mem") {
+    ret resolve_mem(mut t, name, args, expected);
+  }
+  if str.eq(module, "sort") {
+    ret resolve_sort(mut t, name, args);
+  }
+  if str.eq(module, "test") {
+    ret resolve_test(mut t, name, args);
+  }
+  ret unresolved();
+}
+
+fn resolve_vec(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
+  if str.eq(name, "init") {
+    if args.len != 0 { ret arity_fail(0, args.len); }
+    let e: Elem = elem_of(t, args, 0, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(v);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "with_cap") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let e: Elem = elem_of(t, args, 0, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(v);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "push") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, v, arg_mut);
+    call put(mut s, e.ty, arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "pop") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let e: Elem = elem_of(t, args, args.len, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let o: u32 = types.opt_ty(mut t, e.ty);
+    let s: Sig = ok_sig(o);
+    call put(mut s, v, arg_mut);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "clear") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let e: Elem = elem_of(t, args, args.len, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, v, arg_mut);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "insert") {
+    if args.len != 3 { ret arity_fail(3, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, v, arg_mut);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call put(mut s, e.ty, arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "remove") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(e.ty);
+    call put(mut s, v, arg_mut);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "take") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let o: u32 = types.opt_ty(mut t, e.ty);
+    let s: Sig = ok_sig(o);
+    call put(mut s, v, arg_mut);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "copy") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, v, arg_mut);
+    call put(mut s, v, arg_view);
+    call inst1(mut s, v);
+    call copies_of(mut s, e.ty);
+    ret s;
+  }
+  if str.eq(name, "reserve") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, v, arg_mut);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_map(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
+  if str.eq(name, "init") {
+    if args.len != 0 { ret arity_fail(0, args.len); }
+    let m: Elem = map_of(mut t, args, 0, expected);
+    if not m.ok { ret no_map(); }
+    let s: Sig = ok_sig(m.ty);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "with_cap") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let m: Elem = map_of(mut t, args, 0, expected);
+    if not m.ok { ret no_map(); }
+    let s: Sig = ok_sig(m.ty);
+    call put(mut s, types.prim(mut t, "u64"), arg_none);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "get") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let key: u32 = types.map_key(t, m.ty);
+    let val: u32 = types.map_value(t, m.ty);
+    let o: u32 = types.opt_ty(mut t, val);
+    let s: Sig = ok_sig(o);
+    call put(mut s, m.ty, arg_view);
+    call put(mut s, key, arg_none);
+    call inst1(mut s, m.ty);
+    call copies_of(mut s, val);
+    ret s;
+  }
+  if str.eq(name, "set") {
+    if args.len != 3 { ret arity_fail(3, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let key: u32 = types.map_key(t, m.ty);
+    let val: u32 = types.map_value(t, m.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, m.ty, arg_mut);
+    call put(mut s, key, arg_none);
+    call put(mut s, val, arg_none);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "del") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let key: u32 = types.map_key(t, m.ty);
+    let val: u32 = types.map_value(t, m.ty);
+    let o: u32 = types.opt_ty(mut t, val);
+    let s: Sig = ok_sig(o);
+    call put(mut s, m.ty, arg_mut);
+    call put(mut s, key, arg_none);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "has") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let key: u32 = types.map_key(t, m.ty);
+    let s: Sig = ok_sig(types.prim(mut t, "bool"));
+    call put(mut s, m.ty, arg_view);
+    call put(mut s, key, arg_none);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "clear") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, m.ty, arg_mut);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  if str.eq(name, "keys") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let key: u32 = types.map_key(t, m.ty);
+    let keys: u32 = types.vec_ty(mut t, key);
+    let s: Sig = ok_sig(keys);
+    call put(mut s, m.ty, arg_view);
+    call inst1(mut s, m.ty);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_buf(t: mut Types, name: str, args: []Hint) -> Sig {
+  let bt: u32 = types.buf_ty(mut t);
+  if str.eq(name, "init") {
+    if args.len != 0 { ret arity_fail(0, args.len); }
+    ret ok_sig(bt);
+  }
+  if str.eq(name, "push") or str.eq(name, "push_str") or str.eq(name, "push_u64")
+    or str.eq(name, "push_i64") or str.eq(name, "push_f64") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let arg: u32 = types.prim(mut t, "u8");
+    if str.eq(name, "push_str") {
+      set arg = types.str_ty(mut t);
+    } else if str.eq(name, "push_u64") {
+      set arg = types.prim(mut t, "u64");
+    } else if str.eq(name, "push_i64") {
+      set arg = types.prim(mut t, "i64");
+    } else if str.eq(name, "push_f64") {
+      // FLOAT_BUILTINS rejects this key before dispatch; the host table keeps
+      // the entry, so this one does too.
+      set arg = types.prim(mut t, "f64");
+    }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, bt, arg_mut);
+    call put(mut s, arg, arg_none);
+    ret s;
+  }
+  if str.eq(name, "clear") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, bt, arg_mut);
+    ret s;
+  }
+  if str.eq(name, "str") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(types.str_ty(mut t));
+    call put(mut s, bt, arg_view);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_str(t: mut Types, name: str, args: []Hint) -> Sig {
+  let st: u32 = types.str_ty(mut t);
+  if str.eq(name, "eq") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(types.prim(mut t, "bool"));
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "cmp") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(types.prim(mut t, "i32"));
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "sub") {
+    if args.len != 3 { ret arity_fail(3, args.len); }
+    let u64_ty: u32 = types.prim(mut t, "u64");
+    let s: Sig = ok_sig(st);
+    call put(mut s, st, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "from_bytes") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let u8_ty: u32 = types.prim(mut t, "u8");
+    let s: Sig = ok_sig(st);
+    call put(mut s, types.slice_ty(mut t, u8_ty), arg_view);
+    ret s;
+  }
+  if str.eq(name, "find") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let o: u32 = types.opt_ty(mut t, types.prim(mut t, "u64"));
+    let s: Sig = ok_sig(o);
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "parse_i64") or str.eq(name, "parse_u64") or str.eq(name, "parse_f64") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let value: u32 = types.prim(mut t, "i64");
+    if str.eq(name, "parse_u64") {
+      set value = types.prim(mut t, "u64");
+    } else if str.eq(name, "parse_f64") {
+      set value = types.prim(mut t, "f64");
+    }
+    let err: u32 = types.struct_ty(mut t, "ParseErr");
+    let r: u32 = types.res_ty(mut t, value, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "hash") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(types.prim(mut t, "u64"));
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "utf8_valid") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let u8_ty: u32 = types.prim(mut t, "u8");
+    let s: Sig = ok_sig(types.prim(mut t, "bool"));
+    call put(mut s, types.slice_ty(mut t, u8_ty), arg_view);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_io(t: mut Types, name: str, args: []Hint) -> Sig {
+  let st: u32 = types.str_ty(mut t);
+  if str.eq(name, "print") or str.eq(name, "eprint") {
+    let s: Sig = ok_sig(unit_id);
+    set s.variadic = true;
+    let bool_ty: u32 = types.prim(mut t, "bool");
+    let i: u64 = 0;
+    while i < args.len {
+      if not args[i].has {
+        ret reject_at("E0101", "this literal has no expected type", i);
+      }
+      let aty: u32 = args[i].ty;
+      if types.is_float(t, aty) {
+        ret reject("B0001", "float printing is not in Cairn-0");
+      }
+      if not (types.is_str(t, aty) or aty == bool_ty or types.is_integer(t, aty)) {
+        let m: Buf = buf.init();
+        call buf.push_str(mut m, "cannot print a value of type ");
+        call buf.push_str(mut m, types.display(t, aty));
+        ret reject("E0101", buf.str(m));
+      }
+      call put(mut s, aty, arg_none);
+      set i = i + 1;
+    }
+    ret s;
+  }
+  if str.eq(name, "open") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let mode: u32 = types.enum_ty(mut t, "OpenMode");
+    let r: u32 = types.res_ty(mut t, file, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    call put(mut s, mode, arg_none);
+    ret s;
+  }
+  if str.eq(name, "close") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let r: u32 = types.res_ty(mut t, unit_id, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    ret s;
+  }
+  if str.eq(name, "read_all") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let bt: u32 = types.buf_ty(mut t);
+    let r: u32 = types.res_ty(mut t, bt, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    ret s;
+  }
+  if str.eq(name, "write_all") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let u8_ty: u32 = types.prim(mut t, "u8");
+    let bytes: u32 = types.slice_ty(mut t, u8_ty);
+    let r: u32 = types.res_ty(mut t, unit_id, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    call put(mut s, bytes, arg_view);
+    ret s;
+  }
+  if str.eq(name, "stdin_bytes") {
+    if args.len != 0 { ret arity_fail(0, args.len); }
+    ret ok_sig(types.buf_ty(mut t));
+  }
+  ret unresolved();
+}
+
+fn resolve_os(t: mut Types, name: str, args: []Hint) -> Sig {
+  let st: u32 = types.str_ty(mut t);
+  if str.eq(name, "args") {
+    if args.len != 0 { ret arity_fail(0, args.len); }
+    ret ok_sig(types.vec_ty(mut t, st));
+  }
+  if str.eq(name, "env") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(types.opt_ty(mut t, st));
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "exit") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, types.prim(mut t, "i32"), arg_none);
+    ret s;
+  }
+  if str.eq(name, "trap") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "spawn") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let strs: u32 = types.slice_ty(mut t, st);
+    let i32_ty: u32 = types.prim(mut t, "i32");
+    let err: u32 = types.struct_ty(mut t, "OsErr");
+    let r: u32 = types.res_ty(mut t, i32_ty, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, strs, arg_view);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_mem(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
+  if str.eq(name, "swap") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    if not args[0].has or not args[1].has {
+      ret no_elem();
+    }
+    let a: u32 = args[0].ty;
+    let b: u32 = args[1].ty;
+    if a != b {
+      ret reject("E0101", "mem.swap needs two places of the same type");
+    }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, a, arg_mut);
+    call put(mut s, b, arg_mut);
+    call inst1(mut s, a);
+    ret s;
+  }
+  if str.eq(name, "copy") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = slice_elem(mut t, args, expected);
+    if not e.ok { ret no_elem(); }
+    let run: u32 = types.slice_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, run, arg_mut);
+    call put(mut s, run, arg_none);
+    call inst1(mut s, e.ty);
+    call copies_of(mut s, e.ty);
+    ret s;
+  }
+  if str.eq(name, "fill") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let e: Elem = slice_elem(mut t, args, expected);
+    if not e.ok { ret no_elem(); }
+    let run: u32 = types.slice_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, run, arg_mut);
+    call put(mut s, e.ty, arg_none);
+    call inst1(mut s, e.ty);
+    call copies_of(mut s, e.ty);
+    ret s;
+  }
+  if str.eq(name, "eq_bytes") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let u8_ty: u32 = types.prim(mut t, "u8");
+    let run: u32 = types.slice_ty(mut t, u8_ty);
+    let s: Sig = ok_sig(types.prim(mut t, "bool"));
+    call put(mut s, run, arg_none);
+    call put(mut s, run, arg_none);
+    call inst1(mut s, u8_ty);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_sort(t: mut Types, name: str, args: []Hint) -> Sig {
+  if str.eq(name, "by") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let target: u32 = 0;
+    let found: bool = false;
+    let first: Elem = first_kind(t, args, 1, no_hint(), ty_vec);
+    if first.ok {
+      set target = first.ty;
+      set found = true;
+    }
+    if not found and args[1].has and types.is_fnptr(t, args[1].ty) {
+      let fn_ty: u32 = args[1].ty;
+      if types.fn_param_count(t, fn_ty) == 2 {
+        let p0: u32 = types.fn_param(t, fn_ty, 0);
+        let p1: u32 = types.fn_param(t, fn_ty, 1);
+        if p0 == p1 {
+          set target = types.vec_ty(mut t, p0);
+          set found = true;
+        }
+      }
+    }
+    if not found {
+      ret no_elem();
+    }
+    let elem_ty: u32 = types.elem(t, target);
+    let i32_ty: u32 = types.prim(mut t, "i32");
+    let cbs: Vec[u32] = vec.with_cap(2);
+    call vec.push(mut cbs, elem_ty);
+    call vec.push(mut cbs, elem_ty);
+    let cb: u32 = types.fnptr(mut t, cbs, i32_ty);
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, target, arg_mut);
+    call put(mut s, cb, arg_none);
+    call inst1(mut s, elem_ty);
+    call copies_of(mut s, elem_ty);
+    ret s;
+  }
+  ret unresolved();
+}
+
+fn resolve_test(t: mut Types, name: str, args: []Hint) -> Sig {
+  let i64_ty: u32 = types.prim(mut t, "i64");
+  let u64_ty: u32 = types.prim(mut t, "u64");
+  let st: u32 = types.str_ty(mut t);
+  let u8_ty: u32 = types.prim(mut t, "u8");
+  let bytes: u32 = types.slice_ty(mut t, u8_ty);
+  if str.eq(name, "assert") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, types.prim(mut t, "bool"), arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "eq_i64") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, i64_ty, arg_none);
+    call put(mut s, i64_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "eq_u64") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "eq_str") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "eq_bytes") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, bytes, arg_none);
+    call put(mut s, bytes, arg_none);
+    ret s;
+  }
+  if str.eq(name, "fail") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  ret unresolved();
+}
+
+// ---------------------------------------------------------------- tables
+
+// Builtin structs by index, with their fields in declaration order.
+fn builtin_struct_count() -> u64 {
+  ret 5;
+}
+
+fn builtin_struct_name(i: u64) -> str {
+  if i == 0 { ret "File"; }
+  if i == 1 { ret "IoErr"; }
+  if i == 2 { ret "OsErr"; }
+  if i == 3 { ret "ParseErr"; }
+  if i == 4 { ret "Rng"; }
+  ret "";
+}
+
+fn is_builtin_struct(name: str) -> bool {
+  if str.eq(name, "File") { ret true; }
+  if str.eq(name, "IoErr") { ret true; }
+  if str.eq(name, "OsErr") { ret true; }
+  if str.eq(name, "ParseErr") { ret true; }
+  if str.eq(name, "Rng") { ret true; }
+  ret false;
+}
+
+fn builtin_struct_field_count(name: str) -> u64 {
+  if str.eq(name, "File") { ret 0; }
+  if str.eq(name, "Rng") { ret 2; }
+  if is_builtin_struct(name) { ret 1; }
+  ret 0;
+}
+
+fn builtin_struct_field(name: str, i: u64) -> str {
+  if str.eq(name, "Rng") {
+    if i == 0 { ret "state"; }
+    if i == 1 { ret "inc"; }
+    ret "";
+  }
+  if str.eq(name, "File") { ret ""; }
+  if i == 0 { ret "kind"; }
+  ret "";
+}
+
+fn builtin_struct_field_ty(t: mut Types, name: str, _i: u64) -> u32 {
+  if str.eq(name, "Rng") {
+    ret types.prim(mut t, "u64");
+  }
+  if str.eq(name, "File") {
+    ret unit_id;
+  }
+  ret types.prim(mut t, "i32");
+}
+
+// Builtin enums by index. `OpenMode` is the only one, and neither variant
+// carries a payload.
+fn builtin_enum_count() -> u64 {
+  ret 1;
+}
+
+fn builtin_enum_name(i: u64) -> str {
+  if i == 0 { ret "OpenMode"; }
+  ret "";
+}
+
+fn is_builtin_enum(name: str) -> bool {
+  ret str.eq(name, "OpenMode");
+}
+
+fn builtin_variant_count(name: str) -> u64 {
+  if is_builtin_enum(name) { ret 2; }
+  ret 0;
+}
+
+fn builtin_variant(name: str, i: u64) -> str {
+  if is_builtin_enum(name) {
+    if i == 0 { ret "Read"; }
+    if i == 1 { ret "Write"; }
+  }
+  ret "";
+}
+
+fn builtin_variant_payload_count(_name: str, _i: u64) -> u64 {
+  ret 0;
+}
+
+// The type names the library reserves (SPEC 4.3 and CONTRACT.md).
+fn is_reserved_type(name: str) -> bool {
+  ret is_builtin_struct(name) or is_builtin_enum(name);
+}
+
+// The builtin container types, which a program cannot define (SPEC 4.3).
+fn is_builtin_container(name: str) -> bool {
+  if str.eq(name, "Vec") { ret true; }
+  if str.eq(name, "Buf") { ret true; }
+  if str.eq(name, "str") { ret true; }
+  if str.eq(name, "Map") { ret true; }
+  if str.eq(name, "Opt") { ret true; }
+  if str.eq(name, "Res") { ret true; }
+  ret false;
+}
+
+fn is_builtin_module(name: str) -> bool {
+  if str.eq(name, "vec") { ret true; }
+  if str.eq(name, "map") { ret true; }
+  if str.eq(name, "buf") { ret true; }
+  if str.eq(name, "str") { ret true; }
+  if str.eq(name, "io") { ret true; }
+  if str.eq(name, "os") { ret true; }
+  if str.eq(name, "mem") { ret true; }
+  if str.eq(name, "sort") { ret true; }
+  if str.eq(name, "test") { ret true; }
+  ret false;
+}
+
+fn excluded_code(name: str) -> str {
+  if str.eq(name, "math") { ret "B0002"; }
+  if str.eq(name, "time") { ret "B0002"; }
+  if str.eq(name, "rand") { ret "B0002"; }
+  ret "";
+}
+
+// Keys are "module.name".
+fn is_float_builtin(key: str) -> bool {
+  ret str.eq(key, "buf.push_f64") or str.eq(key, "str.parse_f64");
+}
+
+fn is_sort_fixed(key: str) -> bool {
+  ret str.eq(key, "sort.u64") or str.eq(key, "sort.i64") or str.eq(key, "sort.str");
+}
+
+fn is_allocating_mut(key: str) -> bool {
+  if str.eq(key, "vec.push") { ret true; }
+  if str.eq(key, "vec.insert") { ret true; }
+  if str.eq(key, "vec.copy") { ret true; }
+  if str.eq(key, "vec.reserve") { ret true; }
+  if str.eq(key, "map.set") { ret true; }
+  if str.eq(key, "buf.push") { ret true; }
+  if str.eq(key, "buf.push_str") { ret true; }
+  if str.eq(key, "buf.push_u64") { ret true; }
+  if str.eq(key, "buf.push_i64") { ret true; }
+  if str.eq(key, "buf.push_f64") { ret true; }
+  ret false;
+}

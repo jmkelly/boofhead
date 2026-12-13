@@ -1,0 +1,481 @@
+use buf;
+use map;
+use str;
+use vec;
+
+// Interned type arena. Type ids are program wide, id 0 is `unit`, and equality
+// is id equality because every type is interned by its canonical display text,
+// which is the host `types.display` string. PORT.md owns the fixed id order.
+//
+// A record is copy-shaped. Struct and enum records carry only their name; the
+// checker resolves fields and variants from its own tables. Layout, copy shape,
+// and pointer reachability need those tables, so they live in checker.crn.
+//
+// Field meanings by kind.
+//
+//   ty_prim    name = primitive name
+//   ty_array   a = element, n = length
+//   ty_slice   a = element
+//   ty_fnptr   a = return, b = start in fnparams, n = parameter count
+//   ty_struct  name = struct name
+//   ty_enum    name = enum name
+//   ty_vec     a = element
+//   ty_buf     no fields
+//   ty_str     no fields
+//   ty_map     a = key, b = value
+//   ty_opt     a = element
+//   ty_res     a = ok, b = err
+//   ty_view    a = inner, flags bit 0 = mutable
+
+const ty_prim: u32 = 1;
+const ty_array: u32 = 2;
+const ty_slice: u32 = 3;
+const ty_fnptr: u32 = 4;
+const ty_struct: u32 = 5;
+const ty_enum: u32 = 6;
+const ty_vec: u32 = 7;
+const ty_buf: u32 = 8;
+const ty_str: u32 = 9;
+const ty_map: u32 = 10;
+const ty_opt: u32 = 11;
+const ty_res: u32 = 12;
+const ty_view: u32 = 13;
+
+const unit_id: u32 = 0;
+
+// Bit 0 of TypeRec.flags marks a `mut T` view.
+const view_mut_bit: u32 = 1;
+
+struct TypeRec {
+  kind: u32,
+  name: str,
+  a: u32,
+  b: u32,
+  n: u64,
+  flags: u32
+}
+
+// `fnparams` is the flat parameter arena for function pointer types. A record
+// has a fixed shape and a function pointer has N parameters, so `b` and `n`
+// address this arena.
+struct Types {
+  recs: Vec[TypeRec],
+  intern: Map[str, u32],
+  fnparams: Vec[u32]
+}
+
+struct Look {
+  ok: bool,
+  id: u32
+}
+
+fn types_init() -> Types {
+  let t: Types = Types {
+    recs: vec.with_cap(256),
+    intern: map.with_cap(256),
+    fnparams: vec.with_cap(16),
+  };
+  call intern_text(mut t, TypeRec {
+    kind: ty_prim, name: "unit", a: 0, b: 0, n: 0, flags: 0,
+  }, "unit");
+  call prim(mut t, "i8");
+  call prim(mut t, "i16");
+  call prim(mut t, "i32");
+  call prim(mut t, "i64");
+  call prim(mut t, "u8");
+  call prim(mut t, "u16");
+  call prim(mut t, "u32");
+  call prim(mut t, "u64");
+  call prim(mut t, "f32");
+  call prim(mut t, "f64");
+  call prim(mut t, "bool");
+  ret t;
+}
+
+fn lookup(t: view Types, text: str) -> Look {
+  match map.get(t.intern, text) {
+    Some(id) => { ret Look { ok: true, id: id }; },
+    None => { ret Look { ok: false, id: 0 }; },
+  }
+  ret Look { ok: false, id: 0 };
+}
+
+fn intern_text(t: mut Types, rec: TypeRec, text: str) -> u32 {
+  let hit: Look = lookup(t, text);
+  if hit.ok {
+    ret hit.id;
+  }
+  call vec.push(mut t.recs, rec);
+  let id: u32 = t.recs.len as u32 - 1;
+  call map.set(mut t.intern, text, id);
+  ret id;
+}
+
+fn rec(t: view Types, id: u32) -> TypeRec {
+  ret t.recs[id as u64];
+}
+
+fn kind_of(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].kind;
+}
+
+fn name_of(t: view Types, id: u32) -> str {
+  ret t.recs[id as u64].name;
+}
+
+// The element of a `Vec`, `[]T`, `Opt`, or array type.
+fn elem(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+fn array_len(t: view Types, id: u32) -> u64 {
+  ret t.recs[id as u64].n;
+}
+
+fn map_key(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+fn map_value(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].b;
+}
+
+fn res_ok(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+fn res_err(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].b;
+}
+
+fn view_inner(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+fn is_mut_view(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].flags & view_mut_bit != 0;
+}
+
+fn fn_ret(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+fn fn_param_count(t: view Types, id: u32) -> u64 {
+  ret t.recs[id as u64].n;
+}
+
+fn fn_param(t: view Types, id: u32, i: u64) -> u32 {
+  let r: TypeRec = t.recs[id as u64];
+  ret t.fnparams[r.b as u64 + i];
+}
+
+fn prim(t: mut Types, name: str) -> u32 {
+  ret intern_text(mut t, TypeRec {
+    kind: ty_prim, name: name, a: 0, b: 0, n: 0, flags: 0,
+  }, name);
+}
+
+fn array_of(t: mut Types, elem_ty: u32, n: u64) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "[");
+  call disp(t, elem_ty, mut out);
+  call buf.push_str(mut out, "; ");
+  call buf.push_u64(mut out, n);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_array, name: "", a: elem_ty, b: 0, n: n, flags: 0,
+  }, buf.str(out));
+}
+
+fn slice_ty(t: mut Types, elem_ty: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "[]");
+  call disp(t, elem_ty, mut out);
+  ret intern_text(mut t, TypeRec {
+    kind: ty_slice, name: "", a: elem_ty, b: 0, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
+fn fnptr(t: mut Types, params: []u32, ret_ty: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "fn(");
+  let i: u64 = 0;
+  while i < params.len {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    call disp(t, params[i], mut out);
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, ") -> ");
+  call disp(t, ret_ty, mut out);
+  let text: str = buf.str(out);
+  let hit: Look = lookup(t, text);
+  if hit.ok {
+    ret hit.id;
+  }
+  let start: u32 = t.fnparams.len as u32;
+  let j: u64 = 0;
+  while j < params.len {
+    call vec.push(mut t.fnparams, params[j]);
+    set j = j + 1;
+  }
+  ret intern_text(mut t, TypeRec {
+    kind: ty_fnptr, name: "", a: ret_ty, b: start, n: params.len, flags: 0,
+  }, text);
+}
+
+fn struct_ty(t: mut Types, name: str) -> u32 {
+  ret intern_text(mut t, TypeRec {
+    kind: ty_struct, name: name, a: 0, b: 0, n: 0, flags: 0,
+  }, name);
+}
+
+fn enum_ty(t: mut Types, name: str) -> u32 {
+  ret intern_text(mut t, TypeRec {
+    kind: ty_enum, name: name, a: 0, b: 0, n: 0, flags: 0,
+  }, name);
+}
+
+fn vec_ty(t: mut Types, elem_ty: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Vec[");
+  call disp(t, elem_ty, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_vec, name: "", a: elem_ty, b: 0, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
+fn buf_ty(t: mut Types) -> u32 {
+  ret intern_text(mut t, TypeRec {
+    kind: ty_buf, name: "", a: 0, b: 0, n: 0, flags: 0,
+  }, "Buf");
+}
+
+fn str_ty(t: mut Types) -> u32 {
+  ret intern_text(mut t, TypeRec {
+    kind: ty_str, name: "", a: 0, b: 0, n: 0, flags: 0,
+  }, "str");
+}
+
+fn map_ty(t: mut Types, key: u32, value: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Map[");
+  call disp(t, key, mut out);
+  call buf.push_str(mut out, ", ");
+  call disp(t, value, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_map, name: "", a: key, b: value, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
+fn opt_ty(t: mut Types, elem_ty: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Opt[");
+  call disp(t, elem_ty, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_opt, name: "", a: elem_ty, b: 0, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
+fn res_ty(t: mut Types, ok: u32, err: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Res[");
+  call disp(t, ok, mut out);
+  call buf.push_str(mut out, ", ");
+  call disp(t, err, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_res, name: "", a: ok, b: err, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
+fn view_ty(t: mut Types, inner: u32, mutable: bool) -> u32 {
+  let out: Buf = buf.init();
+  let bits: u32 = 0;
+  if mutable {
+    call buf.push_str(mut out, "mut ");
+    set bits = view_mut_bit;
+  } else {
+    call buf.push_str(mut out, "view ");
+  }
+  call disp(t, inner, mut out);
+  ret intern_text(mut t, TypeRec {
+    kind: ty_view, name: "", a: inner, b: 0, n: 0, flags: bits,
+  }, buf.str(out));
+}
+
+fn display(t: view Types, id: u32) -> str {
+  let out: Buf = buf.init();
+  call disp(t, id, mut out);
+  ret buf.str(out);
+}
+
+fn disp(t: view Types, id: u32, out: mut Buf) -> unit {
+  let r: TypeRec = t.recs[id as u64];
+  if r.kind == ty_prim {
+    call buf.push_str(mut out, r.name);
+  } else if r.kind == ty_array {
+    call buf.push_str(mut out, "[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, "; ");
+    call buf.push_u64(mut out, r.n);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_slice {
+    call buf.push_str(mut out, "[]");
+    call disp(t, r.a, mut out);
+  } else if r.kind == ty_fnptr {
+    call buf.push_str(mut out, "fn(");
+    let i: u64 = 0;
+    while i < r.n {
+      if i > 0 {
+        call buf.push_str(mut out, ", ");
+      }
+      call disp(t, fn_param(t, id, i), mut out);
+      set i = i + 1;
+    }
+    call buf.push_str(mut out, ") -> ");
+    call disp(t, r.a, mut out);
+  } else if r.kind == ty_struct or r.kind == ty_enum {
+    call buf.push_str(mut out, r.name);
+  } else if r.kind == ty_vec {
+    call buf.push_str(mut out, "Vec[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_buf {
+    call buf.push_str(mut out, "Buf");
+  } else if r.kind == ty_str {
+    call buf.push_str(mut out, "str");
+  } else if r.kind == ty_map {
+    call buf.push_str(mut out, "Map[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, ", ");
+    call disp(t, r.b, mut out);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_opt {
+    call buf.push_str(mut out, "Opt[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_res {
+    call buf.push_str(mut out, "Res[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, ", ");
+    call disp(t, r.b, mut out);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_view {
+    if r.flags & view_mut_bit != 0 {
+      call buf.push_str(mut out, "mut ");
+    } else {
+      call buf.push_str(mut out, "view ");
+    }
+    call disp(t, r.a, mut out);
+  }
+  ret ();
+}
+
+fn is_kind(t: view Types, id: u32, kind: u32) -> bool {
+  ret t.recs[id as u64].kind == kind;
+}
+
+fn is_prim(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_prim;
+}
+
+fn is_prim_named(t: view Types, id: u32, name: str) -> bool {
+  let r: TypeRec = t.recs[id as u64];
+  ret r.kind == ty_prim and str.eq(r.name, name);
+}
+
+fn is_integer(t: view Types, id: u32) -> bool {
+  ret int_bits(t, id) != 0;
+}
+
+fn is_float(t: view Types, id: u32) -> bool {
+  ret is_prim_named(t, id, "f32") or is_prim_named(t, id, "f64");
+}
+
+fn is_numeric(t: view Types, id: u32) -> bool {
+  ret is_integer(t, id) or is_float(t, id);
+}
+
+fn is_signed(t: view Types, id: u32) -> bool {
+  ret is_prim_named(t, id, "i8") or is_prim_named(t, id, "i16")
+    or is_prim_named(t, id, "i32") or is_prim_named(t, id, "i64");
+}
+
+// Width in bits, or 0 when `id` is not an integer type.
+fn int_bits(t: view Types, id: u32) -> u32 {
+  if is_prim_named(t, id, "i8") or is_prim_named(t, id, "u8") {
+    ret 8;
+  }
+  if is_prim_named(t, id, "i16") or is_prim_named(t, id, "u16") {
+    ret 16;
+  }
+  if is_prim_named(t, id, "i32") or is_prim_named(t, id, "u32") {
+    ret 32;
+  }
+  if is_prim_named(t, id, "i64") or is_prim_named(t, id, "u64") {
+    ret 64;
+  }
+  ret 0;
+}
+
+fn is_view_type(t: view Types, id: u32) -> bool {
+  let k: u32 = t.recs[id as u64].kind;
+  ret k == ty_view or k == ty_slice;
+}
+
+fn is_storable(t: view Types, id: u32) -> bool {
+  ret not is_view_type(t, id);
+}
+
+fn is_array(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_array;
+}
+
+fn is_slice(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_slice;
+}
+
+fn is_fnptr(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_fnptr;
+}
+
+fn is_struct(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_struct;
+}
+
+fn is_enum(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_enum;
+}
+
+fn is_vec(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_vec;
+}
+
+fn is_buf(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_buf;
+}
+
+fn is_str(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_str;
+}
+
+fn is_map(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_map;
+}
+
+fn is_opt(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_opt;
+}
+
+fn is_res(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_res;
+}
+
+fn is_view(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_view;
+}
