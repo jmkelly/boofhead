@@ -485,12 +485,12 @@ One directory per case under `corpus/`, either directly or grouped one level und
 <case>/lib/**/*.crn     optional imported modules, kept relative to main.crn
 <case>/expect.jsonl     optional expected diagnostics, one JSON object per line
 <case>/stdout           optional exact expected stdout
-<case>/stderr         optional exact expected stderr, compared when present
-<case>/stdin          optional bytes fed to the program, end of file by default
-<case>/env.json       optional object of variables added to the run environment
+<case>/stderr           optional exact expected stderr, compared when present
+<case>/stdin            optional bytes fed to the program, end of file by default
+<case>/env.json         optional object of variables added to the run environment
 <case>/exit             optional expected exit code, default 0
 <case>/args.json        optional array of program arguments
-<case>/cflags          optional extra C flags for `tools/strict.py`
+<case>/cflags           optional extra C flags for `tools/strict.py`
 <case>/deny_nondet      optional marker for `cairn test --deny=nondet`
 ```
 
@@ -504,10 +504,18 @@ the one case whose behaviour is a warning the strict build must otherwise reject
 which is `-Wno-infinite-recursion` on the stack exhaustion case. `tools/strict.py`
 builds every example and every accepting case with `-Wall -Wextra -Werror` and
 `-fsanitize=address,undefined`, runs the binary, and compares the same recorded
-stdout, stderr, and exit code the corpus uses. A case with an
-`expect.jsonl` must fail `cairn check` and must not be run. A case without one must
-check clean and run. The runner resolves `file` in `expect.jsonl` relative to the
-case directory, accepting the same display path the compiler prints.
+stdout, stderr, and exit code the corpus uses.
+
+A case with an `expect.jsonl` must match it exactly, in both directions, and the
+expected codes decide what the case asks of `cairn check`. Any `E` or `B` code makes the
+case a rejection, so check must exit 1 and the program is not run. A case whose codes
+are all warnings accepts, so check must exit 0, the warnings must match exactly, and
+the program then runs like an acceptance case, with `stdout`, `stderr`, and `exit`
+compared the same way. That is how the corpus asserts a warning, and the absence of a
+warning for a `_` prefixed name, without a second expectation file. A case without
+`expect.jsonl` must check with no diagnostics at all and then run. The runner resolves
+`file` in `expect.jsonl` relative to the case directory, accepting the same display
+path the compiler prints.
 
 ## Verification
 

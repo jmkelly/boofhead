@@ -1,0 +1,12 @@
+use io;
+
+const used_len: u64 = 3;
+const used_value: i64 = 4;
+const unused_const: i64 = 5;
+const _quiet_const: i64 = 6;
+
+fn main() -> i32 {
+  let a: [i64; used_len] = [1, 2, 3];
+  call io.print(a[0] + used_value, "\n");
+  ret 0;
+}

@@ -1,0 +1,12 @@
+use io;
+
+fn helper(kept: i64, unused_param: i64, _quiet_param: i64) -> i64 {
+  let unused_local: i64 = 1;
+  let _quiet_local: i64 = 2;
+  ret kept;
+}
+
+fn main() -> i32 {
+  call io.print(helper(7, 0, 0), "\n");
+  ret 0;
+}

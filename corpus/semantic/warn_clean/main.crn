@@ -1,0 +1,32 @@
+use io;
+use vec;
+
+fn take(v: Vec[i64]) -> u64 {
+  ret v.len;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  let w: Vec[i64] = v;
+  let counter: i64 = 0;
+  set counter = 1;
+  let only_mut: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut only_mut, 9);
+  let arr: [i64; 2] = [1, 2];
+  let total: i64 = 0;
+  for e in arr {
+    set total = total + e;
+  }
+  let o: Opt[i64] = Some(3);
+  match o {
+    Some(n) => { call io.print(n, "\n"); },
+    None => { call io.print("none\n"); }
+  }
+  let x: i64 = 1;
+  if x == 1 {
+    let x: i64 = 2;
+    call io.print(x, "\n");
+  }
+  call io.print(take(w), " ", total, "\n");
+  ret 0;
+}

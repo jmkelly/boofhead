@@ -265,6 +265,38 @@ message names the import or the call, so the diagnostic is still readable.
 acceptance corpus case must produce no diagnostics at all, warnings included
 (`tools/corpus.py:146`).
 
+A warning is neither an acceptance nor a rejection, so the corpus gained no second
+expectation file. `expect.jsonl` keeps its role and its meaning widened. A case whose
+expected codes are all warnings must exit 0, match the multiset exactly, and then run
+like an acceptance case. A case with any error code stays a rejection and is not run.
+The runner decides this from the codes it was already given (`expect_diagnostics` in
+`tools/corpus.py`), and `record` writes the diagnostics, then continues to record
+`stdout` and `exit` when none of them is an error.
+
+Reusing `expect.jsonl` is what keeps `tools/coverage.py` honest without a second edit.
+`recorded_codes` already reads that file, so a `W` code credits `diag.warning` with no
+change to the coverage table. A new `expect_warnings.jsonl` would have needed a branch
+in `run_case`, a branch in `record`, and a read in `recorded_codes`, and until the last
+one landed `diag.warning` would still have been reported as a gap.
+
+One correction came with it. `recorded_codes` used to mark any case with
+`expect.jsonl` as a rejection, so a warning case would have been labelled `reject-only`
+in the coverage report. It now marks a case as a rejection only when a recorded code is
+not a warning, which is the same rule the runner uses (`tools/coverage.py`).
+
+The three cases are `corpus/semantic/warn_unused_binding`, `corpus/semantic/warn_unused_const`,
+and `corpus/semantic/warn_clean`. The first two list the warnings they expect and carry
+a `_quiet_param`, `_quiet_local`, or `_quiet_const` that must stay silent. The exact
+multiset is what asserts that silence, so a regression in the underscore guard fails
+the case with an unexpected diagnostic rather than passing quietly. `warn_clean` has no
+`expect.jsonl`, so it asserts that seven binding forms that look unused, including a
+moved binding, a `mut` argument, an assigned-only binding, and a shadowed name, earn
+nothing.
+
+Warnings do not change `cairn check`'s exit code, so an example that gained one would
+still pass `tools/gate2.py`. No example warns today. The corpus is where a stray
+diagnostic is caught, and that is now true for warnings as well as errors.
+
 ### 2.16 A case carries more than its source and its stdout
 
 `stdin`, `stderr`, `env.json`, and `cflags` were added to the case directory in M2.

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Run the Cairn conformance corpus.
 
-A case is a directory holding `main.crn`. A case with `expect.jsonl` is a rejection
-case: `cairn check --format=json` must exit 1 and its diagnostics must match the
-expected multiset of `(code, normalized file, start, end)`. A case without it is an
-acceptance case: check must be clean, then `cairn run` must match `stdout` byte for
+A case is a directory holding `main.crn`. A case with `expect.jsonl` is a diagnostic
+case: `cairn check --format=json` must match the expected multiset of
+`(code, normalized file, start, end)`. When any expected code is not a warning it is a
+rejection and check must exit 1. When every expected code is a warning the case still
+accepts, so check must exit 0 and the program then runs like an acceptance case. That
+is the only way to assert a warning and the silence of a `_name` that must not warn. A
+case without `expect.jsonl` is an acceptance case: check must be clean, then
+`cairn run` must match `stdout` byte for
 byte and `exit`. `stderr` is compared the same way when the file exists, and `stdin`
 is fed to the program, otherwise the program reads end of file. `env.json` is an
 object of variables added to the run environment, so a case that reads the
@@ -122,15 +126,21 @@ def check_json(case_dir: Path, compiler: Path) -> list[dict]:
     return read_jsonl(text, "check output")
 
 
-def expect_rejection(
+def expect_diagnostics(
     case_dir: Path, compiler: Path, expected: list[dict]
 ) -> list[str]:
     argv = [str(compiler), "check", "--format=json", "main.crn"]
     done = invoke(argv, case_dir)
     actual = read_jsonl(done.stdout.decode("utf-8", "replace"), "check output")
     problems: list[str] = []
-    if done.returncode != 1:
-        problems.append(f"check exited {done.returncode}, expected 1")
+    # A case whose every expected code is a warning accepts, because a warning does
+    # not fail a check. Any error code makes it a rejection.
+    warnings = bool(expected) and all(
+        str(item["code"]).startswith("W") for item in expected
+    )
+    want_exit = 0 if warnings else 1
+    if done.returncode != want_exit:
+        problems.append(f"check exited {done.returncode}, expected {want_exit}")
     want = Counter(diagnostic_key(case_dir, item) for item in expected)
     have = Counter(diagnostic_key(case_dir, item) for item in actual)
     for key, count in sorted((want - have).items()):
@@ -141,21 +151,28 @@ def expect_rejection(
         problems.append(
             f"unexpected {count}x {key[0]} {key[1]} {key[2]}..{key[3]}"
         )
+    if warnings:
+        problems.extend(expect_acceptance(case_dir, compiler, clean=False))
     return problems
 
 
-def expect_acceptance(case_dir: Path, compiler: Path) -> list[str]:
+def expect_acceptance(
+    case_dir: Path, compiler: Path, clean: bool = True
+) -> list[str]:
     problems: list[str] = []
-    argv = [str(compiler), "check", "--format=json", "main.crn"]
-    done = invoke(argv, case_dir)
-    if done.returncode != 0:
-        text = done.stdout.decode("utf-8", "replace").strip()
-        problems.append(f"check exited {done.returncode}, expected 0: {text[:400]}")
-        return problems
-    stray = done.stdout.decode("utf-8", "replace").strip()
-    if stray:
-        problems.append(f"check reported diagnostics on an accepting case: {stray[:400]}")
-        return problems
+    if clean:
+        argv = [str(compiler), "check", "--format=json", "main.crn"]
+        done = invoke(argv, case_dir)
+        if done.returncode != 0:
+            text = done.stdout.decode("utf-8", "replace").strip()
+            problems.append(f"check exited {done.returncode}, expected 0: {text[:400]}")
+            return problems
+        stray = done.stdout.decode("utf-8", "replace").strip()
+        if stray:
+            problems.append(
+                f"check reported diagnostics on an accepting case: {stray[:400]}"
+            )
+            return problems
 
     args = []
     if (case_dir / "args.json").exists():
@@ -251,7 +268,7 @@ def run_case(case_dir: Path, compiler: Path) -> list[str]:
     expect_path = case_dir / "expect.jsonl"
     if expect_path.exists():
         expected = read_jsonl(expect_path.read_text(encoding="utf-8"), "expect.jsonl")
-        return expect_rejection(case_dir, compiler, expected)
+        return expect_diagnostics(case_dir, compiler, expected)
     return expect_acceptance(case_dir, compiler)
 
 
@@ -303,8 +320,10 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
                 f"{item['start']}..{item['end']} {item['message']}"
             )
         expect_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return notes
-    if expect_path.exists():
+        if any(str(diag.get("severity", "error")) == "error" for diag in diags):
+            return notes
+        notes.append("recorded warnings, continuing as an acceptance case")
+    elif expect_path.exists():
         expect_path.unlink()
         notes.append("removed expect.jsonl: check is clean")
     done = invoke(

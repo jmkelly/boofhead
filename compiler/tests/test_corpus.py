@@ -49,7 +49,11 @@ def main(argv):
                     diag["end"] += 1
             for diag in diags:
                 sys.stdout.write(json.dumps(diag) + "\\n")
-            return int(os.environ.get("FAKE_REJECT_EXIT", "1"))
+            # A case whose recorded diagnostics are all warnings still accepts.
+            warn_only = bool(diags) and all(
+                str(d.get("code", "")).startswith("W") for d in diags
+            )
+            return int(os.environ.get("FAKE_REJECT_EXIT", "0" if warn_only else "1"))
         sys.stdout.write(os.environ.get("FAKE_CLEAN_OUTPUT", ""))
         return int(os.environ.get("FAKE_CLEAN_EXIT", "0"))
     if command == "run":
@@ -241,6 +245,73 @@ class FakeCompilerCase(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("env.json must be an object", done.stdout)
 
+    def test_warning_case_exits_zero_and_runs(self) -> None:
+        case = self.corpus / "semantic" / "warn"
+        warn = diagnostic("W0001", 30, 47, 3, 22)
+        warn["severity"] = "warning"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(case / "expect.jsonl", json.dumps(warn) + "\n")
+        write(case / "stdout", "ok\n")
+        ok = {"FAKE_REJECT_EXIT": "0"}
+        done = self.run_tool("--filter", "warn", env=ok)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("ok   semantic/warn", done.stdout)
+
+    def test_warning_case_still_requires_exit_zero(self) -> None:
+        case = self.corpus / "semantic" / "warn"
+        warn = diagnostic("W0001", 30, 47, 3, 22)
+        warn["severity"] = "warning"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(case / "expect.jsonl", json.dumps(warn) + "\n")
+        write(case / "stdout", "ok\n")
+        done = self.run_tool("--filter", "warn", env={"FAKE_REJECT_EXIT": "1"})
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check exited 1, expected 0", done.stdout)
+
+    def test_warning_case_runs_and_compares_stdout(self) -> None:
+        case = self.corpus / "semantic" / "warn"
+        warn = diagnostic("W0001", 30, 47, 3, 22)
+        warn["severity"] = "warning"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(case / "expect.jsonl", json.dumps(warn) + "\n")
+        write(case / "stdout", "ok\n")
+        done = self.run_tool(
+            "--filter", "warn",
+            env={"FAKE_REJECT_EXIT": "0", "FAKE_RUN_SUFFIX": "extra"},
+        )
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("stdout differs", done.stdout)
+
+    def test_mixed_case_is_a_rejection_and_is_not_run(self) -> None:
+        case = self.corpus / "semantic" / "mixed"
+        warn = diagnostic("W0001", 30, 47, 3, 22)
+        warn["severity"] = "warning"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(
+            case / "expect.jsonl",
+            json.dumps(warn) + "\n" + json.dumps(diagnostic("E0101", 60, 64)) + "\n",
+        )
+        done = self.run_tool(
+            "--filter", "mixed", env={"FAKE_RUN_SUFFIX": "extra"}
+        )
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_record_keeps_a_warning_case_and_records_its_run(self) -> None:
+        case = self.corpus / "semantic" / "warn"
+        warn = diagnostic("W0001", 30, 47, 3, 22)
+        warn["severity"] = "warning"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(case / "expect.jsonl", json.dumps(warn) + "\n")
+        write(case / "stdout", "stale\n")
+        done = self.run_tool(
+            "--filter", "warn", "--record",
+            env={"FAKE_REJECT_EXIT": "0", "FAKE_RUN_SUFFIX": "extra\n"},
+        )
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("recorded warnings, continuing as an acceptance case", done.stdout)
+        self.assertTrue((case / "expect.jsonl").exists())
+        self.assertEqual((case / "stdout").read_bytes(), b"stale\nextra\n")
+
     def test_build_flag_rejection(self) -> None:
         done = self.run_tool("--filter", "build", env={"FAKE_BUILD_EXIT": "0"})
         self.assertEqual(done.returncode, 1, done.stdout)
@@ -310,7 +381,15 @@ class RealCorpusShape(unittest.TestCase):
     def test_layout(self) -> None:
         for case in self.cases():
             self.assertTrue((case / "main.crn").exists(), case)
-            rejection = (case / "expect.jsonl").exists()
+            expect = case / "expect.jsonl"
+            codes = []
+            if expect.exists():
+                codes = [
+                    json.loads(line)["code"]
+                    for line in expect.read_text().splitlines() if line.strip()
+                ]
+            warns = bool(codes) and all(code.startswith("W") for code in codes)
+            rejection = expect.exists() and not warns
             deny = (case / "deny_nondet").exists()
             flags = (case / "build_flags").exists()
             if flags:
