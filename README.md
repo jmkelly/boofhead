@@ -3,16 +3,8 @@
 A systems language for language models. Static safety, no garbage collector, fast
 compiles, near C performance, few semantics, and the same answer every time.
 
-Status. M1 host compiler. The Cairn-0 subset compiles through the C backend in
-`compiler/`. The eight example programs and the conformance corpus pass, and
-`gates/G2.txt` is the recorded gate. The compiler is written in Python and is
-throwaway by design. The Cairn-written compiler is M3. `HANDOFF.md` is the state, the
-open work, and the first hour for the next maintainer.
-
-Build strategy. The compiler is written in Cairn as early as the language can carry it,
-so that every later iteration happens in Cairn. `BOOTSTRAP.md` owns the stage plan, the
-four-milestone path to a self-compiled compiler, and the budgets that make the loop
-fast enough to be worth having.
+`SPEC.md` is normative. `HANDOFF.md` is the current state and the next work.
+`ROADMAP.md` is the milestone and gate plan.
 
 ## The trade
 
@@ -22,7 +14,7 @@ writer needs the expressiveness those features buy. A generated program does not
 most of it.
 
 Cairn keeps the safety and pays for speed by removing the features that make checking
-expensive. The five largest trades:
+expensive.
 
 | Rust feature | What Cairn does instead | What it costs |
 | --- | --- | --- |
@@ -38,7 +30,7 @@ Twenty six keywords. Eleven statement forms. No null, no exceptions, no `unsafe`
 macros, no closures, no threads, no generics, no package manager, and no undefined
 behaviour.
 
-```
+```cairn
 use io;
 use vec;
 
@@ -64,7 +56,7 @@ fn main() -> i32 {
 Memory is freed by scope. A `region` block frees everything allocated inside it at
 once, which is the only deallocation primitive in the language.
 
-```
+```cairn
 while running {
   region {
     let request: Vec[u8] = read_request();
@@ -75,35 +67,9 @@ while running {
 
 ## The repository
 
-- `SPEC.md` is normative. Sections 4 through 11 are the whole language.
-- `DESIGN.md` is the reasoning, the rejected designs, and the soundness sketch.
-- `BOOTSTRAP.md` is the self-hosting plan, the Cairn-0 subset, and the loop budgets.
-- `ROADMAP.md` is the milestone and gate plan. M1 is implemented; M2 is next.
-- `grammar/cairn.ebnf` is the machine readable grammar, copied from Section 3.
-- `examples/` is one program per feature. All eight build and run through M1.
-- `compiler/` is the host compiler, C runtime, tests, and its implementation notes.
-- `corpus/` is the conformance cases with recorded diagnostics, stdout, and exit codes.
-- `gates/` holds the recorded runs for G1, G2, and coverage.
-- `tools/speclint.py` checks the documents against each other.
-- `tools/corpus.py` runs the conformance corpus; `tools/gate2.py` records G2.
-
-## Verification
-
-```
-python3 -m unittest discover -s compiler/tests -v
-python3 tools/corpus.py
-python3 tools/gate2.py
-python3 tools/speclint.py
-```
-
-The unit suite covers the lexer, parser, formatter, checker, C runtime, codegen, and
-the corpus runner. The corpus compares diagnostics by code, file, start, and end, and
-compares stdout and exit code exactly. `tools/gate2.py` builds the eight examples
-through the C backend, checks their recorded output, runs the corpus, and writes
-`gates/G2.txt`. `tools/speclint.py` output is recorded in `gates/G1.txt`.
-
-## Next
-
-M2 turns the corpus into a coverage number per construct and closes the remaining
-Cairn-0 gaps. M3 ports the host compiler to Cairn and is the first real test of the
-language. The path to a self-compiled compiler is three milestones from here.
+- `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the
+  plan.
+- `compiler/` holds the host compiler and its interface and decisions documents.
+- `corpus/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases,
+  sample programs, machine readable grammar, recorded gates, and scripts.
+- `HANDOFF.md` is the brief for the next agent.

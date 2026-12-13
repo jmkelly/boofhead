@@ -19,37 +19,35 @@ Two consequences to expect early. Playbook steps open as a `bd` list before any
 task-specific ticket. The reply style bans the long dash character and the mid-sentence
 colon.
 
-## Reading order
+## Documents
 
-`HANDOFF.md` first. Then `compiler/DECISIONS.md` before changing anything. `SPEC.md` is
-normative for the language.
+Read `HANDOFF.md` first. It is the brief and the current state. Then the document that
+owns the work.
+
+- `compiler/DECISIONS.md` is the live interpretation choices. Read it before changing
+  depth, views, moves, `File`, or codegen behaviour.
+- `compiler/CONTRACT.md` is the compiler interfaces, library signatures, C ABI, and
+  corpus format. Read the section you need.
+- `SPEC.md` is normative for the language. Read the section you need, not the file.
+- `ROADMAP.md` is the milestones, the Cairn-0 subset, and the gates.
+- `DESIGN.md` is why the language is shaped this way. Read it before proposing a
+  language change.
+- `README.md` is the overview for a newcomer.
+- `MODEL-ACCESS.md` is the preferred, allowed, and denied models and the re-probe
+  script.
+
+`tools/priming.py` holds the line budgets and the no-duplication check for this set.
+Add a new document there and to this list.
 
 ## Memory and context
 
-Context caching on DeepSeek V4.1 Flash is automatic and prefix based. A hit costs 2
-percent of a miss. Three agents on this repo measured 95 to 98 percent hit rates, so
-resending the conversation each turn is nearly free and re-reading a file costs one
-cold turn rather than a recurring charge.
-
-What breaks it. Any edit earlier in the prompt turns every later token into a miss, and
-so does changing the thinking level mid-session.
-
-What follows for the documents in this repo.
-
-- Stable content goes first and stops changing. `AGENTS.md` is the shared prefix every
-  agent loads, so keep it byte identical across agents and edit it between runs.
-- Ledgers append. `compiler/DECISIONS.md` gains entries at the end and loses nothing.
-- Briefs get rewritten only at milestone boundaries. `HANDOFF.md` is a brief, never
-  rewritten mid-run.
-- Volatile state goes last. Counts and current status sit at the end of a section,
-  never at the top of a file.
-- A handoff prompt points at the brief and does not restate it. `HANDOFF.md` is already
-  in the tree and already cached.
+Prefix caching is automatic. Keep stable content first and volatile counts last. Edit
+`AGENTS.md` between runs, rewrite a brief only at a milestone, and keep a decision only
+while it changes what the code does.
 
 ## Delegation models
 
-Choose from the three preferred models in `MODEL-ACCESS.md`, in the order it lists. It
-also names the allow list, the denied list, and the re-probe script.
+Choose from the three preferred models in `MODEL-ACCESS.md`, in the order it lists.
 
 ## Handoff
 

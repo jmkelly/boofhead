@@ -1,10 +1,12 @@
-speclint: 2146 checks, 0 failures
+$ python3 tools/speclint.py
+speclint: 2150 checks, 0 failures
   keywords: 26
   diagnostic and trap codes: 43
   builtin modules: 12
   examples: 8
-  bootstrap subset codes: 5
+  Cairn-0 subset codes: 5
   verdict: documents agree
+$ python3 tools/speclint.py --selftest
 speclint selftest: each mutation must be caught
   CAUGHT examples/hello.crn: canonical
   CAUGHT SPEC.md: cited code
@@ -14,5 +16,31 @@ speclint selftest: each mutation must be caught
   CAUGHT examples/sum.crn: annotated
   CAUGHT examples/sum.crn: statement starts
   CAUGHT README.md: em dash
-  CAUGHT BOOTSTRAP.md: bootstrap code
-  restored: 2146 checks, 0 failures
+  CAUGHT ROADMAP.md: subset code
+  restored: 2150 checks, 0 failures
+$ python3 tools/priming.py
+context priming
+  document                 lines budget
+  AGENTS.md                   55     60  agent rules and the document map
+  HANDOFF.md                  70    100  current state, commands, open work
+  README.md                   75     85  overview for a newcomer
+  DESIGN.md                  107    130  why the language is shaped this way
+  ROADMAP.md                 121    150  milestones, gates, Cairn-0 subset
+  SPEC.md                   1290   1300  normative language specification
+  MODEL-ACCESS.md             52     60  delegation models and re-probe script
+  compiler/CONTRACT.md       451    460  compiler interfaces, library, C ABI
+  compiler/DECISIONS.md       61    110  live implementation choices
+  start path: 186 lines, about 2095 tokens, budget 260
+  all documents: 2282 lines, budget 2400
+  duplication: 0 cross-document, 0 within a document
+  checks: 71, failures: 0
+  verdict: start path within budget, one owner per fact
+$ python3 tools/priming.py --selftest
+priming selftest: each mutation must be caught
+  CAUGHT README.md: budget
+  CAUGHT AGENTS.md: document map
+  CAUGHT README.md: pointer
+  CAUGHT README.md: line citation
+  CAUGHT README.md: duplicate prose
+  CAUGHT EXTRA.md: unregistered document
+  restored: 71 checks, 0 failures

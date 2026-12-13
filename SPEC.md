@@ -1154,9 +1154,8 @@ instantiation. Each one is rejected for version 1 in `DESIGN.md`.
 ### 16.5 Self-hosting
 
 The compiler MUST be written in Cairn once the Cairn-written compiler exists
-(`BOOTSTRAP.md` S2). The
-self-compiled build is therefore the primary conformance test, and the compiler is the
-largest program in the language.
+(`ROADMAP.md` M3). The self-compiled build is then the primary conformance test, and
+the compiler is the largest program in the language.
 
 Three rules follow.
 
@@ -1164,7 +1163,7 @@ Three rules follow.
   wrong.
 - A change to this document MUST land with a compiler change that compiles itself. The
   fixpoint gate (`ROADMAP.md` G5) is run on every such change.
-- The staged subset in `BOOTSTRAP.md` is not part of this specification. It is a
+- The staged subset in `ROADMAP.md` is not part of this specification. It is a
   temporary restriction with its own diagnostic codes, and it disappears when its
   features land.
 

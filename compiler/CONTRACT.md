@@ -1,45 +1,13 @@
-# Cairn M1 Implementation Contract
+# Cairn host compiler contract
 
-This file is the shared contract for the host compiler work. It is not the language
-spec. `SPEC.md` wins over this file. This file fixes interfaces, file ownership, and
-the choices the spec leaves open so parallel work does not guess differently.
+`SPEC.md` is normative and wins over this file. This file fixes the host compiler
+interfaces, the library signatures the spec leaves open, the C ABI, and the corpus
+format.
 
-Scope. The host compiler implements the Cairn-0 subset from `BOOTSTRAP.md` Section 4
-with the C backend. Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and the
-incremental cache are rejected with their `B0xxx` code. Everything else in `SPEC.md`
-Sections 4 through 11 is in scope, including views, regions, moves, all integer
-widths, arrays, structs, enums, `Opt`, `Res`, `Vec`, `Buf`, `Map`, `str`, function
-pointers, `match`, and all eleven statement forms.
-
-Deliverables.
-
-- `compiler/cairn/` host compiler, Python 3.14, no third party packages.
-- `compiler/tests/` unit tests, `python3 -m unittest discover compiler/tests`.
-- `corpus/` conformance cases and `tools/corpus.py` runner.
-- `./cairn` launcher at the repository root.
-- `gates/G2.txt` recorded gate output.
-
-Non-goals. The native backend, optimisation, incremental cache, floats, and modules
-outside the Cairn-0 library. `cairn build` always emits C and invokes the system C
-compiler.
-
-## File ownership
-
-Do not edit a file owned by another workstream. If a frozen file is wrong, write the
-problem and the proposed change in your report; the orchestrator edits it.
-
-| Path | Owner |
-| --- | --- |
-| `compiler/cairn/tokens.py`, `diag.py`, `ast.py`, `types.py` | orchestrator, frozen |
-| `compiler/cairn/lexer.py`, `parser.py`, `fmt.py` | front end |
-| `compiler/cairn/runtime.py`, runtime smoke test | runtime |
-| `compiler/cairn/library.py`, `checker.py`, `codegen.py`, `driver.py` | core |
-| `compiler/cairn/grammar.py`, `compiler/cairn/__init__.py`, `./cairn` | orchestrator |
-| `compiler/tests/test_frontend.py` | front end |
-| `compiler/tests/test_runtime.py`, `runtime_smoke.c` | runtime |
-| `compiler/tests/test_checker.py`, `test_codegen.py` | core |
-| `corpus/**`, `tools/corpus.py`, `compiler/tests/test_corpus.py` | corpus |
-| `gates/G2.txt` | orchestrator |
+Scope. The host compiler implements the Cairn-0 subset in `ROADMAP.md` with the C
+backend. Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and the incremental
+cache are rejected with their `B0xxx` code. `cairn build` always emits C and invokes
+the system C compiler.
 
 ## Driver and command line
 
@@ -155,9 +123,8 @@ Integer and bool arms carry `tag = -1` and codegen compares the pattern value.
 The checker must emit every diagnostic code in Appendix C that the subset can reach,
 with the exact code and span. It must not stop at the first error. It must reject
 floats, the excluded modules, native/opt/cache flags, and the excluded sort functions
-with `B0001`, `B0002`, `B0003`, and `B0005` as specified in `BOOTSTRAP.md`. `B0004` is
-listed for completeness but is not emitted, because the host implements JSON
-diagnostics for the corpus.
+with `B0001`, `B0002`, `B0003`, and `B0005` as specified in `ROADMAP.md`. `B0004` is
+never emitted.
 
 ## Library surface and signatures
 
@@ -166,11 +133,9 @@ names. It is normative for this compiler. `T` is any copy-shaped or affine type 
 noted. Builtin calls resolve from argument types and the expected type. There is no
 inference across statements.
 
-Call argument modes. The parser stores `mut` or `view` on an argument expression as
-the dynamic attribute `arg_mode`. A `mut` marker is required when the parameter is
-`mut` and is an error on any other parameter. A `view` marker is allowed only for a
-`view` or `[]T` parameter. A missing marker is the implicit conversion for `view` and
-`[]T` parameters. `SPEC.md` Section 5.5 now states this.
+Call argument modes. `SPEC.md` Section 5.5 owns the rule. The parser stores `mut` or
+`view` on an argument expression as the dynamic attribute `arg_mode`, and the checker
+enforces it.
 
 ```
 vec.init() -> Vec[T]
@@ -248,41 +213,9 @@ inc: u64 }.
 `io.print` accepts `str`, every integer width, `bool`. Floats are `B0001`. It writes
 the value with no padding and no separator. `bool` prints `true` or `false`.
 
-Depth rule for builtin stores. Allocating builtins require the container to live at
-the caller's current depth: `vec.push`, `vec.insert`, `vec.copy`, `vec.reserve`,
-`map.set`, and the allocating `buf.push*` family. Growth allocates in the current
-region, so a shallower container would be left pointing into a region that exits.
-Non-allocating builtins use precise checks: `vec.clear`, `vec.pop`, `vec.remove`,
-`vec.take`, `map.clear`, `map.del`, `buf.clear`, `mem.copy`, `mem.fill`, and `sort.by`.
-`mem.swap` requires both places at the same depth. `vec.push` and `vec.insert` also
-require `depth(value) <= depth(vec)`; `map.set` requires the key and value at most the
-map depth; `buf.push_str` requires the string at most the buffer depth; `vec.copy` and
-`mem.copy` require the source at most the destination.
-
-Depth rule for user function calls. A function body is checked at relative depth 0.
-Entering `region` adds one. At a call, the callee body is at the caller's current
-depth. A pointer carrying value passed as a `mut` parameter requires the argument's
-depth to equal the caller's current depth; otherwise it is `E0302`. A `view`, `[]T`,
-or copy-shaped argument may be shallower; the call copies or borrows only. A call
-result has the caller's current depth when its type can carry a pointer, else depth 0.
-This is the implementation choice that keeps the one integer model sound without
-per-parameter depth symbols. Document it in `DESIGN`-style notes, not in SPEC.
-
-Builtin depth rules. A builtin that may grow its container keeps the equal depth rule
-above, because growth allocates in the current region and would leave a shallower
-header pointing into memory the region frees. That set is `vec.push`, `vec.insert`,
-`vec.copy`, `vec.reserve`, `map.set`, and `buf.push`, `buf.push_str`, `buf.push_u64`,
-`buf.push_i64`. A builtin that does not allocate uses a precise store check instead: for
-`mem.copy` and `mem.fill` the source or value depth must be at most the destination
-depth, and `mem.swap` requires equal depths. `vec.clear`, `vec.pop`, `vec.remove`,
-`vec.take`, `map.clear`, `map.del`, `buf.clear`, and `sort.by` have no depth rule beyond
-the mutability of their place. Consequence: a container declared outside a region
-cannot be grown inside it. Reuse with `clear` is safe because it keeps capacity.
-
-`File` is a resource handle, not a plain `i32`. Its C representation is `int32_t`, but
-the checker treats it as pointer carrying for depth, so a `File`, or any type containing
-one, cannot escape the region that opened it. `IoErr`, `OsErr`, and `ParseErr` stay
-pointer free structs with one `kind: i32` field.
+Depth rules. `SPEC.md` Sections 5.3 and 5.4 state the model. The implementation
+choices that keep it sound, including the allocating set and the equal-depth rule, are
+in `DECISIONS.md`.
 
 ## C ABI between codegen and runtime
 
@@ -516,24 +449,3 @@ warning for a `_` prefixed name, without a second expectation file. A case witho
 `expect.jsonl` must check with no diagnostics at all and then run. The runner resolves
 `file` in `expect.jsonl` relative to the case directory, accepting the same display
 path the compiler prints.
-
-## Verification
-
-Each workstream verifies its own artifact, then the orchestrator runs the full set.
-
-```
-python3 -m unittest discover -s compiler/tests -v
-python3 tools/corpus.py
-python3 tools/speclint.py
-for f in examples/*.crn; do ./cairn run "$f"; done
-python3 tools/gate2.py > gates/G2.txt
-```
-
-`tools/gate2.py` records the example stdout and exit codes, the corpus summary, and
-the compiler's own check time. It must be rerunnable.
-
-## Writing rules
-
-Send a report, not a transcript. Report what you changed, the commands you ran, the
-real output, and anything the contract left ambiguous. Keep comments to non-obvious
-why. No em dash characters in code or prose.

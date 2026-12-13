@@ -261,7 +261,7 @@ RES_CONSTRUCTORS = frozenset({"Ok", "Err"})
 DIAG_FAMILIES = {"00": "diag.syntax", "01": "diag.types", "02": "diag.names",
                  "03": "diag.memory", "04": "diag.ownership",
                  "05": "diag.control"}
-BOOTSTRAP_CODES = frozenset({"B0001", "B0002", "B0003", "B0004", "B0005"})
+SUBSET_CODES = frozenset({"B0001", "B0002", "B0003", "B0004", "B0005"})
 
 # First matching trigger names the trap a trapping case reached. Exit 101 is the
 # evidence; the trigger order is what makes the attribution deterministic.
@@ -662,7 +662,7 @@ def diagnostic_features(code: str) -> set[str]:
         features.add("diag.warning")
     elif code.startswith("B"):
         features.add("diag.bootstrap")
-    if code in BOOTSTRAP_CODES:
+    if code in SUBSET_CODES:
         features.add(f"diag.{code}")
     return features
 

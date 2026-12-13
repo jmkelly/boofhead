@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Context priming check for the Cairn documents.
+
+The priming load is what an agent reads before it can work. This tool keeps the
+start path small, gives every document a line budget, and fails on duplicated
+prose or a pointer that does not resolve. Run with --selftest to prove each
+check can fail.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# path, line budget, role
+DOCS = [
+    ("AGENTS.md", 60, "agent rules and the document map"),
+    ("HANDOFF.md", 100, "current state, commands, open work"),
+    ("README.md", 85, "overview for a newcomer"),
+    ("DESIGN.md", 130, "why the language is shaped this way"),
+    ("ROADMAP.md", 150, "milestones, gates, Cairn-0 subset"),
+    ("SPEC.md", 1300, "normative language specification"),
+    ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
+    ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
+    ("compiler/DECISIONS.md", 110, "live implementation choices"),
+]
+
+START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
+START_BUDGET = 260
+TOTAL_BUDGET = 2400
+SHINGLE = 10
+
+failures = []
+checks = [0]
+
+
+def check(ok, label, detail=""):
+    checks[0] += 1
+    if not ok:
+        failures.append(f"{label}: {detail}" if detail else label)
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def line_count(text):
+    return text.count("\n") + (0 if text.endswith("\n") else 1)
+
+
+def prose_blocks(text):
+    """Yield prose blocks, one per paragraph or list item, without tables or code."""
+    in_fence = False
+    block = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            if block:
+                yield " ".join(block)
+                block = []
+            continue
+        if in_fence:
+            continue
+        item = re.match(r"^\s*(?:[-*]|\d+\.)\s+(.*)", line)
+        if not line.strip() or line.lstrip().startswith(("|", "#")) or item:
+            if block:
+                yield " ".join(block)
+                block = []
+            if item:
+                block = [item.group(1)]
+            continue
+        block.append(line.strip())
+    if block:
+        yield " ".join(block)
+
+
+def sentences(path, text):
+    out = []
+    for block in prose_blocks(text):
+        block = re.sub(r"`([^`]*)`", r"\1", block)
+        block = re.sub(r"[*_]{1,3}([^*_]+)[*_]{1,3}", r"\1", block)
+        for sentence in re.split(r"(?<=[.!?])\s+", block):
+            sentence = re.sub(r"\s+", " ", sentence).strip()
+            if sentence:
+                out.append((path, sentence))
+    return out
+
+
+def words(sentence):
+    return re.findall(r"[a-z0-9]+", sentence.lower())
+
+
+def shingles(word_list):
+    return {tuple(word_list[i : i + SHINGLE]) for i in range(len(word_list) - SHINGLE + 1)}
+
+
+def duplicate_prose(texts):
+    seen = {}
+    cross = {}
+    within = {}
+    for path, text in texts.items():
+        local = {}
+        for _, sentence in sentences(path, text):
+            normalized = " ".join(words(sentence))
+            if len(normalized.split()) >= SHINGLE:
+                if normalized in local:
+                    within.setdefault(normalized, []).append(path)
+                local[normalized] = sentence
+            for shingle in shingles(words(sentence)):
+                if shingle in seen and seen[shingle][0] != path:
+                    other, other_sentence = seen[shingle]
+                    pair = tuple(sorted((other, path)))
+                    key = (pair, normalized)
+                    cross.setdefault(key, (other_sentence, sentence))
+                else:
+                    seen.setdefault(shingle, (path, sentence))
+    return cross, within
+
+
+def referenced_paths(text):
+    return set(re.findall(r"(?<![\w/])((?:[\w.-]+/)*[\w.-]+\.md)\b", text))
+
+
+def resolves(doc, target):
+    return (ROOT / doc).parent.joinpath(target).exists() or (ROOT / target).exists()
+
+
+def run():
+    global failures, checks
+    failures = []
+    checks = [0]
+
+    registered = {path for path, _, _ in DOCS}
+    found = {str(file.relative_to(ROOT)) for file in ROOT.rglob("*.md")}
+    check(found == registered, "every document is registered", str(sorted(found ^ registered)))
+
+    texts = {}
+    for path, budget, _ in DOCS:
+        file = ROOT / path
+        check(file.exists(), "document exists", path)
+        if not file.exists():
+            continue
+        text = read(path)
+        texts[path] = text
+        lines = line_count(text)
+        check(lines <= budget, f"{path} within {budget} lines", str(lines))
+
+    total = sum(line_count(text) for text in texts.values())
+    check(total <= TOTAL_BUDGET, f"all documents within {TOTAL_BUDGET} lines", str(total))
+
+    start_lines = sum(line_count(texts.get(path, "")) for path in START)
+    check(start_lines <= START_BUDGET, f"start path within {START_BUDGET} lines", str(start_lines))
+
+    agents = texts.get("AGENTS.md", "")
+    for path, _, _ in DOCS:
+        if path == "AGENTS.md":
+            continue
+        check(path in agents, "document is named in AGENTS.md", path)
+
+    for path, text in texts.items():
+        for target in referenced_paths(text):
+            if "skills/" in target:
+                continue
+            check(resolves(path, target), f"{path} points at a missing document", target)
+        stale = re.findall(r"[\w./-]+\.md:\d+", text)
+        check(not stale, f"{path} cites a line number that will drift", str(stale))
+
+    cross, within = duplicate_prose(texts)
+    for (pair, _), (first, second) in list(cross.items())[:12]:
+        check(False, "cross-document prose is not duplicated",
+              f"{pair[0]} and {pair[1]}: {first[:70]!r} / {second[:70]!r}")
+    if not cross:
+        check(True, "cross-document prose is not duplicated")
+    for sentence, paths in within.items():
+        check(False, f"{paths[0]} repeats a sentence", sentence[:80])
+    if not within:
+        check(True, "no document repeats a sentence")
+
+    return {
+        "checks": checks[0],
+        "failures": list(failures),
+        "texts": texts,
+        "start_lines": start_lines,
+        "total_lines": total,
+        "cross": len(cross),
+        "within": len(within),
+    }
+
+
+def selftest():
+    cases = [
+        ("README.md", None, "filler\n" * 100, "within", "budget"),
+        ("AGENTS.md", "DESIGN.md", None, "named in AGENTS", "document map"),
+        ("README.md", None, "See MISSING.md for the rule.", "missing document", "pointer"),
+        ("README.md", None, "See SPEC.md:12 for the rule.", "line number", "line citation"),
+    ]
+    missed = 0
+    for path, drop, append, needle, label in cases:
+        target = ROOT / path
+        original = target.read_text(encoding="utf-8")
+        try:
+            if drop:
+                mutated = original.replace(drop, "SOMEWHERE.md", 1)
+            else:
+                mutated = original + "\n\n" + append
+            target.write_text(mutated, encoding="utf-8")
+            result = run()
+            hit = any(needle in failure for failure in result["failures"])
+        finally:
+            target.write_text(original, encoding="utf-8")
+        print(f"  {'CAUGHT' if hit else 'MISSED'} {path}: {label}")
+        if not hit:
+            missed += 1
+
+    # Duplicate a real sentence from another document so the case cannot rot.
+    design = [sentence for _, sentence in sentences("DESIGN.md", read("DESIGN.md"))
+              if len(words(sentence)) >= SHINGLE]
+    if design:
+        target = ROOT / "README.md"
+        original = target.read_text(encoding="utf-8")
+        try:
+            target.write_text(original + "\n\n" + design[0] + "\n", encoding="utf-8")
+            hit = any("duplicated" in failure for failure in run()["failures"])
+        finally:
+            target.write_text(original, encoding="utf-8")
+        print(f"  {'CAUGHT' if hit else 'MISSED'} README.md: duplicate prose")
+        if not hit:
+            missed += 1
+
+    extra = ROOT / "EXTRA.md"
+    try:
+        extra.write_text("# Extra\n", encoding="utf-8")
+        hit = any("unregistered" in failure or "registered" in failure
+                  for failure in run()["failures"])
+    finally:
+        extra.unlink(missing_ok=True)
+    print(f"  {'CAUGHT' if hit else 'MISSED'} EXTRA.md: unregistered document")
+    if not hit:
+        missed += 1
+    return 1 if missed else 0
+
+
+def main():
+    if "--selftest" in sys.argv[1:]:
+        print("priming selftest: each mutation must be caught")
+        code = selftest()
+        result = run()
+        print(f"  restored: {result['checks']} checks, {len(result['failures'])} failures")
+        return code or (1 if result["failures"] else 0)
+
+    result = run()
+    tokens = sum(len(result["texts"].get(path, "")) for path in START) // 4
+    out = ["context priming"]
+    out.append(f"  {'document':24} {'lines':>5} {'budget':>6}")
+    for path, budget, role in DOCS:
+        lines = line_count(result["texts"].get(path, ""))
+        out.append(f"  {path:24} {lines:5} {budget:6}  {role}")
+    out.append(f"  start path: {result['start_lines']} lines, "
+               f"about {tokens} tokens, budget {START_BUDGET}")
+    out.append(f"  all documents: {result['total_lines']} lines, budget {TOTAL_BUDGET}")
+    out.append(f"  duplication: {result['cross']} cross-document, {result['within']} within a document")
+    out.append(f"  checks: {result['checks']}, failures: {len(result['failures'])}")
+    if result["failures"]:
+        out.append("")
+        for failure in result["failures"]:
+            out.append(f"  FAIL {failure}")
+        print("\n".join(out))
+        return 1
+    out.append("  verdict: start path within budget, one owner per fact")
+    print("\n".join(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

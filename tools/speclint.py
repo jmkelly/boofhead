@@ -16,7 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["SPEC.md", "DESIGN.md", "BOOTSTRAP.md", "ROADMAP.md", "README.md"]
+DOCS = [
+    "SPEC.md", "DESIGN.md", "ROADMAP.md", "README.md", "AGENTS.md",
+    "HANDOFF.md", "MODEL-ACCESS.md", "compiler/CONTRACT.md",
+    "compiler/DECISIONS.md",
+]
 STATEMENT_KEYWORDS = {
     "let", "set", "if", "while", "for", "match", "ret",
     "break", "cont", "call", "region",
@@ -154,19 +158,19 @@ def check_codes(spec, texts):
         )
 
 
-def check_bootstrap():
-    boot = read("BOOTSTRAP.md")
-    defined = set(re.findall(r"\|\s*(B0\d{3})\s*\|", boot))
-    cited = set(re.findall(r"\bB0\d{3}\b", boot))
-    check(bool(defined), "bootstrap defines its subset codes", "")
-    check(cited <= defined, "every bootstrap code is defined", str(sorted(cited - defined)))
-    check("S0" in boot and "S3" in boot, "bootstrap stage plan present", "")
-    m = re.search(r"Included in the library for Cairn-0: (.*)", boot)
-    check(m is not None, "bootstrap library list present", "")
+def check_subset():
+    road = read("ROADMAP.md")
+    defined = set(re.findall(r"\|\s*(B0\d{3})\s*\|", road))
+    cited = set(re.findall(r"\bB0\d{3}\b", road))
+    check(bool(defined), "roadmap defines its subset codes", "")
+    check(cited <= defined, "every subset code is defined", str(sorted(cited - defined)))
+    check("M0" in road and "M4" in road, "milestone plan present", "")
+    m = re.search(r"Included in the library for Cairn-0: (.*?)\.", road, re.S)
+    check(m is not None, "subset library list present", "")
     if m:
         modules = module_table(read("SPEC.md"))
         for name in re.findall(r"`([a-z]+)`", m.group(1)):
-            check(name in modules, "bootstrap module is declared", name)
+            check(name in modules, "subset module is declared", name)
 
 
 def check_examples(modules):
@@ -259,7 +263,7 @@ def run():
 
     check_keywords(spec, ebnf)
     check_codes(spec, texts)
-    check_bootstrap()
+    check_subset()
     modules = module_table(spec)
     check(len(modules) >= 10, "module table parsed", str(sorted(modules)))
     check_examples(modules)
@@ -284,8 +288,8 @@ def selftest():
         ("examples/sum.crn", "let i: u64 = 0;", "let i = 0;", "annotated"),
         ("examples/sum.crn", "  ret total;", "  total;", "statement starts"),
         ("README.md", "# Cairn", "# Cairn \u2014 a language", "em dash"),
-        ("BOOTSTRAP.md", "Included. Everything in Sections 4 through 11",
-         "See B0999. Included. Everything in Sections 4 through 11", "bootstrap code"),
+        ("ROADMAP.md", "Included. Everything in Sections 4 through 11",
+         "See B0999. Included. Everything in Sections 4 through 11", "subset code"),
     ]
     missed = 0
     for path, old, new, needle in cases:
@@ -329,7 +333,7 @@ def main():
     out.append(f"  diagnostic and trap codes: {len(set(code_tables(spec)))}")
     out.append(f"  builtin modules: {len(module_table(spec))}")
     out.append(f"  examples: {len(list((ROOT / 'examples').glob('*.crn')))}")
-    out.append(f"  bootstrap subset codes: {len(set(re.findall(r'B0[0-9]{3}', read('BOOTSTRAP.md'))))}")
+    out.append(f"  Cairn-0 subset codes: {len(set(re.findall(r'B0[0-9]{3}', read('ROADMAP.md'))))}")
     out.append("  verdict: documents agree")
     print("\n".join(out))
     return 0
