@@ -1,4 +1,5 @@
 use ast;
+use library;
 use map;
 use types;
 use vec;
@@ -89,6 +90,9 @@ struct FuncRec {
   decl: u32
 }
 
+// `kind` and the value fields are meaningful only when `has_value` is set.
+// `has_value` false is the host's `ConstInfo.value is None`: the constant was
+// never evaluated, or its value expression was rejected.
 struct ConstRec {
   module: str,
   name: str,
@@ -98,6 +102,7 @@ struct ConstRec {
   negative: bool,
   bval: bool,
   sval: str,
+  has_value: bool,
   decl: u32
 }
 
@@ -117,6 +122,10 @@ struct Size {
   align: u64
 }
 
+// A bare uppercase name in expression position that resolved to something
+// other than a variant. `kind` says which: a binding (uid and its declaration
+// kind in `decl`), a constant, or a function (`index` into `consts` or
+// `funcs`).
 struct Ref {
   kind: u32,
   uid: u64,
@@ -137,6 +146,9 @@ struct ArmRec {
   npayload: u32
 }
 
+// `module_nodes` is the module node ids in load order: the root first, then
+// each child's subtree post-order, deduplicated. `module_names` maps a leaf
+// name to that index, so a leaf resolves to its node in one lookup.
 struct Program {
   ast: Ast,
   types: Types,
@@ -148,6 +160,7 @@ struct Program {
   enums: Vec[EnumRec],
   variants: Vec[VariantRec],
   variant_params: Vec[u32],
+  arm_payloads: Vec[u32],
   funcs: Vec[FuncRec],
   params: Vec[Bind],
   consts: Vec[ConstRec],
@@ -166,7 +179,7 @@ struct Program {
   variant_refs: Map[u64, Ref],
   for_info: Map[u64, ForRec],
   arm_info: Map[u64, ArmRec],
-  sig_builtin: Map[u64, Target],
+  sig_builtin: Map[u64, Sig],
   uid: u64
 }
 
@@ -182,6 +195,7 @@ fn program_init() -> Program {
     enums: vec.with_cap(16),
     variants: vec.with_cap(32),
     variant_params: vec.with_cap(32),
+    arm_payloads: vec.with_cap(32),
     funcs: vec.with_cap(64),
     params: vec.with_cap(128),
     consts: vec.with_cap(16),

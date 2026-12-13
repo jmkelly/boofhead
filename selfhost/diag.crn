@@ -248,6 +248,16 @@ fn severity(code: str) -> str {
   ret "warning";
 }
 
+fn digit_count(n: u64) -> u64 {
+  let v: u64 = n;
+  let c: u64 = 1;
+  while v >= 10 {
+    set v = v / 10;
+    set c = c + 1;
+  }
+  ret c;
+}
+
 fn text(d: view Diags) -> str {
   let out: Buf = buf.init();
   let items: Vec[DiagRec] = sorted_items(d);
@@ -303,7 +313,8 @@ fn text(d: view Diags) -> str {
       }
       call buf.push_str(mut out, "  ");
       let k: u64 = 0;
-      while k < pos.line as u64 {
+      let gutter: u64 = digit_count(pos.line);
+      while k < gutter {
         call buf.push_str(mut out, " ");
         set k = k + 1;
       }
@@ -322,7 +333,13 @@ fn text(d: view Diags) -> str {
     }
     set i = i + 1;
   }
-  ret buf.str(out);
+  // The host joins diagnostic blocks with newlines and writes the final newline
+  // once in emit_diagnostics, so the block text has no trailing newline.
+  let body: str = buf.str(out);
+  if body.len > 0 and body[body.len - 1] == 10 {
+    ret str.sub(body, 0, body.len - 1);
+  }
+  ret body;
 }
 
 fn hex_byte(v: u8) -> str {

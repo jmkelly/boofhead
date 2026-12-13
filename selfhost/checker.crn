@@ -1,22 +1,4785 @@
+use ast;
+use buf;
 use diag;
+use io;
+use lexer;
+use library;
+use map;
+use parser;
 use program;
+use str;
+use tokens;
+use types;
+use vec;
 
-// Checked program construction. Replaced by the checker beat. The shape helper
-// signatures are the codegen contract; the sizes are placeholders until the
-// checker fills the struct and enum tables.
+// Module loading, signature collection, and body checking, ported from
+// compiler/cairn/checker.py. SPEC.md owns the rules and selfhost/PORT.md owns
+// the shape of `Program`.
+//
+// The checker keeps no state in `Program` that codegen does not read. Anything
+// that is only needed while checking lives in `Chk`, which is a local of
+// `check_root` and is threaded through every function as `mut`.
+//
+// A failure appends a diagnostic and returns a recovery type, exactly as the
+// host does: `unit` where a type could not be resolved, `i64` for a bad
+// integer literal, and so on. Nothing here stops at the first error.
 
+// How a type node is being resolved. A slice is legal only in a parameter, and
+// a `let` reports its own view type so the type node stays quiet.
+const pos_stored: u32 = 0;
+const pos_param: u32 = 1;
+const pos_return: u32 = 2;
+const pos_quiet: u32 = 3;
+
+// Which shape `variants_of` found.
+const vs_none: u32 = 0;
+const vs_enum: u32 = 1;
+const vs_opt: u32 = 2;
+const vs_res: u32 = 3;
+const vs_bool: u32 = 4;
+
+// An argument's access mode at one call, for the exclusivity rule.
+const access_view: u32 = 0;
+const access_mut: u32 = 1;
+
+// A file, start, and end, so a diagnostic site is one value to pass around.
+struct Sp {
+  file: u32,
+  start: u64,
+  end: u64
+}
+
+struct Hit {
+  ok: bool,
+  start: u64,
+  end: u64
+}
+
+struct Pair {
+  a: u32,
+  b: u32
+}
+
+struct RegMod {
+  leaf: str,
+  node: u32,
+  path: str
+}
+
+struct Imp {
+  leaf: str,
+  target: str
+}
+
+struct UseSite {
+  leaf: str,
+  target: str,
+  file: u32,
+  start: u64,
+  end: u64
+}
+
+struct ModUse {
+  leaf: str,
+  target: str
+}
+
+// One binding in the scope stack.
+struct SBind {
+  b: Bind,
+  scope: u32
+}
+
+struct CKey {
+  module: str,
+  name: str
+}
+
+struct Root {
+  mode: u32,
+  name: str,
+  file: u32,
+  start: u64,
+  end: u64
+}
+
+struct TagSeen {
+  tag: u32,
+  covered: bool
+}
+
+// The variants of a match subject: an enum by name, `Opt` and `Res` by their
+// payload ids, `bool` by nothing.
+struct VarSet {
+  kind: u32,
+  name: str,
+  a: u32,
+  b: u32
+}
+
+struct CLook {
+  ok: bool,
+  index: u32
+}
+
+// A resolved local binding. `ok` false is the host's `None`.
+struct BindLook {
+  ok: bool,
+  b: Bind
+}
+
+// A constant value during evaluation. `has` false is the host's `None`.
+struct CVal {
+  has: bool,
+  kind: u32,
+  ival: u64,
+  negative: bool,
+  bval: bool,
+  sval: str
+}
+
+struct FinRec {
+  name: str,
+  dep_start: u32,
+  ndeps: u32,
+  file: u32,
+  start: u64,
+  end: u64
+}
+
+struct Chk {
+  root_dir: str,
+  cur_module: str,
+  cur_fn: u32,
+  has_fn: bool,
+  depth: u32,
+  loop_depth: u32,
+  match_depth: u32,
+  quiet: bool,
+  borrow_match: bool,
+  reg: Vec[RegMod],
+  imports: Vec[Imp],
+  use_sites: Vec[UseSite],
+  used_mods: Vec[ModUse],
+  excluded: Vec[str],
+  env: Vec[SBind],
+  bases: Vec[u32],
+  bindings: Vec[Bind],
+  moved: Vec[u64],
+  used: Vec[u64],
+  depths: Map[u64, u32],
+  const_used: Vec[CKey],
+  evaluating: Vec[CKey]
+}
+
+fn chk_init(root_dir: str) -> Chk {
+  ret Chk {
+    root_dir: root_dir,
+    cur_module: "",
+    cur_fn: 0,
+    has_fn: false,
+    depth: 0,
+    loop_depth: 0,
+    match_depth: 0,
+    quiet: false,
+    borrow_match: false,
+    reg: vec.with_cap(8),
+    imports: vec.with_cap(8),
+    use_sites: vec.with_cap(8),
+    used_mods: vec.with_cap(8),
+    excluded: vec.with_cap(2),
+    env: vec.with_cap(32),
+    bases: vec.with_cap(8),
+    bindings: vec.with_cap(16),
+    moved: vec.with_cap(4),
+    used: vec.with_cap(8),
+    depths: map.with_cap(64),
+    const_used: vec.with_cap(4),
+    evaluating: vec.with_cap(4),
+  };
+}
+
+// ------------------------------------------------------------------- messages
+
+fn bq(s: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "`");
+  call buf.push_str(mut b, s);
+  call buf.push_str(mut b, "`");
+  ret buf.str(b);
+}
+
+fn cat(a: str, b: str) -> str {
+  let o: Buf = buf.init();
+  call buf.push_str(mut o, a);
+  call buf.push_str(mut o, b);
+  ret buf.str(o);
+}
+
+fn cat3(a: str, b: str, c: str) -> str {
+  let o: Buf = buf.init();
+  call buf.push_str(mut o, a);
+  call buf.push_str(mut o, b);
+  call buf.push_str(mut o, c);
+  ret buf.str(o);
+}
+
+fn cat4(a: str, b: str, c: str, e: str) -> str {
+  let o: Buf = buf.init();
+  call buf.push_str(mut o, a);
+  call buf.push_str(mut o, b);
+  call buf.push_str(mut o, c);
+  call buf.push_str(mut o, e);
+  ret buf.str(o);
+}
+
+fn num(v: u64) -> str {
+  let o: Buf = buf.init();
+  call buf.push_u64(mut o, v);
+  ret buf.str(o);
+}
+
+fn neg_num(v: u64) -> str {
+  let o: Buf = buf.init();
+  call buf.push_str(mut o, "-");
+  call buf.push_u64(mut o, v);
+  ret buf.str(o);
+}
+
+// "argument"/"arguments", and the payload form the match messages use.
+fn arg_word(n: u64) -> str {
+  if n == 1 {
+    ret " argument";
+  }
+  ret " arguments";
+}
+
+fn elem_word(n: u64) -> str {
+  if n == 1 {
+    ret " element";
+  }
+  ret " elements";
+}
+
+fn payload_word(n: u64) -> str {
+  if n == 1 {
+    ret " payload";
+  }
+  ret " payloads";
+}
+
+fn sp(n: Node) -> Sp {
+  ret Sp { file: n.file, start: n.start, end: n.end };
+}
+
+fn err_at(d: mut Diags, code: str, s: Sp, msg: str) -> unit {
+  call diag.error(mut d, code, s.file, s.start, s.end, msg);
+  ret ();
+}
+
+fn warn_at(d: mut Diags, code: str, s: Sp, msg: str) -> unit {
+  call diag.warning(mut d, code, s.file, s.start, s.end, msg);
+  ret ();
+}
+
+fn is_upper(b: u8) -> bool {
+  ret b >= 0x41 and b <= 0x5a;
+}
+
+fn starts_underscore(s: str) -> bool {
+  if s.len == 0 {
+    ret false;
+  }
+  ret s[0] == 0x5f;
+}
+
+// --------------------------------------------------------------- identifier
+// spans
+//
+// A case rule names the offending identifier, not the whole statement, so the
+// diagnostic span is the identifier inside the statement span. The host scans
+// the decoded source text with a regular expression; here the source is bytes
+// and the scan is the same maximal-identifier walk over them.
+
+fn is_ident_start(b: u8) -> bool {
+  if b >= 0x41 and b <= 0x5a {
+    ret true;
+  }
+  if b >= 0x61 and b <= 0x7a {
+    ret true;
+  }
+  ret b == 0x5f;
+}
+
+fn is_ident_byte(b: u8) -> bool {
+  if is_ident_start(b) {
+    ret true;
+  }
+  ret b >= 0x30 and b <= 0x39;
+}
+
+fn ident_eq(text: str, start: u64, end: u64, name: str) -> bool {
+  if end - start != name.len {
+    ret false;
+  }
+  let k: u64 = 0;
+  while k < name.len {
+    if text[start + k] != name[k] {
+      ret false;
+    }
+    set k = k + 1;
+  }
+  ret true;
+}
+
+fn find_ident(text: str, from: u64, hi: u64, name: str, last: bool) -> Hit {
+  let out: Hit = Hit { ok: false, start: 0, end: 0 };
+  let i: u64 = from;
+  while i < hi {
+    if is_ident_start(text[i]) {
+      let j: u64 = i + 1;
+      while j < hi and is_ident_byte(text[j]) {
+        set j = j + 1;
+      }
+      if ident_eq(text, i, j, name) {
+        set out = Hit { ok: true, start: i, end: j };
+        if not last {
+          ret out;
+        }
+      }
+      set i = j;
+    } else {
+      set i = i + 1;
+    }
+  }
+  ret out;
+}
+
+fn find_sub(text: str, from: u64, hi: u64, needle: str) -> Hit {
+  let out: Hit = Hit { ok: false, start: 0, end: 0 };
+  if needle.len == 0 or hi < needle.len {
+    ret out;
+  }
+  let i: u64 = from;
+  while i + needle.len <= hi {
+    if ident_eq(text, i, i + needle.len, needle) {
+      ret Hit { ok: true, start: i, end: i + needle.len };
+    }
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn ident_span(d: view Diags, s: Sp, keyword: str, name: str) -> Sp {
+  let text: str = d.sources[s.file as u64].data;
+  let lo: u64 = s.start;
+  let hi: u64 = s.end;
+  if hi > text.len {
+    set hi = text.len;
+  }
+  let start: u64 = lo;
+  if keyword.len > 0 and lo > 0 {
+    let found: Hit = find_sub(text, lo - 1, hi, keyword);
+    if found.ok {
+      set start = found.end;
+    }
+  }
+  let hit: Hit = find_ident(text, start, hi, name, false);
+  if hit.ok {
+    ret Sp { file: s.file, start: hit.start, end: hit.end };
+  }
+  ret s;
+}
+
+fn ident_span_last(d: view Diags, s: Sp, name: str) -> Sp {
+  let text: str = d.sources[s.file as u64].data;
+  let lo: u64 = s.start;
+  let hi: u64 = s.end;
+  if hi > text.len {
+    set hi = text.len;
+  }
+  let hit: Hit = find_ident(text, lo, hi, name, true);
+  if hit.ok {
+    ret Sp { file: s.file, start: hit.start, end: hit.end };
+  }
+  ret ident_span(d, s, "", name);
+}
+
+// -------------------------------------------------------------- type shapes
+
+fn align_up(v: u64, a: u64) -> u64 {
+  ret (v + a - 1) / a * a;
+}
+
+fn prim_size(name: str) -> Size {
+  if str.eq(name, "i8") or str.eq(name, "u8") or str.eq(name, "bool") {
+    ret Size { size: 1, align: 1 };
+  }
+  if str.eq(name, "unit") {
+    ret Size { size: 0, align: 1 };
+  }
+  if str.eq(name, "i16") or str.eq(name, "u16") {
+    ret Size { size: 2, align: 2 };
+  }
+  if str.eq(name, "i32") or str.eq(name, "u32") or str.eq(name, "f32") {
+    ret Size { size: 4, align: 4 };
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+// The tag plus the payload area, rounded as types._enum_size_align rounds it.
+fn enum_frame(payload_size: u64, payload_align: u64) -> Size {
+  let offset: u64 = align_up(4, payload_align);
+  let align: u64 = 4;
+  if payload_align > align {
+    set align = payload_align;
+  }
+  ret Size { size: align_up(offset + payload_size, align), align: align };
+}
+
+// One variant's payload, laid out in declaration order.
+fn variant_payload(p: view Program, vr: VariantRec, start_align: u64) -> Size {
+  let off: u64 = 0;
+  let align: u64 = start_align;
+  let i: u64 = 0;
+  while i < vr.nparams as u64 {
+    let s: Size = size_align(p, program.variant_param(p, vr, i));
+    if s.align > align {
+      set align = s.align;
+    }
+    set off = align_up(off, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret Size { size: off, align: align };
+}
+
+fn named_enum_size_align(p: view Program, name: str) -> Size {
+  let info: EnumRec = program.enum_rec(p, name);
+  let ps: u64 = 0;
+  let pa: u64 = 1;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let vr: VariantRec = program.variant_at(p, name, i);
+    let v: Size = variant_payload(p, vr, pa);
+    set pa = v.align;
+    let cand: u64 = align_up(v.size, pa);
+    if cand > ps {
+      set ps = cand;
+    }
+    set i = i + 1;
+  }
+  ret enum_frame(ps, pa);
+}
+
+fn opt_size_align(p: view Program, elem: u32) -> Size {
+  let s: Size = size_align(p, elem);
+  let ps: u64 = align_up(s.size, s.align);
+  ret enum_frame(ps, s.align);
+}
+
+fn res_size_align(p: view Program, ok: u32, err: u32) -> Size {
+  let a: Size = size_align(p, ok);
+  let b: Size = size_align(p, err);
+  let ps: u64 = 0;
+  let pa: u64 = 1;
+  if a.align > pa {
+    set pa = a.align;
+  }
+  let o0: u64 = align_up(a.size, pa);
+  if o0 > ps {
+    set ps = o0;
+  }
+  if b.align > pa {
+    set pa = b.align;
+  }
+  let o1: u64 = align_up(b.size, pa);
+  if o1 > ps {
+    set ps = o1;
+  }
+  ret enum_frame(ps, pa);
+}
+
+fn size_align(p: view Program, t: u32) -> Size {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_prim {
+    ret prim_size(r.name);
+  }
+  if r.kind == ty_array {
+    let e: Size = size_align(p, r.a);
+    ret Size { size: e.size * r.n, align: e.align };
+  }
+  if r.kind == ty_slice or r.kind == ty_str {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_fnptr or r.kind == ty_view {
+    ret Size { size: 8, align: 8 };
+  }
+  if r.kind == ty_vec or r.kind == ty_buf {
+    ret Size { size: 32, align: 8 };
+  }
+  if r.kind == ty_map {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_struct {
+    let info: StructRec = program.struct_rec(p, r.name);
+    let offset: u64 = 0;
+    let align: u64 = 1;
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, r.name, i);
+      let fs: Size = size_align(p, f.ty);
+      if fs.align > align {
+        set align = fs.align;
+      }
+      set offset = align_up(offset, fs.align) + fs.size;
+      set i = i + 1;
+    }
+    ret Size { size: align_up(offset, align), align: align };
+  }
+  if r.kind == ty_enum {
+    ret named_enum_size_align(p, r.name);
+  }
+  if r.kind == ty_opt {
+    ret opt_size_align(p, r.a);
+  }
+  if r.kind == ty_res {
+    ret res_size_align(p, r.a, r.b);
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+fn has_id(v: []u32, id: u32) -> bool {
+  let i: u64 = 0;
+  while i < v.len {
+    if v[i] == id {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn drop_top(v: mut Vec[u32]) -> unit {
+  let _dropped: Opt[u32] = vec.pop(mut v);
+  ret ();
+}
+
+// A named type is assumed copy shaped while it is being visited. A recursive
+// type is rejected later for having no finite size, and the host takes the same
+// route so that a cycle cannot loop forever.
 fn copy_shaped(p: view Program, t: u32) -> bool {
+  let seen: Vec[u32] = vec.with_cap(4);
+  ret copy_shaped_in(p, t, mut seen);
+}
+
+fn copy_shaped_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_prim or r.kind == ty_fnptr or r.kind == ty_str
+  {
+    ret true;
+  }
+  if r.kind == ty_struct and str.eq(r.name, "File") {
+    ret true;
+  }
+  if r.kind == ty_array {
+    ret copy_shaped_in(p, r.a, mut seen);
+  }
+  if r.kind == ty_struct or r.kind == ty_enum {
+    if has_id(seen, t) {
+      ret true;
+    }
+    call vec.push(mut seen, t);
+    let out: bool = copy_shaped_children(p, r.kind, r.name, mut seen);
+    call drop_top(mut seen);
+    ret out;
+  }
+  if r.kind == ty_opt {
+    ret copy_shaped_in(p, r.a, mut seen);
+  }
+  if r.kind == ty_res {
+    if not copy_shaped_in(p, r.a, mut seen) {
+      ret false;
+    }
+    ret copy_shaped_in(p, r.b, mut seen);
+  }
+  ret false;
+}
+
+fn copy_shaped_children(
+  p: view Program, kind: u32, name: str, seen: mut Vec[u32]
+) -> bool {
+  if kind == ty_struct {
+    let info: StructRec = program.struct_rec(p, name);
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, name, i);
+      if not copy_shaped_in(p, f.ty, mut seen) {
+        ret false;
+      }
+      set i = i + 1;
+    }
+    ret true;
+  }
+  let info: EnumRec = program.enum_rec(p, name);
+  let v: u64 = 0;
+  while v < info.nvariants as u64 {
+    let vr: VariantRec = program.variant_at(p, name, v);
+    let j: u64 = 0;
+    while j < vr.nparams as u64 {
+      if not copy_shaped_in(p, program.variant_param(p, vr, j), mut seen) {
+        ret false;
+      }
+      set j = j + 1;
+    }
+    set v = v + 1;
+  }
   ret true;
 }
 
 fn contains_pointer(p: view Program, t: u32) -> bool {
+  let seen: Vec[u32] = vec.with_cap(4);
+  ret pointer_in(p, t, mut seen);
+}
+
+fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_prim or r.kind == ty_fnptr {
+    ret false;
+  }
+  if r.kind == ty_struct and str.eq(r.name, "File") {
+    ret true;
+  }
+  if r.kind == ty_str {
+    ret true;
+  }
+  if r.kind == ty_array {
+    ret pointer_in(p, r.a, mut seen);
+  }
+  if r.kind == ty_struct or r.kind == ty_enum {
+    if has_id(seen, t) {
+      ret false;
+    }
+    call vec.push(mut seen, t);
+    let out: bool = pointer_children(p, r.kind, r.name, mut seen);
+    call drop_top(mut seen);
+    ret out;
+  }
+  if r.kind == ty_vec or r.kind == ty_buf or r.kind == ty_map
+    or r.kind == ty_slice or r.kind == ty_view
+  {
+    ret true;
+  }
+  if r.kind == ty_opt {
+    ret pointer_in(p, r.a, mut seen);
+  }
+  if r.kind == ty_res {
+    if pointer_in(p, r.a, mut seen) {
+      ret true;
+    }
+    ret pointer_in(p, r.b, mut seen);
+  }
+  ret true;
+}
+
+fn pointer_children(
+  p: view Program, kind: u32, name: str, seen: mut Vec[u32]
+) -> bool {
+  if kind == ty_struct {
+    let info: StructRec = program.struct_rec(p, name);
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, name, i);
+      if pointer_in(p, f.ty, mut seen) {
+        ret true;
+      }
+      set i = i + 1;
+    }
+    ret false;
+  }
+  let info: EnumRec = program.enum_rec(p, name);
+  let v: u64 = 0;
+  while v < info.nvariants as u64 {
+    let vr: VariantRec = program.variant_at(p, name, v);
+    let j: u64 = 0;
+    while j < vr.nparams as u64 {
+      if pointer_in(p, program.variant_param(p, vr, j), mut seen) {
+        ret true;
+      }
+      set j = j + 1;
+    }
+    set v = v + 1;
+  }
   ret false;
 }
 
-fn size_align(p: view Program, t: u32) -> Size {
-  ret Size { size: 8, align: 8 };
+// --------------------------------------------------------------- module load
+
+fn dir_name(path: str) -> str {
+  let at: u64 = 0;
+  let cut: u64 = 0;
+  let found: bool = false;
+  while at < path.len {
+    if path[at] == 0x2f {
+      set cut = at;
+      set found = true;
+    }
+    set at = at + 1;
+  }
+  if not found {
+    ret "";
+  }
+  ret str.sub(path, 0, cut);
+}
+
+fn stem(path: str) -> str {
+  let at: u64 = 0;
+  let cut: u64 = 0;
+  while at < path.len {
+    if path[at] == 0x2f {
+      set cut = at + 1;
+    }
+    set at = at + 1;
+  }
+  let base: str = str.sub(path, cut, path.len);
+  if base.len > 4 and str.eq(str.sub(base, base.len - 4, base.len), ".crn") {
+    ret str.sub(base, 0, base.len - 4);
+  }
+  let dot: u64 = base.len;
+  let i: u64 = 1;
+  while i < base.len {
+    if base[i] == 0x2e {
+      set dot = i;
+    }
+    set i = i + 1;
+  }
+  ret str.sub(base, 0, dot);
+}
+
+// A module file's path. The dotted use path becomes directory steps, and the
+// root's own directory prefix is kept verbatim so a relative root yields
+// relative module paths, which is what the diagnostics compare.
+fn module_path(root_dir: str, dotted: str) -> str {
+  let b: Buf = buf.init();
+  if root_dir.len > 0 {
+    call buf.push_str(mut b, root_dir);
+    if root_dir[root_dir.len - 1] != 0x2f {
+      call buf.push_str(mut b, "/");
+    }
+  }
+  let i: u64 = 0;
+  while i < dotted.len {
+    if dotted[i] == 0x2e {
+      call buf.push(mut b, 0x2f);
+    } else {
+      call buf.push(mut b, dotted[i]);
+    }
+    set i = i + 1;
+  }
+  call buf.push_str(mut b, ".crn");
+  ret buf.str(b);
+}
+
+// Read and parse one file into the shared arena. 0 when the file cannot be
+// read, which is the host loader returning None.
+//
+// The source is registered under the path as given. The host rewrites an
+// absolute path to a cwd relative one before registering it; Cairn-0 has no
+// working-directory call, so an absolute root keeps its absolute path. A
+// relative root, which is what the driver and the corpus pass, is unchanged
+// either way.
+fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          call io.close(f);
+          let data: str = str.from_bytes(bytes);
+          let file: u32 = diag.add_source(mut d, path, data);
+          let toks: Vec[Tok] = vec.with_cap(256);
+          call lexer.lex(data, file, mut d, mut toks);
+          ret parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
+        },
+        Err(_) => {
+          call io.close(f);
+          ret 0;
+        }
+      }
+    },
+    Err(_) => {}
+  }
+  ret 0;
+}
+
+fn reg_index(st: view Chk, leaf: str) -> CLook {
+  let i: u64 = 0;
+  while i < st.reg.len {
+    if str.eq(st.reg[i].leaf, leaf) {
+      ret CLook { ok: true, index: i as u32 };
+    }
+    set i = i + 1;
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+fn reg_node(st: view Chk, leaf: str) -> u32 {
+  let hit: CLook = reg_index(st, leaf);
+  if hit.ok {
+    ret st.reg[hit.index as u64].node;
+  }
+  ret 0;
+}
+
+
+fn in_stack(stack: []str, leaf: str) -> bool {
+  let i: u64 = 0;
+  while i < stack.len {
+    if str.eq(stack[i], leaf) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn cycle_text(stack: []str, leaf: str) -> str {
+  let b: Buf = buf.init();
+  let from: u64 = 0;
+  let i: u64 = 0;
+  while i < stack.len {
+    if str.eq(stack[i], leaf) {
+      set from = i;
+    }
+    set i = i + 1;
+  }
+  set i = from;
+  while i < stack.len {
+    call buf.push_str(mut b, stack[i]);
+    call buf.push_str(mut b, " -> ");
+    set i = i + 1;
+  }
+  call buf.push_str(mut b, leaf);
+  ret buf.str(b);
+}
+
+fn add_use_site(st: mut Chk, leaf: str, target: str, site: Sp) -> unit {
+  call vec.push(mut st.use_sites, UseSite {
+    leaf: leaf, target: target, file: site.file, start: site.start,
+    end: site.end,
+  });
+  ret ();
+}
+
+fn has_import(st: view Chk, leaf: str, target: str) -> bool {
+  let i: u64 = 0;
+  while i < st.imports.len {
+    if str.eq(st.imports[i].leaf, leaf) and str.eq(st.imports[i].target, target) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn add_used_mod(st: mut Chk, leaf: str, target: str) -> unit {
+  let i: u64 = 0;
+  while i < st.used_mods.len {
+    if str.eq(st.used_mods[i].leaf, leaf)
+      and str.eq(st.used_mods[i].target, target)
+    {
+      ret ();
+    }
+    set i = i + 1;
+  }
+  call vec.push(mut st.used_mods, ModUse { leaf: leaf, target: target });
+  ret ();
+}
+
+fn is_excluded(st: view Chk, module: str) -> bool {
+  let i: u64 = 0;
+  while i < st.excluded.len {
+    if str.eq(st.excluded[i], module) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn add_excluded(st: mut Chk, module: str) -> unit {
+  call vec.push(mut st.excluded, module);
+  ret ();
+}
+
+fn check_leaf_case(p: view Program, d: mut Diags, use_node: u32, leaf: str) -> bool {
+  if leaf.len > 0 and is_upper(leaf[0]) {
+    let n: Node = ast.node(p.ast, use_node);
+    let s: Sp = ident_span_last(d, Sp {
+      file: n.file, start: n.start, end: n.end,
+    }, leaf);
+    call err_at(mut d, "E0208", s, cat4(
+      "module name ", bq(leaf), " must start with a lowercase letter", ""
+    ));
+    ret false;
+  }
+  ret true;
+}
+
+fn visit_module(
+  st: mut Chk, p: mut Program, d: mut Diags, module: u32, stack: mut Vec[str],
+  order: mut Vec[str]
+) -> unit {
+  let mn: Node = ast.node(p.ast, module);
+  let leaf: str = mn.text;
+  call vec.push(mut st.reg, RegMod {
+    leaf: leaf, node: module, path: d.sources[mn.file as u64].path,
+  });
+  call vec.push(mut stack, leaf);
+  let count: u64 = ast.kid_count(p.ast, module);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(p.ast, module, i);
+    let n: Node = ast.node(p.ast, item);
+    if n.kind == nk_use {
+      let target: str = n.text2;
+      let site: Sp = Sp { file: n.file, start: n.start, end: n.end };
+      if not check_leaf_case(p, mut d, item, target) {
+        set i = i + 1;
+        cont;
+      }
+      let code: str = library.excluded_code(target);
+      if not library.is_builtin_module(target) and code.len == 0
+        and in_stack(stack, target)
+      {
+        call err_at(mut d, "E0206", site, cat(
+          "import cycle: ", cycle_text(stack, target)
+        ));
+        set i = i + 1;
+        cont;
+      }
+      if code.len > 0 {
+        call err_at(mut d, code, site, cat(bq(target), " is not in Cairn-0"));
+        call add_excluded(mut st, target);
+        call vec.push(mut st.imports, Imp { leaf: leaf, target: target });
+        call add_use_site(mut st, leaf, target, site);
+        set i = i + 1;
+        cont;
+      }
+      if library.is_builtin_module(target) {
+        call vec.push(mut st.imports, Imp { leaf: leaf, target: target });
+        call add_use_site(mut st, leaf, target, site);
+        set i = i + 1;
+        cont;
+      }
+      let path: str = module_path(st.root_dir, n.text);
+      let existing: CLook = reg_index(st, target);
+      if existing.ok {
+        if not str.eq(st.reg[existing.index as u64].path, path) {
+          call err_at(mut d, "E0204", site, cat3(
+            "duplicate module leaf name ", bq(target), ""
+          ));
+          call diag.add_note(mut d, cat(
+            "already loaded from ", st.reg[existing.index as u64].path
+          ));
+          set i = i + 1;
+          cont;
+        }
+        call vec.push(mut st.imports, Imp { leaf: leaf, target: target });
+        call add_use_site(mut st, leaf, target, site);
+        set i = i + 1;
+        cont;
+      }
+      let child: u32 = load_module(mut p, mut d, path);
+      if child == 0 {
+        call err_at(mut d, "E0201", site, cat3(
+          "cannot open module ", bq(target), ""
+        ));
+        set i = i + 1;
+        cont;
+      }
+      call visit_module(mut st, mut p, mut d, child, mut stack, mut order);
+      call vec.push(mut st.imports, Imp { leaf: leaf, target: target });
+      call add_use_site(mut st, leaf, target, site);
+    }
+    set i = i + 1;
+  }
+  let _popped: Opt[str] = vec.pop(mut stack);
+  call vec.push(mut order, leaf);
+  ret ();
+}
+
+fn load_graph(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
+  let stack: Vec[str] = vec.with_cap(4);
+  let order: Vec[str] = vec.with_cap(8);
+  call visit_module(mut st, mut p, mut d, root, mut stack, mut order);
+  let i: u64 = 0;
+  while i < order.len {
+    let leaf: str = order[i];
+    if not map.has(p.module_names, leaf) {
+      call map.set(mut p.module_names, leaf, p.module_nodes.len as u32);
+      call vec.push(mut p.module_nodes, reg_node(st, leaf));
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+
+fn module_leaf(p: view Program, mi: u64) -> str {
+  ret ast.node(p.ast, p.module_nodes[mi]).text;
+}
+
+fn module_order_index(p: view Program, leaf: str) -> CLook {
+  match map.get(p.module_names, leaf) {
+    Some(i) => { ret CLook { ok: true, index: i }; },
+    None => {}
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+// ------------------------------------------------------------- syntax errors
+
+// The host stops before item collection when the lexer or parser reported a
+// syntax error, because a broken tree has no useful item list.
+fn has_syntax_error(d: view Diags) -> bool {
+  let i: u64 = 0;
+  while i < d.items.len {
+    let code: str = d.items[i].code;
+    if code.len >= 4 and code[0] == 0x45 and code[1] == 0x30 and code[2] == 0x30
+      and code[3] == 0x30
+    {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// -------------------------------------------------------------- name helpers
+
+fn qname(module: str, name: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, module);
+  call buf.push_str(mut b, ".");
+  call buf.push_str(mut b, name);
+  ret buf.str(b);
+}
+
+fn func_index(p: view Program, module: str, name: str) -> CLook {
+  match map.get(p.fn_names, qname(module, name)) {
+    Some(i) => { ret CLook { ok: true, index: i }; },
+    None => {}
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+fn const_index(p: view Program, module: str, name: str) -> CLook {
+  match map.get(p.const_names, qname(module, name)) {
+    Some(i) => { ret CLook { ok: true, index: i }; },
+    None => {}
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+fn struct_index(p: view Program, name: str) -> CLook {
+  match map.get(p.struct_names, name) {
+    Some(i) => { ret CLook { ok: true, index: i }; },
+    None => {}
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+fn enum_index(p: view Program, name: str) -> CLook {
+  match map.get(p.enum_names, name) {
+    Some(i) => { ret CLook { ok: true, index: i }; },
+    None => {}
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+fn prim_id(p: view Program, name: str) -> u32 {
+  let hit: Look = types.lookup(p.types, name);
+  ret hit.id;
+}
+
+// ------------------------------------------------------------------ case rule
+
+fn check_case(
+  d: mut Diags, s: Sp, kind: str, name: str, upper: bool
+) -> unit {
+  if name.len == 0 {
+    ret ();
+  }
+  let first: u8 = name[0];
+  if upper and not is_upper(first) {
+    call err_at(mut d, "E0208", ident_span(d, s, kind, name), cat4(
+      kind, " name ", bq(name), " must start with an uppercase letter"
+    ));
+    ret ();
+  }
+  if not upper and is_upper(first) {
+    call err_at(mut d, "E0208", ident_span(d, s, kind, name), cat4(
+      kind, " name ", bq(name), " must start with a lowercase letter"
+    ));
+  }
+  ret ();
+}
+
+// ---------------------------------------------------------------- type syntax
+
+fn resolve_type(
+  st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str, pos: u32
+) -> u32 {
+  let n: Node = ast.node(p.ast, node);
+  if n.kind == nk_tname {
+    ret named_type(mut st, mut p, mut d, n.text, sp(n), leaf);
+  }
+  if n.kind == nk_tgeneric {
+    ret generic_type(mut st, mut p, mut d, node, leaf);
+  }
+  if n.kind == nk_tslice {
+    if pos == pos_stored {
+      call err_at(mut d, "E0312", sp(n),
+        "a slice type may appear only as a parameter");
+    }
+    let elem: u32 = resolve_type(mut st, mut p, mut d, n.a, leaf, pos_stored);
+    ret types.slice_ty(mut p.types, elem);
+  }
+  if n.kind == nk_tarray {
+    let elem: u32 = resolve_type(mut st, mut p, mut d, n.a, leaf, pos_stored);
+    let length: u64 = n.n;
+    let named: bool = n.text2.len > 0;
+    if named {
+      let look: CLook = lookup_const(st, p, leaf, n.text2);
+      if not look.ok {
+        call err_at(mut d, "E0201", sp(n),
+          cat("unresolved constant ", bq(n.text2)));
+        ret types.array_of(mut p.types, elem, 1);
+      }
+      let rec: ConstRec = p.consts[look.index as u64];
+      call mark_const_used(mut st, rec);
+      if rec.kind != const_int and rec.kind != const_byte {
+        call err_at(mut d, "E0104", sp(n),
+          cat(bq(n.text2), " is not an integer constant"));
+        ret types.array_of(mut p.types, elem, 1);
+      }
+      if rec.negative {
+        call err_at(mut d, "E0104", sp(n), "array length is negative");
+        ret types.array_of(mut p.types, elem, 0);
+      }
+      set length = rec.ival;
+    }
+    ret types.array_of(mut p.types, elem, length);
+  }
+  if n.kind == nk_tfn {
+    let params: Vec[u32] = vec.with_cap(4);
+    let count: u64 = ast.kid_count(p.ast, node);
+    let i: u64 = 0;
+    while i < count {
+      call vec.push(mut params, resolve_type(
+        mut st, mut p, mut d, ast.kid(p.ast, node, i), leaf, pos_param
+      ));
+      set i = i + 1;
+    }
+    let ret_ty: u32 = resolve_type(mut st, mut p, mut d, n.a, leaf, pos_return);
+    ret types.fnptr(mut p.types, params, ret_ty);
+  }
+  ret unit_id;
+}
+
+fn named_type(
+  st: mut Chk, p: mut Program, d: mut Diags, name: str, s: Sp, leaf: str
+) -> u32 {
+  let prim: Look = types.lookup(p.types, name);
+  if prim.ok {
+    let rec: TypeRec = types.rec(p.types, prim.id);
+    if rec.kind == ty_prim and (str.eq(name, "f32") or str.eq(name, "f64"))
+    {
+      call err_at(mut d, "B0001", s, cat(bq(name), " is not in Cairn-0"));
+      ret prim_id(p, "i64");
+    }
+    if rec.kind == ty_prim {
+      ret prim.id;
+    }
+  }
+  if str.eq(name, "File") {
+    ret types.struct_ty(mut p.types, "File");
+  }
+  if str.eq(name, "str") {
+    ret types.str_ty(mut p.types);
+  }
+  if str.eq(name, "Buf") {
+    ret types.buf_ty(mut p.types);
+  }
+  if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
+    or str.eq(name, "Res")
+  {
+    call err_at(mut d, "E0101", s, cat(bq(name), " needs type arguments"));
+    ret unit_id;
+  }
+  let sfound: CLook = struct_index(p, name);
+  if sfound.ok {
+    call mark_type_use(mut st, p.structs[sfound.index as u64].module, leaf);
+    ret types.struct_ty(mut p.types, name);
+  }
+  let efound: CLook = enum_index(p, name);
+  if efound.ok {
+    call mark_type_use(mut st, p.enums[efound.index as u64].module, leaf);
+    ret types.enum_ty(mut p.types, name);
+  }
+  if library.is_reserved_type(name) {
+    if str.eq(name, "OpenMode") {
+      ret types.enum_ty(mut p.types, name);
+    }
+    ret types.struct_ty(mut p.types, name);
+  }
+  if str.eq(name, "View") or str.eq(name, "view") or str.eq(name, "mut") {
+    call err_at(mut d, "E0312", s, "a view is not a storable type");
+    ret unit_id;
+  }
+  if name.len > 0 and not is_upper(name[0]) {
+    call err_at(mut d, "E0208", s, cat4(
+      "type name ", bq(name), " must start with an uppercase letter", ""
+    ));
+  } else {
+    call err_at(mut d, "E0201", s, cat("unresolved type ", bq(name)));
+  }
+  ret unit_id;
+}
+
+fn mark_type_use(st: mut Chk, owner: str, leaf: str) -> unit {
+  if owner.len == 0 or leaf.len == 0 or str.eq(owner, leaf) {
+    ret ();
+  }
+  call add_used_mod(mut st, leaf, owner);
+  ret ();
+}
+
+fn generic_type(
+  st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str
+) -> u32 {
+  let n: Node = ast.node(p.ast, node);
+  let count: u64 = ast.kid_count(p.ast, node);
+  let args: Vec[u32] = vec.with_cap(2);
+  let i: u64 = 0;
+  while i < count {
+    call vec.push(mut args, resolve_type(
+      mut st, mut p, mut d, ast.kid(p.ast, node, i), leaf, pos_stored
+    ));
+    set i = i + 1;
+  }
+  let name: str = n.text;
+  if str.eq(name, "Vec") and count == 1 {
+    ret types.vec_ty(mut p.types, args[0]);
+  }
+  if str.eq(name, "Map") and count == 2 {
+    let key: u32 = args[0];
+    let ok: bool = types.is_integer(p.types, key) or types.is_str(p.types, key)
+      or str.eq(types.name_of(p.types, key), "bool");
+    if not ok {
+      let first: Node = ast.node(p.ast, ast.kid(p.ast, node, 0));
+      call err_at(mut d, "E0101", sp(first), cat4(
+        "a map key must be an integer, bool, or str, found ",
+        types.display(p.types, key), "", ""
+      ));
+    }
+    ret types.map_ty(mut p.types, key, args[1]);
+  }
+  if str.eq(name, "Opt") and count == 1 {
+    ret types.opt_ty(mut p.types, args[0]);
+  }
+  if str.eq(name, "Res") and count == 2 {
+    ret types.res_ty(mut p.types, args[0], args[1]);
+  }
+  if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
+    or str.eq(name, "Res")
+  {
+    call err_at(mut d, "E0101", sp(n), cat3(
+      bq(name), " takes a different number of arguments", ""
+    ));
+    ret unit_id;
+  }
+  call err_at(mut d, "E0201", sp(n), cat("unresolved type ", bq(name)));
+  ret unit_id;
+}
+
+// ---------------------------------------------------------------- constants
+
+fn const_used(st: view Chk, module: str, name: str) -> bool {
+  let i: u64 = 0;
+  while i < st.const_used.len {
+    if str.eq(st.const_used[i].module, module)
+      and str.eq(st.const_used[i].name, name)
+    {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn mark_const_used(st: mut Chk, rec: ConstRec) -> unit {
+  if const_used(st, rec.module, rec.name) {
+    ret ();
+  }
+  call vec.push(mut st.const_used, CKey {
+    module: rec.module, name: rec.name,
+  });
+  ret ();
+}
+
+fn lookup_const(st: view Chk, p: view Program, leaf: str, name: str) -> CLook {
+  let hit: CLook = const_index(p, leaf, name);
+  if hit.ok {
+    ret hit;
+  }
+  let best: str = "";
+  let index: u32 = 0;
+  let found: bool = false;
+  let i: u64 = 0;
+  while i < st.imports.len {
+    let im: Imp = st.imports[i];
+    if str.eq(im.leaf, leaf) {
+      let other: CLook = const_index(p, im.target, name);
+      if other.ok and (not found or str.cmp(im.target, best) < 0) {
+        set best = im.target;
+        set index = other.index;
+        set found = true;
+      }
+    }
+    set i = i + 1;
+  }
+  ret CLook { ok: found, index: index };
+}
+
+fn const_scalar_ok(p: view Program, t: u32) -> bool {
+  if types.is_prim(p.types, t) {
+    ret not str.eq(types.name_of(p.types, t), "unit");
+  }
+  ret types.is_str(p.types, t);
+}
+
+fn none_val() -> CVal {
+  ret CVal {
+    has: false, kind: const_int, ival: 0, negative: false, bval: false,
+    sval: "",
+  };
+}
+
+fn int_val(v: u64) -> CVal {
+  ret CVal {
+    has: true, kind: const_int, ival: v, negative: false, bval: false,
+    sval: "",
+  };
+}
+
+fn eval_const(
+  st: mut Chk, p: mut Program, d: mut Diags, expr: u32, leaf: str
+) -> CVal {
+  let at: u32 = ast.unparen(p.ast, expr);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_int {
+    ret int_val(n.n);
+  }
+  if n.kind == nk_str {
+    ret CVal {
+      has: true, kind: const_str, ival: 0, negative: false, bval: false,
+      sval: n.text,
+    };
+  }
+  if n.kind == nk_bool {
+    ret CVal {
+      has: true, kind: const_bool, ival: 0, negative: false, bval: n.n != 0,
+      sval: "",
+    };
+  }
+  if n.kind == nk_byte {
+    ret CVal {
+      has: true, kind: const_byte, ival: n.n, negative: false, bval: false,
+      sval: "",
+    };
+  }
+  if n.kind == nk_unary and str.eq(n.text, "-") {
+    let inner: CVal = eval_const(mut st, mut p, mut d, n.a, leaf);
+    if not inner.has {
+      ret none_val();
+    }
+    if inner.kind == const_int or inner.kind == const_byte {
+      let out: CVal = inner;
+      set out.negative = not inner.negative;
+      if inner.ival == 0 {
+        set out.negative = false;
+      }
+      ret out;
+    }
+    ret none_val();
+  }
+  if n.kind == nk_name {
+    let look: CLook = lookup_const(st, p, leaf, n.text);
+    if not look.ok {
+      call err_at(mut d, "E0201", sp(n),
+        cat("unresolved constant ", bq(n.text)));
+      ret none_val();
+    }
+    let rec: ConstRec = p.consts[look.index as u64];
+    let in_progress: bool = false;
+    let i: u64 = 0;
+    while i < st.evaluating.len {
+      if str.eq(st.evaluating[i].module, leaf)
+        and str.eq(st.evaluating[i].name, n.text)
+      {
+        set in_progress = true;
+      }
+      set i = i + 1;
+    }
+    if in_progress {
+      call err_at(mut d, "E0201", sp(n), cat3(
+        "constant ", bq(n.text), " refers to itself"
+      ));
+      ret none_val();
+    }
+    if not rec.has_value {
+      call vec.push(mut st.evaluating, CKey { module: leaf, name: n.text });
+      let inner_decl: Node = ast.node(p.ast, rec.decl);
+      let value: CVal = eval_const(mut st, mut p, mut d, inner_decl.b, rec.module);
+      let _pop: Opt[CKey] = vec.pop(mut st.evaluating);
+      if value.has {
+        call store_const(mut p, look.index, value);
+        ret value;
+      }
+      ret none_val();
+    }
+    ret load_const(rec);
+  }
+  call err_at(mut d, "E0101", sp(n),
+    "a constant expression is a literal or another constant");
+  ret none_val();
+}
+
+fn load_const(rec: ConstRec) -> CVal {
+  ret CVal {
+    has: rec.has_value, kind: rec.kind, ival: rec.ival, negative: rec.negative,
+    bval: rec.bval, sval: rec.sval,
+  };
+}
+
+fn store_const(p: mut Program, index: u32, v: CVal) -> unit {
+  let at: u64 = index as u64;
+  set p.consts[at].kind = v.kind;
+  set p.consts[at].ival = v.ival;
+  set p.consts[at].negative = v.negative;
+  set p.consts[at].bval = v.bval;
+  set p.consts[at].sval = v.sval;
+  set p.consts[at].has_value = v.has;
+  ret ();
+}
+
+// ------------------------------------------------------------- item collection
+
+fn declare_type(
+  p: mut Program, d: mut Diags, name: str, s: Sp, module: str, decl: u32,
+  is_enum: bool
+) -> unit {
+  if library.is_reserved_type(name) {
+    call err_at(mut d, "E0204", ident_span(d, s, "", name),
+      cat(bq(name), " is reserved by the library"));
+    ret ();
+  }
+  if library.is_builtin_container(name) {
+    call err_at(mut d, "E0204", ident_span(d, s, "", name), cat4(
+      bq(name), " is a builtin container type, reserved by the language", "", ""
+    ));
+    ret ();
+  }
+  if struct_index(p, name).ok or enum_index(p, name).ok {
+    call err_at(mut d, "E0204", ident_span(d, s, "", name),
+      cat("duplicate type name ", bq(name)));
+    ret ();
+  }
+  if is_enum {
+    call map.set(mut p.enum_names, name, p.enums.len as u32);
+    call vec.push(mut p.enums, EnumRec {
+      name: name, module: module, decl: decl, variants_start: 0, nvariants: 0,
+      builtin: false,
+    });
+    ret ();
+  }
+  call map.set(mut p.struct_names, name, p.structs.len as u32);
+  call vec.push(mut p.structs, StructRec {
+    name: name, module: module, decl: decl, fields_start: 0, nfields: 0,
+    builtin: false,
+  });
+  ret ();
+}
+
+fn add_builtin_types(p: mut Program) -> unit {
+  let i: u64 = 0;
+  while i < library.builtin_struct_count() {
+    let name: str = library.builtin_struct_name(i);
+    call map.set(mut p.struct_names, name, p.structs.len as u32);
+    let fields_start: u32 = p.fields.len as u32;
+    let j: u64 = 0;
+    while j < library.builtin_struct_field_count(name) {
+      call vec.push(mut p.fields, FieldRec {
+        name: library.builtin_struct_field(name, j),
+        ty: library.builtin_struct_field_ty(mut p.types, name, j),
+      });
+      set j = j + 1;
+    }
+    call vec.push(mut p.structs, StructRec {
+      name: name, module: "", decl: 0, fields_start: fields_start,
+      nfields: library.builtin_struct_field_count(name) as u32, builtin: true,
+    });
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < library.builtin_enum_count() {
+    let name: str = library.builtin_enum_name(i);
+    call map.set(mut p.enum_names, name, p.enums.len as u32);
+    let variants_start: u32 = p.variants.len as u32;
+    let j: u64 = 0;
+    while j < library.builtin_variant_count(name) {
+      call vec.push(mut p.variants, VariantRec {
+        name: library.builtin_variant(name, j), params_start: 0, nparams: 0,
+      });
+      set j = j + 1;
+    }
+    call vec.push(mut p.enums, EnumRec {
+      name: name, module: "", decl: 0, variants_start: variants_start,
+      nvariants: library.builtin_variant_count(name) as u32, builtin: true,
+    });
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn decl_span(a: view Ast, id: u32) -> Sp {
+  ret sp(ast.node(a, id));
+}
+
+fn collect_items(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  call add_builtin_types(mut p);
+  call collect_decls(mut st, mut p, mut d);
+  call collect_functions(mut st, mut p, mut d);
+  call collect_consts(mut st, mut p, mut d);
+  call collect_fields(mut st, mut p, mut d);
+  call check_finite_types(mut st, mut p, mut d);
+  call collect_const_values(mut st, mut p, mut d);
+  ret ();
+}
+
+// Type names are declared in module order, a module's structs before its enums.
+// That order decides which declaration of a duplicate name keeps the entry.
+fn collect_decls(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    call declare_kind(mut st, mut p, mut d, mi, leaf, false);
+    call declare_kind(mut st, mut p, mut d, mi, leaf, true);
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+fn declare_kind(
+  _st: mut Chk, p: mut Program, d: mut Diags, mi: u64, leaf: str,
+  want_enum: bool
+) -> unit {
+  let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+    let n: Node = ast.node(p.ast, item);
+    if want_enum and n.kind == nk_enum {
+      call check_case(mut d, sp(n), "enum", n.text, true);
+      call declare_type(mut p, mut d, n.text, sp(n), leaf, item, true);
+    } else if not want_enum and n.kind == nk_struct {
+      call check_case(mut d, sp(n), "struct", n.text, true);
+      call declare_type(mut p, mut d, n.text, sp(n), leaf, item, false);
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+    let seen: Vec[CKey] = vec.with_cap(8);
+    let first: Vec[u64] = vec.with_cap(8);
+    let i: u64 = 0;
+    while i < count {
+      let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+      let n: Node = ast.node(p.ast, item);
+      if n.kind == nk_fn {
+        call check_case(mut d, sp(n), "fn", n.text, false);
+        if not seen_put(mut seen, mut first, n.text, n.start) {
+          let s: Sp = ident_span(d, sp(n), "fn", n.text);
+          call err_at(mut d, "E0207", s, cat3(
+            "duplicate definition of ", bq(n.text), ""
+          ));
+          call diag.add_note(mut d, cat(
+            "first defined at offset ", num(seen_start(seen, first, n.text))
+          ));
+          set i = i + 1;
+          cont;
+        }
+        let ps: u32 = p.params.len as u32;
+        let kids: u64 = ast.kid_count(p.ast, item);
+        let k: u64 = 0;
+        while k < kids {
+          let pn: Node = ast.node(p.ast, ast.kid(p.ast, item, k));
+          call vec.push(mut p.params, Bind {
+            uid: program.new_uid(mut p),
+            name: pn.text,
+            ty: unit_id,
+            depth: 0,
+            mutable: false,
+            decl: param_decl_of(pn.flags),
+            mode: pn.flags & mode_mask,
+            has_span: true,
+            file: pn.file,
+            start: pn.start,
+            end: pn.end,
+          });
+          set k = k + 1;
+        }
+        call map.set(mut p.fn_names, qname(leaf, n.text), p.funcs.len as u32);
+        call vec.push(mut p.funcs, FuncRec {
+          module: leaf, name: n.text, params_start: ps,
+          nparams: (p.params.len as u32 - ps), ret_ty: unit_id,
+          decl: item,
+        });
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+fn param_decl_of(flags: u32) -> u32 {
+  let mode: u32 = flags & mode_mask;
+  if mode == mode_mut {
+    ret decl_mut_param;
+  }
+  if mode == mode_view {
+    ret decl_view_param;
+  }
+  ret decl_param;
+}
+
+// A seen-name set for one module plus the offset of each first definition.
+// Returns true when the name is new.
+fn seen_put(
+  seen: mut Vec[CKey], first: mut Vec[u64], name: str, start: u64
+) -> bool {
+  let i: u64 = 0;
+  while i < seen.len {
+    if str.eq(seen[i].name, name) {
+      ret false;
+    }
+    set i = i + 1;
+  }
+  call vec.push(mut seen, CKey { module: "", name: name });
+  call vec.push(mut first, start);
+  ret true;
+}
+
+fn seen_start(seen: view Vec[CKey], first: view Vec[u64], name: str) -> u64 {
+  let i: u64 = 0;
+  while i < seen.len {
+    if str.eq(seen[i].name, name) {
+      ret first[i];
+    }
+    set i = i + 1;
+  }
+  ret 0;
+}
+
+fn collect_consts(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+    let seen: Vec[CKey] = vec.with_cap(8);
+    let first: Vec[u64] = vec.with_cap(8);
+    let i: u64 = 0;
+    while i < count {
+      let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+      let n: Node = ast.node(p.ast, item);
+      if n.kind == nk_const {
+        call check_case(mut d, sp(n), "const", n.text, false);
+        if not seen_put(mut seen, mut first, n.text, n.start) {
+          let s: Sp = ident_span(d, sp(n), "const", n.text);
+          call err_at(mut d, "E0207", s, cat3(
+            "duplicate definition of ", bq(n.text), ""
+          ));
+          set i = i + 1;
+          cont;
+        }
+        call map.set(mut p.const_names, qname(leaf, n.text), p.consts.len as u32);
+        call vec.push(mut p.consts, ConstRec {
+          module: leaf, name: n.text, ty: unit_id, kind: const_int,
+          ival: 0, negative: false, bval: false, sval: "", has_value: false,
+          decl: item,
+        });
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+// A module's struct fields, then its enum variants, in module order.
+fn collect_fields(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    call collect_field_kind(mut st, mut p, mut d, mi, leaf, false);
+    call collect_field_kind(mut st, mut p, mut d, mi, leaf, true);
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+fn collect_field_kind(
+  st: mut Chk, p: mut Program, d: mut Diags, mi: u64, leaf: str,
+  want_enum: bool
+) -> unit {
+  let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+    let n: Node = ast.node(p.ast, item);
+    if want_enum and n.kind == nk_enum {
+      let found: CLook = enum_index(p, n.text);
+      if found.ok and p.enums[found.index as u64].decl == item {
+        call collect_enum_variants(mut st, mut p, mut d, item, leaf, found.index);
+      }
+    } else if not want_enum and n.kind == nk_struct {
+      let found: CLook = struct_index(p, n.text);
+      if found.ok and p.structs[found.index as u64].decl == item {
+        call collect_struct_fields(mut st, mut p, mut d, item, leaf, found.index);
+      }
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn collect_struct_fields(
+  st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
+) -> unit {
+  set p.structs[index as u64].fields_start = p.fields.len as u32;
+  let kids: u64 = ast.kid_count(p.ast, decl);
+  let seen: Vec[CKey] = vec.with_cap(4);
+  let first: Vec[u64] = vec.with_cap(4);
+  let k: u64 = 0;
+  while k < kids {
+    let fid: u32 = ast.kid(p.ast, decl, k);
+    let fn_node: Node = ast.node(p.ast, fid);
+    call check_case(mut d, sp(fn_node), "field", fn_node.text, false);
+    if not seen_put(mut seen, mut first, fn_node.text, fn_node.start) {
+      call err_at(mut d, "E0207",
+        ident_span_last(d, sp(fn_node), fn_node.text), cat3(
+          "duplicate field ", bq(fn_node.text), ""
+        ));
+      set k = k + 1;
+      cont;
+    }
+    let ty: u32 = resolve_type(mut st, mut p, mut d, fn_node.a, leaf, pos_stored);
+    call vec.push(mut p.fields, FieldRec { name: fn_node.text, ty: ty });
+    set k = k + 1;
+  }
+  set p.structs[index as u64].nfields = (
+    p.fields.len as u32 - p.structs[index as u64].fields_start
+  );
+  ret ();
+}
+
+fn collect_enum_variants(
+  st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
+) -> unit {
+  set p.enums[index as u64].variants_start = p.variants.len as u32;
+  let kids: u64 = ast.kid_count(p.ast, decl);
+  let seen: Vec[CKey] = vec.with_cap(4);
+  let first: Vec[u64] = vec.with_cap(4);
+  let k: u64 = 0;
+  while k < kids {
+    let vid: u32 = ast.kid(p.ast, decl, k);
+    let vn: Node = ast.node(p.ast, vid);
+    call check_case(mut d, sp(vn), "variant", vn.text, true);
+    if not seen_put(mut seen, mut first, vn.text, vn.start) {
+      call err_at(mut d, "E0207",
+        ident_span_last(d, sp(vn), vn.text), cat3(
+          "duplicate variant ", bq(vn.text), ""
+        ));
+      set k = k + 1;
+      cont;
+    }
+    let ps: u32 = p.variant_params.len as u32;
+    let np: u64 = ast.kid_count(p.ast, vid);
+    let j: u64 = 0;
+    while j < np {
+      let ty: u32 = resolve_type(
+        mut st, mut p, mut d, ast.kid(p.ast, vid, j), leaf, pos_stored
+      );
+      call vec.push(mut p.variant_params, ty);
+      set j = j + 1;
+    }
+    call vec.push(mut p.variants, VariantRec {
+      name: vn.text, params_start: ps, nparams: (p.variant_params.len as u32 - ps),
+    });
+    set k = k + 1;
+  }
+  set p.enums[index as u64].nvariants = (
+    p.variants.len as u32 - p.enums[index as u64].variants_start
+  );
+  ret ();
+}
+
+fn collect_const_values(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+    let i: u64 = 0;
+    while i < count {
+      let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+      let n: Node = ast.node(p.ast, item);
+      if n.kind == nk_const {
+        let found: CLook = const_index(p, leaf, n.text);
+        if found.ok and p.consts[found.index as u64].decl == item {
+          call resolve_const_value(mut st, mut p, mut d, item, leaf, found.index);
+        }
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+fn resolve_const_value(
+  st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, decl);
+  let ty: u32 = resolve_type(mut st, mut p, mut d, n.a, leaf, pos_stored);
+  set p.consts[index as u64].ty = ty;
+  if not const_scalar_ok(p, ty) {
+    call err_at(mut d, "E0101", sp(n),
+      "a constant must have a scalar or `str` type");
+    ret ();
+  }
+  call check_const_value(mut st, mut p, mut d, n.b, leaf, ty);
+  let value: CVal = eval_const(mut st, mut p, mut d, n.b, leaf);
+  if value.has {
+    call store_const(mut p, index, value);
+  }
+  ret ();
+}
+
+fn check_const_value(
+  st: mut Chk, p: mut Program, d: mut Diags, expr: u32, leaf: str, kind: u32
+) -> unit {
+  set st.cur_module = leaf;
+  set st.cur_fn = 0;
+  set st.has_fn = false;
+  set st.depth = 0;
+  set st.env = vec.with_cap(4);
+  set st.bases = vec.with_cap(2);
+  call push_scope(mut st);
+  set st.moved = vec.with_cap(2);
+  set st.used = vec.with_cap(2);
+  let actual: u32 = check_expr(mut st, mut p, mut d, expr, library.hint(kind));
+  call coerce(mut st, mut p, mut d, actual, kind, sp(ast.node(p.ast, expr)));
+  ret ();
+}
+
+// ------------------------------------------------------------- finite types
+
+fn value_deps(p: view Program, tys: view Vec[u32], out: mut Vec[str]) -> unit {
+  let i: u64 = 0;
+  while i < tys.len {
+    call dep_walk(p, tys[i], mut out);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn dep_walk(p: view Program, t: u32, out: mut Vec[str]) -> unit {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_struct or r.kind == ty_enum {
+    if not has_str(out, r.name) {
+      call vec.push(mut out, r.name);
+    }
+    ret ();
+  }
+  if r.kind == ty_array or r.kind == ty_opt {
+    call dep_walk(p, r.a, mut out);
+    ret ();
+  }
+  if r.kind == ty_res {
+    call dep_walk(p, r.a, mut out);
+    call dep_walk(p, r.b, mut out);
+  }
+  ret ();
+}
+
+fn has_str(v: []str, s: str) -> bool {
+  let i: u64 = 0;
+  while i < v.len {
+    if str.eq(v[i], s) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn reaches(
+  fins: view Vec[FinRec], deps: []str, start: str, at: str, seen: mut Vec[str]
+) -> bool {
+  let rec: FinRec = fin_of(fins, at);
+  let i: u64 = 0;
+  while i < rec.ndeps as u64 {
+    let next: str = deps[rec.dep_start as u64 + i];
+    if str.eq(next, start) {
+      ret true;
+    }
+    if not has_str(seen, next) {
+      call vec.push(mut seen, next);
+      if reaches(fins, deps, start, next, mut seen) {
+        ret true;
+      }
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn fin_of(fins: view Vec[FinRec], name: str) -> FinRec {
+  let i: u64 = 0;
+  while i < fins.len {
+    if str.eq(fins[i].name, name) {
+      ret fins[i];
+    }
+    set i = i + 1;
+  }
+  ret FinRec {
+    name: "", dep_start: 0, ndeps: 0, file: 0, start: 0, end: 0,
+  };
+}
+
+fn check_finite_types(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let fins: Vec[FinRec] = vec.with_cap(8);
+  let deps: Vec[str] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < p.structs.len {
+    let s: StructRec = p.structs[i];
+    if not s.builtin {
+      let tys: Vec[u32] = vec.with_cap(4);
+      let k: u64 = 0;
+      while k < s.nfields as u64 {
+        call vec.push(mut tys, p.fields[s.fields_start as u64 + k].ty);
+        set k = k + 1;
+      }
+      let start: u32 = deps.len as u32;
+      call value_deps(p, tys, mut deps);
+      let span: Sp = decl_span(p.ast, s.decl);
+      call vec.push(mut fins, FinRec {
+        name: s.name, dep_start: start, ndeps: (deps.len as u32 - start),
+        file: span.file, start: span.start, end: span.end,
+      });
+    }
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < p.enums.len {
+    let e: EnumRec = p.enums[i];
+    if not e.builtin {
+      let tys: Vec[u32] = vec.with_cap(4);
+      let k: u64 = 0;
+      while k < e.nvariants as u64 {
+        let vr: VariantRec = p.variants[e.variants_start as u64 + k];
+        let j: u64 = 0;
+        while j < vr.nparams as u64 {
+          call vec.push(mut tys, p.variant_params[vr.params_start as u64 + j]);
+          set j = j + 1;
+        }
+        set k = k + 1;
+      }
+      let start: u32 = deps.len as u32;
+      call value_deps(p, tys, mut deps);
+      let span: Sp = decl_span(p.ast, e.decl);
+      call vec.push(mut fins, FinRec {
+        name: e.name, dep_start: start, ndeps: (deps.len as u32 - start),
+        file: span.file, start: span.start, end: span.end,
+      });
+    }
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < fins.len {
+    let rec: FinRec = fins[i];
+    let seen: Vec[str] = vec.with_cap(4);
+    if reaches(fins, deps, rec.name, rec.name, mut seen) {
+      call err_at(mut d, "E0101", Sp {
+        file: rec.file, start: rec.start, end: rec.end,
+      }, cat4("type ", bq(rec.name),
+        " contains itself by value, so it has no fixed size", ""));
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// -------------------------------------------------------- signature resolution
+
+fn resolve_signatures(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+    let i: u64 = 0;
+    while i < count {
+      let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+      let n: Node = ast.node(p.ast, item);
+      if n.kind == nk_fn {
+        let found: CLook = func_index(p, leaf, n.text);
+        if found.ok and p.funcs[found.index as u64].decl == item {
+          call resolve_fn_signature(mut st, mut p, mut d, item, leaf, found.index);
+        }
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+fn resolve_fn_signature(
+  st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, decl);
+  let params_start: u64 = p.funcs[index as u64].params_start as u64;
+  let nparams: u64 = p.funcs[index as u64].nparams as u64;
+  let seen: Vec[CKey] = vec.with_cap(4);
+  let first: Vec[u64] = vec.with_cap(4);
+  let kids: u64 = ast.kid_count(p.ast, decl);
+  let i: u64 = 0;
+  while i < kids and i < nparams {
+    let pid: u32 = ast.kid(p.ast, decl, i);
+    let pn: Node = ast.node(p.ast, pid);
+    call check_case(mut d, sp(pn), "parameter", pn.text, false);
+    if not seen_put(mut seen, mut first, pn.text, pn.start) {
+      call err_at(mut d, "E0207",
+        ident_span_last(d, sp(pn), pn.text), cat3(
+          "duplicate parameter ", bq(pn.text), ""
+        ));
+    }
+    let ty: u32 = resolve_type(mut st, mut p, mut d, pn.a, leaf, pos_param);
+    set p.params[params_start + i].ty = ty;
+    set p.params[params_start + i].depth = 0;
+    set i = i + 1;
+  }
+  let ret_ty: u32 = resolve_type(mut st, mut p, mut d, n.a, leaf, pos_return);
+  set p.funcs[index as u64].ret_ty = ret_ty;
+  ret ();
+}
+
+fn check_entry(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let root: str = p.root;
+  let found: CLook = func_index(p, root, "main");
+  if not found.ok {
+    let rn: CLook = module_order_index(p, root);
+    let file: u32 = 0;
+    if rn.ok {
+      set file = ast.node(p.ast, p.module_nodes[rn.index as u64]).file;
+    }
+    call err_at(mut d, "E0201", Sp { file: file, start: 0, end: 0 },
+      "the root module must define `fn main() -> i32`");
+    ret ();
+  }
+  let f: FuncRec = p.funcs[found.index as u64];
+  let n: Node = ast.node(p.ast, f.decl);
+  if f.nparams != 0 {
+    call err_at(mut d, "E0201", sp(n), "`main` takes no parameters");
+  }
+  if f.ret_ty != prim_id(p, "i32") {
+    call err_at(mut d, "E0201", sp(n), "`main` must return `i32`");
+  }
+  ret ();
+}
+
+// ------------------------------------------------------------------- scopes
+
+fn push_scope(st: mut Chk) -> unit {
+  call vec.push(mut st.bases, st.env.len as u32);
+  ret ();
+}
+
+fn scope_base(st: view Chk) -> u64 {
+  if st.bases.len == 0 {
+    ret 0;
+  }
+  ret st.bases[st.bases.len - 1] as u64;
+}
+
+fn pop_scope(st: mut Chk) -> unit {
+  let base: u64 = scope_base(st);
+  while st.env.len > base {
+    let _dropped: Opt[SBind] = vec.pop(mut st.env);
+  }
+  if st.bases.len > 0 {
+    let _b: Opt[u32] = vec.pop(mut st.bases);
+  }
+  ret ();
+}
+
+fn declare(st: mut Chk, b: Bind) -> unit {
+  call vec.push(mut st.env, SBind { b: b, scope: st.bases.len as u32 });
+  ret ();
+}
+
+fn in_current_scope(st: view Chk, name: str) -> bool {
+  let base: u64 = scope_base(st);
+  let i: u64 = st.env.len;
+  while i > base {
+    set i = i - 1;
+    if str.eq(st.env[i].b.name, name) {
+      ret true;
+    }
+  }
+  ret false;
+}
+
+fn lookup_binding(st: view Chk, name: str) -> BindLook {
+  let i: u64 = st.env.len;
+  while i > 0 {
+    set i = i - 1;
+    if str.eq(st.env[i].b.name, name) {
+      ret BindLook { ok: true, b: st.env[i].b };
+    }
+  }
+  ret BindLook { ok: false, b: null_bind() };
+}
+
+fn null_bind() -> Bind {
+  ret Bind {
+    uid: 0, name: "", ty: 0, depth: 0, mutable: false, decl: decl_let,
+    mode: 0, has_span: false, file: 0, start: 0, end: 0,
+  };
+}
+
+fn in_set(v: []u64, uid: u64) -> bool {
+  let i: u64 = 0;
+  while i < v.len {
+    if v[i] == uid {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn add_set(v: mut Vec[u64], uid: u64) -> unit {
+  if not in_set(v, uid) {
+    call vec.push(mut v, uid);
+  }
+  ret ();
+}
+
+fn drop_set(v: mut Vec[u64], uid: u64) -> unit {
+  let i: u64 = 0;
+  while i < v.len {
+    if v[i] == uid {
+      let _gone: u64 = vec.remove(mut v, i);
+      ret ();
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn clone_u64(v: []u64) -> Vec[u64] {
+  let out: Vec[u64] = vec.with_cap(v.len);
+  let i: u64 = 0;
+  while i < v.len {
+    call vec.push(mut out, v[i]);
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn union_u64(a: []u64, b: []u64) -> Vec[u64] {
+  let out: Vec[u64] = clone_u64(a);
+  let i: u64 = 0;
+  while i < b.len {
+    call add_set(mut out, b[i]);
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn depth_of(st: view Chk, id: u32) -> u32 {
+  match map.get(st.depths, id as u64) {
+    Some(d) => { ret d; },
+    None => {}
+  }
+  ret 0;
+}
+
+fn record(st: mut Chk, p: mut Program, id: u32, t: u32, depth: u32) -> u32 {
+  call map.set(mut p.expr_types, id as u64, t);
+  call map.set(mut st.depths, id as u64, depth);
+  ret t;
+}
+
+fn place_of(p: view Ast, id: u32) -> u32 {
+  let at: u32 = ast.unparen(p, id);
+  let n: Node = ast.node(p, at);
+  if ast.is_place_kind(n.kind) {
+    ret at;
+  }
+  ret 0;
+}
+
+// -------------------------------------------------------------------- bodies
+
+fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
+  let f: FuncRec = program.func_at(p, index);
+  set st.cur_fn = index;
+  set st.has_fn = true;
+  set st.cur_module = f.module;
+  set st.env = vec.with_cap(16);
+  set st.bases = vec.with_cap(4);
+  set st.bindings = vec.with_cap(16);
+  set st.used = vec.with_cap(8);
+  set st.moved = vec.with_cap(4);
+  set st.depth = 0;
+  set st.loop_depth = 0;
+  set st.match_depth = 0;
+  set st.borrow_match = false;
+  set st.quiet = false;
+  call push_scope(mut st);
+  let i: u64 = 0;
+  while i < f.nparams as u64 {
+    let b: Bind = program.param_at(p, f, i);
+    call vec.push(mut st.bindings, b);
+    call declare(mut st, b);
+    set i = i + 1;
+  }
+  call push_scope(mut st);
+  let decl: Node = ast.node(p.ast, f.decl);
+  call check_block(mut st, mut p, mut d, decl.b, false);
+  call pop_scope(mut st);
+  call check_return_path(mut st, mut p, mut d, index);
+  let k: u64 = 0;
+  while k < st.bindings.len {
+    let b: Bind = st.bindings[k];
+    if not in_set(st.used, b.uid) and not starts_underscore(b.name) {
+      let s: Sp = body_span(p.ast, decl.b);
+      if b.has_span {
+        set s = Sp { file: b.file, start: b.start, end: b.end };
+      }
+      call warn_at(mut d, "W0001", s, cat("unused binding ", bq(b.name)));
+    }
+    set k = k + 1;
+  }
+  ret ();
+}
+
+fn body_span(a: view Ast, id: u32) -> Sp {
+  ret sp(ast.node(a, id));
+}
+
+fn check_return_path(
+  _st: mut Chk, p: mut Program, d: mut Diags, index: u32
+) -> unit {
+  let f: FuncRec = program.func_at(p, index);
+  let decl: Node = ast.node(p.ast, f.decl);
+  if block_returns(p, decl.b) {
+    ret ();
+  }
+  let s: Sp = ident_span(d, sp(decl), "fn", f.name);
+  call err_at(mut d, "E0101", s, cat3(
+    "function returning ", types.display(p.types, f.ret_ty),
+    " can reach the end without a return"
+  ));
+  ret ();
+}
+
+fn block_returns(p: view Program, block: u32) -> bool {
+  let n: Node = ast.node(p.ast, block);
+  let count: u64 = n.list_len as u64;
+  let i: u64 = 0;
+  while i < count {
+    if stmt_returns(p, ast.kid(p.ast, block, i)) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn stmt_returns(p: view Program, id: u32) -> bool {
+  let n: Node = ast.node(p.ast, id);
+  if n.kind == nk_ret {
+    ret true;
+  }
+  if n.kind == nk_region or n.kind == nk_block {
+    ret block_returns(p, n.a);
+  }
+  if n.kind == nk_if {
+    if n.c == 0 {
+      ret false;
+    }
+    let els: Node = ast.node(p.ast, n.c);
+    if els.kind == nk_if {
+      ret block_returns(p, n.b) and stmt_returns(p, n.c);
+    }
+    ret block_returns(p, n.b) and block_returns(p, n.c);
+  }
+  if n.kind == nk_match {
+    let count: u64 = n.list_len as u64;
+    if count == 0 {
+      ret false;
+    }
+    let i: u64 = 0;
+    while i < count {
+      let arm: Node = ast.node(p.ast, ast.kid(p.ast, id, i));
+      if not block_returns(p, arm.b) {
+        ret false;
+      }
+      set i = i + 1;
+    }
+    ret true;
+  }
+  ret false;
+}
+
+fn check_block(
+  st: mut Chk, p: mut Program, d: mut Diags, block: u32, push: bool
+) -> unit {
+  if push {
+    call push_scope(mut st);
+  }
+  let n: Node = ast.node(p.ast, block);
+  let count: u64 = n.list_len as u64;
+  let i: u64 = 0;
+  while i < count {
+    call check_stmt(mut st, mut p, mut d, ast.kid(p.ast, block, i));
+    set i = i + 1;
+  }
+  if push {
+    call pop_scope(mut st);
+  }
+  ret ();
+}
+
+fn check_stmt(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  if n.kind == nk_let {
+    call check_let(mut st, mut p, mut d, id);
+  } else if n.kind == nk_set {
+    call check_set(mut st, mut p, mut d, id);
+  } else if n.kind == nk_if {
+    call check_if(mut st, mut p, mut d, id);
+  } else if n.kind == nk_while {
+    call check_while(mut st, mut p, mut d, id);
+  } else if n.kind == nk_for {
+    call check_for(mut st, mut p, mut d, id);
+  } else if n.kind == nk_match {
+    call check_match(mut st, mut p, mut d, id);
+  } else if n.kind == nk_ret {
+    call check_ret(mut st, mut p, mut d, id);
+  } else if n.kind == nk_break {
+    if st.loop_depth == 0 {
+      call err_at(mut d, "E0001", sp(n), "`break` outside a loop");
+    }
+  } else if n.kind == nk_cont {
+    if st.loop_depth == 0 {
+      call err_at(mut d, "E0001", sp(n), "`cont` outside a loop");
+    }
+  } else if n.kind == nk_call_stmt {
+    let _t: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+  } else if n.kind == nk_region {
+    set st.depth = st.depth + 1;
+    call check_block(mut st, mut p, mut d, n.a, true);
+    set st.depth = st.depth - 1;
+  } else if n.kind == nk_block {
+    call check_block(mut st, mut p, mut d, id, true);
+  }
+  ret ();
+}
+
+fn check_let(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let s: Sp = ident_span(d, sp(n), "let", n.text);
+  call check_case(mut d, s, "binding", n.text, false);
+  if in_current_scope(st, n.text) {
+    call err_at(mut d, "E0207", s, cat("duplicate binding ", bq(n.text)));
+  }
+  let kind: u32 = resolve_type(mut st, mut p, mut d, n.a, st.cur_module, pos_quiet);
+  if types.is_view_type(p.types, kind) {
+    call err_at(mut d, "E0312", sp(n), "a view is not a storable type");
+  }
+  let init: Node = ast.node(p.ast, n.b);
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(kind));
+  call coerce(mut st, mut p, mut d, actual, kind, sp(init));
+  call consume(mut st, mut p, mut d, n.b, actual);
+  call check_store_depth(mut st, mut p, mut d, n.b, st.depth, "E0301");
+  let b: Bind = Bind {
+    uid: program.new_uid(mut p),
+    name: n.text,
+    ty: kind,
+    depth: depth_of(st, n.b) as u64,
+    mutable: true,
+    decl: decl_let,
+    mode: 0,
+    has_span: true,
+    file: s.file,
+    start: s.start,
+    end: s.end,
+  };
+  call vec.push(mut st.bindings, b);
+  call declare(mut st, b);
+  call map.set(mut p.let_bindings, id as u64, b);
+  call map.set(mut p.bindings, id as u64, b);
+  ret ();
+}
+
+fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let place: u32 = place_of(p.ast, n.a);
+  if place == 0 {
+    call err_at(mut d, "E0101", sp(ast.node(p.ast, n.a)), "`set` needs a place");
+    let _t: u32 = check_expr(mut st, mut p, mut d, n.b, library.no_hint());
+    ret ();
+  }
+  let saved: bool = st.quiet;
+  set st.quiet = true;
+  let target: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+  set st.quiet = saved;
+  let root: BindLook = lookup_root(st, p, place);
+  if root.ok {
+    call add_set(mut st.used, root.b.uid);
+  } else {
+    call err_at(mut d, "E0201", sp(ast.node(p.ast, n.a)), "unresolved place");
+  }
+  if not place_mutable(mut st, mut p, place) {
+    call err_at(mut d, "E0311", sp(ast.node(p.ast, n.a)),
+      "assignment to a read-only place");
+  }
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(target));
+  call coerce(mut st, mut p, mut d, actual, target, sp(ast.node(p.ast, n.b)));
+  call consume(mut st, mut p, mut d, n.b, actual);
+  let dest: u32 = st.depth;
+  if root.ok {
+    set dest = root.b.depth as u32;
+  }
+  call check_store_depth(mut st, mut p, mut d, n.b, dest, "E0302");
+  if root.ok {
+    call drop_set(mut st.moved, root.b.uid);
+  }
+  ret ();
+}
+
+
+fn place_mutable(st: mut Chk, p: mut Program, id: u32) -> bool {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_name {
+    match map.get(p.bindings, at as u64) {
+      Some(b) => {
+        ret b.decl == decl_let or b.decl == decl_mut_param;
+      },
+      None => {}
+    }
+    ret false;
+  }
+  if n.kind == nk_field_expr {
+    let base: u32 = program.expr_type_or(p, ast.unparen(p.ast, n.a) as u64,
+      unit_id);
+    let readable: bool = types.is_vec(p.types, base) or types.is_buf(p.types, base)
+      or types.is_slice(p.types, base) or types.is_str(p.types, base)
+      or types.is_map(p.types, base);
+    if readable and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
+      ret false;
+    }
+    ret place_mutable(mut st, mut p, n.a);
+  }
+  if n.kind == nk_index {
+    let base: u32 = program.expr_type_or(p, ast.unparen(p.ast, n.a) as u64,
+      unit_id);
+    if types.is_slice(p.types, base) or types.is_str(p.types, base) {
+      ret false;
+    }
+    if types.is_array(p.types, base) or types.is_vec(p.types, base)
+      or types.is_buf(p.types, base)
+    {
+      ret place_mutable(mut st, mut p, n.a);
+    }
+    ret false;
+  }
+  ret false;
+}
+
+fn lookup_root(st: view Chk, p: view Program, place: u32) -> BindLook {
+  let name: str = ast.place_root(p.ast, place);
+  if name.len == 0 {
+    ret BindLook { ok: false, b: null_bind() };
+  }
+  ret lookup_binding(st, name);
+}
+
+fn is_borrow(st: view Chk, p: view Program, id: u32) -> bool {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_name {
+    match map.get(p.bindings, at as u64) {
+      Some(b) => {
+        ret b.decl == decl_mut_param or b.decl == decl_view_param;
+      },
+      None => {}
+    }
+    ret false;
+  }
+  if n.kind == nk_field_expr or n.kind == nk_index {
+    ret is_borrow(st, p, n.a);
+  }
+  ret false;
+}
+
+fn check_if(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let bool_ty: u32 = prim_id(p, "bool");
+  let cond: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
+  call coerce(mut st, mut p, mut d, cond, bool_ty, sp(ast.node(p.ast, n.a)));
+  let saved: Vec[u64] = clone_u64(st.moved);
+  call check_block(mut st, mut p, mut d, n.b, true);
+  let then_moved: Vec[u64] = clone_u64(st.moved);
+  set st.moved = clone_u64(saved);
+  let else_moved: Vec[u64] = clone_u64(saved);
+  if n.c != 0 {
+    let els: Node = ast.node(p.ast, n.c);
+    if els.kind == nk_if {
+      call check_if(mut st, mut p, mut d, n.c);
+    } else {
+      call check_block(mut st, mut p, mut d, n.c, true);
+    }
+    set else_moved = clone_u64(st.moved);
+  }
+  set st.moved = union_u64(then_moved, else_moved);
+  ret ();
+}
+
+fn check_while(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let bool_ty: u32 = prim_id(p, "bool");
+  let cond: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
+  call coerce(mut st, mut p, mut d, cond, bool_ty, sp(ast.node(p.ast, n.a)));
+  let saved: Vec[u64] = clone_u64(st.moved);
+  set st.loop_depth = st.loop_depth + 1;
+  call check_block(mut st, mut p, mut d, n.b, true);
+  set st.loop_depth = st.loop_depth - 1;
+  set st.moved = union_u64(saved, st.moved);
+  ret ();
+}
+
+fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let s: Sp = ident_span(d, sp(n), "for", n.text);
+  call check_case(mut d, s, "binding", n.text, false);
+  let src: Node = ast.node(p.ast, n.a);
+  let u64_ty: u32 = prim_id(p, "u64");
+  let var_type: u32 = unit_id;
+  let var_depth: u32 = 0;
+  let kind: u32 = for_range;
+  if src.kind == nk_for_range {
+    let start: u32 = check_expr(mut st, mut p, mut d, src.a, library.hint(u64_ty));
+    call coerce(mut st, mut p, mut d, start, u64_ty, sp(ast.node(p.ast, src.a)));
+    let end: u32 = check_expr(mut st, mut p, mut d, src.b, library.hint(u64_ty));
+    call coerce(mut st, mut p, mut d, end, u64_ty, sp(ast.node(p.ast, src.b)));
+    set var_type = u64_ty;
+  } else if src.kind == nk_for_iter {
+    let place: u32 = place_of(p.ast, src.a);
+    if place == 0 {
+      call err_at(mut d, "E0101", sp(ast.node(p.ast, src.a)),
+        "`for` needs a place to iterate");
+    } else {
+      set var_type = iter_elem(mut st, mut p, mut d, place);
+      if contains_pointer(p, var_type) {
+        set var_depth = depth_of(st, ast.unparen(p.ast, place));
+      }
+    }
+    set kind = for_iter;
+  } else {
+    call err_at(mut d, "E0101", sp(n), "bad `for` source");
+  }
+  let saved: Vec[u64] = clone_u64(st.moved);
+  let b: Bind = Bind {
+    uid: program.new_uid(mut p),
+    name: n.text,
+    ty: var_type,
+    depth: var_depth as u64,
+    mutable: true,
+    decl: decl_let,
+    mode: 0,
+    has_span: true,
+    file: s.file,
+    start: s.start,
+    end: s.end,
+  };
+  call vec.push(mut st.bindings, b);
+  call map.set(mut p.for_info, id as u64, ForRec {
+    uid: b.uid, var_ty: var_type, kind: kind,
+  });
+  call map.set(mut p.bindings, id as u64, b);
+  call push_scope(mut st);
+  call declare(mut st, b);
+  set st.loop_depth = st.loop_depth + 1;
+  call check_block(mut st, mut p, mut d, n.b, false);
+  set st.loop_depth = st.loop_depth - 1;
+  call pop_scope(mut st);
+  set st.moved = union_u64(saved, st.moved);
+  ret ();
+}
+
+fn iter_elem(st: mut Chk, p: mut Program, d: mut Diags, place: u32) -> u32 {
+  let t: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+  let elem: u32 = unit_id;
+  let found: bool = false;
+  if types.is_array(p.types, t) or types.is_vec(p.types, t)
+    or types.is_slice(p.types, t)
+  {
+    set elem = types.elem(p.types, t);
+    set found = true;
+  }
+  if not found {
+    call err_at(mut d, "E0101", sp(ast.node(p.ast, place)), cat3(
+      "cannot iterate a value of type ", types.display(p.types, t), ""
+    ));
+    ret unit_id;
+  }
+  if not copy_shaped(p, elem) {
+    call err_at(mut d, "E0412", sp(ast.node(p.ast, place)), cat3(
+      "cannot copy an affine element of type ", types.display(p.types, elem), ""
+    ));
+  }
+  ret elem;
+}
+
+fn check_ret(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let ret_ty: u32 = unit_id;
+  if st.has_fn {
+    set ret_ty = program.func_at(p, st.cur_fn).ret_ty;
+  }
+  let value: Node = ast.node(p.ast, n.a);
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(ret_ty));
+  call coerce(mut st, mut p, mut d, actual, ret_ty, sp(value));
+  if types.is_view_type(p.types, ret_ty) {
+    call err_at(mut d, "E0313", sp(value), "a view cannot be returned");
+  } else if is_borrow(st, p, n.a) and not copy_shaped(p, actual) {
+    call err_at(mut d, "E0313", sp(value), cat3(
+      "cannot return a borrow of ", types.display(p.types, actual), ""
+    ));
+  } else {
+    call consume(mut st, mut p, mut d, n.a, actual);
+  }
+  call check_store_depth(mut st, mut p, mut d, n.a, 0, "E0301");
+  ret ();
+}
+
+// -------------------------------------------------------------- match variants
+
+fn variants_of(p: view Program, t: u32) -> VarSet {
+  if types.is_enum(p.types, t) {
+    ret VarSet { kind: vs_enum, name: types.name_of(p.types, t), a: 0, b: 0 };
+  }
+  if types.is_opt(p.types, t) {
+    ret VarSet { kind: vs_opt, name: "", a: types.elem(p.types, t), b: 0 };
+  }
+  if types.is_res(p.types, t) {
+    ret VarSet {
+      kind: vs_res, name: "", a: types.res_ok(p.types, t),
+      b: types.res_err(p.types, t),
+    };
+  }
+  if str.eq(types.name_of(p.types, t), "bool") {
+    ret VarSet { kind: vs_bool, name: "", a: 0, b: 0 };
+  }
+  ret VarSet { kind: vs_none, name: "", a: 0, b: 0 };
+}
+
+fn vset_count(p: view Program, vs: VarSet) -> u64 {
+  if vs.kind == vs_bool or vs.kind == vs_opt or vs.kind == vs_res {
+    ret 2;
+  }
+  if vs.kind == vs_enum {
+    ret program.enum_rec(p, vs.name).nvariants as u64;
+  }
+  ret 0;
+}
+
+fn vset_name(p: view Program, vs: VarSet, tag: u64) -> str {
+  if vs.kind == vs_bool {
+    if tag == 0 {
+      ret "false";
+    }
+    ret "true";
+  }
+  if vs.kind == vs_opt {
+    if tag == 0 {
+      ret "None";
+    }
+    ret "Some";
+  }
+  if vs.kind == vs_res {
+    if tag == 0 {
+      ret "Ok";
+    }
+    ret "Err";
+  }
+  ret program.variant_at(p, vs.name, tag).name;
+}
+
+fn vset_param_count(p: view Program, vs: VarSet, tag: u64) -> u64 {
+  if vs.kind == vs_bool {
+    ret 0;
+  }
+  if vs.kind == vs_opt {
+    if tag == 0 {
+      ret 0;
+    }
+    ret 1;
+  }
+  if vs.kind == vs_res {
+    ret 1;
+  }
+  ret program.variant_at(p, vs.name, tag).nparams as u64;
+}
+
+fn vset_param(p: view Program, vs: VarSet, tag: u64, i: u64) -> u32 {
+  if vs.kind == vs_opt {
+    ret vs.a;
+  }
+  if vs.kind == vs_res {
+    if tag == 0 {
+      ret vs.a;
+    }
+    ret vs.b;
+  }
+  let vr: VariantRec = program.variant_at(p, vs.name, tag);
+  ret program.variant_param(p, vr, i);
+}
+
+// The first tag with this variant name, or -1.
+fn vset_find(p: view Program, vs: VarSet, name: str) -> i32 {
+  let count: u64 = vset_count(p, vs);
+  let i: u64 = 0;
+  while i < count {
+    if str.eq(vset_name(p, vs, i), name) {
+      ret i as i32;
+    }
+    set i = i + 1;
+  }
+  ret -1;
+}
+
+fn tag_seen(seen: []TagSeen, tag: u32) -> bool {
+  let i: u64 = 0;
+  while i < seen.len {
+    if seen[i].tag == tag {
+      ret seen[i].covered;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn tag_present(seen: []TagSeen, tag: u32) -> bool {
+  let i: u64 = 0;
+  while i < seen.len {
+    if seen[i].tag == tag {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn tag_put(seen: mut Vec[TagSeen], tag: u32, covered: bool) -> unit {
+  let i: u64 = 0;
+  while i < seen.len {
+    if seen[i].tag == tag {
+      set seen[i].covered = covered;
+      ret ();
+    }
+    set i = i + 1;
+  }
+  call vec.push(mut seen, TagSeen { tag: tag, covered: covered });
+  ret ();
+}
+
+fn tags_complete(seen: []TagSeen, count: u64) -> bool {
+  let i: u64 = 0;
+  while i < count {
+    if not tag_present(seen, i as u32) {
+      ret false;
+    }
+    set i = i + 1;
+  }
+  ret true;
+}
+
+// Append one arm's payload types and return where they start, so ArmRec can
+// address a flat arena.
+fn arm_payloads(_st: mut Chk, p: mut Program, vs: VarSet, tag: u64) -> u32 {
+  let start: u32 = p.arm_payloads.len as u32;
+  let count: u64 = vset_param_count(p, vs, tag);
+  let i: u64 = 0;
+  while i < count {
+    call vec.push(mut p.arm_payloads, vset_param(p, vs, tag, i));
+    set i = i + 1;
+  }
+  ret start;
+}
+
+// -------------------------------------------------------------------- match
+
+fn check_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let subject: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+  let matchable: bool = types.is_enum(p.types, subject)
+    or types.is_opt(p.types, subject) or types.is_res(p.types, subject)
+    or str.eq(types.name_of(p.types, subject), "bool")
+    or types.is_integer(p.types, subject);
+  if not matchable {
+    call err_at(mut d, "E0503", sp(ast.node(p.ast, n.a)), cat3(
+      types.display(p.types, subject), " is not matchable", ""
+    ));
+  }
+  let borrowed: bool = is_borrow(st, p, n.a) or types.is_view(p.types, subject)
+    or types.is_slice(p.types, subject);
+  if not borrowed {
+    call consume(mut st, mut p, mut d, n.a, subject);
+  }
+  let saved: bool = st.borrow_match;
+  set st.borrow_match = borrowed;
+  let saved_depth: u32 = st.match_depth;
+  set st.match_depth = depth_of(st, ast.unparen(p.ast, n.a));
+  let enum_like: bool = types.is_enum(p.types, subject)
+    or types.is_opt(p.types, subject) or types.is_res(p.types, subject)
+    or str.eq(types.name_of(p.types, subject), "bool");
+  if enum_like {
+    call check_enum_match(mut st, mut p, mut d, id, subject);
+  } else if types.is_integer(p.types, subject) {
+    call check_int_match(mut st, mut p, mut d, id, subject);
+  } else {
+    call check_int_match(mut st, mut p, mut d, id, prim_id(p, "i64"));
+  }
+  set st.borrow_match = saved;
+  set st.match_depth = saved_depth;
+  ret ();
+}
+
+fn check_int_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32,
+  subject: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let seen: Vec[u64] = vec.with_cap(4);
+  let catch_all: bool = false;
+  let moved_join: Vec[u64] = vec.with_cap(4);
+  let count: u64 = n.list_len as u64;
+  let i: u64 = 0;
+  while i < count {
+    let arm_id: u32 = ast.kid(p.ast, id, i);
+    let arm: Node = ast.node(p.ast, arm_id);
+    let pat: Node = ast.node(p.ast, arm.a);
+    if catch_all {
+      call err_at(mut d, "E0502", sp(pat),
+        "an earlier arm already covers this pattern");
+    }
+    let saved: Vec[u64] = clone_u64(st.moved);
+    call push_scope(mut st);
+    let tag: i32 = -1;
+    if pat.kind == nk_pwild {
+      set catch_all = true;
+    } else if pat.kind == nk_pbind {
+      set catch_all = true;
+      call bind_pattern(mut st, mut p, mut d, arm.a, subject);
+    } else if pat.kind == nk_pint {
+      call check_int_range(p, mut d, arm.a, subject);
+      if in_set(seen, pat.n) {
+        call err_at(mut d, "E0502", sp(pat), "this value is already covered");
+      }
+      call add_set(mut seen, pat.n);
+      set tag = pat.n as i32;
+    } else {
+      call err_at(mut d, "E0101", sp(pat), cat3(
+        "pattern does not match ", types.display(p.types, subject), ""
+      ));
+    }
+    call map.set(mut p.arm_info, arm_id as u64, ArmRec {
+      subject_ty: subject, tag: tag, payload_start: 0, npayload: 0,
+    });
+    call check_block(mut st, mut p, mut d, arm.b, true);
+    call pop_scope(mut st);
+    let joined: Vec[u64] = union_u64(moved_join, st.moved);
+    set moved_join = joined;
+    set st.moved = saved;
+    set i = i + 1;
+  }
+  set st.moved = moved_join;
+  if not catch_all {
+    call err_at(mut d, "E0501", sp(n), "an integer match needs a `_` arm");
+  }
+  ret ();
+}
+
+fn check_int_range(p: view Program, d: mut Diags, id: u32, subject: u32) -> unit {
+  if not types.is_integer(p.types, subject) {
+    ret ();
+  }
+  let n: Node = ast.node(p.ast, id);
+  let bits: u64 = types.int_bits(p.types, subject) as u64;
+  let signed: bool = types.is_signed(p.types, subject);
+  let fits: bool = false;
+  if signed {
+    if n.n <= pos_max(bits) {
+      set fits = true;
+    }
+  } else if n.n <= uint_max(bits) {
+    set fits = true;
+  }
+  if not fits {
+    call err_at(mut d, "E0005", sp(n), cat4(
+      "pattern ", num(n.n), " does not fit ",
+      types.name_of(p.types, subject)
+    ));
+  }
+  ret ();
+}
+fn check_enum_match(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, subject: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let vs: VarSet = variants_of(p, subject);
+  let seen: Vec[TagSeen] = vec.with_cap(4);
+  let catch_all: bool = false;
+  let moved_join: Vec[u64] = vec.with_cap(4);
+  let count: u64 = n.list_len as u64;
+  let i: u64 = 0;
+  while i < count {
+    let arm_id: u32 = ast.kid(p.ast, id, i);
+    let arm: Node = ast.node(p.ast, arm_id);
+    let pat: Node = ast.node(p.ast, arm.a);
+    if catch_all {
+      call err_at(mut d, "E0502", sp(pat),
+        "an earlier arm already covers this pattern");
+    }
+    let saved: Vec[u64] = clone_u64(st.moved);
+    call push_scope(mut st);
+    let tag: i32 = -1;
+    let payload_start: u32 = 0;
+    let npayload: u32 = 0;
+    if pat.kind == nk_pwild {
+      set catch_all = true;
+    } else if pat.kind == nk_pbind {
+      set catch_all = true;
+      call bind_pattern(mut st, mut p, mut d, arm.a, subject);
+    } else if pat.kind == nk_pbool
+      and str.eq(types.name_of(p.types, subject), "bool")
+    {
+      let bit: u32 = 1;
+      if pat.n == 0 {
+        set bit = 0;
+      }
+      if tag_seen(seen, bit) {
+        call err_at(mut d, "E0502", sp(pat), "this value is already covered");
+      }
+      call tag_put(mut seen, bit, true);
+    } else if pat.kind == nk_pvariant and vs.kind != vs_none {
+      let found: i32 = vset_find(p, vs, pat.text);
+      if found < 0 {
+        call err_at(mut d, "E0201", sp(pat), cat4(
+          bq(pat.text), " is not a variant of ",
+          types.display(p.types, subject), ""
+        ));
+      } else {
+        let at: u32 = found as u32;
+        set tag = found;
+        let pc: u64 = vset_param_count(p, vs, at as u64);
+        let args: u64 = pat.list_len as u64;
+        if tag_seen(seen, at) {
+          call err_at(mut d, "E0502", sp(pat),
+            "this variant is already covered");
+        }
+        if not tag_present(seen, at) {
+          call tag_put(mut seen, at, false);
+        }
+        let simple: bool = true;
+        let k: u64 = 0;
+        while k < args {
+          let sub: Node = ast.node(p.ast, ast.kid(p.ast, arm.a, k));
+          if sub.kind != nk_pwild and sub.kind != nk_pbind {
+            set simple = false;
+          }
+          set k = k + 1;
+        }
+        if simple {
+          call tag_put(mut seen, at, true);
+        }
+        if args != pc {
+          call err_at(mut d, "E0101", sp(pat), cat3(
+            bq(pat.text), " takes ", cat(num(pc), payload_word(pc))
+          ));
+        }
+        let m: u64 = 0;
+        while m < args and m < pc {
+          call check_pattern(mut st, mut p, mut d, ast.kid(p.ast, arm.a, m),
+            vset_param(p, vs, at as u64, m));
+          set m = m + 1;
+        }
+        set payload_start = arm_payloads(mut st, mut p, vs, at as u64);
+        set npayload = pc as u32;
+      }
+    } else {
+      call err_at(mut d, "E0101", sp(pat), cat3(
+        "pattern does not match ", types.display(p.types, subject), ""
+      ));
+    }
+    call map.set(mut p.arm_info, arm_id as u64, ArmRec {
+      subject_ty: subject, tag: tag, payload_start: payload_start,
+      npayload: npayload,
+    });
+    call check_block(mut st, mut p, mut d, arm.b, true);
+    call pop_scope(mut st);
+    set moved_join = union_u64(moved_join, st.moved);
+    set st.moved = saved;
+    set i = i + 1;
+  }
+  set st.moved = moved_join;
+  let total: u64 = vset_count(p, vs);
+  if not catch_all and not tags_complete(seen, total) {
+    call err_at(mut d, "E0501", sp(n), cat4("this match does not cover every ",
+      "variant of ", types.display(p.types, subject), ""));
+  }
+  ret ();
+}
+
+fn check_pattern(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, subject: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  if n.kind == nk_pwild {
+    ret ();
+  }
+  if n.kind == nk_pbind {
+    call bind_pattern(mut st, mut p, mut d, id, subject);
+    ret ();
+  }
+  if n.kind == nk_pint or n.kind == nk_pbool or n.kind == nk_pstr {
+    call err_at(mut d, "E0101", sp(n), cat3(
+      "a literal pattern does not match ", types.display(p.types, subject), ""
+    ));
+    ret ();
+  }
+  if n.kind == nk_pvariant {
+    let vs: VarSet = variants_of(p, subject);
+    if vs.kind == vs_none {
+      call err_at(mut d, "E0101", sp(n), cat3(
+        types.display(p.types, subject), " has no variants", ""
+      ));
+      ret ();
+    }
+    let found: i32 = vset_find(p, vs, n.text);
+    if found < 0 {
+      call err_at(mut d, "E0201", sp(n), cat4(bq(n.text),
+        " is not a variant of ", types.display(p.types, subject), ""));
+      ret ();
+    }
+    let at: u64 = found as u64;
+    let pc: u64 = vset_param_count(p, vs, at);
+    let args: u64 = n.list_len as u64;
+    if args != pc {
+      call err_at(mut d, "E0101", sp(n), cat3(
+        bq(n.text), " takes ", cat(num(pc), payload_word(pc))
+      ));
+    }
+    let k: u64 = 0;
+    while k < args and k < pc {
+      call check_pattern(mut st, mut p, mut d, ast.kid(p.ast, id, k),
+        vset_param(p, vs, at, k));
+      set k = k + 1;
+    }
+    ret ();
+  }
+  call err_at(mut d, "E0101", sp(n), "unsupported pattern");
+  ret ();
+}
+
+fn bind_pattern(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, subject: u32
+) -> unit {
+  let n: Node = ast.node(p.ast, id);
+  let s: Sp = ident_span_last(d, sp(n), n.text);
+  if in_current_scope(st, n.text) {
+    call err_at(mut d, "E0207", s, cat4(
+      "duplicate binding ", bq(n.text), " in one pattern", ""
+    ));
+  }
+  if st.borrow_match and not copy_shaped(p, subject) {
+    call err_at(mut d, "E0412", sp(n), cat("cannot move ",
+      cat(types.display(p.types, subject), " out of a borrowed subject")));
+  }
+  call check_case(mut d, s, "binding", n.text, false);
+  let depth: u32 = 0;
+  if contains_pointer(p, subject) {
+    set depth = st.match_depth;
+  }
+  let b: Bind = Bind {
+    uid: program.new_uid(mut p),
+    name: n.text,
+    ty: subject,
+    depth: depth as u64,
+    mutable: true,
+    decl: decl_let,
+    mode: 0,
+    has_span: true,
+    file: s.file,
+    start: s.start,
+    end: s.end,
+  };
+  call vec.push(mut st.bindings, b);
+  call map.set(mut p.pattern_bindings, id as u64, b);
+  call map.set(mut p.bindings, id as u64, b);
+  call declare(mut st, b);
+  ret ();
+}
+
+// ---------------------------------------------------------------- expressions
+
+fn check_expr(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if n.kind == nk_paren {
+    let t: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
+    ret record(mut st, mut p, id, t, depth_of(st, n.a));
+  }
+  if n.kind == nk_int {
+    ret check_int_lit(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_float {
+    call err_at(mut d, "B0001", sp(n), "float literals are not in Cairn-0");
+    ret record(mut st, mut p, id, prim_id(p, "f64"), 0);
+  }
+  if n.kind == nk_str {
+    ret record(mut st, mut p, id, types.str_ty(mut p.types), 0);
+  }
+  if n.kind == nk_byte {
+    ret record(mut st, mut p, id, prim_id(p, "u8"), 0);
+  }
+  if n.kind == nk_bool {
+    ret record(mut st, mut p, id, prim_id(p, "bool"), 0);
+  }
+  if n.kind == nk_unit {
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  if n.kind == nk_name {
+    ret check_name(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_field_expr {
+    ret check_field(mut st, mut p, mut d, id);
+  }
+  if n.kind == nk_index {
+    ret check_index(mut st, mut p, mut d, id);
+  }
+  if n.kind == nk_call {
+    ret check_call(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_struct_lit {
+    ret check_struct_lit(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_variant_lit {
+    ret check_variant_lit(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_array {
+    ret check_array_lit(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_unary {
+    ret check_unary(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_binary {
+    ret check_binary(mut st, mut p, mut d, id, expected);
+  }
+  if n.kind == nk_cast {
+    ret check_cast(mut st, mut p, mut d, id, expected);
+  }
+  ret record(mut st, mut p, id, unit_id, 0);
+}
+
+fn digit_val(b: u8) -> u32 {
+  if b >= 0x30 and b <= 0x39 {
+    ret (b as u32) - 0x30;
+  }
+  if b >= 0x61 and b <= 0x66 {
+    ret (b as u32) - 0x61 + 10;
+  }
+  if b >= 0x41 and b <= 0x46 {
+    ret (b as u32) - 0x41 + 10;
+  }
+  ret 99;
+}
+
+fn lit_base(text: str) -> u64 {
+  if text.len > 2 and text[0] == 0x30 {
+    let m: u8 = text[1];
+    if m == 0x78 or m == 0x58 {
+      ret 16;
+    }
+    if m == 0x6f or m == 0x4f {
+      ret 8;
+    }
+    if m == 0x62 or m == 0x42 {
+      ret 2;
+    }
+  }
+  ret 10;
+}
+
+// True when the exact value of the literal text is above u64 max, which is the
+// one case the saturated node value cannot answer.
+fn lit_overflow(text: str) -> bool {
+  let base: u64 = lit_base(text);
+  let start: u64 = 0;
+  if base != 10 {
+    set start = 2;
+  }
+  let v: u64 = 0;
+  let at: u64 = 0;
+  let value: u64 = 0;
+  set at = start;
+  while at < text.len {
+    let b: u8 = text[at];
+    if b != 0x5f {
+      let dv: u64 = digit_val(b) as u64;
+      if dv >= base {
+        ret false;
+      }
+      if value > (0xffffffffffffffff - dv) / base {
+        ret true;
+      }
+      set value = value * base + dv;
+    }
+    set at = at + 1;
+  }
+  ret v > 0;
+}
+
+fn pos_max(bits: u64) -> u64 {
+  if bits >= 64 {
+    ret 0x7fffffffffffffff;
+  }
+  ret (1 << (bits - 1)) - 1;
+}
+
+fn neg_max(bits: u64) -> u64 {
+  if bits >= 64 {
+    ret 0x8000000000000000;
+  }
+  ret 1 << (bits - 1);
+}
+
+fn uint_max(bits: u64) -> u64 {
+  if bits >= 64 {
+    ret 0xffffffffffffffff;
+  }
+  ret (1 << bits) - 1;
+}
+
+fn int_fits_lit(p: view Program, n: Node, t: u32) -> bool {
+  if lit_overflow(n.text) {
+    ret false;
+  }
+  let bits: u64 = types.int_bits(p.types, t) as u64;
+  if types.is_signed(p.types, t) {
+    ret n.n <= pos_max(bits);
+  }
+  ret n.n <= uint_max(bits);
+}
+
+// The exact decimal value of a literal, which is above u64 max only on the
+// path `lit_overflow` reports. Written as little-endian decimal digits.
+fn lit_decimal(text: str) -> str {
+  let base: u64 = lit_base(text);
+  let start: u64 = 0;
+  if base != 10 {
+    set start = 2;
+  }
+  let digits: Vec[u8] = vec.with_cap(24);
+  call vec.push(mut digits, 0);
+  let at: u64 = start;
+  while at < text.len {
+    let b: u8 = text[at];
+    if b != 0x5f {
+      let carry: u64 = digit_val(b) as u64;
+      let i: u64 = 0;
+      while i < digits.len or carry > 0 {
+        if i == digits.len {
+          call vec.push(mut digits, 0);
+        }
+        let cur: u64 = (digits[i] as u64) * base + carry;
+        let low: u64 = cur % 10;
+        set digits[i] = low as u8;
+        set carry = cur / 10;
+        set i = i + 1;
+      }
+    }
+    set at = at + 1;
+  }
+  let out: Buf = buf.init();
+  let k: u64 = digits.len;
+  while k > 0 {
+    set k = k - 1;
+    call buf.push(mut out, digits[k] + 0x30);
+  }
+  ret buf.str(out);
+}
+
+fn lit_text(n: Node) -> str {
+  if lit_overflow(n.text) {
+    ret lit_decimal(n.text);
+  }
+  ret num(n.n);
+}
+
+fn check_int_lit(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if expected.has and types.is_float(p.types, expected.ty) {
+    call err_at(mut d, "B0001", sp(n), "float literals are not in Cairn-0");
+    ret record(mut st, mut p, id, expected.ty, 0);
+  }
+  if expected.has and types.is_integer(p.types, expected.ty) {
+    if not int_fits_lit(p, n, expected.ty) {
+      call err_at(mut d, "E0005", sp(n), cat4("literal ", lit_text(n),
+        " does not fit ", types.name_of(p.types, expected.ty)));
+    }
+    ret record(mut st, mut p, id, expected.ty, 0);
+  }
+  if not expected.has {
+    call err_at(mut d, "E0101", sp(n), "this literal has no expected type");
+    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  }
+  call err_at(mut d, "E0101", sp(n), cat3("expected ",
+    types.display(p.types, expected.ty), ", found an integer"));
+  ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+}
+
+fn fnptr_of(p: mut Program, f: FuncRec) -> u32 {
+  let ps: Vec[u32] = vec.with_cap(f.nparams as u64);
+  let i: u64 = 0;
+  while i < f.nparams as u64 {
+    call vec.push(mut ps, p.params[f.params_start as u64 + i].ty);
+    set i = i + 1;
+  }
+  ret types.fnptr(mut p.types, ps, f.ret_ty);
+}
+
+fn check_name(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let look: BindLook = lookup_binding(st, n.text);
+  if look.ok {
+    if in_set(st.moved, look.b.uid) and not st.quiet {
+      call err_at(mut d, "E0410", sp(n), cat3(bq(n.text),
+        " was moved already", ""));
+    }
+    call add_set(mut st.used, look.b.uid);
+    call map.set(mut p.bindings, id as u64, look.b);
+    let depth: u32 = 0;
+    if contains_pointer(p, look.b.ty) {
+      set depth = look.b.depth as u32;
+    }
+    ret record(mut st, mut p, id, look.b.ty, depth);
+  }
+  let c: CLook = lookup_const(st, p, st.cur_module, n.text);
+  if c.ok {
+    let rec: ConstRec = p.consts[c.index as u64];
+    call map.set(mut p.const_refs, id as u64, c.index);
+    call mark_const_used(mut st, rec);
+    ret record(mut st, mut p, id, rec.ty, 0);
+  }
+  let f: CLook = func_index(p, st.cur_module, n.text);
+  if f.ok {
+    let fr: FuncRec = p.funcs[f.index as u64];
+    call map.set(mut p.fn_refs, id as u64, f.index);
+    ret record(mut st, mut p, id, fnptr_of(mut p, fr), 0);
+  }
+  if n.text.len > 0 and is_upper(n.text[0]) {
+    let node: u32 = ast.mk(mut p.ast, nk_variant_lit, n.file, n.start, n.end);
+    set p.ast.nodes[node as u64].text = n.text;
+    call map.set(mut p.bare_variants, id as u64, node);
+    let t: u32 = check_variant_lit(mut st, mut p, mut d, node, expected);
+    ret record(mut st, mut p, id, t, 0);
+  }
+  call err_at(mut d, "E0201", sp(n), cat("unresolved name ", bq(n.text)));
+  ret record(mut st, mut p, id, unit_id, 0);
+}
+
+fn no_field(d: mut Diags, p: view Program, s: Sp, base: u32, name: str) -> unit {
+  call err_at(mut d, "E0201", s, cat4(
+    types.display(p.types, base), " has no field ", bq(name), ""
+  ));
+  ret ();
+}
+
+fn check_field(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let base: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+  let depth: u32 = depth_of(st, ast.unparen(p.ast, n.a));
+  let u64_ty: u32 = prim_id(p, "u64");
+  let s: Sp = ident_span_last(d, sp(n), n.text);
+  if types.is_struct(p.types, base) {
+    let name: str = types.name_of(p.types, base);
+    let info: StructRec = program.struct_rec(p, name);
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, name, i);
+      if str.eq(f.name, n.text) {
+        let fdepth: u32 = 0;
+        if contains_pointer(p, f.ty) {
+          set fdepth = depth;
+        }
+        ret record(mut st, mut p, id, f.ty, fdepth);
+      }
+      set i = i + 1;
+    }
+    call no_field(mut d, p, s, base, n.text);
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  let readable: bool = types.is_vec(p.types, base) or types.is_buf(p.types, base)
+    or types.is_slice(p.types, base) or types.is_str(p.types, base)
+    or types.is_map(p.types, base);
+  if readable {
+    if str.eq(n.text, "len") or str.eq(n.text, "cap") {
+      ret record(mut st, mut p, id, u64_ty, 0);
+    }
+    call no_field(mut d, p, s, base, n.text);
+    ret record(mut st, mut p, id, u64_ty, 0);
+  }
+  call no_field(mut d, p, s, base, n.text);
+  ret record(mut st, mut p, id, unit_id, 0);
+}
+
+fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let base: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+  let depth: u32 = depth_of(st, ast.unparen(p.ast, n.a));
+  let u64_ty: u32 = prim_id(p, "u64");
+  let index: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(u64_ty));
+  call coerce(mut st, mut p, mut d, index, u64_ty, sp(ast.node(p.ast, n.b)));
+  let elem: u32 = unit_id;
+  let found: bool = false;
+  if types.is_array(p.types, base) or types.is_vec(p.types, base)
+    or types.is_slice(p.types, base)
+  {
+    set elem = types.elem(p.types, base);
+    set found = true;
+  } else if types.is_str(p.types, base) or types.is_buf(p.types, base) {
+    set elem = prim_id(p, "u8");
+    set found = true;
+  }
+  if not found {
+    call err_at(mut d, "E0101", sp(ast.node(p.ast, n.a)), cat3(
+      types.display(p.types, base), " cannot be indexed", ""
+    ));
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  let edepth: u32 = 0;
+  if contains_pointer(p, elem) {
+    set edepth = depth;
+  }
+  ret record(mut st, mut p, id, elem, edepth);
+}
+
+fn check_call(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if n.text.len > 0 {
+    ret check_qualified_call(mut st, mut p, mut d, id, expected);
+  }
+  let name: str = n.text2;
+  let look: BindLook = lookup_binding(st, name);
+  if look.ok {
+    if in_set(st.moved, look.b.uid) {
+      call err_at(mut d, "E0410", sp(n), cat3(bq(name),
+        " was moved already", ""));
+    }
+    call add_set(mut st.used, look.b.uid);
+    call map.set(mut p.bindings, id as u64, look.b);
+    ret check_indirect(mut st, mut p, mut d, id, look.b.ty);
+  }
+  let f: CLook = func_index(p, st.cur_module, name);
+  if f.ok {
+    call map.set(mut p.call_targets, id as u64, direct_target(p, f.index));
+    ret check_direct(mut st, mut p, mut d, id, f.index, expected);
+  }
+  if name.len > 0 and is_upper(name[0]) {
+    call err_at(mut d, "E0208", sp(n), cat4(bq(name),
+      " is a type name, not a function", "", ""));
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  call err_at(mut d, "E0201", sp(n), cat3("unresolved function ",
+    bq(name), ""));
+  call check_args_plain(mut st, mut p, mut d, id);
+  ret record(mut st, mut p, id, unit_id, 0);
+}
+
+fn direct_target(p: view Program, index: u32) -> Target {
+  let f: FuncRec = program.func_at(p, index);
+  ret Target {
+    kind: target_direct, module: f.module, name: f.name, func: index, ty: 0,
+    inst: [0, 0, 0], ninst: 0, copies: 0,
+  };
+}
+
+fn check_args_plain(st: mut Chk, p: mut Program, d: mut Diags, call_id: u32) -> unit {
+  let count: u64 = ast.kid_count(p.ast, call_id);
+  let i: u64 = 0;
+  while i < count {
+    let _t: u32 = check_expr(mut st, mut p, mut d, ast.kid(p.ast, call_id, i),
+      library.no_hint());
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn check_qualified_call(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let module: str = n.text;
+  let name: str = n.text2;
+  if not has_import(st, st.cur_module, module) {
+    call err_at(mut d, "E0203", sp(n), cat4("module ", bq(module),
+      " is used without `use ", cat(module, ";`")));
+    call check_args_plain(mut st, mut p, mut d, id);
+    if expected.has {
+      ret record(mut st, mut p, id, expected.ty, 0);
+    }
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  call add_used_mod(mut st, st.cur_module, module);
+  if is_excluded(st, module) {
+    call check_args_plain(mut st, mut p, mut d, id);
+    if expected.has {
+      ret record(mut st, mut p, id, expected.ty, 0);
+    }
+    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  }
+  if library.is_builtin_module(module) {
+    ret check_builtin(mut st, mut p, mut d, id, module, expected);
+  }
+  let f: CLook = func_index(p, module, name);
+  if not f.ok {
+    call err_at(mut d, "E0201", ident_span_last(d, sp(n), name), cat4(
+      "module ", bq(module), " has no function ", bq(name)
+    ));
+    call check_args_plain(mut st, mut p, mut d, id);
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  call map.set(mut p.call_targets, id as u64, direct_target(p, f.index));
+  ret check_direct(mut st, mut p, mut d, id, f.index, expected);
+}
+
+fn arity_message(name: str, want: u64, got: u64) -> str {
+  ret cat4(bq(name), " takes ", num(want),
+    cat3(arg_word(want), ", got ", num(got)));
+}
+
+fn check_direct(
+  st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, index: u32,
+  _expected: Hint
+) -> u32 {
+  let f: FuncRec = program.func_at(p, index);
+  let nparams: u64 = f.nparams as u64;
+  let args: u64 = ast.kid_count(p.ast, call_id);
+  if args != nparams {
+    call err_at(mut d, "E0101", sp(ast.node(p.ast, call_id)),
+      arity_message(f.name, nparams, args));
+  }
+  let roots: Vec[Root] = vec.with_cap(4);
+  let i: u64 = 0;
+  while i < args {
+    let arg: u32 = ast.kid(p.ast, call_id, i);
+    if i < nparams {
+      let b: Bind = program.param_at(p, f, i);
+      call check_argument(mut st, mut p, mut d, arg, b.ty, b.mode, mut roots, true);
+    } else {
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
+    }
+    set i = i + 1;
+  }
+  call exclusive(mut d, roots);
+  let depth: u32 = 0;
+  if contains_pointer(p, f.ret_ty) {
+    set depth = st.depth;
+  }
+  ret record(mut st, mut p, call_id, f.ret_ty, depth);
+}
+
+fn check_indirect(
+  st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, callee: u32
+) -> u32 {
+  let n: Node = ast.node(p.ast, call_id);
+  let args: u64 = ast.kid_count(p.ast, call_id);
+  if not types.is_fnptr(p.types, callee) {
+    call err_at(mut d, "E0107", sp(n), cat3(
+      types.display(p.types, callee), " is not a function pointer", ""
+    ));
+    call check_args_plain(mut st, mut p, mut d, call_id);
+    ret record(mut st, mut p, call_id, unit_id, 0);
+  }
+  let nparams: u64 = types.fn_param_count(p.types, callee);
+  if args != nparams {
+    call err_at(mut d, "E0107", sp(n),
+      arity_message("function pointer", nparams, args));
+  }
+  let roots: Vec[Root] = vec.with_cap(4);
+  let i: u64 = 0;
+  while i < args {
+    let arg: u32 = ast.kid(p.ast, call_id, i);
+    if i < nparams {
+      call check_argument(mut st, mut p, mut d, arg, types.fn_param(p.types, callee, i),
+        mode_none, mut roots, true);
+    } else {
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
+    }
+    set i = i + 1;
+  }
+  call exclusive(mut d, roots);
+  call map.set(mut p.call_targets, call_id as u64, Target {
+    kind: target_indirect, module: "", name: "", func: 0, ty: callee,
+    inst: [0, 0, 0], ninst: 0, copies: 0,
+  });
+  let ret_ty: u32 = types.fn_ret(p.types, callee);
+  let depth: u32 = 0;
+  if contains_pointer(p, ret_ty) {
+    set depth = st.depth;
+  }
+  ret record(mut st, mut p, call_id, ret_ty, depth);
+}
+
+fn check_builtin(
+  st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, module: str,
+  expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, call_id);
+  let args: u64 = ast.kid_count(p.ast, call_id);
+  let hints: Vec[Hint] = vec.with_cap(args + 1);
+  let i: u64 = 0;
+  while i < args {
+    call vec.push(mut hints, probe(mut st, mut p, mut d, ast.kid(p.ast, call_id, i)));
+    set i = i + 1;
+  }
+  let sig: Sig = library.resolve(mut p.types, module, n.text2, hints,
+    expected);
+  if not sig.found {
+    call err_at(mut d, "E0201", ident_span_last(d, sp(n), n.text2), cat(
+      bq(cat(module, cat(".", n.text2))), " is not in the Cairn-0 library"));
+    call check_args_plain(mut st, mut p, mut d, call_id);
+    ret record(mut st, mut p, call_id, unit_id, 0);
+  }
+  if not sig.ok {
+    let site: Sp = sp(n);
+    let skip: u64 = 0xffffffff;
+    if sig.has_at and sig.bad_at as u64 < args {
+      let arg: u32 = ast.kid(p.ast, call_id, sig.bad_at as u64);
+      set site = sp(ast.node(p.ast, arg));
+    }
+    if sig.has_at {
+      set skip = sig.bad_at as u64;
+    }
+    call err_at(mut d, sig.code, site, sig.message);
+    let k: u64 = 0;
+    while k < args {
+      if k != skip {
+        let _t: u32 = check_expr(mut st, mut p, mut d, ast.kid(p.ast, call_id, k),
+          library.no_hint());
+      }
+      set k = k + 1;
+    }
+    if expected.has {
+      ret record(mut st, mut p, call_id, expected.ty, 0);
+    }
+    ret record(mut st, mut p, call_id, unit_id, 0);
+  }
+  if sig.has_copies and not copy_shaped(p, sig.copies) {
+    call err_at(mut d, "E0412", sp(n), cat4(
+      bq(cat(module, cat(".", n.text2))), " copies ",
+      cat(types.display(p.types, sig.copies), ", which is affine"), ""
+    ));
+  }
+  let roots: Vec[Root] = vec.with_cap(4);
+  let allocating: bool = library.is_allocating_mut(cat(module, cat(".", n.text2)));
+  let k: u64 = 0;
+  while k < args {
+    let arg: u32 = ast.kid(p.ast, call_id, k);
+    if k < sig.nparams as u64 {
+      let ptype: u32 = unit_id;
+      let pmode: u32 = mode_none;
+      if k < 3 {
+        let param: SigParam = sig.params[k as u64];
+        set ptype = param.ty;
+        set pmode = param.mode;
+      } else {
+        let h: Hint = hints[k as u64];
+        if h.has {
+          set ptype = h.ty;
+        }
+      }
+      call check_argument(mut st, mut p, mut d, arg, ptype, pmode, mut roots,
+        allocating);
+    } else {
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
+    }
+    set k = k + 1;
+  }
+  call exclusive(mut d, roots);
+  call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
+  call map.set(mut p.call_targets, call_id as u64, Target {
+    kind: target_builtin, module: module, name: n.text2, func: 0, ty: 0,
+    inst: sig.inst, ninst: sig.ninst, copies: sig.copies,
+  });
+  call map.set(mut p.sig_builtin, call_id as u64, sig);
+  let depth: u32 = 0;
+  if contains_pointer(p, sig.ret_ty) {
+    set depth = st.depth;
+  }
+  if str.eq(module, "str") and str.eq(n.text2, "sub") and args > 0 {
+    set depth = depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0)));
+  }
+  ret record(mut st, mut p, call_id, sig.ret_ty, depth);
+}
+
+fn check_argument(
+  st: mut Chk, p: mut Program, d: mut Diags, arg: u32, param: u32, mode: u32,
+  roots: mut Vec[Root], enforce_depth: bool
+) -> unit {
+  let n: Node = ast.node(p.ast, arg);
+  let marker: u32 = n.flags & mode_mask;
+  if mode == mode_mut and marker != mode_mut {
+    call err_at(mut d, "E0101", sp(n),
+      "a `mut` parameter needs a `mut` argument marker");
+  } else if mode != mode_mut and marker == mode_mut {
+    call err_at(mut d, "E0101", sp(n),
+      "`mut` marker on an argument that is not a `mut` parameter");
+  } else if marker == mode_view and mode != mode_view
+    and not types.is_slice(p.types, param)
+  {
+    call err_at(mut d, "E0101", sp(n),
+      "`view` marker on an argument that is not a view or slice");
+  }
+  let place: u32 = place_of(p.ast, arg);
+  if mode == mode_mut {
+    if place == 0 {
+      call err_at(mut d, "E0101", sp(n), "a `mut` argument must be a place");
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(param));
+      ret ();
+    }
+    let actual: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+    call coerce(mut st, mut p, mut d, actual, param, sp(n));
+    if not place_mutable(mut st, mut p, place) {
+      call err_at(mut d, "E0311", sp(n),
+        "a `mut` argument must be a mutable place");
+    }
+    if enforce_depth and depth_of(st, ast.unparen(p.ast, place)) != st.depth {
+      call err_at(mut d, "E0302", sp(n),
+        "a `mut` argument must live at the current depth");
+    }
+    let name: str = ast.place_root(p.ast, place);
+    if name.len > 0 {
+      call vec.push(mut roots, Root {
+        mode: access_mut, name: name, file: n.file, start: n.start, end: n.end,
+      });
+    }
+    ret ();
+  }
+  if mode == mode_view {
+    if place == 0 {
+      if types.is_slice(p.types, param) {
+        let actual: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(param));
+        call coerce(mut st, mut p, mut d, actual, param, sp(n));
+        ret ();
+      }
+      call err_at(mut d, "E0101", sp(n), "a view argument must be a place");
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(param));
+      ret ();
+    }
+    let actual: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+    if types.is_slice(p.types, param) and not types.is_slice(p.types, actual) {
+      call coerce_slice(p, mut d, actual, param, sp(n));
+    } else {
+      call coerce(mut st, mut p, mut d, actual, param, sp(n));
+    }
+    let name: str = ast.place_root(p.ast, place);
+    if name.len > 0 {
+      call vec.push(mut roots, Root {
+        mode: access_view, name: name, file: n.file, start: n.start,
+        end: n.end,
+      });
+    }
+    ret ();
+  }
+  if types.is_slice(p.types, param) and place != 0 {
+    let actual: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+    if slice_ok(p, actual, param) {
+      let name: str = ast.place_root(p.ast, place);
+      if name.len > 0 {
+        call vec.push(mut roots, Root {
+          mode: access_view, name: name, file: n.file, start: n.start,
+          end: n.end,
+        });
+      }
+      ret ();
+    }
+    call coerce_slice(p, mut d, actual, param, sp(n));
+    ret ();
+  }
+  let actual: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(param));
+  call coerce(mut st, mut p, mut d, actual, param, sp(n));
+  call consume(mut st, mut p, mut d, arg, actual);
+  ret ();
+}
+
+fn slice_ok(p: view Program, actual: u32, param: u32) -> bool {
+  let want: u32 = types.elem(p.types, param);
+  if types.is_slice(p.types, actual) or types.is_vec(p.types, actual)
+    or types.is_array(p.types, actual)
+  {
+    ret types.elem(p.types, actual) == want;
+  }
+  if types.is_buf(p.types, actual) or types.is_str(p.types, actual) {
+    ret str.eq(types.name_of(p.types, want), "u8");
+  }
+  ret false;
+}
+
+fn coerce_slice(
+  p: view Program, d: mut Diags, actual: u32, param: u32, s: Sp
+) -> unit {
+  if slice_ok(p, actual, param) {
+    ret ();
+  }
+  let elem: u32 = unit_id;
+  let has: bool = false;
+  if types.is_slice(p.types, actual) or types.is_vec(p.types, actual)
+    or types.is_array(p.types, actual)
+  {
+    set elem = types.elem(p.types, actual);
+    set has = true;
+  }
+  if has and types.is_integer(p.types, elem)
+    and types.is_integer(p.types, types.elem(p.types, param))
+  {
+    call err_at(mut d, "E0102", s, cat4("expected ",
+      types.display(p.types, param), ", found ",
+      types.display(p.types, actual)));
+    ret ();
+  }
+  call err_at(mut d, "E0101", s, cat4("expected ",
+    types.display(p.types, param), ", found ",
+    types.display(p.types, actual)));
+  ret ();
+}
+
+fn builtin_depths(
+  st: mut Chk, p: mut Program, d: mut Diags, module: str, name: str, call_id: u32
+) -> unit {
+  let key: str = cat(module, cat(".", name));
+  let args: u64 = ast.kid_count(p.ast, call_id);
+  if args < 2 {
+    ret ();
+  }
+  if str.eq(key, "mem.copy") or str.eq(key, "mem.fill") {
+    call store_depth(mut d, depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 1))),
+      depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0))),
+      sp(ast.node(p.ast, ast.kid(p.ast, call_id, 1))));
+    ret ();
+  }
+  if str.eq(key, "mem.swap") {
+    if depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0)))
+      != depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 1)))
+    {
+      call err_at(mut d, "E0302",
+        sp(ast.node(p.ast, ast.kid(p.ast, call_id, 1))),
+        "two `mut` arguments of mem.swap must live at the same depth");
+    }
+  }
+  ret ();
+}
+
+fn store_depth(d: mut Diags, value: u32, place: u32, s: Sp) -> unit {
+  if value > place {
+    call err_at(mut d, "E0302", s, cat4("value at depth ", num(value as u64),
+      " stored into a container at depth ", num(place as u64)));
+  }
+  ret ();
+}
+
+fn exclusive(d: mut Diags, roots: []Root) -> unit {
+  let i: u64 = 0;
+  while i < roots.len {
+    let j: u64 = i + 1;
+    while j < roots.len {
+      let a: Root = roots[i];
+      let b: Root = roots[j];
+      if str.eq(a.name, b.name) {
+        if a.mode == access_mut and b.mode == access_mut {
+          call err_at(mut d, "E0401", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat3("two `mut` arguments reach ", bq(a.name), " in one call"));
+        } else if a.mode == access_mut or b.mode == access_mut {
+          call err_at(mut d, "E0402", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat4("a `mut` argument and a view of ", bq(a.name),
+            " in one call", ""));
+        }
+      }
+      set j = j + 1;
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// --------------------------------------------------------------- constructors
+
+fn check_struct_lit(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let found: CLook = struct_index(p, n.text);
+  if not found.ok {
+    if enum_index(p, n.text).ok {
+      call err_at(mut d, "E0101", sp(n), cat3(
+        bq(n.text), " is an enum, not a struct", ""
+      ));
+    } else {
+      call err_at(mut d, "E0201", sp(n), cat3("unresolved struct ",
+        bq(n.text), ""));
+    }
+    call check_field_inits_plain(mut st, mut p, mut d, id);
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  let name: str = n.text;
+  let matches: bool = types.is_struct(p.types, expected.ty)
+    and str.eq(types.name_of(p.types, expected.ty), name);
+  if expected.has and not matches {
+    call err_at(mut d, "E0101", sp(n), cat4("expected ",
+      types.display(p.types, expected.ty), ", found ", name));
+  }
+  let info: StructRec = program.struct_rec(p, name);
+  let seen: Vec[str] = vec.with_cap(4);
+  let depth: u32 = 0;
+  let count: u64 = n.list_len as u64;
+  let i: u64 = 0;
+  while i < count {
+    let init_id: u32 = ast.kid(p.ast, id, i);
+    let init: Node = ast.node(p.ast, init_id);
+    let value: Node = ast.node(p.ast, init.a);
+    let inner: Node = ast.node(p.ast, ast.unparen(p.ast, init.a));
+    let field: str = init.text;
+    if field.len == 0 and inner.kind == nk_name {
+      set field = inner.text;
+    }
+    if field.len == 0 {
+      call err_at(mut d, "E0101", sp(init), "shorthand field needs a name");
+      let _t: u32 = check_expr(mut st, mut p, mut d, init.a, library.no_hint());
+      set i = i + 1;
+      cont;
+    }
+    if has_str(seen, field) {
+      call err_at(mut d, "E0207", sp(init), cat3("duplicate field ",
+        bq(field), ""));
+      set i = i + 1;
+      cont;
+    }
+    call vec.push(mut seen, field);
+    let ftype: u32 = unit_id;
+    let has_type: bool = false;
+    let k: u64 = 0;
+    while k < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, name, k);
+      if str.eq(f.name, field) {
+        set ftype = f.ty;
+        set has_type = true;
+      }
+      set k = k + 1;
+    }
+    if not has_type {
+      call err_at(mut d, "E0201", sp(init), cat4(name, " has no field ",
+        bq(field), ""));
+      let _t: u32 = check_expr(mut st, mut p, mut d, init.a, library.no_hint());
+      set i = i + 1;
+      cont;
+    }
+    let actual: u32 = check_expr(mut st, mut p, mut d, init.a, library.hint(ftype));
+    call coerce(mut st, mut p, mut d, actual, ftype, sp(value));
+    call consume(mut st, mut p, mut d, init.a, ftype);
+    let idpth: u32 = depth_of(st, ast.unparen(p.ast, init.a));
+    if idpth > depth {
+      set depth = idpth;
+    }
+    set i = i + 1;
+  }
+  let k: u64 = 0;
+  while k < info.nfields as u64 {
+    let f: FieldRec = program.struct_field(p, name, k);
+    if not has_str(seen, f.name) {
+      call err_at(mut d, "E0101", sp(n), cat("missing field ", bq(f.name)));
+    }
+    set k = k + 1;
+  }
+  ret record(mut st, mut p, id, types.struct_ty(mut p.types, name), depth);
+}
+
+fn check_field_inits_plain(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32
+) -> unit {
+  let count: u64 = ast.kid_count(p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let init: Node = ast.node(p.ast, ast.kid(p.ast, id, i));
+    let _t: u32 = check_expr(mut st, mut p, mut d, init.a, library.no_hint());
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn check_variant_lit(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let args: u64 = n.list_len as u64;
+  if args == 0 {
+    let look: BindLook = lookup_binding(st, n.text);
+    if look.ok {
+      call add_set(mut st.used, look.b.uid);
+      call map.set(mut p.variant_refs, id as u64, Ref {
+        kind: ref_binding, uid: look.b.uid, decl: look.b.decl, index: 0,
+      });
+      ret record(mut st, mut p, id, look.b.ty, look.b.depth as u32);
+    }
+    let c: CLook = lookup_const(st, p, st.cur_module, n.text);
+    if c.ok {
+      let rec: ConstRec = p.consts[c.index as u64];
+      call mark_const_used(mut st, rec);
+      call map.set(mut p.variant_refs, id as u64, Ref {
+        kind: ref_const, uid: 0, decl: 0, index: c.index,
+      });
+      ret record(mut st, mut p, id, rec.ty, 0);
+    }
+    let f: CLook = func_index(p, st.cur_module, n.text);
+    if f.ok {
+      let fr: FuncRec = p.funcs[f.index as u64];
+      call map.set(mut p.variant_refs, id as u64, Ref {
+        kind: ref_func, uid: 0, decl: 0, index: f.index,
+      });
+      ret record(mut st, mut p, id, fnptr_of(mut p, fr), 0);
+    }
+  }
+  if not expected.has {
+    call err_at(mut d, "E0101", sp(n), cat3(bq(n.text),
+      " needs an expected type", ""));
+    call check_args_plain(mut st, mut p, mut d, id);
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  let vs: VarSet = variants_of(p, expected.ty);
+  if vs.kind == vs_none or str.eq(types.name_of(p.types, expected.ty), "bool") {
+    call err_at(mut d, "E0101", sp(n), cat4(bq(n.text),
+      " is not a variant of ", types.display(p.types, expected.ty), ""));
+    call check_args_plain(mut st, mut p, mut d, id);
+    ret record(mut st, mut p, id, expected.ty, 0);
+  }
+  let at: i32 = vset_find(p, vs, n.text);
+  if at < 0 {
+    call err_at(mut d, "E0201", sp(n), cat4(bq(n.text),
+      " is not a variant of ", types.display(p.types, expected.ty), ""));
+    call check_args_plain(mut st, mut p, mut d, id);
+    ret record(mut st, mut p, id, expected.ty, 0);
+  }
+  let tag: u64 = at as u64;
+  let pc: u64 = vset_param_count(p, vs, tag);
+  if args != pc {
+    call err_at(mut d, "E0101", sp(n),
+      arity_message(n.text, pc, args));
+  }
+  let depth: u32 = 0;
+  let i: u64 = 0;
+  while i < args {
+    let arg: u32 = ast.kid(p.ast, id, i);
+    if i < pc {
+      let ptype: u32 = vset_param(p, vs, tag, i);
+      let actual: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(ptype));
+      call coerce(mut st, mut p, mut d, actual, ptype, sp(ast.node(p.ast, arg)));
+      call consume(mut st, mut p, mut d, arg, ptype);
+      let adepth: u32 = depth_of(st, ast.unparen(p.ast, arg));
+      if adepth > depth {
+        set depth = adepth;
+      }
+    } else {
+      let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
+    }
+    set i = i + 1;
+  }
+  ret record(mut st, mut p, id, expected.ty, depth);
+}
+
+fn check_array_lit(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if not expected.has or not types.is_array(p.types, expected.ty) {
+    call err_at(mut d, "E0101", sp(n),
+      "an array literal needs an array expected type");
+    if n.flags & flag_repeat != 0 {
+      let _a: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+      let _b: u32 = check_expr(mut st, mut p, mut d, n.b, library.no_hint());
+    } else {
+      let count: u64 = n.list_len as u64;
+      let i: u64 = 0;
+      while i < count {
+        let _t: u32 = check_expr(mut st, mut p, mut d, ast.kid(p.ast, id, i),
+          library.no_hint());
+        set i = i + 1;
+      }
+    }
+    if expected.has {
+      ret record(mut st, mut p, id, expected.ty, 0);
+    }
+    ret record(mut st, mut p, id, unit_id, 0);
+  }
+  let want: u64 = types.array_len(p.types, expected.ty);
+  let elem: u32 = types.elem(p.types, expected.ty);
+  let depth: u32 = 0;
+  if n.flags & flag_repeat != 0 {
+    let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(elem));
+    call coerce(mut st, mut p, mut d, actual, elem, sp(ast.node(p.ast, n.a)));
+    if not copy_shaped(p, elem) {
+      call err_at(mut d, "E0412", sp(ast.node(p.ast, n.a)),
+        "an array repeat needs a copy-shaped value");
+    }
+    let total: CLook = eval_count(mut st, mut p, mut d, n.b);
+    if total.ok and total.index as u64 != want {
+      call err_at(mut d, "E0104", sp(n), cat4("array repeat length ",
+        num(total.index as u64), " does not match ", num(want)));
+    }
+    set depth = depth_of(st, ast.unparen(p.ast, n.a));
+  } else {
+    let count: u64 = n.list_len as u64;
+    if count != want {
+      call err_at(mut d, "E0104", sp(n), cat4("array literal has ", num(count),
+        cat(elem_word(count), ", expected "), num(want)));
+    }
+    let i: u64 = 0;
+    while i < count {
+      let item: u32 = ast.kid(p.ast, id, i);
+      let actual: u32 = check_expr(mut st, mut p, mut d, item, library.hint(elem));
+      call coerce(mut st, mut p, mut d, actual, elem, sp(ast.node(p.ast, item)));
+      call consume(mut st, mut p, mut d, item, elem);
+      let idepth: u32 = depth_of(st, ast.unparen(p.ast, item));
+      if idepth > depth {
+        set depth = idepth;
+      }
+      set i = i + 1;
+    }
+  }
+  ret record(mut st, mut p, id, expected.ty, depth);
+}
+
+// The repeat count as a constant integer. `index` carries the value.
+fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CLook {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_int {
+    ret CLook { ok: true, index: n.n as u32 };
+  }
+  if n.kind == nk_name {
+    let c: CLook = lookup_const(st, p, st.cur_module, n.text);
+    if c.ok {
+      let rec: ConstRec = p.consts[c.index as u64];
+      if rec.kind == const_int or rec.kind == const_byte {
+        call mark_const_used(mut st, rec);
+        ret CLook { ok: true, index: rec.ival as u32 };
+      }
+    }
+  }
+  ret CLook { ok: false, index: 0 };
+}
+
+// ---------------------------------------------------------------- operators
+
+fn check_unary(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if str.eq(n.text, "not") {
+    let bool_ty: u32 = prim_id(p, "bool");
+    let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
+    call coerce(mut st, mut p, mut d, actual, bool_ty, sp(ast.node(p.ast, n.a)));
+    ret record(mut st, mut p, id, bool_ty, 0);
+  }
+  let inner: u32 = ast.unparen(p.ast, n.a);
+  let inode: Node = ast.node(p.ast, inner);
+  if str.eq(n.text, "-") and inode.kind == nk_int and expected.has
+    and types.is_integer(p.types, expected.ty)
+  {
+    let _ti: u32 = record(mut st, mut p, inner, expected.ty, 0);
+    let _to: u32 = record(mut st, mut p, id, expected.ty, 0);
+    if not types.is_signed(p.types, expected.ty) {
+      call err_at(mut d, "E0101", sp(n), cat3(
+        "unary `-` is not defined on ",
+        types.name_of(p.types, expected.ty), ""
+      ));
+      ret expected.ty;
+    }
+    let bits: u64 = types.int_bits(p.types, expected.ty) as u64;
+    if inode.n > neg_max(bits) {
+      call err_at(mut d, "E0005", sp(inode), cat4("literal ",
+        neg_num(inode.n), " does not fit ",
+        types.name_of(p.types, expected.ty)));
+    }
+    ret expected.ty;
+  }
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
+  if types.is_float(p.types, actual) {
+    call err_at(mut d, "B0001", sp(n), "float arithmetic is not in Cairn-0");
+    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  }
+  if not types.is_integer(p.types, actual) {
+    call err_at(mut d, "E0101", sp(n), cat4(bq(n.text),
+      " needs an integer, found ", types.display(p.types, actual), ""));
+    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  }
+  if str.eq(n.text, "-") and not types.is_signed(p.types, actual) {
+    call err_at(mut d, "E0101", sp(n), cat3("unary `-` is not defined on ",
+      types.name_of(p.types, actual), ""));
+  }
+  ret record(mut st, mut p, id, actual, 0);
+}
+
+fn check_binary(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let op: str = n.text;
+  let bool_ty: u32 = prim_id(p, "bool");
+  if str.eq(op, "and") or str.eq(op, "or") {
+    let left: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
+    call coerce(mut st, mut p, mut d, left, bool_ty, sp(ast.node(p.ast, n.a)));
+    let right: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(bool_ty));
+    call coerce(mut st, mut p, mut d, right, bool_ty, sp(ast.node(p.ast, n.b)));
+    ret record(mut st, mut p, id, bool_ty, 0);
+  }
+  let ordering: bool = str.eq(op, "<") or str.eq(op, "<=") or str.eq(op, ">")
+    or str.eq(op, ">=");
+  if str.eq(op, "==") or str.eq(op, "!=") or ordering {
+    let lr: Pair = operands(mut st, mut p, mut d, id, library.no_hint());
+    if types.is_float(p.types, lr.a) or types.is_float(p.types, lr.b) {
+      call err_at(mut d, "B0001", sp(n), "float comparison is not in Cairn-0");
+      ret record(mut st, mut p, id, bool_ty, 0);
+    }
+    let l_bool: bool = str.eq(types.name_of(p.types, lr.a), "bool");
+    let r_bool: bool = str.eq(types.name_of(p.types, lr.b), "bool");
+    if ordering and (l_bool or r_bool) {
+      call err_at(mut d, "E0101", sp(n), cat3(bq(op),
+        " is not defined on bool", ""));
+      ret record(mut st, mut p, id, bool_ty, 0);
+    }
+    let both_int: bool = types.is_integer(p.types, lr.a)
+      and types.is_integer(p.types, lr.b);
+    if not (both_int or (l_bool and r_bool)) {
+      call err_at(mut d, "E0101", sp(n), cat4(bq(op), " is not defined on ",
+        types.display(p.types, lr.a), ""));
+    } else if lr.a != lr.b {
+      call err_at(mut d, "E0102", sp(n), cat3(bq(op), " needs one type, found ",
+        cat(types.display(p.types, lr.a),
+          cat(" and ", types.display(p.types, lr.b)))));
+    }
+    ret record(mut st, mut p, id, bool_ty, 0);
+  }
+  let lr: Pair = operands(mut st, mut p, mut d, id, expected);
+  if types.is_float(p.types, lr.a) or types.is_float(p.types, lr.b) {
+    call err_at(mut d, "B0001", sp(n), "float arithmetic is not in Cairn-0");
+    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  }
+  if str.eq(types.name_of(p.types, lr.a), "bool")
+    and types.is_prim(p.types, lr.a)
+  {
+    call err_at(mut d, "E0101", sp(n), cat3(bq(op),
+      " is not defined on bool", ""));
+    ret record(mut st, mut p, id, bool_ty, 0);
+  }
+  if not types.is_integer(p.types, lr.a) or not types.is_integer(p.types, lr.b) {
+    call err_at(mut d, "E0101", sp(n), cat4(bq(op), " is not defined on ",
+      types.display(p.types, lr.a), ""));
+    let fallback: u32 = prim_id(p, "i64");
+    if types.is_integer(p.types, lr.a) {
+      set fallback = lr.a;
+    }
+    ret record(mut st, mut p, id, fallback, 0);
+  }
+  if lr.a != lr.b {
+    call err_at(mut d, "E0102", sp(n), cat3(bq(op), " needs one type, found ",
+      cat(types.display(p.types, lr.a),
+        cat(" and ", types.display(p.types, lr.b)))));
+  }
+  ret record(mut st, mut p, id, lr.a, 0);
+}
+
+fn operands(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> Pair {
+  let n: Node = ast.node(p.ast, id);
+  let left_at: u32 = ast.unparen(p.ast, n.a);
+  let right_at: u32 = ast.unparen(p.ast, n.b);
+  let lk: u32 = ast.node(p.ast, left_at).kind;
+  let rk: u32 = ast.node(p.ast, right_at).kind;
+  let left_lit: bool = lk == nk_int or lk == nk_float;
+  let right_lit: bool = rk == nk_int or rk == nk_float;
+  if not expected.has and left_lit and not right_lit {
+    let right: u32 = check_expr(mut st, mut p, mut d, n.b, library.no_hint());
+    let left: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(right));
+    ret Pair { a: left, b: right };
+  }
+  let left: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
+  let right_expected: Hint = library.hint(left);
+  if expected.has {
+    set right_expected = expected;
+  }
+  let right: u32 = check_expr(mut st, mut p, mut d, n.b, right_expected);
+  ret Pair { a: left, b: right };
+}
+
+fn check_cast(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, _expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let target: u32 = resolve_type(mut st, mut p, mut d, n.b, st.cur_module, pos_stored);
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(target));
+  if types.is_float(p.types, actual) or types.is_float(p.types, target) {
+    call err_at(mut d, "B0001", sp(n), "float casts are not in Cairn-0");
+    ret record(mut st, mut p, id, target, 0);
+  }
+  let u8_ty: u32 = prim_id(p, "u8");
+  let bool_ty: u32 = prim_id(p, "bool");
+  let ok: bool = types.is_integer(p.types, actual)
+    and types.is_integer(p.types, target);
+  if not ok and actual == bool_ty and target == u8_ty {
+    set ok = true;
+  }
+  if not ok and actual == u8_ty and target == bool_ty {
+    set ok = true;
+  }
+  if not ok {
+    call err_at(mut d, "E0103", sp(n), cat4("cannot cast ",
+      types.display(p.types, actual), " to ", types.display(p.types, target)));
+  }
+  ret record(mut st, mut p, id, target, 0);
+}
+
+// ---------------------------------------------------------------- utilities
+
+fn coerce(
+  _st: mut Chk, p: mut Program, d: mut Diags, actual: u32, expected: u32, s: Sp
+) -> unit {
+  if actual == expected {
+    ret ();
+  }
+  let a_prim: bool = types.is_prim(p.types, actual);
+  let e_prim: bool = types.is_prim(p.types, expected);
+  if a_prim and e_prim {
+    if types.is_float(p.types, actual) or types.is_float(p.types, expected) {
+      ret ();
+    }
+  }
+  if types.is_fnptr(p.types, actual) and types.is_fnptr(p.types, expected) {
+    if types.fn_param_count(p.types, actual)
+      != types.fn_param_count(p.types, expected)
+    {
+      call err_at(mut d, "E0107", s, "function pointer arity mismatch");
+    } else {
+      call err_at(mut d, "E0107", s, "function pointer type mismatch");
+    }
+    ret ();
+  }
+  if a_prim and e_prim {
+    if types.is_integer(p.types, actual) and types.is_integer(p.types, expected) {
+      call err_at(mut d, "E0102", s, cat4("expected ",
+        types.display(p.types, expected), ", found ",
+        types.display(p.types, actual)));
+      ret ();
+    }
+    if actual == unit_id {
+      call err_at(mut d, "E0106", s,
+        "`unit` used where a value is required");
+      ret ();
+    }
+  }
+  if types.is_slice(p.types, expected) {
+    if slice_ok(p, actual, expected) {
+      ret ();
+    }
+  }
+  if types.is_view(p.types, expected)
+    and actual == types.view_inner(p.types, expected)
+  {
+    ret ();
+  }
+  if types.is_view(p.types, actual)
+    and types.view_inner(p.types, actual) == expected
+  {
+    ret ();
+  }
+  call err_at(mut d, "E0101", s, cat4("expected ",
+    types.display(p.types, expected), ", found ", types.display(p.types, actual)));
+  ret ();
+}
+
+fn consume(st: mut Chk, p: mut Program, d: mut Diags, id: u32, t: u32) -> unit {
+  if types.is_view_type(p.types, t) {
+    ret ();
+  }
+  if copy_shaped(p, t) {
+    ret ();
+  }
+  let at: u32 = ast.unparen(p.ast, id);
+  let s: Sp = sp(ast.node(p.ast, id));
+  if is_borrow(st, p, at) {
+    call err_at(mut d, "E0412", s, cat3("cannot copy ",
+      types.display(p.types, t), " out of a borrow"));
+    ret ();
+  }
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_name {
+    match map.get(p.bindings, at as u64) {
+      Some(b) => {
+        if b.decl == decl_let or b.decl == decl_param {
+          call add_set(mut st.moved, b.uid);
+        }
+      },
+      None => {}
+    }
+    ret ();
+  }
+  let place: u32 = place_of(p.ast, at);
+  if place != 0 {
+    let inner: Node = ast.node(p.ast, ast.unparen(p.ast, place));
+    if inner.kind == nk_index {
+      call err_at(mut d, "E0412", s, cat3("cannot copy ",
+        types.display(p.types, t), " out of an element"));
+    } else {
+      call err_at(mut d, "E0411", s, cat3("cannot move ",
+        types.display(p.types, t), " out of a field"));
+    }
+  }
+  ret ();
+}
+
+fn check_store_depth(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, dest: u32, code: str
+) -> unit {
+  let source: u32 = depth_of(st, ast.unparen(p.ast, id));
+  if source > dest {
+    call err_at(mut d, code, sp(ast.node(p.ast, id)), cat4(
+      "value at depth ", num(source as u64), " stored into a depth ",
+      cat(num(dest as u64), " place")
+    ));
+  }
+  ret ();
+}
+
+fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_str {
+    ret library.hint(types.str_ty(mut p.types));
+  }
+  if n.kind == nk_bool {
+    ret library.hint(prim_id(p, "bool"));
+  }
+  if n.kind == nk_byte {
+    ret library.hint(prim_id(p, "u8"));
+  }
+  if n.kind == nk_unit {
+    ret library.hint(unit_id);
+  }
+  if n.kind == nk_int {
+    ret library.no_hint();
+  }
+  if n.kind == nk_float {
+    ret library.hint(prim_id(p, "f64"));
+  }
+  if n.kind == nk_name {
+    let look: BindLook = lookup_binding(st, n.text);
+    if look.ok {
+      ret library.hint(look.b.ty);
+    }
+    let c: CLook = lookup_const(st, p, st.cur_module, n.text);
+    if c.ok {
+      ret library.hint(p.consts[c.index as u64].ty);
+    }
+    let f: CLook = func_index(p, st.cur_module, n.text);
+    if f.ok {
+      ret library.hint(fnptr_of(mut p, p.funcs[f.index as u64]));
+    }
+    ret library.no_hint();
+  }
+  if n.kind == nk_field_expr {
+    let base: Hint = probe(mut st, mut p, mut d, n.a);
+    if not base.has {
+      ret library.no_hint();
+    }
+    if types.is_struct(p.types, base.ty) {
+      let name: str = types.name_of(p.types, base.ty);
+      let info: StructRec = program.struct_rec(p, name);
+      let i: u64 = 0;
+      while i < info.nfields as u64 {
+        let f: FieldRec = program.struct_field(p, name, i);
+        if str.eq(f.name, n.text) {
+          ret library.hint(f.ty);
+        }
+        set i = i + 1;
+      }
+    }
+    let readable: bool = types.is_vec(p.types, base.ty)
+      or types.is_buf(p.types, base.ty) or types.is_slice(p.types, base.ty)
+      or types.is_str(p.types, base.ty) or types.is_map(p.types, base.ty);
+    if readable and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
+      ret library.hint(prim_id(p, "u64"));
+    }
+    ret library.no_hint();
+  }
+  if n.kind == nk_index {
+    let base: Hint = probe(mut st, mut p, mut d, n.a);
+    if not base.has {
+      ret library.no_hint();
+    }
+    if types.is_array(p.types, base.ty) or types.is_vec(p.types, base.ty)
+      or types.is_slice(p.types, base.ty)
+    {
+      ret library.hint(types.elem(p.types, base.ty));
+    }
+    if types.is_str(p.types, base.ty) or types.is_buf(p.types, base.ty) {
+      ret library.hint(prim_id(p, "u8"));
+    }
+    ret library.no_hint();
+  }
+  if n.kind == nk_cast {
+    ret library.hint(resolve_type(mut st, mut p, mut d, n.b, st.cur_module, pos_stored));
+  }
+  if n.kind == nk_struct_lit {
+    if struct_index(p, n.text).ok {
+      ret library.hint(types.struct_ty(mut p.types, n.text));
+    }
+    ret library.no_hint();
+  }
+  if n.kind == nk_variant_lit {
+    let args: u64 = n.list_len as u64;
+    if args == 0 {
+      let look: BindLook = lookup_binding(st, n.text);
+      if look.ok {
+        ret library.hint(look.b.ty);
+      }
+      let c: CLook = lookup_const(st, p, st.cur_module, n.text);
+      if c.ok {
+        ret library.hint(p.consts[c.index as u64].ty);
+      }
+      let f: CLook = func_index(p, st.cur_module, n.text);
+      if f.ok {
+        ret library.hint(fnptr_of(mut p, p.funcs[f.index as u64]));
+      }
+    }
+    ret library.no_hint();
+  }
+  if n.kind == nk_unary {
+    if str.eq(n.text, "not") {
+      ret library.hint(prim_id(p, "bool"));
+    }
+    ret probe(mut st, mut p, mut d, n.a);
+  }
+  if n.kind == nk_binary {
+    if str.eq(n.text, "and") or str.eq(n.text, "or") or str.eq(n.text, "==")
+      or str.eq(n.text, "!=") or str.eq(n.text, "<") or str.eq(n.text, "<=")
+      or str.eq(n.text, ">") or str.eq(n.text, ">=")
+    {
+      ret library.hint(prim_id(p, "bool"));
+    }
+    let left: Hint = probe(mut st, mut p, mut d, n.a);
+    if left.has {
+      ret left;
+    }
+    ret probe(mut st, mut p, mut d, n.b);
+  }
+  if n.kind == nk_call {
+    if n.text.len > 0 {
+      let module: str = n.text;
+      if not has_import(st, st.cur_module, module) {
+        ret library.no_hint();
+      }
+      if library.is_builtin_module(module) {
+        let count: u64 = ast.kid_count(p.ast, at);
+        let hints: Vec[Hint] = vec.with_cap(count + 1);
+        let i: u64 = 0;
+        while i < count {
+          call vec.push(mut hints, probe(mut st, mut p, mut d, ast.kid(p.ast, at, i)));
+          set i = i + 1;
+        }
+        let sig: Sig = library.resolve(mut p.types, module, n.text2,
+          hints, library.no_hint());
+        if sig.found and sig.ok {
+          ret library.hint(sig.ret_ty);
+        }
+        ret library.no_hint();
+      }
+      let f: CLook = func_index(p, module, n.text2);
+      if f.ok {
+        ret library.hint(p.funcs[f.index as u64].ret_ty);
+      }
+      ret library.no_hint();
+    }
+    let look: BindLook = lookup_binding(st, n.text2);
+    if look.ok {
+      if types.is_fnptr(p.types, look.b.ty) {
+        ret library.hint(types.fn_ret(p.types, look.b.ty));
+      }
+      ret library.no_hint();
+    }
+    let f: CLook = func_index(p, st.cur_module, n.text2);
+    if f.ok {
+      ret library.hint(p.funcs[f.index as u64].ret_ty);
+    }
+    ret library.no_hint();
+  }
+  ret library.no_hint();
+}
+
+// ------------------------------------------------------------------- unused
+
+fn used_mod(st: view Chk, leaf: str, target: str) -> bool {
+  let i: u64 = 0;
+  while i < st.used_mods.len {
+    if str.eq(st.used_mods[i].leaf, leaf)
+      and str.eq(st.used_mods[i].target, target)
+    {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, mi);
+    let i: u64 = 0;
+    while i < st.use_sites.len {
+      let site: UseSite = st.use_sites[i];
+      if str.eq(site.leaf, leaf) and not is_excluded(st, site.target) {
+        if not used_mod(st, leaf, site.target) {
+          call err_at(mut d, "E0205", Sp {
+            file: site.file, start: site.start, end: site.end,
+          }, cat(bq(site.target), " is imported but never used"));
+        }
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  let k: u64 = 0;
+  while k < p.consts.len {
+    let rec: ConstRec = p.consts[k];
+    if rec.has_value and not starts_underscore(rec.name) {
+      if not const_used(st, rec.module, rec.name) {
+        let decl: Node = ast.node(p.ast, rec.decl);
+        call warn_at(mut d, "W0002", ident_span(d, sp(decl), "const", rec.name),
+          cat("unused constant ", bq(rec.name)));
+      }
+    }
+    set k = k + 1;
+  }
+  ret ();
+}
+
+// -------------------------------------------------------------- entry points
+
+fn check_module_bodies(
+  st: mut Chk, p: mut Program, d: mut Diags, mi: u64
+) -> unit {
+  let leaf: str = module_leaf(p, mi);
+  let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
+    let n: Node = ast.node(p.ast, item);
+    if n.kind == nk_fn {
+      let f: CLook = func_index(p, leaf, n.text);
+      if f.ok {
+        call check_body(mut st, mut p, mut d, f.index);
+      }
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
+  set p.root = ast.node(p.ast, root).text;
+  call load_graph(mut st, mut p, mut d, root);
+  if has_syntax_error(d) {
+    ret ();
+  }
+  call collect_items(mut st, mut p, mut d);
+  if diag.error_count(d) > 0 {
+    ret ();
+  }
+  call resolve_signatures(mut st, mut p, mut d);
+  if diag.error_count(d) > 0 {
+    ret ();
+  }
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    call check_module_bodies(mut st, mut p, mut d, mi);
+    set mi = mi + 1;
+  }
+  call check_entry(mut st, mut p, mut d);
+  call check_unused(mut st, mut p, mut d);
+  ret ();
 }
 
 fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
+  let st: Chk = chk_init(dir_name(root_path));
+  let root: u32 = load_module(mut p, mut d, root_path);
+  if root == 0 {
+    let file: u32 = diag.add_source(mut d, root_path, "");
+    call diag.error(mut d, "E0201", file, 0, 0,
+      cat("cannot open ", bq(root_path)));
+    ret ();
+  }
+  call run_checker(mut st, mut p, mut d, root);
   ret ();
 }
