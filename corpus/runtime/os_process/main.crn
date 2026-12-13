@@ -1,0 +1,29 @@
+use io;
+use os;
+
+fn main() -> i32 {
+  match os.env("CAIRN_CASE_TOKEN") {
+    Some(v) => { call io.print("env ", v, " ", v.len, "\n"); },
+    None => { call io.print("env none\n"); }
+  }
+  match os.env("CAIRN_CASE_ABSENT") {
+    Some(v) => { call io.print("absent ", v, "\n"); },
+    None => { call io.print("absent none\n"); }
+  }
+  let quiet: [str; 3] = ["/bin/sh", "-c", "exit 7"];
+  match os.spawn(quiet) {
+    Ok(status) => { call io.print("status ", status, "\n"); },
+    Err(e) => { call io.print("spawn error ", e.kind, "\n"); }
+  }
+  let killed: [str; 3] = ["/bin/sh", "-c", "kill -TERM $$"];
+  match os.spawn(killed) {
+    Ok(status) => { call io.print("killed ", status, "\n"); },
+    Err(e) => { call io.print("kill error ", e.kind, "\n"); }
+  }
+  let empty: [str; 0] = [];
+  match os.spawn(empty) {
+    Ok(status) => { call io.print("empty ", status, "\n"); },
+    Err(e) => { call io.print("empty error ", e.kind, "\n"); }
+  }
+  ret 0;
+}

@@ -1,0 +1,38 @@
+use io;
+use str;
+
+fn main() -> i32 {
+  let input: Buf = io.stdin_bytes();
+  let text: str = str.from_bytes(input);
+  call io.print("stdin ", input.len, " ", text.len, "\n");
+  call io.eprint("stderr line one\n");
+  call io.eprint("count ", input.len, " ", true, "\n");
+  let payload: [u8; 5] = [b'h', b'e', b'l', b'l', b'o'];
+  match io.open("/dev/null", Write) {
+    Ok(f) => {
+      match io.write_all(f, payload) {
+        Ok(_w) => { call io.print("write ok\n"); },
+        Err(e) => { call io.print("write error ", e.kind, "\n"); }
+      }
+      match io.close(f) {
+        Ok(_c) => { call io.print("closed\n"); },
+        Err(e) => { call io.print("close error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); }
+  }
+  match io.open("main.crn", Read) {
+    Ok(f) => {
+      match io.write_all(f, payload) {
+        Ok(_w) => { call io.print("unexpected write\n"); },
+        Err(e) => { call io.print("read only ", e.kind, "\n"); }
+      }
+      match io.close(f) {
+        Ok(_c) => { call io.print("closed read\n"); },
+        Err(e) => { call io.print("close error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); }
+  }
+  ret 0;
+}
