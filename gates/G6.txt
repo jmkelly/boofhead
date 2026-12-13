@@ -1,18 +1,19 @@
 G6 loop budget
 runs: 5
 compiler: cairn-c.s3
-self-compile: 5 runs, min 20.34s, median 20.61s, max 20.95s, spread 0.61s
-self-compile: budget 2.0s, median 20.61s, missed, limiter the C compiler at -O2
-front end: 5 runs, min 1.11s, median 1.13s, max 1.14s, spread 0.03s
-front end and emit, no cc: 5 runs, min 1.21s, median 1.25s, max 1.26s, spread 0.05s
-cc at -O2: 5 runs, min 19.99s, median 20.08s, max 20.49s, spread 0.50s
-cc at -O0: 5 runs, min 3.73s, median 3.78s, max 4.11s, spread 0.38s
-split: front end 1.13s, with emit 1.25s, C compiler 19.36s, 94 percent is the C compiler
-edit rebuild: 5 runs, min 20.32s, median 20.50s, max 21.75s, spread 1.43s
-full corpus: 5 runs, min 7.89s, median 7.93s, max 7.94s, spread 0.05s
-edit rebuild corpus: 5 runs, min 28.21s, median 28.43s, max 29.69s, spread 1.48s
-edit rebuild corpus: budget 3.0s, median 28.43s, missed, limiter the C compiler at -O2
-full corpus: budget 10.0s, median 7.93s, met
-compiler source: 14548 lines, budget 25000, met
-peak child RSS: 339.8 MiB over every process this run
+native self-compile: 5 runs, min 2.88s, median 2.92s, max 2.95s, spread 0.08s
+release build, C emit: 1 runs, min 25.70s, median 25.70s, max 25.70s, spread 0.00s
+front end: 5 runs, min 2.13s, median 2.14s, max 2.15s, spread 0.02s
+front end and asm emit, no toolchain: 5 runs, min 2.37s, median 2.38s, max 2.42s, spread 0.05s
+cc at -O2: 5 runs, min 23.37s, median 23.52s, max 23.69s, spread 0.32s
+cc at -O0: 5 runs, min 4.50s, median 4.56s, max 4.59s, spread 0.09s
+split: front end 2.14s, with asm emit 2.38s, assembler and linker 0.55s, 19 percent is the native toolchain
+self-compile: budget 2.0s, median 2.92s, missed, limiter the front end at 2.14s and the assembler and linker at 0.55s
+edit rebuild, asm: 5 runs, min 2.93s, median 2.97s, max 3.96s, spread 1.04s
+full corpus: 5 runs, min 8.03s, median 8.07s, max 8.07s, spread 0.05s
+edit rebuild corpus: 5 runs, min 10.96s, median 11.03s, max 12.04s, spread 1.08s
+edit rebuild corpus: budget 3.0s, median 11.03s, missed, limiter the corpus runner at 8.07s
+full corpus: budget 10.0s, median 8.07s, met
+compiler source: 18092 lines, budget 25000, met
+peak child RSS: 351.0 MiB over every process this run
 budgets: 2 of 4 met

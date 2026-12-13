@@ -15,7 +15,9 @@ python3 tools/embed_grammar.py --check
 python3 tools/bootstrap.py --check
 python3 tools/g5.py --record
 python3 tools/g6.py --record
+python3 tools/rgbench.py --record                          # ripgrep against a Cairn search tool
 ./cairn build selfhost/main.crn -o /tmp/cairn-c
+./cairn build selfhost/main.crn --emit=asm -o /tmp/cairn-native
 ./cairn run examples/parse.crn
 ./cairn check examples/parse.crn --format=json
 ./cairn build examples/hello.crn -o /tmp/hello
@@ -54,33 +56,41 @@ weakened. The failing pattern is
 
 ## Open work
 
-**M5. Loop budget.** Gate G6 is recorded and two of its four budgets are met. The
-self-compile and the edit, rebuild, corpus loop miss, and 94 percent of their time is
-the C compiler at `-O2`, measured in `gates/G6.txt`. The loop is 20 to 28 seconds
-until M6 removes that step.
+**M7. Full language.** `ROADMAP.md` owns the order. Floats, `math`, `time`, `rand`, the
+remaining library, `--format=json` for `cairn check`, and the incremental cache. The
+`B0xxx` codes are deleted as their features land.
 
-**M6. Native backend.** In progress. `--emit=asm` covers integer widths, arithmetic,
-calls, `if`, `while`, `break`, `cont`, casts, and `io.print`. It agrees with the C
-backend on 9 of the 57 corpus and example programs with zero differences, and refuses
-the rest by name: structs, arrays, `match`, `for`, regions, views, `str` parameters, and
-every container builtin. `gates/G7.txt` is the current count, and `tools/g7.py
---require-all` is the gate that has to go green. `ROADMAP.md` owns the order.
+**The loop budget.** G6 is recorded and two of four budgets are met. The native
+self-compile is 2.92s against 2, the edit, rebuild, corpus loop 11.03s against 3, the
+corpus 8.07s against 10, and the source 18,092 lines against 25k. The self-compile
+limiter is the front end at 2.14s and the assembler at 0.55s; the loop limiter is the
+corpus runner at 8.07s. The backend is 0.24s of the self-compile.
+
+**Runtime against ripgrep.** `python3 tools/rgbench.py --record` writes `gates/rg.txt`.
+`bench/rg/rg.crn` is a literal search tool, checked byte for byte against `rg -F -n`
+on 38,574 files and 353.6 MiB. Single core over that tree it takes 0.75s against
+ripgrep's 0.83s with a hand written first byte filter, and 1.75s on `str.find`. On one
+file of the same bytes it is 15x ripgrep, which scans at 3.1 GiB/s to Cairn's 0.42
+GiB/s. ripgrep pays 18.8us per file, which is what the tree number hides. The native
+backend takes 22.1s where the C backend takes 2.7s on that one file.
 
 ## State
 
-M1 to M5 are done and M6 is part way. The Python host is deleted, so `cairn-c` is the
-only compiler.
+M1 to M6 are done. The Python host is deleted, so `cairn-c` is the only compiler, and
+it now has its own x86-64 backend.
 
-- The corpus has 96 cases and passes through stages 0, 2 and 3.
+- The corpus has 97 cases and passes through stages 0, 2 and 3.
 - G5: stages 1, 2 and 3 are byte identical binaries, and stages 0, 1 and 2 emit the
-  same 46,433 lines of C for the compiler's own source.
-- `cairn-c fmt` and `cairn-c grammar` matched the host byte for byte on 127 sources.
+  same 57,275 lines of C for the compiler's own source.
+- G7: all 58 programs agree with the C backend, and `--self-host` builds three native
+  stages that are byte identical.
+- `cairn-c fmt` and `cairn-c grammar` matched the host byte for byte on the 128 sources then in tree.
   That parity is in `gates/G5.txt`, recorded before the host was deleted.
-- The eight example programs build and print their recorded stdout.
-- `tools/strict.py` builds 57 of 57 cases clean under `clang -Wall -Wextra -Werror`
+- The eight example programs build and print their recorded stdout under both backends.
+- `tools/strict.py` builds 58 of 58 cases clean under `clang -Wall -Wextra -Werror`
   with `-fsanitize=address,undefined`, on cairn-c's own C.
-- The compiler is 15,608 lines in Cairn, excluding the generated text and the probes,
-  against the 25k budget. `selfhost/asm.crn` is 920 of them.
-- Recorded runs are `gates/G1.txt`, `G2.txt`, `G4.txt`, `coverage.txt`, `G5.txt`, and
-  `G6.txt`. G2, G4, and coverage needed the host, so they are history now; `ROADMAP.md`
-  says what replaced each one.
+- The compiler is 18,092 lines in Cairn, excluding the generated text and the probes,
+  against the 25k budget. `selfhost/asm.crn` is 3,344 of them.
+- Recorded runs are `gates/G1.txt`, `G2.txt`, `G4.txt`, `coverage.txt`, `G5.txt`,
+  `G6.txt`, `G7.txt`, and `rg.txt`. G2, G4, and coverage needed the host, so they are
+  history now; `ROADMAP.md` says what replaced each one.

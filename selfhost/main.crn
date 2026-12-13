@@ -555,18 +555,36 @@ fn compile_to_asm(root: str, why: mut str) -> Opt[str] {
   ret Some(text);
 }
 
-// The runtime compiled on its own, keyed by the hash of its text. It is 1,237 lines,
-// so compiling it per build costs a fraction of a second and needs no existence test,
-// which Cairn-0 cannot express.
-fn runtime_object(cc: str) -> Opt[str] {
+// True when `path` opens for reading. Cairn-0 has no stat or file test, so this is
+// the existence check the runtime object cache uses.
+fn path_exists(path: str) -> bool {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.close(f) {
+        Ok(_c) => {},
+        Err(_e) => {}
+      }
+      ret true;
+    },
+    Err(_e) => { ret false; }
+  }
+  ret false;
+}
+
+// The runtime compiled on its own, keyed by the hash of its text and the program.
+// A second build of the same program finds the object and skips the C compiler.
+fn runtime_object(cc: str, key: str) -> Opt[str] {
   let rt: Buf = buf.init();
   call runtime_text.add(mut rt);
   let text: str = buf.str(rt);
-  let cpath: str = temp_path(text, ".c");
+  let cpath: str = temp_path(codegen.cat2(text, key), ".c");
+  let opath: str = temp_path(codegen.cat2(text, key), ".o");
+  if path_exists(opath) {
+    ret Some(opath);
+  }
   if not write_text(cpath, text) {
     ret None;
   }
-  let opath: str = temp_path(text, ".o");
   let argv: Vec[str] = vec.with_cap(6);
   call vec.push(mut argv, cc);
   call vec.push(mut argv, "-std=gnu11");
@@ -591,6 +609,67 @@ fn runtime_object(cc: str) -> Opt[str] {
   ret Some(opath);
 }
 
+// Assemble and link one emitted text at `out`. The runtime object is keyed by the
+// program text as well as the runtime text, so two different programs cannot race
+// on one object.
+fn assemble_text(body: str, out: str, cc: str) -> i32 {
+  let spath: str = temp_path(body, ".s");
+  if not write_text(spath, body) {
+    ret 3;
+  }
+  let rt: Opt[str] = runtime_object(cc, body);
+  let opath: str = "";
+  match rt {
+    Some(value) => { set opath = value; },
+    None => { ret 3; }
+  }
+  // Assemble to our own object path, then link. Letting cc go from .s to the
+  // executable in one step puts its random temporary object name in the symbol
+  // table, so two identical builds would not be byte identical.
+  let own: str = temp_path(body, ".o");
+  let assemble: Vec[str] = vec.with_cap(8);
+  call vec.push(mut assemble, cc);
+  call vec.push(mut assemble, "-c");
+  call vec.push(mut assemble, "-o");
+  call vec.push(mut assemble, own);
+  call vec.push(mut assemble, spath);
+  match os.spawn(assemble) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("cairn-c: the assembler failed, kept ", spath, "\n");
+        ret 3;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  let argv: Vec[str] = vec.with_cap(8);
+  call vec.push(mut argv, cc);
+  call vec.push(mut argv, "-o");
+  call vec.push(mut argv, out);
+  call vec.push(mut argv, own);
+  call vec.push(mut argv, opath);
+  call vec.push(mut argv, "-lm");
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("cairn-c: the linker failed, kept ", spath, "\n");
+        ret 3;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  if keep_c() {
+    call io.print(spath, "\n");
+  }
+  ret 0;
+}
+
 fn build_asm(root: str, out: str, cc: str) -> i32 {
   let why: str = "";
   let text: Opt[str] = compile_to_asm(root, mut why);
@@ -605,39 +684,7 @@ fn build_asm(root: str, out: str, cc: str) -> i32 {
       ret 1;
     }
   }
-  let spath: str = temp_path(body, ".s");
-  if not write_text(spath, body) {
-    ret 3;
-  }
-  let rt: Opt[str] = runtime_object(cc);
-  let opath: str = "";
-  match rt {
-    Some(value) => { set opath = value; },
-    None => { ret 3; }
-  }
-  let argv: Vec[str] = vec.with_cap(8);
-  call vec.push(mut argv, cc);
-  call vec.push(mut argv, "-o");
-  call vec.push(mut argv, out);
-  call vec.push(mut argv, spath);
-  call vec.push(mut argv, opath);
-  call vec.push(mut argv, "-lm");
-  match os.spawn(argv) {
-    Ok(status) => {
-      if status != 0 {
-        call io.eprint("cairn-c: the assembler or linker failed, kept ", spath, "\n");
-        ret 3;
-      }
-    },
-    Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
-      ret 3;
-    }
-  }
-  if keep_c() {
-    call io.print(spath, "\n");
-  }
-  ret 0;
+  ret assemble_text(body, out, cc);
 }
 
 fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
@@ -702,8 +749,21 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
 }
 
 fn run_asm(root: str, tail: view Vec[str]) -> i32 {
-  let bin: str = temp_path(root, "");
-  let status: i32 = build_asm(root, bin, choose_cc(""));
+  let why: str = "";
+  let text: Opt[str] = compile_to_asm(root, mut why);
+  let body: str = "";
+  match text {
+    Some(value) => { set body = value; },
+    None => {
+      if why.len > 0 {
+        call io.eprint("cairn-c: the asm backend does not cover ", why, "\n");
+        ret 3;
+      }
+      ret 1;
+    }
+  }
+  let bin: str = temp_path(body, "");
+  let status: i32 = assemble_text(body, bin, choose_cc(""));
   if status != 0 {
     ret status;
   }

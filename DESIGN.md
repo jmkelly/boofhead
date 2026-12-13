@@ -94,10 +94,10 @@ distribution is Rust. That is the open question G9 measures.
 | --- | --- |
 | A model writes worse Cairn than Rust | G9 |
 | Statement-scoped views are too restrictive | G9 |
-| Checked arithmetic and bounds cost more than 20 percent | G7 |
+| Checked arithmetic and bounds cost more than 20 percent | M9 |
 | Region memory grows in long loops | G7, G9 |
-| Sorted map iteration is a real cost | G6, G7 |
-| Cranelift cannot reach the target | G7, with the C emitter as fallback |
+| Sorted map iteration is a real cost | M9 |
+| The x86-64 backend cannot reach the target | M9, with the C emitter as fallback |
 | No generics forces duplication | G6, G9 |
 | The self-hosted compiler is too slow | G6 |
 | Self-hosting pressure corrupts the design | the B0 fence and the subset rule |

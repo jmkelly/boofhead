@@ -1,36 +1,12 @@
 G7 native backend
-programs: 57
-agreement: 9 clean, 0 differ in stderr text only
-unsupported: 48
+programs: 58
+agreement: 58 clean, 0 differ in stderr text only
+unsupported: 0
 difference: 0
 broken: 0
-coverage: 9 of 57 programs
-unsupported (6): expression kind 27
-unsupported (5): statement kind 58
-unsupported (4): a mut or view parameter
-unsupported (4): statement kind 55
-unsupported (3): expression kind 30
-unsupported (3): vec.with_cap
-unsupported (2): expression kind 23
-unsupported (2): operator <<
-unsupported (1): a str parameter, which takes two registers
-unsupported (1): an indirect call
-unsupported (1): buf.init
-unsupported (1): expression kind 32
-unsupported (1): expression kind 33
-unsupported (1): io.stdin_bytes
-unsupported (1): map.init
-unsupported (1): mem.swap
-unsupported (1): os.args
-unsupported (1): os.exit
-unsupported (1): os.trap
-unsupported (1): statement kind 64
-unsupported (1): str.hash
-unsupported (1): test.assert
-unsupported (1): test.eq_i64
-unsupported (1): test.eq_str
-unsupported (1): test.eq_u64
-unsupported (1): test.fail
-unsupported (1): vec.init
-elapsed 66.26s
+coverage: 58 of 58 programs
+self-host: 3 native stages built
+self-host: stages 1, 2 and 3 are byte identical
+self-host: every stage runs examples/hello.crn
+elapsed 22.69s
 verdict: agreement

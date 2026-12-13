@@ -1,0 +1,69 @@
+use io;
+use map;
+
+struct P {
+  x: i64,
+  y: i64
+}
+
+enum E {
+  A(str),
+  B(Opt[i64]),
+  C
+}
+
+fn bump(n: mut i64) -> unit {
+  set n = n + 1;
+  ret ();
+}
+
+fn pick(o: Opt[P]) -> i64 {
+  match o {
+    Some(p) => { ret p.x; },
+    None => { ret 0 - 1; }
+  }
+}
+
+fn total(ps: []P) -> i64 {
+  let t: i64 = 0;
+  for p in ps {
+    set t = t + p.x + p.y;
+  }
+  ret t;
+}
+
+fn tagged(e: E) -> i64 {
+  match e {
+    A(s) => { ret s.len as i64; },
+    B(o) => {
+      match o {
+        Some(v) => { ret v; },
+        None => { ret 0 - 2; }
+      }
+    },
+    C => { ret 0 - 3; }
+  }
+}
+
+fn main() -> i32 {
+  let neg: i64 = 0 - 8;
+  let u: u64 = 8;
+  let small: i8 = 0 - 8;
+  call io.print(neg >> 1, " ", u >> 1, " ", small >> 1, "\n");
+  let n: i64 = 4;
+  call bump(mut n);
+  call io.print(n, "\n");
+  let p: P = P { x: 7, y: 2 };
+  let o: Opt[P] = Some(p);
+  call io.print(pick(o), " ", pick(None), "\n");
+  let ps: [P; 2] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }];
+  call io.print(total(ps), "\n");
+  call io.print(tagged(A("abc")), " ", tagged(B(Some(9))), " ", tagged(B(None)), " ", tagged(C), "\n");
+  let m: Map[str, P] = map.init();
+  call map.set(mut m, "k", P { x: 5, y: 6 });
+  match map.get(m, "k") {
+    Some(got) => { call io.print(got.x, " ", got.y, "\n"); },
+    None => { call io.print("none\n"); }
+  }
+  ret 0;
+}

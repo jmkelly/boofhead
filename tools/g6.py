@@ -2,9 +2,11 @@
 """Gate G6. The development loop budget on the compiler's own source.
 
 `ROADMAP.md` owns the four targets. This tool measures each one with a run count and
-reports min, median and max, so a single lucky run cannot pass a budget. It also
-splits a self-compile into the compiler's own work and the C compiler's, because that
-split is what names the limiter when a budget is missed.
+reports min, median and max, so a single lucky run cannot pass a budget. The
+development loop builds `--emit=asm`; the release build still goes through C and is
+reported beside it. A self-compile is split into the compiler's own work and the
+native toolchain's, because that split is what names the limiter when a budget is
+missed.
 
 Run from the repository root:
 
@@ -164,18 +166,21 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     out = BUILD / "g6-out"
 
     self_compile = samples(
-        "self-compile", runs, [compiler, "build", SOURCE, "-o", out]
+        "native self-compile", runs,
+        [compiler, "build", SOURCE, "--emit=asm", "-o", out]
     )
     lines.append(line_for(self_compile, runs))
-    met, text = verdict("self-compile", self_compile, "the C compiler at -O2")
-    results.append(met)
-    lines.append(text)
+
+    release = samples(
+        "release build, C emit", 1, [compiler, "build", SOURCE, "-o", out]
+    )
+    lines.append(line_for(release, 1))
 
     front = samples("front end", runs, [compiler, "check", SOURCE])
     emit = samples(
-        "front end and emit, no cc",
+        "front end and asm emit, no toolchain",
         runs,
-        [compiler, "build", SOURCE, "-o", BUILD / "g6-unused"],
+        [compiler, "build", SOURCE, "--emit=asm", "-o", BUILD / "g6-unused"],
         {"CAIRN_KEEP_C": "1", "CC": "true"},
     )
     lines.append(line_for(front, runs))
@@ -186,16 +191,25 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     at_o0 = samples("cc at -O0", runs, [*cc_prefix(), "-O0", "-o", BUILD / "g6-o0", c_path])
     lines.append(line_for(at_o2, runs))
     lines.append(line_for(at_o0, runs))
-    cc_share = max(0.0, self_compile["median"] - emit["median"])
-    share = 100.0 * cc_share / self_compile["median"] if self_compile["median"] else 0.0
+    tool_share = max(0.0, self_compile["median"] - emit["median"])
+    share = 100.0 * tool_share / self_compile["median"] if self_compile["median"] else 0.0
     lines.append(
-        f"split: front end {front['median']:.2f}s, with emit {emit['median']:.2f}s, "
-        f"C compiler {cc_share:.2f}s, {share:.0f} percent is the C compiler"
+        f"split: front end {front['median']:.2f}s, with asm emit {emit['median']:.2f}s, "
+        f"assembler and linker {tool_share:.2f}s, "
+        f"{share:.0f} percent is the native toolchain"
     )
+    met, text = verdict(
+        "self-compile", self_compile,
+        f"the front end at {front['median']:.2f}s and the assembler and linker at "
+        f"{tool_share:.2f}s",
+    )
+    results.append(met)
+    lines.append(text)
 
     work = edited_copy()
     edited = samples(
-        "edit rebuild", runs, [compiler, "build", str(work / "main.crn"), "-o", out]
+        "edit rebuild, asm", runs,
+        [compiler, "build", str(work / "main.crn"), "--emit=asm", "-o", out]
     )
     corpus = samples(
         "full corpus", runs, [sys.executable, TOOLS / "corpus.py", "--cairn", out]
@@ -211,7 +225,8 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     lines.append(line_for(edited, runs))
     lines.append(line_for(corpus, runs))
     lines.append(line_for(loop, runs))
-    met, text = verdict("edit rebuild corpus", loop, "the C compiler at -O2")
+    met, text = verdict("edit rebuild corpus", loop,
+                        f"the corpus runner at {corpus['median']:.2f}s")
     results.append(met)
     lines.append(text)
     met, text = verdict("full corpus", corpus, "the corpus runner")

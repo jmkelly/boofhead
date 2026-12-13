@@ -4,10 +4,10 @@
 library signatures the spec leaves open, the C ABI, and the corpus format. The
 compiler's own modules and data model are `selfhost/PORT.md`'s.
 
-Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with the C backend.
-Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and the incremental cache are
-rejected with their `B0xxx` code. `cairn build` always emits C and invokes the system C
-compiler.
+Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with two backends.
+`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
+is the development path. Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and
+the incremental cache are rejected with their `B0xxx` code.
 
 ## Driver and command line
 
@@ -17,8 +17,8 @@ command below is that binary's, and `SPEC.md` Section 14 fixes what each one doe
 
 ```
 cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=c] [--cc CC]
-cairn run   <root.crn> [-- ARGS...]
+cairn build <root.crn> [-o PATH] [--emit=c|asm] [--cc CC]
+cairn run   <root.crn> [--emit=asm] [-- ARGS...]
 cairn test  <root.crn> [--deny=nondet]
 cairn fmt   <root.crn> [--check]
 cairn grammar
@@ -32,7 +32,8 @@ object with keys `keywords`, `grammar`, `codes`, `traps` to stdout.
 
 `cairn build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
 with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and leaves the file, because
-Cairn-0 has no file removal. The default output is `<stem>` beside the root file. `cairn run` builds to a
+Cairn-0 has no file removal. `--emit=asm` writes assembly keyed the same way, assembles
+it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `cairn run` builds to a
 temporary directory, runs the binary with the remaining arguments, and returns the
 child's exit code. `cairn test` is `cairn run` with `--deny=nondet` checking that the
 program imports none of `os`, `time`, `rand`.

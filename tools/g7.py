@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Gate G7, in progress: the native backend agrees with the C backend.
+"""Gate G7: the native backend agrees with the C backend.
 
 One program, two backends, the same observable result: stdout, exit status, and the
-trap code when it traps. A case the native backend does not cover yet is counted as
+trap code when it traps. A case the native backend does not cover is counted as
 unsupported with the reason the compiler gave, so the report says how far the backend
 reaches instead of hiding a gap behind a pass.
+
+`--self-host` also builds the compiler with `--emit=asm` three times, compares the
+three binaries, and runs each one. That is the backend compiling its own compiler,
+which is the outcome the gate exists to protect.
 
 Run from the repository root:
 
@@ -12,9 +16,12 @@ Run from the repository root:
   python3 tools/g7.py --require-all   # also fail on anything unsupported
   python3 tools/g7.py --filter len    # only programs whose name contains "len"
   python3 tools/g7.py --record        # write gates/G7.txt
+  python3 tools/g7.py --jobs 8        # faster, same report and order
+  python3 tools/g7.py --self-host     # also the native compiler fixpoint
 
-Exit codes: 0 agreement on every program that compiled, 1 a difference, 3 a tooling
-failure. `--require-all` turns an unsupported program into a difference.
+Exit codes: 0 agreement on every program that compiled, 1 a difference or a self-host
+difference, 3 a tooling failure. `--require-all` turns an unsupported program into a
+difference.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -147,6 +155,39 @@ def compare(target: dict) -> dict:
     return {"name": target["name"], "status": "ok"}
 
 
+def self_host() -> tuple[list[str], bool]:
+    """Build the compiler three times with the native backend and compare stages."""
+    stages = []
+    builder: Path = COMPILER
+    for number in (1, 2, 3):
+        target = ROOT / "build" / f"g7-self-{number}"
+        done = run([builder, "build", "selfhost/main.crn", "--emit=asm",
+                    "-o", target], ROOT)
+        if done.returncode != 0:
+            raise Failure(f"stage {number} build exited {done.returncode}: "
+                          f"{done.stderr.decode('utf-8', 'replace').strip()}")
+        stages.append((number, target))
+        builder = target
+    lines = [f"self-host: {len(stages)} native stages built"]
+    blobs = [target.read_bytes() for _number, target in stages]
+    same = blobs[0] == blobs[1] == blobs[2]
+    if same:
+        lines.append("self-host: stages 1, 2 and 3 are byte identical")
+    else:
+        for index in range(1, len(blobs)):
+            if blobs[index] != blobs[0]:
+                lines.append(f"self-host: stage {index + 1} differs from stage 1")
+    ok = True
+    for number, target in stages:
+        done = run([target, "run", "examples/hello.crn", "--emit=asm", "--"], ROOT)
+        if done.returncode != 0 or done.stdout != b"hello, cairn\n":
+            ok = False
+            lines.append(f"self-host: stage {number} failed the hello smoke run")
+    if ok:
+        lines.append("self-host: every stage runs examples/hello.crn")
+    return lines, same and ok
+
+
 def report(results: list[dict]) -> list[str]:
     counts = Counter(result["status"] for result in results)
     covered = counts["ok"] + counts["stderr"]
@@ -177,19 +218,34 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--require-all", action="store_true",
                         help="fail on a program the native backend cannot compile")
     parser.add_argument("--record", action="store_true", help="write gates/G7.txt")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N",
+                        help="run N programs at once, results stay in order")
+    parser.add_argument("--self-host", action="store_true",
+                        help="also build the compiler three times with --emit=asm")
     try:
         opts = parser.parse_args(argv)
     except SystemExit as exc:
         return 0 if not exc.code else 3
     started = time.monotonic()
+    self_host_ok = True
+    self_host_lines: list[str] = []
     try:
         chosen = targets(opts.filter)
-        results = [compare(target) for target in chosen]
+        if opts.jobs > 1:
+            with ThreadPoolExecutor(max_workers=opts.jobs) as pool:
+                results = list(pool.map(compare, chosen))
+        else:
+            results = [compare(target) for target in chosen]
+        if opts.self_host:
+            self_host_lines, self_host_ok = self_host()
     except Failure as exc:
         sys.stderr.write(f"g7: {exc}\n")
         return 3
     lines = report(results)
+    lines.extend(self_host_lines)
     failed = any(result["status"] in ("difference", "broken") for result in results)
+    if not self_host_ok:
+        failed = True
     if opts.require_all and any(r["status"] == "unsupported" for r in results):
         failed = True
     verdict = "difference" if failed else "agreement"

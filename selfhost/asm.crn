@@ -9,23 +9,24 @@ use types;
 use vec;
 
 // x86-64 assembly, the native backend. codegen.crn stays the release path and this
-// one trades generated-code speed for compiler simplicity: every value lives in a
-// stack slot, %rax carries a result, %rcx and %rdx are scratch, and checked
-// arithmetic is inlined with a branch to a trap call.
+// one trades generated-code speed for compiler simplicity.
 //
-// System V AMD64: arguments in %rdi, %rsi, %rdx, %rcx, %r8, %r9 with a 16-byte
-// aligned %rsp at every call, %rax for the integer result, and %rdx as the second
-// half of a `str`, which is a data pointer and a length. The prologue rounds the
-// frame up to 16 bytes, so the alignment holds without bookkeeping.
+// Every Cairn function uses one private convention: the caller passes a hidden
+// result pointer in %rdi and one pointer per parameter after it. A value parameter
+// points at the caller's copy, a `mut` parameter at the caller's place, and a `view`
+// parameter at the value itself. The callee copies a returned value through the
+// result pointer. That keeps structs and arrays out of the SysV aggregate rules.
 //
-// Coverage is a subset on purpose. Anything outside it sets `why` and the caller
-// stops with an internal error naming the construct, so a gap is loud rather than
-// wrong. tools/g7.py reports how much of the corpus the subset reaches.
+// The runtime is C and keeps SysV: integers in the argument registers, a `str` or
+// `slice` as a pointer and a length pair, a 24-byte `vec` or `buf` return through a
+// hidden result pointer, and extra arguments on the stack.
+//
+// Every value lives in a frame slot sized by the C layout, so a struct, an array, an
+// enum, and an `Opt` are laid out exactly as codegen.crn lays them out. Scalars are
+// canonical in %rax while they are worked on and stored at their own width. Places
+// are addresses in %rax.
 
-// Slots grow down from %rbp, and the spill area sits below every local, so a local
-// offset never collides with a temporary. 4096 bytes is 512 locals, which a
-// generated function does not approach; `slot` fails loudly past it.
-const spill_area: u64 = 512;
+const outgoing_area: u64 = 64;
 
 struct Asm {
   p: Program,
@@ -33,37 +34,71 @@ struct Asm {
   marks: Vec[u64],
   out: Vec[str],
   data: Vec[str],
+  vars: Vec[str],
+  thunk_body: Vec[str],
   strings: Map[str, u64],
-  slots: Map[u64, u64],
+  locs: Map[u64, u64],
+  temps: Map[u64, u64],
+  bases: Map[u64, u64],
+  argv: Map[u64, u64],
+  slices: Map[u64, u64],
+  coerced: Map[u64, u64],
+  saved: Map[u64, u64],
+  thunks: Map[u64, u64],
   cur: Vec[str],
-  traps: Vec[str],
   breaks: Vec[str],
   conts: Vec[str],
+  loop_bases: Vec[u64],
+  i64_ty: u32,
+  u8_ty: u32,
+  u32_ty: u32,
+  bool_ty: u32,
+  str_ty: u32,
+  ret_off: u64,
   ret_ty: u32,
-  locals: u64,
-  depth: u64,
-  max_depth: u64,
+  next_off: u64,
+  regions: u64,
   label: u64,
   why: str
 }
 
 fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64]) -> Asm {
+  let q: Program = p;
+  let i64_ty: u32 = types.prim(mut q.types, "i64");
+  let u8_ty: u32 = types.prim(mut q.types, "u8");
+  let u32_ty: u32 = types.prim(mut q.types, "u32");
+  let bool_ty: u32 = types.prim(mut q.types, "bool");
+  let str_ty: u32 = types.str_ty(mut q.types);
   ret Asm {
-    p: p,
+    p: q,
     srcs: srcs,
     marks: marks,
     out: vec.with_cap(256),
     data: vec.with_cap(32),
+    vars: vec.with_cap(4),
+    thunk_body: vec.with_cap(8),
     strings: map.with_cap(64),
-    slots: map.with_cap(32),
+    locs: map.with_cap(64),
+    temps: map.with_cap(256),
+    bases: map.with_cap(32),
+    argv: map.with_cap(32),
+    slices: map.with_cap(16),
+    coerced: map.with_cap(16),
+    saved: map.with_cap(8),
+    thunks: map.with_cap(4),
     cur: vec.with_cap(256),
-    traps: vec.with_cap(8),
     breaks: vec.with_cap(4),
     conts: vec.with_cap(4),
+    loop_bases: vec.with_cap(4),
+    i64_ty: i64_ty,
+    u8_ty: u8_ty,
+    u32_ty: u32_ty,
+    bool_ty: bool_ty,
+    str_ty: str_ty,
+    ret_off: 0,
     ret_ty: 0,
-    locals: 0,
-    depth: 0,
-    max_depth: 0,
+    next_off: 0,
+    regions: 0,
     label: 0,
     why: "",
   };
@@ -78,19 +113,36 @@ fn fail(a: mut Asm, what: str) -> unit {
 
 // ------------------------------------------------------------------- text
 
-fn line(a: mut Asm, text: str) -> unit {
-  call vec.push(mut a.cur, codegen.cat2("  ", text));
+fn raw(a: mut Asm, text: str) -> unit {
+  call vec.push(mut a.cur, text);
   ret ();
 }
 
-fn raw(a: mut Asm, text: str) -> unit {
-  call vec.push(mut a.cur, text);
+fn emit_out(a: mut Asm, text: str) -> unit {
+  call vec.push(mut a.out, text);
   ret ();
 }
 
 fn next_label(a: mut Asm, stem: str) -> str {
   set a.label = a.label + 1;
   ret codegen.cat3(".L", stem, codegen.deci(a.label));
+}
+
+fn hex_text(value: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "0x");
+  let digits: str = "0123456789abcdef";
+  let i: u64 = 16;
+  let started: bool = false;
+  while i > 0 {
+    set i = i - 1;
+    let nibble: u64 = (value >> (i * 4)) & 15;
+    if nibble != 0 or started or i == 0 {
+      set started = true;
+      call buf.push(mut out, digits[nibble]);
+    }
+  }
+  ret buf.str(out);
 }
 
 // One string constant in .rodata, interned by its bytes, referenced by label.
@@ -127,102 +179,431 @@ fn str_label(a: mut Asm, text: str) -> str {
   ret codegen.cat2(".Lstr", codegen.deci(index));
 }
 
-// ------------------------------------------------------------------ slots
-
-// Slot offsets are positive and always used as `-off(%rbp)`.
-fn spill(a: mut Asm, depth: u64) -> u64 {
-  if depth + 1 > a.max_depth {
-    set a.max_depth = depth + 1;
+fn file_path(a: view Asm, file: u32) -> str {
+  if (file as u64) < a.srcs.len {
+    ret a.srcs[file as u64].path;
   }
-  ret spill_area + (depth + 1) * 8;
+  ret "";
 }
+
+fn node_pos(a: view Asm, n: Node) -> Pos {
+  ret diag.line_col_from(a.srcs, a.marks, n.file, n.start);
+}
+
+fn emit_file(a: mut Asm, n: Node, reg: str) -> unit {
+  let label: str = str_label(mut a, file_path(a, n.file));
+  call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(label, "(%rip)"), codegen.cat3(", ", reg, "")));
+  ret ();
+}
+
+fn emit_line(a: mut Asm, pos: Pos, reg: str) -> unit {
+  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.line), codegen.cat3(", ", reg, "")));
+  ret ();
+}
+
+fn emit_col(a: mut Asm, pos: Pos, reg: str) -> unit {
+  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.col), codegen.cat3(", ", reg, "")));
+  ret ();
+}
+
+fn emit_loc(a: mut Asm, n: Node, file_reg: str, line_reg: str, col_reg: str) -> unit {
+  let pos: Pos = node_pos(a, n);
+  call emit_file(mut a, n, file_reg);
+  call emit_line(mut a, pos, line_reg);
+  call emit_col(mut a, pos, col_reg);
+  ret ();
+}
+
+// ---------------------------------------------------------------- layout
+
+fn align_up(v: u64, a: u64) -> u64 {
+  if a <= 1 {
+    ret v;
+  }
+  ret (v + a - 1) / a * a;
+}
+
+fn prim_layout(name: str) -> Size {
+  if str.eq(name, "bool") or str.eq(name, "i8") or str.eq(name, "u8")
+    or str.eq(name, "unit") {
+    ret Size { size: 1, align: 1 };
+  }
+  if str.eq(name, "i16") or str.eq(name, "u16") {
+    ret Size { size: 2, align: 2 };
+  }
+  if str.eq(name, "i32") or str.eq(name, "u32") or str.eq(name, "f32") {
+    ret Size { size: 4, align: 4 };
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+fn frame_layout(payload_size: u64, payload_align: u64) -> Size {
+  let offset: u64 = align_up(4, payload_align);
+  let al: u64 = 4;
+  if payload_align > al {
+    set al = payload_align;
+  }
+  ret Size { size: align_up(offset + payload_size, al), align: al };
+}
+
+fn variant_layout(p: view Program, name: str, tag: u64) -> Size {
+  let v: VariantRec = program.variant_at(p, name, tag);
+  let offset: u64 = 0;
+  let al: u64 = 1;
+  let i: u64 = 0;
+  while i < v.nparams as u64 {
+    let s: Size = layout(p, program.variant_param(p, v, i));
+    if s.align > al {
+      set al = s.align;
+    }
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret Size { size: align_up(offset, al), align: al };
+}
+
+fn enum_union_align(p: view Program, name: str) -> u64 {
+  let info: EnumRec = program.enum_rec(p, name);
+  let al: u64 = 1;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let v: VariantRec = program.variant_at(p, name, i);
+    if v.nparams > 0 {
+      let s: Size = variant_layout(p, name, i);
+      if s.align > al {
+        set al = s.align;
+      }
+    }
+    set i = i + 1;
+  }
+  ret al;
+}
+
+fn enum_layout(p: view Program, name: str) -> Size {
+  let info: EnumRec = program.enum_rec(p, name);
+  let union_align: u64 = enum_union_align(p, name);
+  let union_size: u64 = 0;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let v: VariantRec = program.variant_at(p, name, i);
+    if v.nparams > 0 {
+      let s: Size = variant_layout(p, name, i);
+      if s.size > union_size {
+        set union_size = s.size;
+      }
+    }
+    set i = i + 1;
+  }
+  if union_size > 0 {
+    set union_size = align_up(union_size, union_align);
+  }
+  ret frame_layout(union_size, union_align);
+}
+
+fn layout(p: view Program, t: u32) -> Size {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_prim {
+    ret prim_layout(r.name);
+  }
+  if r.kind == ty_array {
+    let e: Size = layout(p, r.a);
+    ret Size { size: e.size * r.n, align: e.align };
+  }
+  if r.kind == ty_slice or r.kind == ty_str {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_fnptr or r.kind == ty_view {
+    ret Size { size: 8, align: 8 };
+  }
+  if r.kind == ty_vec or r.kind == ty_buf {
+    ret Size { size: 24, align: 8 };
+  }
+  if r.kind == ty_map {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_struct {
+    if str.eq(r.name, "File") {
+      ret Size { size: 4, align: 4 };
+    }
+    let info: StructRec = program.struct_rec(p, r.name);
+    if info.nfields == 0 {
+      ret Size { size: 1, align: 1 };
+    }
+    let offset: u64 = 0;
+    let al: u64 = 1;
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, r.name, i);
+      let s: Size = layout(p, f.ty);
+      if s.align > al {
+        set al = s.align;
+      }
+      set offset = align_up(offset, s.align) + s.size;
+      set i = i + 1;
+    }
+    ret Size { size: align_up(offset, al), align: al };
+  }
+  if r.kind == ty_enum {
+    ret enum_layout(p, r.name);
+  }
+  if r.kind == ty_opt {
+    let s: Size = layout(p, r.a);
+    ret frame_layout(align_up(s.size, s.align), s.align);
+  }
+  if r.kind == ty_res {
+    let a: Size = layout(p, r.a);
+    let b: Size = layout(p, r.b);
+    let pa: u64 = 4;
+    if a.align > pa {
+      set pa = a.align;
+    }
+    if b.align > pa {
+      set pa = b.align;
+    }
+    let ps: u64 = 0;
+    let o0: u64 = align_up(a.size, pa);
+    if o0 > ps {
+      set ps = o0;
+    }
+    let o1: u64 = align_up(b.size, pa);
+    if o1 > ps {
+      set ps = o1;
+    }
+    ret frame_layout(ps, pa);
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+fn struct_field_offset(p: view Program, name: str, index: u64) -> u64 {
+  let offset: u64 = 0;
+  let i: u64 = 0;
+  while i < index {
+    let f: FieldRec = program.struct_field(p, name, i);
+    let s: Size = layout(p, f.ty);
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret offset;
+}
+
+fn variant_field_offset(p: view Program, name: str, tag: u64, index: u64) -> u64 {
+  let v: VariantRec = program.variant_at(p, name, tag);
+  let offset: u64 = 0;
+  let i: u64 = 0;
+  while i < index {
+    let s: Size = layout(p, program.variant_param(p, v, i));
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret offset;
+}
+
+fn enum_union_offset(p: view Program, name: str) -> u64 {
+  ret align_up(4, enum_union_align(p, name));
+}
+
+fn payload_types(p: view Program, t: u32, tag: u32) -> Vec[u32] {
+  let out: Vec[u32] = vec.with_cap(2);
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    if tag != 0 {
+      call vec.push(mut out, r.a);
+    }
+  } else if r.kind == ty_res {
+    if tag == 0 {
+      call vec.push(mut out, r.a);
+    } else {
+      call vec.push(mut out, r.b);
+    }
+  } else if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(p, r.name);
+    if (tag as u64) < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(p, r.name, tag as u64);
+      let i: u64 = 0;
+      while i < v.nparams as u64 {
+        call vec.push(mut out, program.variant_param(p, v, i));
+        set i = i + 1;
+      }
+    }
+  }
+  ret out;
+}
+
+fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    if str.eq(name, "Some") {
+      ret 1;
+    }
+    ret 0;
+  }
+  if r.kind == ty_res {
+    if str.eq(name, "Ok") {
+      ret 0;
+    }
+    ret 1;
+  }
+  if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(p, r.name);
+    let i: u64 = 0;
+    while i < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(p, r.name, i);
+      if str.eq(v.name, name) {
+        ret i as u32;
+      }
+      set i = i + 1;
+    }
+  }
+  ret 0;
+}
+
+fn payload_offset(p: view Program, t: u32, tag: u32, index: u64) -> u64 {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    let s: Size = layout(p, r.a);
+    ret align_up(4, s.align) + index * 0;
+  }
+  if r.kind == ty_res {
+    let a: Size = layout(p, r.a);
+    let b: Size = layout(p, r.b);
+    let pa: u64 = 4;
+    if a.align > pa {
+      set pa = a.align;
+    }
+    if b.align > pa {
+      set pa = b.align;
+    }
+    ret align_up(4, pa) + index * 0;
+  }
+  if r.kind == ty_enum {
+    ret enum_union_offset(p, r.name) + variant_field_offset(p, r.name, tag as u64, index);
+  }
+  ret 0;
+}
+
+// ------------------------------------------------------------- slot engine
+
+fn take_slot(a: mut Asm, size: u64, align: u64) -> u64 {
+  let al: u64 = align;
+  if al < 1 {
+    set al = 1;
+  }
+  if al > 8 {
+    set al = 8;
+  }
+  set a.next_off = align_up(a.next_off + size + 8, al);
+  ret a.next_off;
+}
+
+fn slot_of_uid(a: mut Asm, uid: u64, t: u32) -> u64 {
+  match map.get(a.locs, uid) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let s: Size = layout(a.p, t);
+  let off: u64 = take_slot(mut a, s.size, s.align);
+  call map.set(mut a.locs, uid, off);
+  ret off;
+}
+
+fn slot_of_param(a: mut Asm, uid: u64) -> u64 {
+  match map.get(a.locs, uid) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let off: u64 = take_slot(mut a, 8, 8);
+  call map.set(mut a.locs, uid, off);
+  ret off;
+}
+
+fn slot_of_binding(a: mut Asm, b: Bind) -> u64 {
+  if b.decl == decl_let {
+    ret slot_of_uid(mut a, b.uid, b.ty);
+  }
+  ret slot_of_param(mut a, b.uid);
+}
+
+fn slot_of_temp(a: mut Asm, id: u32, t: u32) -> u64 {
+  let key: u64 = id as u64;
+  match map.get(a.temps, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let s: Size = layout(a.p, t);
+  let off: u64 = take_slot(mut a, s.size, s.align);
+  call map.set(mut a.temps, key, off);
+  ret off;
+}
+
+fn slot_of_base(a: mut Asm, id: u32) -> u64 {
+  let key: u64 = id as u64;
+  match map.get(a.bases, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let off: u64 = take_slot(mut a, 8, 8);
+  call map.set(mut a.bases, key, off);
+  ret off;
+}
+
+fn slot_of_argptr(a: mut Asm, key: u64) -> u64 {
+  match map.get(a.argv, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let off: u64 = take_slot(mut a, 8, 8);
+  call map.set(mut a.argv, key, off);
+  ret off;
+}
+
+fn slot_of_slice(a: mut Asm, key: u64) -> u64 {
+  match map.get(a.slices, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let off: u64 = take_slot(mut a, 16, 8);
+  call map.set(mut a.slices, key, off);
+  ret off;
+}
+
+fn slot_of_coerced(a: mut Asm, key: u64, t: u32) -> u64 {
+  match map.get(a.coerced, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let s: Size = layout(a.p, t);
+  let off: u64 = take_slot(mut a, s.size, s.align);
+  call map.set(mut a.coerced, key, off);
+  ret off;
+}
+
+fn slot_of_saved(a: mut Asm, key: u64) -> u64 {
+  match map.get(a.saved, key) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let off: u64 = take_slot(mut a, 8, 8);
+  call map.set(mut a.saved, key, off);
+  ret off;
+}
+
+fn round16(n: u64) -> u64 {
+  ret ((n + 15) / 16) * 16;
+}
+
+// -------------------------------------------------------------- operands
 
 fn mem(off: u64) -> str {
   ret codegen.cat3("-", codegen.deci(off), "(%rbp)");
 }
 
-fn slot_of(a: mut Asm, uid: u64, t: u32) -> u64 {
-  match map.get(a.slots, uid) {
-    Some(off) => { ret off; },
-    None => {}
-  }
-  let size: u64 = 8;
-  if types.is_str(a.p.types, t) {
-    set size = 16;
-  }
-  set a.locals = a.locals + size;
-  if a.locals > spill_area {
-    call fail(mut a, "a function wants more than 32 locals");
-  }
-  call map.set(mut a.slots, uid, a.locals);
-  ret a.locals;
+// The address of byte `k` inside the slot whose base is `-off(%rbp)`.
+fn memk(off: u64, k: u64) -> str {
+  ret codegen.cat3("-", codegen.deci(off - k), "(%rbp)");
 }
 
-// ------------------------------------------------------------------- types
-
-fn int_name(a: view Asm, t: u32) -> str {
-  let bits: u32 = types.int_bits(a.p.types, t);
-  let base: str = codegen.cat2("i", codegen.deci(bits as u64));
-  if not types.is_signed(a.p.types, t) {
-    ret codegen.cat2("u", codegen.deci(bits as u64));
-  }
-  ret base;
-}
-
-fn is_bool(a: view Asm, t: u32) -> bool {
-  ret types.is_prim_named(a.p.types, t, "bool");
-}
-
-fn is_str_ty(a: view Asm, t: u32) -> bool {
-  ret types.is_str(a.p.types, t);
-}
-
-fn bits_ok(a: view Asm, t: u32) -> bool {
-  ret types.is_integer(a.p.types, t) or is_bool(a, t);
-}
-
-// The lowest value a signed type holds, as a 64-bit pattern.
-fn min_pattern(bits: u32) -> u64 {
-  if bits == 64 {
-    ret 0x8000000000000000;
-  }
-  ret (1 as u64) << ((bits as u64) - 1);
-}
-
-fn max_pattern(bits: u32, signed: bool) -> u64 {
-  if signed {
-    if bits == 64 {
-      ret 0x7fffffffffffffff;
-    }
-    ret ((1 as u64) << ((bits as u64) - 1)) - ((1 as u64));
-  }
-  if bits == 64 {
-    ret 0xffffffffffffffff;
-  }
-  ret ((1 as u64) << (bits as u64)) - ((1 as u64));
-}
-
-fn hex_text(value: u64) -> str {
-  let out: Buf = buf.init();
-  call buf.push_str(mut out, "0x");
-  let digits: str = "0123456789abcdef";
-  let i: u64 = 16;
-  let started: bool = false;
-  while i > 0 {
-    set i = i - 1;
-    let nibble: u64 = (value >> (i * 4)) & 15;
-    if nibble != 0 or started or i == 0 {
-      set started = true;
-      call buf.push(mut out, digits[nibble]);
-    }
-  }
-  ret buf.str(out);
-}
-
-// ---------------------------------------------------------------- operands
-
-fn expr_ty(a: view Asm, id: u32) -> u32 {
-  ret program.expr_type_or(a.p, id as u64, 0);
+fn mem_reg(disp: u64, base: str) -> str {
+  ret codegen.cat4(codegen.deci(disp), "(", base, ")");
 }
 
 fn ins(a: mut Asm, op: str, operands: str) -> unit {
@@ -234,91 +615,231 @@ fn ins(a: mut Asm, op: str, operands: str) -> unit {
   ret ();
 }
 
-fn load_a(a: mut Asm, off: u64) -> unit {
-  call ins(mut a, "movq", codegen.cat3(mem(off), ", %rax", ""));
+fn lea_slot(a: mut Asm, off: u64, reg: str) -> unit {
+  call raw(mut a, codegen.cat3("  leaq ", mem(off), codegen.cat3(", ", reg, "")));
   ret ();
 }
 
-fn load_pair(a: mut Asm, off: u64) -> unit {
-  call load_a(mut a, off);
-  call ins(mut a, "movq", codegen.cat3(mem(off - 8), ", %rdx", ""));
+fn set_rax(a: mut Asm, v: u64) -> unit {
+  call raw(mut a, codegen.cat3("  movabsq $", hex_text(v), ", %rax"));
   ret ();
 }
 
-fn store_a(a: mut Asm, off: u64) -> unit {
-  call ins(mut a, "movq", codegen.cat3("%rax, ", mem(off), ""));
+fn zero_rax(a: mut Asm) -> unit {
+  call ins(mut a, "xorl", "%eax, %eax");
   ret ();
 }
 
-fn store_pair(a: mut Asm, off: u64) -> unit {
-  call ins(mut a, "movq", codegen.cat3("%rax, ", mem(off), ""));
-  call ins(mut a, "movq", codegen.cat3("%rdx, ", mem(off - 8), ""));
+fn load_slot_q(a: mut Asm, off: u64, k: u64, reg: str) -> unit {
+  call ins(mut a, "movq", codegen.cat3(memk(off, k), ", ", reg));
   ret ();
 }
 
-fn push_temp(a: mut Asm) -> u64 {
-  let off: u64 = spill(mut a, a.depth);
-  set a.depth = a.depth + 1;
-  ret off;
-}
-
-fn pop_temp(a: mut Asm) -> unit {
-  set a.depth = a.depth - 1;
+fn store_slot_q(a: mut Asm, off: u64, k: u64, reg: str) -> unit {
+  call ins(mut a, "movq", codegen.cat3(reg, ", ", memk(off, k)));
   ret ();
 }
 
-fn file_path(a: view Asm, file: u32) -> str {
-  if (file as u64) < a.srcs.len {
-    ret a.srcs[file as u64].path;
-  }
-  ret "";
-}
-
-// The trap helpers want `(file, line, col)` after their own arguments.
-fn emit_loc(a: mut Asm, n: Node, file_reg: str, line_reg: str, col_reg: str) -> unit {
-  let label: str = str_label(mut a, file_path(a, n.file));
-  call raw(mut a, codegen.cat3("  leaq ", codegen.cat3(label, "(%rip)", ""), codegen.cat3(", ", file_reg, "")));
-  let pos: Pos = diag.line_col_from(a.srcs, a.marks, n.file, n.start);
-  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.line), codegen.cat3(", ", line_reg, "")));
-  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.col), codegen.cat3(", ", col_reg, "")));
+fn load_ptr_q(a: mut Asm, base: str, k: u64, reg: str) -> unit {
+  call ins(mut a, "movq", codegen.cat3(mem_reg(k, base), ", ", reg));
   ret ();
 }
-// ------------------------------------------------------------- expressions
 
-fn is_cmp_op(op: str) -> bool {
-  ret str.eq(op, "==") or str.eq(op, "!=") or str.eq(op, "<")
-    or str.eq(op, "<=") or str.eq(op, ">") or str.eq(op, ">=");
+fn store_ptr_q(a: mut Asm, base: str, k: u64, reg: str) -> unit {
+  call ins(mut a, "movq", codegen.cat3(reg, ", ", mem_reg(k, base)));
+  ret ();
 }
 
-fn arith_name(op: str) -> str {
-  if str.eq(op, "+") {
-    ret "add";
+fn copy_regs(a: mut Asm, src: str, dst: str, size: u64) -> unit {
+  if size == 0 {
+    ret ();
   }
-  if str.eq(op, "-") {
-    ret "sub";
-  }
-  if str.eq(op, "*") {
-    ret "mul";
-  }
-  if str.eq(op, "/") {
-    ret "div";
-  }
-  if str.eq(op, "%") {
-    ret "rem";
-  }
-  ret "";
+  call ins(mut a, "movq", codegen.cat3(src, ", %r10", ""));
+  call ins(mut a, "movq", codegen.cat3(dst, ", %r11", ""));
+  call ins(mut a, "movq", "%r10, %rsi");
+  call ins(mut a, "movq", "%r11, %rdi");
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(size), ", %rcx"));
+  call ins(mut a, "rep movsb", "");
+  ret ();
 }
 
-// Truncate and extend to the type's width, so every value in a slot is canonical:
-// sign extended for signed, zero extended for unsigned, 0 or 1 for bool.
+fn copy_slot_slot(a: mut Asm, src_off: u64, dst_off: u64, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call lea_slot(mut a, src_off, "%rax");
+  call lea_slot(mut a, dst_off, "%rdx");
+  call copy_regs(mut a, "%rax", "%rdx", size);
+  ret ();
+}
+
+fn copy_slot_addr(a: mut Asm, src_off: u64, dst: str, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call lea_slot(mut a, src_off, "%rax");
+  call copy_regs(mut a, "%rax", dst, size);
+  ret ();
+}
+
+fn copy_addr_slot(a: mut Asm, src: str, dst_off: u64, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call lea_slot(mut a, dst_off, "%rdx");
+  call copy_regs(mut a, src, "%rdx", size);
+  ret ();
+}
+
+fn zero_slot(a: mut Asm, off: u64, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call lea_slot(mut a, off, "%rdi");
+  call zero_rax(mut a);
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(size), ", %rcx"));
+  call ins(mut a, "rep stosb", "");
+  ret ();
+}
+
+fn zero_ptr(a: mut Asm, base: str, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call ins(mut a, "movq", codegen.cat3(base, ", %rdi", ""));
+  call zero_rax(mut a);
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(size), ", %rcx"));
+  call ins(mut a, "rep stosb", "");
+  ret ();
+}
+
+// ------------------------------------------------------------- scalar bits
+
+fn is_bool_ty(a: view Asm, t: u32) -> bool {
+  ret types.is_prim_named(a.p.types, t, "bool");
+}
+
+fn is_file_ty(a: view Asm, t: u32) -> bool {
+  ret types.kind_of(a.p.types, t) == ty_struct
+    and str.eq(types.name_of(a.p.types, t), "File");
+}
+
+fn is_scalar_ty(a: view Asm, t: u32) -> bool {
+  ret is_bool_ty(a, t) or types.is_integer(a.p.types, t) or is_file_ty(a, t);
+}
+
+fn load_op(a: view Asm, t: u32) -> str {
+  if is_bool_ty(a, t) {
+    ret "movzbq";
+  }
+  if is_file_ty(a, t) {
+    ret "movslq";
+  }
+  let bits: u32 = types.int_bits(a.p.types, t);
+  if bits == 64 {
+    ret "movq";
+  }
+  if bits == 0 {
+    ret "";
+  }
+  if types.is_signed(a.p.types, t) {
+    if bits == 8 {
+      ret "movsbq";
+    }
+    if bits == 16 {
+      ret "movswq";
+    }
+    ret "movslq";
+  }
+  if bits == 8 {
+    ret "movzbq";
+  }
+  if bits == 16 {
+    ret "movzwq";
+  }
+  ret "movl";
+}
+
+fn load_dst(t_op: str) -> str {
+  if str.eq(t_op, "movl") {
+    ret "%eax";
+  }
+  ret "%rax";
+}
+
+fn store_op(a: view Asm, t: u32) -> str {
+  if is_bool_ty(a, t) or is_file_ty(a, t) {
+    if is_file_ty(a, t) {
+      ret "movl";
+    }
+    ret "movb";
+  }
+  let bits: u32 = types.int_bits(a.p.types, t);
+  if bits == 8 {
+    ret "movb";
+  }
+  if bits == 16 {
+    ret "movw";
+  }
+  if bits == 32 {
+    ret "movl";
+  }
+  ret "movq";
+}
+
+fn store_src(t_op: str) -> str {
+  if str.eq(t_op, "movb") {
+    ret "%al";
+  }
+  if str.eq(t_op, "movw") {
+    ret "%ax";
+  }
+  if str.eq(t_op, "movl") {
+    ret "%eax";
+  }
+  ret "%rax";
+}
+
+fn load_mem(a: mut Asm, t: u32, operand: str) -> unit {
+  let op: str = load_op(a, t);
+  if op.len == 0 {
+    call fail(mut a, "a load of a value that is not scalar");
+    ret ();
+  }
+  call ins(mut a, op, codegen.cat3(operand, ", ", load_dst(op)));
+  ret ();
+}
+
+fn store_mem(a: mut Asm, t: u32, operand: str) -> unit {
+  let op: str = store_op(a, t);
+  call ins(mut a, op, codegen.cat3(store_src(op), ", ", operand));
+  ret ();
+}
+
+fn load_slot_scalar(a: mut Asm, off: u64, t: u32) -> unit {
+  call load_mem(mut a, t, mem(off));
+  ret ();
+}
+
+fn store_slot_scalar(a: mut Asm, off: u64, t: u32) -> unit {
+  call store_mem(mut a, t, mem(off));
+  ret ();
+}
+
+fn store_ptr_scalar(a: mut Asm, base: str, disp: u64, t: u32) -> unit {
+  call store_mem(mut a, t, mem_reg(disp, base));
+  ret ();
+}
+
+// Truncate and extend to the type's width, so every value in %rax is canonical.
 fn normalize(a: mut Asm, t: u32) -> unit {
-  if is_bool(a, t) {
+  if is_bool_ty(a, t) {
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "setne", "%al");
     call ins(mut a, "movzbq", "%al, %rax");
     ret ();
   }
-  if not types.is_integer(a.p.types, t) {
+  if is_file_ty(a, t) or not types.is_integer(a.p.types, t) {
     ret ();
   }
   let bits: u32 = types.int_bits(a.p.types, t);
@@ -348,6 +869,300 @@ fn normalize(a: mut Asm, t: u32) -> unit {
   call ins(mut a, "movl", "%eax, %eax");
   ret ();
 }
+
+// ---------------------------------------------------------------- types
+
+fn expr_ty(a: view Asm, id: u32) -> u32 {
+  let t: u32 = program.expr_type_or(a.p, id as u64, 0);
+  if t != 0 {
+    ret t;
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_int {
+    ret a.i64_ty;
+  }
+  if n.kind == nk_byte {
+    ret a.u8_ty;
+  }
+  if n.kind == nk_bool {
+    ret a.bool_ty;
+  }
+  if n.kind == nk_str {
+    ret a.str_ty;
+  }
+  ret 0;
+}
+
+fn store_ty(a: view Asm, t: u32) -> u32 {
+  if types.kind_of(a.p.types, t) == ty_view {
+    ret types.view_inner(a.p.types, t);
+  }
+  ret t;
+}
+
+fn type_size(a: view Asm, t: u32) -> u64 {
+  ret layout(a.p, store_ty(a, t)).size;
+}
+
+// ---------------------------------------------------------------- places
+
+fn place_ok(a: view Asm, id: u32) -> bool {
+  let at: u32 = ast.unparen(a.p.ast, id);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind == nk_name {
+    ret program.has_binding(a.p, at as u64);
+  }
+  if n.kind == nk_field_expr or n.kind == nk_index {
+    ret place_ok(a, n.a);
+  }
+  ret false;
+}
+
+fn addr_name(a: mut Asm, id: u32) -> unit {
+  if not program.has_binding(a.p, id as u64) {
+    call fail(mut a, "a name without a binding in a place");
+    call zero_rax(mut a);
+    ret ();
+  }
+  let b: Bind = program.binding_of(a.p, id as u64);
+  let off: u64 = slot_of_binding(mut a, b);
+  if b.decl == decl_let {
+    call lea_slot(mut a, off, "%rax");
+  } else {
+    call load_slot_q(mut a, off, 0, "%rax");
+  }
+  ret ();
+}
+
+fn is_container_field(a: view Asm, t: u32, name: str) -> bool {
+  if not (str.eq(name, "len") or str.eq(name, "cap")) {
+    ret false;
+  }
+  ret types.is_vec(a.p.types, t) or types.is_buf(a.p.types, t)
+    or types.is_slice(a.p.types, t) or types.is_str(a.p.types, t)
+    or types.is_map(a.p.types, t);
+}
+
+fn struct_field_index(a: view Asm, name: str, field: str) -> u64 {
+  let info: StructRec = program.struct_rec(a.p, name);
+  let i: u64 = 0;
+  while i < info.nfields as u64 {
+    let f: FieldRec = program.struct_field(a.p, name, i);
+    if str.eq(f.name, field) {
+      ret i;
+    }
+    set i = i + 1;
+  }
+  ret 0;
+}
+
+fn struct_field_type(a: view Asm, name: str, field: str) -> u32 {
+  let info: StructRec = program.struct_rec(a.p, name);
+  let i: u64 = 0;
+  while i < info.nfields as u64 {
+    let f: FieldRec = program.struct_field(a.p, name, i);
+    if str.eq(f.name, field) {
+      ret f.ty;
+    }
+    set i = i + 1;
+  }
+  ret 0;
+}
+
+fn addr_field(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let bt: u32 = store_ty(a, expr_ty(a, n.a));
+  if is_container_field(a, bt, n.text) {
+    call base_addr(mut a, n.a);
+    if str.eq(n.text, "cap") {
+      call ins(mut a, "addq", "$16, %rax");
+    } else {
+      call ins(mut a, "addq", "$8, %rax");
+    }
+    ret ();
+  }
+  if types.kind_of(a.p.types, bt) != ty_struct {
+    call fail(mut a, codegen.cat2("field access on a value that is not a struct: ", n.text));
+    call zero_rax(mut a);
+    ret ();
+  }
+  let name: str = types.name_of(a.p.types, bt);
+  let index: u64 = struct_field_index(a, name, n.text);
+  let offset: u64 = struct_field_offset(a.p, name, index);
+  call base_addr(mut a, n.a);
+  if offset > 0 {
+    call ins(mut a, "addq", codegen.cat3("$", codegen.deci(offset), ", %rax"));
+  }
+  ret ();
+}
+
+fn index_elem(a: view Asm, bt: u32) -> u32 {
+  if types.is_array(a.p.types, bt) or types.is_vec(a.p.types, bt)
+    or types.is_slice(a.p.types, bt) {
+    ret types.elem(a.p.types, bt);
+  }
+  ret a.u8_ty;
+}
+
+fn addr_index(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let bt: u32 = store_ty(a, expr_ty(a, n.a));
+  let elem: u32 = index_elem(a, bt);
+  let esize: u64 = layout(a.p, elem).size;
+  if not (types.is_array(a.p.types, bt) or types.is_vec(a.p.types, bt)
+    or types.is_slice(a.p.types, bt) or types.is_buf(a.p.types, bt)
+    or types.is_str(a.p.types, bt)) {
+    call fail(mut a, "indexing a value that is not an array, vec, slice, buf, or str");
+    call zero_rax(mut a);
+    ret ();
+  }
+  let base: u64 = slot_of_base(mut a, id);
+  call base_addr(mut a, n.a);
+  call store_slot_q(mut a, base, 0, "%rax");
+
+  let idx_off: u64 = slot_of_temp(mut a, n.b, store_ty(a, expr_ty(a, n.b)));
+  call gen_expr(mut a, n.b);
+  call load_slot_scalar(mut a, idx_off, store_ty(a, expr_ty(a, n.b)));
+
+  let len: str = "";
+  if types.is_array(a.p.types, bt) {
+    set len = codegen.cat3("$", codegen.deci(types.array_len(a.p.types, bt)), "");
+  } else {
+    call load_slot_q(mut a, base, 0, "%rdx");
+    call load_ptr_q(mut a, "%rdx", 8, "%rdx");
+  }
+  if types.is_array(a.p.types, bt) {
+    call ins(mut a, "movq", codegen.cat3(len, ", %rdx", ""));
+  }
+  call ins(mut a, "cmpq", "%rdx, %rax");
+  let ok: str = next_label(mut a, "ix");
+  call ins(mut a, "jb", ok);
+  call ins(mut a, "movq", "%rax, %rdi");
+  call ins(mut a, "movq", "%rdx, %rsi");
+  call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+  call ins(mut a, "call", "cairn_bounds");
+  call raw(mut a, codegen.cat2(ok, ":"));
+
+  call load_slot_scalar(mut a, idx_off, store_ty(a, expr_ty(a, n.b)));
+  call ins(mut a, "movq", "%rax, %rdx");
+  call load_slot_q(mut a, base, 0, "%rax");
+  if not types.is_array(a.p.types, bt) {
+    call load_ptr_q(mut a, "%rax", 0, "%rax");
+  }
+  call ins(mut a, "imulq", codegen.cat3("$", codegen.deci(esize), ", %rdx, %rdx"));
+  call ins(mut a, "addq", "%rdx, %rax");
+  ret ();
+}
+
+fn addr(a: mut Asm, id: u32) -> unit {
+  let at: u32 = ast.unparen(a.p.ast, id);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind == nk_name {
+    call addr_name(mut a, at);
+    ret ();
+  }
+  if n.kind == nk_field_expr {
+    call addr_field(mut a, at);
+    ret ();
+  }
+  if n.kind == nk_index {
+    call addr_index(mut a, at);
+    ret ();
+  }
+  call fail(mut a, "a place that is not a name, a field, or an index");
+  call zero_rax(mut a);
+  ret ();
+}
+
+fn base_addr(a: mut Asm, id: u32) -> unit {
+  if place_ok(a, id) {
+    call addr(mut a, id);
+    ret ();
+  }
+  call gen_expr(mut a, id);
+  let t: u32 = store_ty(a, expr_ty(a, id));
+  let off: u64 = slot_of_temp(mut a, id, t);
+  call lea_slot(mut a, off, "%rax");
+  ret ();
+}
+
+// ------------------------------------------------------------ assignment
+
+fn build_slice_from_addr(a: mut Asm, src: str, src_ty: u32) -> unit {
+  // Destination address is in %rdx.
+  call ins(mut a, "movq", "%rdx, %r11");
+  if types.is_array(a.p.types, src_ty) {
+    call ins(mut a, "movq", codegen.cat3(src, ", %rax", ""));
+    call store_ptr_q(mut a, "%r11", 0, "%rax");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(types.array_len(a.p.types, src_ty)), ", %rax"));
+    call store_ptr_q(mut a, "%r11", 8, "%rax");
+    ret ();
+  }
+  if types.is_slice(a.p.types, src_ty) or types.is_str(a.p.types, src_ty)
+    or types.is_vec(a.p.types, src_ty) or types.is_buf(a.p.types, src_ty) {
+    call ins(mut a, "movq", codegen.cat3(src, ", %r10", ""));
+    call load_ptr_q(mut a, "%r10", 0, "%rax");
+    call store_ptr_q(mut a, "%r11", 0, "%rax");
+    call load_ptr_q(mut a, "%r10", 8, "%rax");
+    call store_ptr_q(mut a, "%r11", 8, "%rax");
+    ret ();
+  }
+  call fail(mut a, "a slice built from a value that is not array, vec, slice, buf, or str");
+  ret ();
+}
+
+fn build_slice_to_slot(a: mut Asm, src_off: u64, src_ty: u32, dst_off: u64) -> unit {
+  call lea_slot(mut a, src_off, "%r10");
+  call lea_slot(mut a, dst_off, "%rdx");
+  call build_slice_from_addr(mut a, "%r10", src_ty);
+  ret ();
+}
+
+fn assign_slot_slot(a: mut Asm, src_off: u64, src_ty: u32, dst_off: u64, dst_ty: u32) -> unit {
+  if types.is_slice(a.p.types, dst_ty) and not types.is_slice(a.p.types, src_ty) {
+    call build_slice_to_slot(mut a, src_off, src_ty, dst_off);
+    ret ();
+  }
+  if is_scalar_ty(a, dst_ty) and is_scalar_ty(a, src_ty) {
+    call load_slot_scalar(mut a, src_off, src_ty);
+    call normalize(mut a, dst_ty);
+    call store_slot_scalar(mut a, dst_off, dst_ty);
+    ret ();
+  }
+  let ss: u64 = type_size(a, src_ty);
+  let ds: u64 = type_size(a, dst_ty);
+  if ss == ds {
+    call copy_slot_slot(mut a, src_off, dst_off, ds);
+    ret ();
+  }
+  call fail(mut a, "an assignment between values of different layouts");
+  ret ();
+}
+
+fn assign_slot_at(a: mut Asm, src_off: u64, src_ty: u32, dst_ty: u32) -> unit {
+  // Destination address is in %rdx.
+  if types.is_slice(a.p.types, dst_ty) and not types.is_slice(a.p.types, src_ty) {
+    call lea_slot(mut a, src_off, "%r10");
+    call build_slice_from_addr(mut a, "%r10", src_ty);
+    ret ();
+  }
+  if is_scalar_ty(a, dst_ty) and is_scalar_ty(a, src_ty) {
+    call load_slot_scalar(mut a, src_off, src_ty);
+    call normalize(mut a, dst_ty);
+    call store_ptr_scalar(mut a, "%rdx", 0, dst_ty);
+    ret ();
+  }
+  let ss: u64 = type_size(a, src_ty);
+  let ds: u64 = type_size(a, dst_ty);
+  if ss == ds {
+    call copy_slot_addr(mut a, src_off, "%rdx", ds);
+    ret ();
+  }
+  call fail(mut a, "an assignment between values of different layouts");
+  ret ();
+}
+
+// ------------------------------------------------------------ expressions
 
 fn set_cc(a: mut Asm, op: str, signed: bool) -> unit {
   if str.eq(op, "==") {
@@ -381,164 +1196,254 @@ fn set_cc(a: mut Asm, op: str, signed: bool) -> unit {
   ret ();
 }
 
-fn expr(a: mut Asm, id: u32) -> unit {
-  let n: Node = ast.node(a.p.ast, id);
-  let t: u32 = expr_ty(a, id);
-  if n.kind == nk_int {
-    call raw(mut a, codegen.cat3("movabsq $", hex_text(n.n), ", %rax"));
-    call normalize(mut a, t);
-    ret ();
+fn is_cmp(op: str) -> bool {
+  ret str.eq(op, "==") or str.eq(op, "!=") or str.eq(op, "<")
+    or str.eq(op, "<=") or str.eq(op, ">") or str.eq(op, ">=");
+}
+
+fn arith_name(op: str) -> str {
+  if str.eq(op, "+") {
+    ret "add";
   }
-  if n.kind == nk_bool {
-    if n.n == 0 {
-      call ins(mut a, "xorl", "%eax, %eax");
+  if str.eq(op, "-") {
+    ret "sub";
+  }
+  if str.eq(op, "*") {
+    ret "mul";
+  }
+  if str.eq(op, "/") {
+    ret "div";
+  }
+  ret "rem";
+}
+
+fn gen_name_ref(a: mut Asm, ref: Ref, off: u64, t: u32) -> unit {
+  if ref.kind == ref_binding {
+    let b: Bind = Bind {
+      uid: ref.uid, name: "", ty: t, depth: 0, mutable: false, decl: ref.decl,
+      mode: 0, has_span: false, file: 0, start: 0, end: 0,
+    };
+    let src: u64 = slot_of_binding(mut a, b);
+    if ref.decl == decl_let {
+      call copy_slot_slot(mut a, src, off, type_size(a, t));
     } else {
-      call ins(mut a, "movl", "$1, %eax");
+      call load_slot_q(mut a, src, 0, "%rax");
+      call copy_addr_slot(mut a, "%rax", off, type_size(a, t));
     }
     ret ();
   }
-  if n.kind == nk_unit {
-    call ins(mut a, "xorl", "%eax, %eax");
+  if ref.kind == ref_const {
+    let c: ConstRec = program.const_at(a.p, ref.index);
+    call gen_const(mut a, c, off);
     ret ();
   }
-  if n.kind == nk_str {
-    let label: str = str_label(mut a, n.text);
-    call raw(mut a, codegen.cat3("leaq ", codegen.cat2(label, "(%rip)"), ", %rax"));
-    call raw(mut a, codegen.cat2("movabsq $", codegen.cat3(codegen.deci(n.text.len), ", %rdx", "")));
+  if ref.kind == ref_func {
+    let f: FuncRec = program.func_at(a.p, ref.index);
+    let sym: str = fn_sym(f);
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(sym, "(%rip)"), ", %rax"));
+    call store_slot_q(mut a, off, 0, "%rax");
     ret ();
   }
-  if n.kind == nk_name {
-    if not program.has_binding(a.p, id as u64) {
-      call fail(mut a, "a name that is not a local binding");
-      ret ();
-    }
-    let b: Bind = program.binding_of(a.p, id as u64);
-    if b.decl == decl_mut_param or b.decl == decl_view_param {
-      call fail(mut a, "a mut or view parameter, which is passed by address");
-      ret ();
-    }
-    let off: u64 = slot_of(mut a, b.uid, b.ty);
-    if is_str_ty(a, b.ty) {
-      call load_pair(mut a, off);
-    } else {
-      call load_a(mut a, off);
-    }
-    ret ();
-  }
-  if n.kind == nk_paren {
-    call expr(mut a, n.a);
-    ret ();
-  }
-  if n.kind == nk_cast {
-    call expr(mut a, n.a);
-    call normalize(mut a, t);
-    ret ();
-  }
-  if n.kind == nk_unary {
-    call unary(mut a, id, n);
-    ret ();
-  }
-  if n.kind == nk_binary {
-    call binary(mut a, id, n);
-    ret ();
-  }
-  if n.kind == nk_call {
-    call call_expr(mut a, id);
-    ret ();
-  }
-  call fail(mut a, codegen.cat2("expression kind ", codegen.deci(n.kind as u64)));
+  call fail(mut a, "a variant reference with no value");
   ret ();
 }
 
-fn unary(a: mut Asm, id: u32, n: Node) -> unit {
+fn gen_const(a: mut Asm, c: ConstRec, off: u64) -> unit {
+  let ty: u32 = c.ty;
+  if c.kind == const_str {
+    let label: str = str_label(mut a, c.sval);
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(label, "(%rip)"), ", %rax"));
+    call store_slot_q(mut a, off, 0, "%rax");
+    call set_rax(mut a, c.sval.len);
+    call store_slot_q(mut a, off, 8, "%rax");
+    ret ();
+  }
+  if c.kind == const_bool {
+    if c.bval {
+      call set_rax(mut a, 1);
+    } else {
+      call zero_rax(mut a);
+    }
+    call store_slot_scalar(mut a, off, ty);
+    ret ();
+  }
+  let value: u64 = c.ival;
+  if c.negative {
+    set value = (0 as u64) -% value;
+  }
+  call set_rax(mut a, value);
+  call normalize(mut a, ty);
+  call store_slot_scalar(mut a, off, ty);
+  ret ();
+}
+
+fn gen_struct(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  call zero_slot(mut a, off, type_size(a, t));
+  let name: str = types.name_of(a.p.types, t);
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let init: u32 = ast.kid(a.p.ast, id, i);
+    let n: Node = ast.node(a.p.ast, init);
+    let field: str = n.text;
+    if field.len == 0 {
+      let inner: u32 = ast.unparen(a.p.ast, n.a);
+      let inode: Node = ast.node(a.p.ast, inner);
+      if inode.kind == nk_name {
+        set field = inode.text;
+      }
+    }
+    let fty: u32 = struct_field_type(a, name, field);
+    let index: u64 = struct_field_index(a, name, field);
+    let foff: u64 = struct_field_offset(a.p, name, index);
+    call gen_expr(mut a, n.a);
+    let src_ty: u32 = store_ty(a, expr_ty(a, n.a));
+    let src_off: u64 = slot_of_temp(mut a, n.a, src_ty);
+    call lea_slot(mut a, off - foff, "%rdx");
+    call assign_slot_at(mut a, src_off, src_ty, fty);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn gen_variant_body(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  call zero_slot(mut a, off, type_size(a, t));
+  let tag: u32 = variant_tag(a.p, t, n.text);
+  call ins(mut a, "movl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
+  let params: Vec[u32] = payload_types(a.p, t, tag);
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count and i < params.len {
+    let arg: u32 = ast.kid(a.p.ast, id, i);
+    call gen_expr(mut a, arg);
+    let src_ty: u32 = store_ty(a, expr_ty(a, arg));
+    let src_off: u64 = slot_of_temp(mut a, arg, src_ty);
+    let poff: u64 = payload_offset(a.p, t, tag, i);
+    call lea_slot(mut a, off - poff, "%rdx");
+    call assign_slot_at(mut a, src_off, src_ty, params[i]);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn gen_variant(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  match map.get(a.p.variant_refs, id as u64) {
+    Some(ref) => {
+      call gen_name_ref(mut a, ref, off, t);
+      ret ();
+    },
+    None => {}
+  }
+  call gen_variant_body(mut a, id, t, off);
+  ret ();
+}
+
+fn gen_array(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let elem: u32 = types.elem(a.p.types, t);
+  let esize: u64 = layout(a.p, elem).size;
+  let len: u64 = types.array_len(a.p.types, t);
+  call zero_slot(mut a, off, type_size(a, t));
+  if n.flags & flag_repeat != 0 {
+    call gen_expr(mut a, n.a);
+    let src_ty: u32 = store_ty(a, expr_ty(a, n.a));
+    let src_off: u64 = slot_of_temp(mut a, n.a, src_ty);
+    if len == 0 or esize == 0 {
+      ret ();
+    }
+    let loop_l: str = next_label(mut a, "ar");
+    let done: str = next_label(mut a, "ar");
+    call ins(mut a, "xorl", "%r10d, %r10d");
+    call raw(mut a, codegen.cat2(loop_l, ":"));
+    call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(len), ", %r10"));
+    call ins(mut a, "jae", done);
+    call lea_slot(mut a, off, "%rdi");
+    call ins(mut a, "movq", "%r10, %rax");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+    call ins(mut a, "imulq", "%rcx, %rax");
+    call ins(mut a, "addq", "%rax, %rdi");
+    call lea_slot(mut a, src_off, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+    call ins(mut a, "rep movsb", "");
+    call ins(mut a, "incq", "%r10");
+    call ins(mut a, "jmp", loop_l);
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(a.p.ast, id, i);
+    call gen_expr(mut a, item);
+    let src_ty: u32 = store_ty(a, expr_ty(a, item));
+    let src_off: u64 = slot_of_temp(mut a, item, src_ty);
+    call lea_slot(mut a, off - i * esize, "%rdx");
+    call assign_slot_at(mut a, src_off, src_ty, elem);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn gen_unary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   if str.eq(n.text, "not") {
-    call expr(mut a, n.a);
+    call gen_expr(mut a, n.a);
+    let ot: u32 = store_ty(a, expr_ty(a, n.a));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, ot), ot);
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "sete", "%al");
     call ins(mut a, "movzbq", "%al, %rax");
+    call store_slot_scalar(mut a, off, t);
     ret ();
   }
   if str.eq(n.text, "-") {
-    let t: u32 = expr_ty(a, id);
-    let inner: Node = ast.node(a.p.ast, n.a);
-    if inner.kind == nk_int {
-      // Folded, like the C emitter, so `-128` as an i8 is the literal and not a
-      // negate of 128, which would trap.
-      let negated: u64 = (0 as u64) -% inner.n;
-      call raw(mut a, codegen.cat3("movabsq $", hex_text(negated), ", %rax"));
-    } else {
-      call expr(mut a, n.a);
-      call ins(mut a, "movq", "%rax, %rdi");
-      call emit_loc(mut a, n, "%rsi", "%edx", "%ecx");
-      call raw(mut a, codegen.cat2("call cairn_neg_", int_name(a, t)));
+    let inner: u32 = ast.unparen(a.p.ast, n.a);
+    let inn: Node = ast.node(a.p.ast, inner);
+    if inn.kind == nk_int {
+      call set_rax(mut a, (0 as u64) -% inn.n);
+      call normalize(mut a, t);
+      call store_slot_scalar(mut a, off, t);
+      ret ();
     }
+    call gen_expr(mut a, n.a);
+    let ot: u32 = store_ty(a, expr_ty(a, n.a));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, ot), ot);
+    call ins(mut a, "movq", "%rax, %rdi");
+    call emit_loc(mut a, n, "%rsi", "%edx", "%ecx");
+    call raw(mut a, codegen.cat3("call cairn_neg_", types.name_of(a.p.types, t), ""));
     call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if str.eq(n.text, "~") {
+    call gen_expr(mut a, n.a);
+    let ot: u32 = store_ty(a, expr_ty(a, n.a));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, ot), ot);
+    call ins(mut a, "notq", "%rax");
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
     ret ();
   }
   call fail(mut a, codegen.cat2("unary ", n.text));
   ret ();
 }
 
-fn binary(a: mut Asm, id: u32, n: Node) -> unit {
-  let op: str = n.text;
-  let t: u32 = expr_ty(a, id);
-  let operand: u32 = expr_ty(a, n.a);
-  if str.eq(op, "and") or str.eq(op, "or") {
-    call short_circuit(mut a, n, str.eq(op, "or"));
-    ret ();
-  }
-  let left: u64 = push_temp(mut a);
-  call expr(mut a, n.a);
-  call store_a(mut a, left);
-  call expr(mut a, n.b);
-  if is_cmp_op(op) {
-    call ins(mut a, "movq", "%rax, %rdx");
-    call load_a(mut a, left);
-    call pop_temp(mut a);
-    call ins(mut a, "cmpq", "%rdx, %rax");
-    call set_cc(mut a, op, types.is_signed(a.p.types, operand));
-    ret ();
-  }
-  if str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^") {
-    call ins(mut a, "movq", "%rax, %rdx");
-    call load_a(mut a, left);
-    call pop_temp(mut a);
-    if str.eq(op, "&") {
-      call ins(mut a, "andq", "%rdx, %rax");
-    } else if str.eq(op, "|") {
-      call ins(mut a, "orq", "%rdx, %rax");
-    } else {
-      call ins(mut a, "xorq", "%rdx, %rax");
-    }
-    ret ();
-  }
-  let name: str = arith_name(op);
-  if name.len == 0 {
-    call fail(mut a, codegen.cat2("operator ", op));
-    ret ();
-  }
-  call ins(mut a, "movq", "%rax, %rsi");
-  call load_a(mut a, left);
-  call pop_temp(mut a);
-  call ins(mut a, "movq", "%rax, %rdi");
-  call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
-  call raw(mut a, codegen.cat3("call cairn_", name, codegen.cat3("_", int_name(a, t), "")));
-  call normalize(mut a, t);
-  ret ();
-}
-
-// `and` and `or` are the only operators that do not evaluate both sides.
-fn short_circuit(a: mut Asm, n: Node, is_or: bool) -> unit {
-  let done: str = next_label(mut a, "sc_done");
-  let skip: str = next_label(mut a, "sc_skip");
-  call expr(mut a, n.a);
+fn gen_short(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
+  let done: str = next_label(mut a, "sc");
+  let skip: str = next_label(mut a, "sc");
+  let is_or: bool = str.eq(n.text, "or");
+  call gen_expr(mut a, n.a);
+  let lt: u32 = store_ty(a, expr_ty(a, n.a));
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, lt), lt);
   call ins(mut a, "testq", "%rax, %rax");
   if is_or {
     call ins(mut a, "jne", skip);
   } else {
     call ins(mut a, "je", skip);
   }
-  call expr(mut a, n.b);
+  call gen_expr(mut a, n.b);
+  let rt: u32 = store_ty(a, expr_ty(a, n.b));
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.b, rt), rt);
   call ins(mut a, "testq", "%rax, %rax");
   call ins(mut a, "setne", "%al");
   call ins(mut a, "movzbq", "%al, %rax");
@@ -547,33 +1452,430 @@ fn short_circuit(a: mut Asm, n: Node, is_or: bool) -> unit {
   if is_or {
     call ins(mut a, "movl", "$1, %eax");
   } else {
-    call ins(mut a, "xorl", "%eax, %eax");
+    call zero_rax(mut a);
   }
   call raw(mut a, codegen.cat2(done, ":"));
+  call store_slot_scalar(mut a, off, t);
   ret ();
 }
 
-fn call_expr(a: mut Asm, id: u32) -> unit {
-  match map.get(a.p.call_targets, id as u64) {
-    Some(t) => {
-      if t.kind == target_builtin {
-        if str.eq(t.module, "io") and str.eq(t.name, "print") {
-          call io_print(mut a, id, "cairn_print_");
-          ret ();
-        }
-        if str.eq(t.module, "io") and str.eq(t.name, "eprint") {
-          call io_print(mut a, id, "cairn_eprint_");
-          ret ();
-        }
-        call fail(mut a, codegen.cat3(t.module, ".", t.name));
-        ret ();
-      }
-      if t.kind == target_direct {
-        call call_direct(mut a, id, t);
-        ret ();
-      }
-      call fail(mut a, "an indirect call");
+fn gen_shift(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
+  let lt: u32 = store_ty(a, expr_ty(a, n.a));
+  let bits: u32 = types.int_bits(a.p.types, lt);
+  let width: u64 = bits as u64;
+  if width == 0 {
+    set width = 64;
+  }
+  let rt: u32 = store_ty(a, expr_ty(a, n.b));
+  call gen_expr(mut a, n.a);
+  call gen_expr(mut a, n.b);
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.b, rt), rt);
+  call ins(mut a, "movq", "%rax, %rdi");
+  call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rdi"));
+  let ok: str = next_label(mut a, "sh");
+  call ins(mut a, "jb", ok);
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(width), ", %rsi"));
+  call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+  call ins(mut a, "call", "cairn_shift");
+  call raw(mut a, codegen.cat2(ok, ":"));
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, lt), lt);
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.b, rt), rt);
+  call ins(mut a, "movq", "%rax, %rcx");
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, lt), lt);
+  if str.eq(n.text, "<<") {
+    call ins(mut a, "shlq", "%cl, %rax");
+  } else if types.is_signed(a.p.types, lt) {
+    call ins(mut a, "sarq", "%cl, %rax");
+  } else {
+    call ins(mut a, "shrq", "%cl, %rax");
+  }
+  call normalize(mut a, t);
+  call store_slot_scalar(mut a, off, t);
+  ret ();
+}
+
+fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
+  let op: str = n.text;
+  if str.eq(op, "and") or str.eq(op, "or") {
+    call gen_short(mut a, n, t, off);
+    ret ();
+  }
+  if str.eq(op, "<<") or str.eq(op, ">>") {
+    call gen_shift(mut a, n, t, off);
+    ret ();
+  }
+  let lt: u32 = store_ty(a, expr_ty(a, n.a));
+  let rt: u32 = store_ty(a, expr_ty(a, n.b));
+  call gen_expr(mut a, n.a);
+  call gen_expr(mut a, n.b);
+  let left: u64 = slot_of_temp(mut a, n.a, lt);
+  let right: u64 = slot_of_temp(mut a, n.b, rt);
+  if is_cmp(op) {
+    call load_slot_scalar(mut a, right, rt);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_scalar(mut a, left, lt);
+    call ins(mut a, "cmpq", "%rdx, %rax");
+    call set_cc(mut a, op, types.is_signed(a.p.types, lt));
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^") {
+    call load_slot_scalar(mut a, right, rt);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_scalar(mut a, left, lt);
+    if str.eq(op, "&") {
+      call ins(mut a, "andq", "%rdx, %rax");
+    } else if str.eq(op, "|") {
+      call ins(mut a, "orq", "%rdx, %rax");
+    } else {
+      call ins(mut a, "xorq", "%rdx, %rax");
+    }
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if str.eq(op, "+%") or str.eq(op, "-%") or str.eq(op, "*%") {
+    call load_slot_scalar(mut a, right, rt);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_scalar(mut a, left, lt);
+    if str.eq(op, "+%") {
+      call ins(mut a, "addq", "%rdx, %rax");
+    } else if str.eq(op, "-%") {
+      call ins(mut a, "subq", "%rdx, %rax");
+    } else {
+      call ins(mut a, "imulq", "%rdx, %rax");
+    }
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  let name: str = arith_name(op);
+  if not (str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*")
+    or str.eq(op, "/") or str.eq(op, "%")) {
+    call fail(mut a, codegen.cat2("operator ", op));
+    ret ();
+  }
+  call load_slot_scalar(mut a, right, rt);
+  call ins(mut a, "movq", "%rax, %rsi");
+  call load_slot_scalar(mut a, left, lt);
+  call ins(mut a, "movq", "%rax, %rdi");
+  call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+  call raw(mut a, codegen.cat3("call cairn_", name, codegen.cat2("_", types.name_of(a.p.types, t))));
+  call normalize(mut a, t);
+  call store_slot_scalar(mut a, off, t);
+  ret ();
+}
+
+fn gen_name(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  match map.get(a.p.bare_variants, id as u64) {
+    Some(synth) => {
+      call gen_variant(mut a, synth, t, off);
       ret ();
+    },
+    None => {}
+  }
+  if program.has_binding(a.p, id as u64) {
+    let b: Bind = program.binding_of(a.p, id as u64);
+    call addr_name(mut a, id);
+    let size: u64 = type_size(a, b.ty);
+    call copy_addr_slot(mut a, "%rax", off, size);
+    ret ();
+  }
+  match map.get(a.p.fn_refs, id as u64) {
+    Some(index) => {
+      let f: FuncRec = program.func_at(a.p, index);
+      let sym: str = fn_sym(f);
+      call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(sym, "(%rip)"), ", %rax"));
+      call store_slot_q(mut a, off, 0, "%rax");
+      ret ();
+    },
+    None => {}
+  }
+  match map.get(a.p.const_refs, id as u64) {
+    Some(index) => {
+      let c: ConstRec = program.const_at(a.p, index);
+      call gen_const(mut a, c, off);
+      ret ();
+    },
+    None => {}
+  }
+  call fail(mut a, "a name with no resolved value");
+  ret ();
+}
+
+fn gen_expr(a: mut Asm, id: u32) -> unit {
+  if a.why.len > 0 {
+    ret ();
+  }
+  if id == 0 {
+    ret ();
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  let t: u32 = store_ty(a, expr_ty(a, id));
+  let off: u64 = slot_of_temp(mut a, id, t);
+  if n.kind == nk_int {
+    call set_rax(mut a, n.n);
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if n.kind == nk_byte {
+    call set_rax(mut a, n.n);
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if n.kind == nk_bool {
+    if n.n == 0 {
+      call zero_rax(mut a);
+    } else {
+      call ins(mut a, "movl", "$1, %eax");
+    }
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if n.kind == nk_unit {
+    call zero_rax(mut a);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if n.kind == nk_str {
+    let label: str = str_label(mut a, n.text);
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(label, "(%rip)"), ", %rax"));
+    call store_slot_q(mut a, off, 0, "%rax");
+    call set_rax(mut a, n.text.len);
+    call store_slot_q(mut a, off, 8, "%rax");
+    ret ();
+  }
+  if n.kind == nk_name {
+    call gen_name(mut a, id, t, off);
+    ret ();
+  }
+  if n.kind == nk_field_expr or n.kind == nk_index {
+    call addr(mut a, id);
+    call copy_addr_slot(mut a, "%rax", off, type_size(a, t));
+    ret ();
+  }
+  if n.kind == nk_paren {
+    call gen_expr(mut a, n.a);
+    let it: u32 = store_ty(a, expr_ty(a, n.a));
+    call copy_slot_slot(mut a, slot_of_temp(mut a, n.a, it), off, type_size(a, t));
+    ret ();
+  }
+  if n.kind == nk_cast {
+    let src: u32 = store_ty(a, expr_ty(a, n.a));
+    call gen_expr(mut a, n.a);
+    call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, src), src);
+    call normalize(mut a, t);
+    call store_slot_scalar(mut a, off, t);
+    ret ();
+  }
+  if n.kind == nk_unary {
+    call gen_unary(mut a, n, t, off);
+    ret ();
+  }
+  if n.kind == nk_binary {
+    call gen_binary(mut a, n, t, off);
+    ret ();
+  }
+  if n.kind == nk_call {
+    call gen_call(mut a, id, t, off);
+    ret ();
+  }
+  if n.kind == nk_struct_lit {
+    call gen_struct(mut a, id, t, off);
+    ret ();
+  }
+  if n.kind == nk_variant_lit {
+    call gen_variant(mut a, id, t, off);
+    ret ();
+  }
+  if n.kind == nk_array {
+    call gen_array(mut a, id, t, off);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("expression kind ", codegen.deci(n.kind as u64)));
+  ret ();
+}
+
+// ------------------------------------------------------------------ calls
+
+fn fn_sym(f: FuncRec) -> str {
+  ret codegen.cat4("F_", f.module, "_", f.name);
+}
+
+fn arg_key(call_id: u32, i: u64) -> u64 {
+  ret (call_id as u64) * 64 + i;
+}
+
+fn prepare_slice(a: mut Asm, call_id: u32, i: u64, arg: u32) -> unit {
+  let key: u64 = arg_key(call_id, i);
+  let aty: u32 = store_ty(a, expr_ty(a, arg));
+  if types.is_slice(a.p.types, aty) {
+    if place_ok(a, arg) {
+      call addr(mut a, arg);
+    } else {
+      call gen_expr(mut a, arg);
+      call lea_slot(mut a, slot_of_temp(mut a, arg, aty), "%rax");
+    }
+    ret ();
+  }
+  let aux: u64 = slot_of_slice(mut a, key);
+  if place_ok(a, arg) {
+    call addr(mut a, arg);
+  } else {
+    call gen_expr(mut a, arg);
+    call lea_slot(mut a, slot_of_temp(mut a, arg, aty), "%rax");
+  }
+  call ins(mut a, "movq", "%rax, %r10");
+  call lea_slot(mut a, aux, "%rdx");
+  call build_slice_from_addr(mut a, "%r10", aty);
+  call lea_slot(mut a, aux, "%rax");
+  ret ();
+}
+
+fn prepare_arg(a: mut Asm, call_id: u32, i: u64, arg: u32, ptype: u32, mode: u32) -> unit {
+  if mode == mode_mut {
+    call addr(mut a, arg);
+    ret ();
+  }
+  if mode == mode_view {
+    if types.is_slice(a.p.types, ptype) {
+      call prepare_slice(mut a, call_id, i, arg);
+      ret ();
+    }
+    call addr(mut a, arg);
+    ret ();
+  }
+  if types.is_slice(a.p.types, ptype) {
+    call prepare_slice(mut a, call_id, i, arg);
+    ret ();
+  }
+  let aty: u32 = store_ty(a, expr_ty(a, arg));
+  if aty == ptype {
+    call gen_expr(mut a, arg);
+    call lea_slot(mut a, slot_of_temp(mut a, arg, aty), "%rax");
+    ret ();
+  }
+  call gen_expr(mut a, arg);
+  let src: u64 = slot_of_temp(mut a, arg, aty);
+  let key: u64 = arg_key(call_id, i);
+  let dst: u64 = slot_of_coerced(mut a, key, ptype);
+  call assign_slot_slot(mut a, src, aty, dst, ptype);
+  call lea_slot(mut a, dst, "%rax");
+  ret ();
+}
+
+fn param_reg(i: u64) -> str {
+  if i == 0 {
+    ret "%rsi";
+  }
+  if i == 1 {
+    ret "%rdx";
+  }
+  if i == 2 {
+    ret "%rcx";
+  }
+  if i == 3 {
+    ret "%r8";
+  }
+  ret "%r9";
+}
+
+fn place_arg_regs(a: mut Asm, call_id: u32, count: u64) -> unit {
+  let i: u64 = 0;
+  while i < count {
+    let off: u64 = slot_of_argptr(mut a, arg_key(call_id, i));
+    if i < 5 {
+      call load_slot_q(mut a, off, 0, param_reg(i));
+    } else {
+      call load_slot_q(mut a, off, 0, "%rax");
+      call ins(mut a, "movq", codegen.cat3("%rax, ", codegen.cat3(codegen.deci((i - 5) * 8), "(%rsp)", ""), ""));
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn gen_direct(a: mut Asm, id: u32, t: Target) -> unit {
+  let f: FuncRec = program.func_at(a.p, t.func);
+  let kids: u64 = ast.kid_count(a.p.ast, id);
+  let count: u64 = kids;
+  if f.nparams as u64 < count {
+    set count = f.nparams as u64;
+  }
+  if count > 13 {
+    call fail(mut a, "a call with more than thirteen arguments");
+    ret ();
+  }
+  let i: u64 = 0;
+  while i < count {
+    let arg: u32 = ast.kid(a.p.ast, id, i);
+    let b: Bind = program.param_at(a.p, f, i);
+    call prepare_arg(mut a, id, i, arg, b.ty, b.mode);
+    call store_slot_q(mut a, slot_of_argptr(mut a, arg_key(id, i)), 0, "%rax");
+    set i = i + 1;
+  }
+  call lea_slot(mut a, slot_of_temp(mut a, id, store_ty(a, expr_ty(a, id))), "%rdi");
+  call place_arg_regs(mut a, id, count);
+  call raw(mut a, codegen.cat2("call ", fn_sym(f)));
+  ret ();
+}
+
+fn gen_indirect(a: mut Asm, id: u32, t: Target) -> unit {
+  let kids: u64 = ast.kid_count(a.p.ast, id);
+  let nparams: u64 = types.fn_param_count(a.p.types, t.ty);
+  let count: u64 = kids;
+  if nparams < count {
+    set count = nparams;
+  }
+  if count > 13 {
+    call fail(mut a, "an indirect call with more than thirteen arguments");
+    ret ();
+  }
+  let i: u64 = 0;
+  while i < count {
+    let arg: u32 = ast.kid(a.p.ast, id, i);
+    let ptype: u32 = types.fn_param(a.p.types, t.ty, i);
+    call prepare_arg(mut a, id, i, arg, ptype, mode_none);
+    call store_slot_q(mut a, slot_of_argptr(mut a, arg_key(id, i)), 0, "%rax");
+    set i = i + 1;
+  }
+  if program.has_binding(a.p, id as u64) {
+    let b: Bind = program.binding_of(a.p, id as u64);
+    let off: u64 = slot_of_binding(mut a, b);
+    if b.decl == decl_let {
+      call lea_slot(mut a, off, "%rax");
+    } else {
+      call load_slot_q(mut a, off, 0, "%rax");
+    }
+    call load_ptr_q(mut a, "%rax", 0, "%r11");
+  } else {
+    call fail(mut a, "an indirect call with no callee binding");
+    call zero_rax(mut a);
+    call ins(mut a, "movq", "%rax, %r11");
+  }
+  call lea_slot(mut a, slot_of_temp(mut a, id, store_ty(a, expr_ty(a, id))), "%rdi");
+  call place_arg_regs(mut a, id, count);
+  call ins(mut a, "call", "*%r11");
+  ret ();
+}
+
+fn gen_call(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
+  match map.get(a.p.call_targets, id as u64) {
+    Some(target) => {
+      if target.kind == target_direct {
+        call gen_direct(mut a, id, target);
+        ret ();
+      }
+      if target.kind == target_indirect {
+        call gen_indirect(mut a, id, target);
+        ret ();
+      }
+      if target.kind == target_builtin {
+        call gen_builtin(mut a, id, target, t, off);
+        ret ();
+      }
     },
     None => {}
   }
@@ -581,66 +1883,928 @@ fn call_expr(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
-fn call_direct(a: mut Asm, id: u32, t: Target) -> unit {
-  let count: u64 = ast.kid_count(a.p.ast, id);
-  if count > 6 {
-    call fail(mut a, "a call with more than six arguments");
+// ---------------------------------------------------------------- builtins
+
+fn builtin_vec_ty(a: mut Asm, id: u32, t: Target) -> u32 {
+  if t.ninst > 0 {
+    ret t.inst[0];
+  }
+  let et: u32 = store_ty(a, expr_ty(a, id));
+  if types.is_vec(a.p.types, et) {
+    ret et;
+  }
+  ret types.vec_ty(mut a.p.types, 0);
+}
+
+fn builtin_inst(a: view Asm, t: Target) -> u32 {
+  if t.ninst > 0 {
+    ret t.inst[0];
+  }
+  ret a.u8_ty;
+}
+
+fn map_cmp(a: view Asm, key_ty: u32) -> str {
+  let r: TypeRec = types.rec(a.p.types, key_ty);
+  if r.kind == ty_prim {
+    if str.eq(r.name, "i8") or str.eq(r.name, "i16") or str.eq(r.name, "i32")
+      or str.eq(r.name, "i64") or str.eq(r.name, "u8") or str.eq(r.name, "u16")
+      or str.eq(r.name, "u32") or str.eq(r.name, "u64") or str.eq(r.name, "bool") {
+      ret codegen.cat2("cairn_cmp_", r.name);
+    }
+  }
+  ret "cairn_cmp_str";
+}
+
+fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  let vty: u32 = builtin_vec_ty(mut a, id, t);
+  let elem: u32 = types.elem(a.p.types, vty);
+  let esize: u64 = layout(a.p, elem).size;
+  if str.eq(t.name, "init") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
     ret ();
   }
-  let temps: Vec[u64] = vec.with_cap(count);
-  let i: u64 = 0;
-  while i < count {
-    let arg: u32 = ast.kid(a.p.ast, id, i);
-    if is_str_ty(a, expr_ty(a, arg)) {
-      call fail(mut a, "a str argument, which takes two registers");
-      ret ();
+  if str.eq(t.name, "with_cap") {
+    let cap: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, cap);
+    let ct: u32 = store_ty(a, expr_ty(a, cap));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, cap, ct), ct);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call lea_slot(mut a, out_off, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+    call ins(mut a, "call", "cairn_vec_with_cap");
+    ret ();
+  }
+  let first: u32 = ast.kid(a.p.ast, id, 0);
+  let base: u64 = slot_of_base(mut a, id);
+  call addr(mut a, first);
+  call store_slot_q(mut a, base, 0, "%rax");
+  let n: Node = ast.node(a.p.ast, id);
+  if str.eq(t.name, "push") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call prepare_arg(mut a, id, 1, arg, elem, mode_none);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+    call ins(mut a, "call", "cairn_vec_push");
+    ret ();
+  }
+  if str.eq(t.name, "clear") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "cairn_vec_clear");
+    ret ();
+  }
+  if str.eq(t.name, "reserve") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+    call ins(mut a, "call", "cairn_vec_reserve");
+    ret ();
+  }
+  if str.eq(t.name, "insert") {
+    let idx: u32 = ast.kid(a.p.ast, id, 1);
+    let val: u32 = ast.kid(a.p.ast, id, 2);
+    call gen_expr(mut a, idx);
+    let it: u32 = store_ty(a, expr_ty(a, idx));
+    let idx_off: u64 = slot_of_temp(mut a, idx, it);
+    call prepare_arg(mut a, id, 2, val, elem, mode_none);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_scalar(mut a, idx_off, it);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+    let pos: Pos = node_pos(a, n);
+    call emit_file(mut a, n, "%r8");
+    call emit_line(mut a, pos, "%r9d");
+    call emit_col(mut a, pos, "%r10d");
+    call ins(mut a, "movl", "%r10d, 0(%rsp)");
+    call ins(mut a, "call", "cairn_vec_insert");
+    ret ();
+  }
+  if str.eq(t.name, "remove") {
+    let idx: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, idx);
+    let it: u32 = store_ty(a, expr_ty(a, idx));
+    let idx_off: u64 = slot_of_temp(mut a, idx, it);
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_scalar(mut a, idx_off, it);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call lea_slot(mut a, out_off, "%rdx");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+    let pos: Pos = node_pos(a, n);
+    call emit_file(mut a, n, "%r8");
+    call emit_line(mut a, pos, "%r9d");
+    call emit_col(mut a, pos, "%r10d");
+    call ins(mut a, "movl", "%r10d, 0(%rsp)");
+    call ins(mut a, "call", "cairn_vec_remove");
+    ret ();
+  }
+  if str.eq(t.name, "pop") or str.eq(t.name, "take") {
+    let opt_ty: u32 = types.opt_ty(mut a.p.types, elem);
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    let poff: u64 = payload_offset(a.p, opt_ty, 1, 0);
+    call load_slot_q(mut a, base, 0, "%rdi");
+    if str.eq(t.name, "pop") {
+      call lea_slot(mut a, out_off - poff, "%rsi");
+      call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+      call ins(mut a, "call", "cairn_vec_pop");
+    } else {
+      let idx: u32 = ast.kid(a.p.ast, id, 1);
+      call gen_expr(mut a, idx);
+      let it: u32 = store_ty(a, expr_ty(a, idx));
+      let idx_off: u64 = slot_of_temp(mut a, idx, it);
+      call load_slot_q(mut a, base, 0, "%rdi");
+      call load_slot_scalar(mut a, idx_off, it);
+      call ins(mut a, "movq", "%rax, %rsi");
+      call lea_slot(mut a, out_off - poff, "%rdx");
+      call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+      let pos: Pos = node_pos(a, n);
+      call emit_file(mut a, n, "%r8");
+      call emit_line(mut a, pos, "%r9d");
+      call emit_col(mut a, pos, "%r10d");
+      call ins(mut a, "movl", "%r10d, 0(%rsp)");
+      call ins(mut a, "call", "cairn_vec_take");
     }
-    let off: u64 = push_temp(mut a);
-    call vec.push(mut temps, off);
-    call expr(mut a, arg);
-    call store_a(mut a, off);
-    set i = i + 1;
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "vp");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
   }
-  let regs: [str; 6] = ["%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"];
-  set i = 0;
-  while i < count {
-    call load_a(mut a, temps[i]);
-    call ins(mut a, "movq", codegen.cat3("%rax, ", regs[i], ""));
-    call pop_temp(mut a);
-    set i = i + 1;
+  if str.eq(t.name, "copy") {
+    let src: u32 = ast.kid(a.p.ast, id, 1);
+    let save: u64 = slot_of_saved(mut a, arg_key(id, 30));
+    call base_addr(mut a, src);
+    call store_slot_q(mut a, save, 0, "%rax");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_q(mut a, save, 0, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+    call ins(mut a, "call", "cairn_vec_copy");
+    ret ();
   }
-  call raw(mut a, codegen.cat2("call ", symbol(a, t)));
-  call normalize(mut a, t.ty);
+  call fail(mut a, codegen.cat2("vec.", t.name));
   ret ();
 }
 
-// `io.print` and `io.eprint` lower to one typed runtime call per argument.
-fn io_print(a: mut Asm, id: u32, prefix: str) -> unit {
+fn gen_map(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  let mty: u32 = ret_ty;
+  if t.ninst > 0 {
+    set mty = t.inst[0];
+  }
+  if str.eq(t.name, "init") or str.eq(t.name, "with_cap") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    ret ();
+  }
+  let key_ty: u32 = types.map_key(a.p.types, mty);
+  let value_ty: u32 = types.map_value(a.p.types, mty);
+  let ksize: u64 = layout(a.p, key_ty).size;
+  let vsize: u64 = layout(a.p, value_ty).size;
+  let first: u32 = ast.kid(a.p.ast, id, 0);
+  let base: u64 = slot_of_base(mut a, id);
+  call addr(mut a, first);
+  call store_slot_q(mut a, base, 0, "%rax");
+  if str.eq(t.name, "clear") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "cairn_map_clear");
+    ret ();
+  }
+  if str.eq(t.name, "keys") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call lea_slot(mut a, out_off, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(ksize), ", %rdx"));
+    call ins(mut a, "call", "cairn_map_keys");
+    ret ();
+  }
+  let key_arg: u32 = ast.kid(a.p.ast, id, 1);
+  call prepare_arg(mut a, id, 1, key_arg, key_ty, mode_none);
+  let key_slot: u64 = slot_of_saved(mut a, arg_key(id, 40));
+  call store_slot_q(mut a, key_slot, 0, "%rax");
+  let cmp: str = map_cmp(a, key_ty);
+  if str.eq(t.name, "has") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_q(mut a, key_slot, 0, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(ksize), ", %rdx"));
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(cmp, "(%rip)"), ", %rcx"));
+    call ins(mut a, "call", "cairn_map_has");
+    call ins(mut a, "testl", "%eax, %eax");
+    call ins(mut a, "setne", "%al");
+    call ins(mut a, "movzbq", "%al, %rax");
+    call store_slot_scalar(mut a, out_off, ret_ty);
+    ret ();
+  }
+  if str.eq(t.name, "set") {
+    let val: u32 = ast.kid(a.p.ast, id, 2);
+    call prepare_arg(mut a, id, 2, val, value_ty, mode_none);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_q(mut a, key_slot, 0, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(ksize), ", %rcx"));
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(vsize), ", %r8"));
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(cmp, "(%rip)"), ", %r9"));
+    call ins(mut a, "call", "cairn_map_set");
+    ret ();
+  }
+  if str.eq(t.name, "get") or str.eq(t.name, "del") {
+    let opt_ty: u32 = types.opt_ty(mut a.p.types, value_ty);
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    let poff: u64 = payload_offset(a.p, opt_ty, 1, 0);
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_q(mut a, key_slot, 0, "%rsi");
+    call lea_slot(mut a, out_off - poff, "%rdx");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(ksize), ", %rcx"));
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(vsize), ", %r8"));
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(cmp, "(%rip)"), ", %r9"));
+    if str.eq(t.name, "get") {
+      call ins(mut a, "call", "cairn_map_get");
+    } else {
+      call ins(mut a, "call", "cairn_map_del");
+    }
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "mg");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("map.", t.name));
+  ret ();
+}
+
+fn gen_buf(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  if str.eq(t.name, "init") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    ret ();
+  }
+  let first: u32 = ast.kid(a.p.ast, id, 0);
+  let base: u64 = slot_of_base(mut a, id);
+  call addr(mut a, first);
+  call store_slot_q(mut a, base, 0, "%rax");
+  if str.eq(t.name, "clear") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "cairn_buf_clear");
+    ret ();
+  }
+  if str.eq(t.name, "str") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "cairn_buf_str");
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "push") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %esi");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "cairn_buf_push");
+    ret ();
+  }
+  if str.eq(t.name, "push_str") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    let aoff: u64 = slot_of_temp(mut a, arg, at);
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_q(mut a, aoff, 0, "%rsi");
+    call load_slot_q(mut a, aoff, 8, "%rdx");
+    call ins(mut a, "call", "cairn_buf_push_str");
+    ret ();
+  }
+  if str.eq(t.name, "push_u64") or str.eq(t.name, "push_i64") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    if str.eq(t.name, "push_u64") {
+      call ins(mut a, "call", "cairn_buf_push_u64");
+    } else {
+      call ins(mut a, "call", "cairn_buf_push_i64");
+    }
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("buf.", t.name));
+  ret ();
+}
+
+fn gen_str(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  if str.eq(t.name, "eq") or str.eq(t.name, "cmp") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, a0);
+    call gen_expr(mut a, a1);
+    let s0: u64 = slot_of_temp(mut a, a0, store_ty(a, expr_ty(a, a0)));
+    let s1: u64 = slot_of_temp(mut a, a1, store_ty(a, expr_ty(a, a1)));
+    call load_slot_q(mut a, s0, 0, "%rdi");
+    call load_slot_q(mut a, s0, 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%rdx");
+    call load_slot_q(mut a, s1, 8, "%rcx");
+    if str.eq(t.name, "eq") {
+      call ins(mut a, "call", "cairn_str_eq");
+      call store_slot_scalar(mut a, out_off, ret_ty);
+    } else {
+      call ins(mut a, "call", "cairn_str_cmp");
+      call store_slot_scalar(mut a, out_off, ret_ty);
+    }
+    ret ();
+  }
+  if str.eq(t.name, "sub") {
+    let s0: u32 = ast.kid(a.p.ast, id, 0);
+    let s1: u32 = ast.kid(a.p.ast, id, 1);
+    let s2: u32 = ast.kid(a.p.ast, id, 2);
+    call gen_expr(mut a, s0);
+    call gen_expr(mut a, s1);
+    call gen_expr(mut a, s2);
+    let o0: u64 = slot_of_temp(mut a, s0, store_ty(a, expr_ty(a, s0)));
+    let t1: u32 = store_ty(a, expr_ty(a, s1));
+    let o1: u64 = slot_of_temp(mut a, s1, t1);
+    let t2: u32 = store_ty(a, expr_ty(a, s2));
+    let o2: u64 = slot_of_temp(mut a, s2, t2);
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call load_slot_scalar(mut a, o1, t1);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_scalar(mut a, o2, t2);
+    call ins(mut a, "movq", "%rax, %rcx");
+    let pos: Pos = node_pos(a, n);
+    call emit_file(mut a, n, "%r8");
+    call emit_line(mut a, pos, "%r9d");
+    call emit_col(mut a, pos, "%r10d");
+    call ins(mut a, "movl", "%r10d, 0(%rsp)");
+    call ins(mut a, "call", "cairn_str_sub");
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "from_bytes") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call prepare_slice(mut a, id, 0, arg);
+    call ins(mut a, "movq", "%rax, %r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call ins(mut a, "call", "cairn_str_from_bytes");
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "find") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, a0);
+    call gen_expr(mut a, a1);
+    let s0: u64 = slot_of_temp(mut a, a0, store_ty(a, expr_ty(a, a0)));
+    let s1: u64 = slot_of_temp(mut a, a1, store_ty(a, expr_ty(a, a1)));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    let u64_ty: u32 = a.i64_ty;
+    if types.is_prim_named(a.p.types, a.i64_ty, "i64") {
+      set u64_ty = a.i64_ty;
+    }
+    // Opt[u64] puts the payload at 8, since u64 has align 8.
+    call load_slot_q(mut a, s0, 0, "%rdi");
+    call load_slot_q(mut a, s0, 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%rdx");
+    call load_slot_q(mut a, s1, 8, "%rcx");
+    call lea_slot(mut a, out_off - 8, "%r8");
+    call ins(mut a, "call", "cairn_str_find");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "sf");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "parse_i64") or str.eq(t.name, "parse_u64") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let o0: u64 = slot_of_temp(mut a, arg, store_ty(a, expr_ty(a, arg)));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call lea_slot(mut a, out_off - 8, "%rdx");
+    if str.eq(t.name, "parse_i64") {
+      call ins(mut a, "call", "cairn_str_parse_i64");
+    } else {
+      call ins(mut a, "call", "cairn_str_parse_u64");
+    }
+    call ins(mut a, "testl", "%eax, %eax");
+    let err: str = next_label(mut a, "sp");
+    let done: str = next_label(mut a, "sp");
+    call ins(mut a, "jne", err);
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(err, ":"));
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "hash") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let o0: u64 = slot_of_temp(mut a, arg, store_ty(a, expr_ty(a, arg)));
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call ins(mut a, "call", "cairn_str_hash");
+    call store_slot_scalar(mut a, out_off, ret_ty);
+    ret ();
+  }
+  if str.eq(t.name, "utf8_valid") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call prepare_slice(mut a, id, 0, arg);
+    call ins(mut a, "movq", "%rax, %r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call ins(mut a, "call", "cairn_str_utf8_valid");
+    call store_slot_scalar(mut a, out_off, ret_ty);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("str.", t.name));
+  ret ();
+}
+
+fn print_prefix(name: str) -> str {
+  if str.eq(name, "print") {
+    ret "cairn_print_";
+  }
+  ret "cairn_eprint_";
+}
+
+fn gen_print(a: mut Asm, id: u32, t: Target) -> unit {
+  let prefix: str = print_prefix(t.name);
   let count: u64 = ast.kid_count(a.p.ast, id);
   let i: u64 = 0;
   while i < count {
     let arg: u32 = ast.kid(a.p.ast, id, i);
-    let t: u32 = expr_ty(a, arg);
-    call expr(mut a, arg);
-    if is_str_ty(a, t) {
-      call ins(mut a, "movq", "%rax, %rdi");
-      call ins(mut a, "movq", "%rdx, %rsi");
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call gen_expr(mut a, arg);
+    let off: u64 = slot_of_temp(mut a, arg, at);
+    if types.is_str(a.p.types, at) {
+      call load_slot_q(mut a, off, 0, "%rdi");
+      call load_slot_q(mut a, off, 8, "%rsi");
       call raw(mut a, codegen.cat3("call ", prefix, "str"));
-    } else if is_bool(a, t) {
+    } else if is_bool_ty(a, at) {
+      call load_slot_scalar(mut a, off, at);
       call ins(mut a, "movq", "%rax, %rdi");
       call raw(mut a, codegen.cat3("call ", prefix, "bool"));
-    } else if types.is_signed(a.p.types, t) {
-      call ins(mut a, "movq", "%rax, %rdi");
-      call raw(mut a, codegen.cat3("call ", prefix, "i64"));
-    } else {
+    } else if is_file_ty(a, at) {
+      call load_slot_scalar(mut a, off, at);
       call ins(mut a, "movq", "%rax, %rdi");
       call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+    } else if types.is_prim(a.p.types, at) {
+      let name: str = types.name_of(a.p.types, at);
+      call load_slot_scalar(mut a, off, at);
+      call ins(mut a, "movq", "%rax, %rdi");
+      if name.len > 0 and name[0] == 105 {
+        call raw(mut a, codegen.cat3("call ", prefix, "i64"));
+      } else {
+        call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+      }
+    } else {
+      call fail(mut a, "printing a value that is not a scalar");
+      ret ();
     }
     set i = i + 1;
   }
-  call ins(mut a, "xorl", "%eax, %eax");
   ret ();
 }
+
+fn gen_io(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  if str.eq(t.name, "print") or str.eq(t.name, "eprint") {
+    call gen_print(mut a, id, t);
+    ret ();
+  }
+  if str.eq(t.name, "stdin_bytes") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call lea_slot(mut a, out_off, "%rdi");
+    call ins(mut a, "call", "cairn_io_stdin_bytes");
+    ret ();
+  }
+  if str.eq(t.name, "open") {
+    let path: u32 = ast.kid(a.p.ast, id, 0);
+    let mode: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, path);
+    call gen_expr(mut a, mode);
+    let po: u64 = slot_of_temp(mut a, path, store_ty(a, expr_ty(a, path)));
+    let mo: u64 = slot_of_temp(mut a, mode, store_ty(a, expr_ty(a, mode)));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_q(mut a, po, 0, "%rdi");
+    call load_slot_q(mut a, po, 8, "%rsi");
+    call ins(mut a, "movl", codegen.cat3(mem(mo), ", %edx", ""));
+    call lea_slot(mut a, out_off - 4, "%rcx");
+    call ins(mut a, "call", "cairn_io_open");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 4), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "close") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %edi");
+    call ins(mut a, "call", "cairn_io_close");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 4), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "read_all") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %edi");
+    call lea_slot(mut a, out_off - 8, "%rsi");
+    call ins(mut a, "call", "cairn_io_read_all");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "write_all") {
+    let fd: u32 = ast.kid(a.p.ast, id, 0);
+    let data: u32 = ast.kid(a.p.ast, id, 1);
+    let ft: u32 = store_ty(a, expr_ty(a, fd));
+    call gen_expr(mut a, fd);
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call prepare_slice(mut a, id, 1, data);
+    call ins(mut a, "movq", "%rax, %r10");
+    call load_slot_scalar(mut a, slot_of_temp(mut a, fd, ft), ft);
+    call ins(mut a, "movl", "%eax, %edi");
+    call load_ptr_q(mut a, "%r10", 0, "%rsi");
+    call load_ptr_q(mut a, "%r10", 8, "%rdx");
+    call ins(mut a, "call", "cairn_io_write_all");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 4), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("io.", t.name));
+  ret ();
+}
+
+fn gen_os(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  if str.eq(t.name, "args") {
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call lea_slot(mut a, out_off, "%rdi");
+    call ins(mut a, "call", "cairn_os_args");
+    ret ();
+  }
+  if str.eq(t.name, "env") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let o0: u64 = slot_of_temp(mut a, arg, store_ty(a, expr_ty(a, arg)));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call lea_slot(mut a, out_off - 8, "%rdx");
+    call ins(mut a, "call", "cairn_os_env");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "oe");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "exit") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    let i: u64 = 0;
+    while i < a.regions {
+      call ins(mut a, "call", "cairn_region_exit");
+      set i = i + 1;
+    }
+    set a.regions = 0;
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %edi");
+    call ins(mut a, "call", "cairn_os_exit");
+    ret ();
+  }
+  if str.eq(t.name, "trap") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let o0: u64 = slot_of_temp(mut a, arg, store_ty(a, expr_ty(a, arg)));
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+    call ins(mut a, "call", "cairn_os_trap_at");
+    ret ();
+  }
+  if str.eq(t.name, "spawn") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call prepare_slice(mut a, id, 0, arg);
+    call ins(mut a, "movq", "%rax, %r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call lea_slot(mut a, out_off - 4, "%rdx");
+    call ins(mut a, "call", "cairn_os_spawn");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "osp");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 4), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("os.", t.name));
+  ret ();
+}
+
+fn gen_mem(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  let et: u32 = builtin_inst(a, t);
+  let esize: u64 = layout(a.p, et).size;
+  let n: Node = ast.node(a.p.ast, id);
+  if str.eq(t.name, "swap") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let save: u64 = slot_of_saved(mut a, arg_key(id, 50));
+    call addr(mut a, a0);
+    call store_slot_q(mut a, save, 0, "%rax");
+    call addr(mut a, a1);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call load_slot_q(mut a, save, 0, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rdx"));
+    call ins(mut a, "call", "cairn_mem_swap");
+    ret ();
+  }
+  if str.eq(t.name, "copy") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let s0: u64 = slot_of_saved(mut a, arg_key(id, 51));
+    let s1: u64 = slot_of_saved(mut a, arg_key(id, 52));
+    call prepare_slice(mut a, id, 0, a0);
+    call store_slot_q(mut a, s0, 0, "%rax");
+    call prepare_slice(mut a, id, 1, a1);
+    call store_slot_q(mut a, s1, 0, "%rax");
+    call load_slot_q(mut a, s0, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdx");
+    call load_ptr_q(mut a, "%r10", 8, "%rcx");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %r8"));
+    let pos: Pos = node_pos(a, n);
+    call emit_file(mut a, n, "%r9");
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.line), ", 0(%rsp)"));
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 8(%rsp)"));
+    call ins(mut a, "call", "cairn_mem_copy");
+    ret ();
+  }
+  if str.eq(t.name, "fill") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let save: u64 = slot_of_saved(mut a, arg_key(id, 53));
+    call prepare_slice(mut a, id, 0, a0);
+    call store_slot_q(mut a, save, 0, "%rax");
+    call prepare_arg(mut a, id, 1, a1, et, mode_none);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_q(mut a, save, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+    call ins(mut a, "call", "cairn_mem_fill");
+    ret ();
+  }
+  if str.eq(t.name, "eq_bytes") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let s0: u64 = slot_of_saved(mut a, arg_key(id, 54));
+    let s1: u64 = slot_of_saved(mut a, arg_key(id, 55));
+    call prepare_slice(mut a, id, 0, a0);
+    call store_slot_q(mut a, s0, 0, "%rax");
+    call prepare_slice(mut a, id, 1, a1);
+    call store_slot_q(mut a, s1, 0, "%rax");
+    call load_slot_q(mut a, s0, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdx");
+    call load_ptr_q(mut a, "%r10", 8, "%rcx");
+    call ins(mut a, "call", "cairn_mem_eq_bytes");
+    call store_slot_scalar(mut a, out_off, ret_ty);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("mem.", t.name));
+  ret ();
+}
+
+fn sort_thunk(a: mut Asm, elem: u32) -> u64 {
+  match map.get(a.thunks, elem as u64) {
+    Some(index) => { ret index; },
+    None => {}
+  }
+  let index: u64 = a.thunks.len;
+  call map.set(mut a.thunks, elem as u64, index);
+  let fn_label: str = codegen.cat2("cairn_sort_fn_", codegen.deci(index));
+  let wrap_label: str = codegen.cat2("cairn_sort_wrap_", codegen.deci(index));
+  call vec.push(mut a.vars, codegen.cat2(".align 8", ""));
+  call vec.push(mut a.vars, codegen.cat3(fn_label, ": .quad ", "0"));
+  call vec.push(mut a.thunk_body, codegen.cat2(wrap_label, ":"));
+  call vec.push(mut a.thunk_body, "  pushq %rbp");
+  call vec.push(mut a.thunk_body, "  movq %rsp, %rbp");
+  call vec.push(mut a.thunk_body, "  subq $32, %rsp");
+  call vec.push(mut a.thunk_body, "  movq %rdi, -16(%rbp)");
+  call vec.push(mut a.thunk_body, "  movq %rsi, -24(%rbp)");
+  call vec.push(mut a.thunk_body, "  leaq -8(%rbp), %rdi");
+  call vec.push(mut a.thunk_body, "  movq -16(%rbp), %rsi");
+  call vec.push(mut a.thunk_body, "  movq -24(%rbp), %rdx");
+  call vec.push(mut a.thunk_body, codegen.cat3("  movq ", codegen.cat2(fn_label, "(%rip)"), ", %rax"));
+  call vec.push(mut a.thunk_body, "  call *%rax");
+  call vec.push(mut a.thunk_body, "  movl -8(%rbp), %eax");
+  call vec.push(mut a.thunk_body, "  leave");
+  call vec.push(mut a.thunk_body, "  ret");
+  ret index;
+}
+
+fn gen_sort(a: mut Asm, id: u32, t: Target) -> unit {
+  if not str.eq(t.name, "by") {
+    call fail(mut a, codegen.cat2("sort.", t.name));
+    ret ();
+  }
+  let elem: u32 = builtin_inst(a, t);
+  let esize: u64 = layout(a.p, elem).size;
+  let index: u64 = sort_thunk(mut a, elem);
+  let fn_label: str = codegen.cat2("cairn_sort_fn_", codegen.deci(index));
+  let wrap_label: str = codegen.cat2("cairn_sort_wrap_", codegen.deci(index));
+  let old: u64 = slot_of_saved(mut a, arg_key(id, 60));
+  call raw(mut a, codegen.cat3("  movq ", codegen.cat2(fn_label, "(%rip)"), ", %rax"));
+  call store_slot_q(mut a, old, 0, "%rax");
+  let a0: u32 = ast.kid(a.p.ast, id, 0);
+  let a1: u32 = ast.kid(a.p.ast, id, 1);
+  let base: u64 = slot_of_base(mut a, id);
+  call addr(mut a, a0);
+  call store_slot_q(mut a, base, 0, "%rax");
+  call gen_expr(mut a, a1);
+  let ft: u32 = store_ty(a, expr_ty(a, a1));
+  call load_slot_q(mut a, slot_of_temp(mut a, a1, ft), 0, "%rax");
+  call raw(mut a, codegen.cat3("  movq %rax, ", codegen.cat2(fn_label, "(%rip)"), ""));
+  call load_slot_q(mut a, base, 0, "%rdi");
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rsi"));
+  call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(wrap_label, "(%rip)"), ", %rdx"));
+  call ins(mut a, "call", "cairn_sort_by");
+  call load_slot_q(mut a, old, 0, "%rax");
+  call raw(mut a, codegen.cat3("  movq %rax, ", codegen.cat2(fn_label, "(%rip)"), ""));
+  ret ();
+}
+
+fn gen_test(a: mut Asm, id: u32, t: Target) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let pos: Pos = node_pos(a, n);
+  if str.eq(t.name, "assert") {
+    let cond: u32 = ast.kid(a.p.ast, id, 0);
+    let msg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, cond);
+    call gen_expr(mut a, msg);
+    let ct: u32 = store_ty(a, expr_ty(a, cond));
+    let mo: u64 = slot_of_temp(mut a, msg, store_ty(a, expr_ty(a, msg)));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, cond, ct), ct);
+    call ins(mut a, "movq", "%rax, %rdi");
+    call load_slot_q(mut a, mo, 0, "%rsi");
+    call load_slot_q(mut a, mo, 8, "%rdx");
+    call emit_file(mut a, n, "%rcx");
+    call emit_line(mut a, pos, "%r8d");
+    call emit_col(mut a, pos, "%r9d");
+    call ins(mut a, "call", "cairn_test_assert");
+    ret ();
+  }
+  if str.eq(t.name, "eq_i64") or str.eq(t.name, "eq_u64") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, a0);
+    call gen_expr(mut a, a1);
+    let t0: u32 = store_ty(a, expr_ty(a, a0));
+    let t1: u32 = store_ty(a, expr_ty(a, a1));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, a0, t0), t0);
+    call ins(mut a, "movq", "%rax, %rdi");
+    call load_slot_scalar(mut a, slot_of_temp(mut a, a1, t1), t1);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+    if str.eq(t.name, "eq_i64") {
+      call ins(mut a, "call", "cairn_test_eq_i64");
+    } else {
+      call ins(mut a, "call", "cairn_test_eq_u64");
+    }
+    ret ();
+  }
+  if str.eq(t.name, "eq_str") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, a0);
+    call gen_expr(mut a, a1);
+    let s0: u64 = slot_of_temp(mut a, a0, store_ty(a, expr_ty(a, a0)));
+    let s1: u64 = slot_of_temp(mut a, a1, store_ty(a, expr_ty(a, a1)));
+    call load_slot_q(mut a, s0, 0, "%rdi");
+    call load_slot_q(mut a, s0, 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%rdx");
+    call load_slot_q(mut a, s1, 8, "%rcx");
+    call emit_file(mut a, n, "%r8");
+    call emit_line(mut a, pos, "%r9d");
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 0(%rsp)"));
+    call ins(mut a, "call", "cairn_test_eq_str");
+    ret ();
+  }
+  if str.eq(t.name, "eq_bytes") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let s0: u64 = slot_of_saved(mut a, arg_key(id, 70));
+    let s1: u64 = slot_of_saved(mut a, arg_key(id, 71));
+    call prepare_slice(mut a, id, 0, a0);
+    call store_slot_q(mut a, s0, 0, "%rax");
+    call prepare_slice(mut a, id, 1, a1);
+    call store_slot_q(mut a, s1, 0, "%rax");
+    call load_slot_q(mut a, s0, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call load_ptr_q(mut a, "%r10", 8, "%rsi");
+    call load_slot_q(mut a, s1, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdx");
+    call load_ptr_q(mut a, "%r10", 8, "%rcx");
+    call emit_file(mut a, n, "%r8");
+    call emit_line(mut a, pos, "%r9d");
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 0(%rsp)"));
+    call ins(mut a, "call", "cairn_test_eq_bytes");
+    ret ();
+  }
+  if str.eq(t.name, "fail") {
+    let msg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, msg);
+    let mo: u64 = slot_of_temp(mut a, msg, store_ty(a, expr_ty(a, msg)));
+    call load_slot_q(mut a, mo, 0, "%rdi");
+    call load_slot_q(mut a, mo, 8, "%rsi");
+    call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+    call ins(mut a, "call", "cairn_test_fail");
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("test.", t.name));
+  ret ();
+}
+
+fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  if str.eq(t.module, "vec") {
+    call gen_vec(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "map") {
+    call gen_map(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "buf") {
+    call gen_buf(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "str") {
+    call gen_str(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "io") {
+    call gen_io(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "os") {
+    call gen_os(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "mem") {
+    call gen_mem(mut a, id, t, ret_ty, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "sort") {
+    call gen_sort(mut a, id, t);
+    ret ();
+  }
+  if str.eq(t.module, "test") {
+    call gen_test(mut a, id, t);
+    ret ();
+  }
+  call fail(mut a, codegen.cat3(t.module, ".", t.name));
+  ret ();
+}
+
 // -------------------------------------------------------------- statements
 
 fn block(a: mut Asm, id: u32) -> unit {
@@ -653,101 +2817,354 @@ fn block(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
-fn stmt(a: mut Asm, id: u32) -> unit {
+fn stmt_let(a: mut Asm, id: u32) -> unit {
+  if not program.has_let_binding(a.p, id as u64) {
+    call fail(mut a, "a let without a binding");
+    ret ();
+  }
+  let b: Bind = program.let_binding_of(a.p, id as u64);
   let n: Node = ast.node(a.p.ast, id);
-  if n.kind == nk_let {
-    if not program.has_let_binding(a.p, id as u64) {
-      call fail(mut a, "a let without a binding");
-      ret ();
-    }
-    let b: Bind = program.let_binding_of(a.p, id as u64);
-    let off: u64 = slot_of(mut a, b.uid, b.ty);
-    call expr(mut a, n.b);
-    if is_str_ty(a, b.ty) {
-      call store_pair(mut a, off);
-    } else {
-      call store_a(mut a, off);
-    }
-    ret ();
+  call gen_expr(mut a, n.b);
+  let src_ty: u32 = store_ty(a, expr_ty(a, n.b));
+  let src: u64 = slot_of_temp(mut a, n.b, src_ty);
+  let dst: u64 = slot_of_binding(mut a, b);
+  call assign_slot_slot(mut a, src, src_ty, dst, b.ty);
+  ret ();
+}
+
+fn stmt_set(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let target_ty: u32 = store_ty(a, expr_ty(a, n.a));
+  call gen_expr(mut a, n.b);
+  let src_ty: u32 = store_ty(a, expr_ty(a, n.b));
+  let src: u64 = slot_of_temp(mut a, n.b, src_ty);
+  call addr(mut a, n.a);
+  call ins(mut a, "movq", "%rax, %rdx");
+  call assign_slot_at(mut a, src, src_ty, target_ty);
+  ret ();
+}
+
+fn stmt_ret(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  if n.a != 0 {
+    call gen_expr(mut a, n.a);
+    let src_ty: u32 = store_ty(a, expr_ty(a, n.a));
+    let src: u64 = slot_of_temp(mut a, n.a, src_ty);
+    call load_slot_q(mut a, a.ret_off, 0, "%rdx");
+    call assign_slot_at(mut a, src, src_ty, a.ret_ty);
+  } else {
+    call load_slot_q(mut a, a.ret_off, 0, "%rdx");
+    call zero_ptr(mut a, "%rdx", type_size(a, a.ret_ty));
   }
-  if n.kind == nk_set {
-    let place: Node = ast.node(a.p.ast, n.a);
-    if place.kind != nk_name {
-      call fail(mut a, "a set through a field or an index");
-      ret ();
-    }
-    if not program.has_binding(a.p, n.a as u64) {
-      call fail(mut a, "a set to something that is not a local");
-      ret ();
-    }
-    let b: Bind = program.binding_of(a.p, n.a as u64);
-    if b.decl == decl_mut_param or b.decl == decl_view_param {
-      call fail(mut a, "a set through a mut or view parameter");
-      ret ();
-    }
-    let off: u64 = slot_of(mut a, b.uid, b.ty);
-    call expr(mut a, n.b);
-    if is_str_ty(a, b.ty) {
-      call store_pair(mut a, off);
-    } else {
-      call store_a(mut a, off);
-    }
-    ret ();
+  let i: u64 = 0;
+  while i < a.regions {
+    call ins(mut a, "call", "cairn_region_exit");
+    set i = i + 1;
   }
-  if n.kind == nk_ret {
-    call expr(mut a, n.a);
-    let saved: u64 = spill(mut a, 0);
-    if is_str_ty(a, a.ret_ty) {
-      call store_pair(mut a, saved);
+  call ins(mut a, "call", "cairn_leave");
+  call ins(mut a, "leave", "");
+  call ins(mut a, "ret", "");
+  ret ();
+}
+
+fn stmt_if(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let els: str = next_label(mut a, "el");
+  let done: str = next_label(mut a, "fi");
+  call gen_expr(mut a, n.a);
+  let ct: u32 = store_ty(a, expr_ty(a, n.a));
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, ct), ct);
+  call ins(mut a, "testq", "%rax, %rax");
+  call ins(mut a, "je", els);
+  call block(mut a, n.b);
+  call ins(mut a, "jmp", done);
+  call raw(mut a, codegen.cat2(els, ":"));
+  if n.c != 0 {
+    let en: Node = ast.node(a.p.ast, n.c);
+    if en.kind == nk_if {
+      call stmt_if(mut a, n.c);
     } else {
-      call store_a(mut a, saved);
+      call block(mut a, n.c);
     }
-    call ins(mut a, "call", "cairn_leave");
-    if is_str_ty(a, a.ret_ty) {
-      call load_pair(mut a, saved);
-    } else {
-      call load_a(mut a, saved);
-    }
-    call ins(mut a, "leave", "");
-    call ins(mut a, "ret", "");
-    ret ();
   }
-  if n.kind == nk_if {
-    let other: str = next_label(mut a, "else");
-    let done: str = next_label(mut a, "fi");
-    call expr(mut a, n.a);
-    call ins(mut a, "testq", "%rax, %rax");
-    call ins(mut a, "je", other);
+  call raw(mut a, codegen.cat2(done, ":"));
+  ret ();
+}
+
+fn stmt_while(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let start: str = next_label(mut a, "wh");
+  let done: str = next_label(mut a, "od");
+  call vec.push(mut a.breaks, done);
+  call vec.push(mut a.conts, start);
+  call vec.push(mut a.loop_bases, a.regions);
+  call raw(mut a, codegen.cat2(start, ":"));
+  call gen_expr(mut a, n.a);
+  let ct: u32 = store_ty(a, expr_ty(a, n.a));
+  call load_slot_scalar(mut a, slot_of_temp(mut a, n.a, ct), ct);
+  call ins(mut a, "testq", "%rax, %rax");
+  call ins(mut a, "je", done);
+  call block(mut a, n.b);
+  call ins(mut a, "jmp", start);
+  call raw(mut a, codegen.cat2(done, ":"));
+  let _b: Opt[str] = vec.pop(mut a.breaks);
+  let _c: Opt[str] = vec.pop(mut a.conts);
+  let _r: Opt[u64] = vec.pop(mut a.loop_bases);
+  ret ();
+}
+
+fn stmt_for(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let has_info: bool = false;
+  let uid: u64 = 0;
+  let var_ty: u32 = 0;
+  match map.get(a.p.for_info, id as u64) {
+    Some(info) => {
+      set has_info = true;
+      set uid = info.uid;
+      set var_ty = info.var_ty;
+    },
+    None => {}
+  }
+  let src: Node = ast.node(a.p.ast, n.a);
+  let start_l: str = next_label(mut a, "fr");
+  let inc_l: str = next_label(mut a, "fi");
+  let done: str = next_label(mut a, "fe");
+  call vec.push(mut a.breaks, done);
+  call vec.push(mut a.conts, inc_l);
+  call vec.push(mut a.loop_bases, a.regions);
+  if src.kind == nk_for_range {
+    let lo: u32 = src.a;
+    let hi: u32 = src.b;
+    call gen_expr(mut a, lo);
+    call gen_expr(mut a, hi);
+    let lty: u32 = store_ty(a, expr_ty(a, lo));
+    let hty: u32 = store_ty(a, expr_ty(a, hi));
+    let l_off: u64 = slot_of_temp(mut a, lo, lty);
+    let h_off: u64 = slot_of_temp(mut a, hi, hty);
+    let b: Bind = Bind {
+      uid: uid, name: "", ty: var_ty, depth: 0, mutable: true, decl: decl_let,
+      mode: 0, has_span: false, file: 0, start: 0, end: 0,
+    };
+    let v_off: u64 = slot_of_binding(mut a, b);
+    if has_info {
+      call load_slot_scalar(mut a, l_off, lty);
+      call store_slot_scalar(mut a, v_off, var_ty);
+    }
+    call raw(mut a, codegen.cat2(start_l, ":"));
+    if has_info {
+      call load_slot_scalar(mut a, v_off, var_ty);
+      call ins(mut a, "movq", "%rax, %rdi");
+      call load_slot_scalar(mut a, h_off, hty);
+      call ins(mut a, "cmpq", "%rax, %rdi");
+      call ins(mut a, "jae", done);
+    }
     call block(mut a, n.b);
-    if n.c != 0 {
-      call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(inc_l, ":"));
+    if has_info {
+      call load_slot_scalar(mut a, v_off, var_ty);
+      call ins(mut a, "incq", "%rax");
+      call store_slot_scalar(mut a, v_off, var_ty);
     }
-    call raw(mut a, codegen.cat2(other, ":"));
-    if n.c != 0 {
-      let els: Node = ast.node(a.p.ast, n.c);
-      if els.kind == nk_if {
-        call stmt(mut a, n.c);
-      } else {
-        call block(mut a, n.c);
-      }
-      call raw(mut a, codegen.cat2(done, ":"));
-    }
-    ret ();
-  }
-  if n.kind == nk_while {
-    let start: str = next_label(mut a, "loop");
-    let done: str = next_label(mut a, "od");
-    call vec.push(mut a.breaks, done);
-    call vec.push(mut a.conts, start);
-    call raw(mut a, codegen.cat2(start, ":"));
-    call expr(mut a, n.a);
-    call ins(mut a, "testq", "%rax, %rax");
-    call ins(mut a, "je", done);
-    call block(mut a, n.b);
-    call ins(mut a, "jmp", start);
+    call ins(mut a, "jmp", start_l);
     call raw(mut a, codegen.cat2(done, ":"));
     let _b: Opt[str] = vec.pop(mut a.breaks);
     let _c: Opt[str] = vec.pop(mut a.conts);
+    let _r: Opt[u64] = vec.pop(mut a.loop_bases);
+    ret ();
+  }
+  let place: u32 = src.a;
+  let pt: u32 = store_ty(a, expr_ty(a, place));
+  let base: u64 = slot_of_base(mut a, id);
+  call base_addr(mut a, place);
+  call store_slot_q(mut a, base, 0, "%rax");
+  let elem: u32 = index_elem(a, pt);
+  let esize: u64 = layout(a.p, elem).size;
+  let count: u64 = slot_of_saved(mut a, arg_key(id, 80));
+  let index: u64 = slot_of_saved(mut a, arg_key(id, 81));
+  if types.is_array(a.p.types, pt) {
+    call set_rax(mut a, types.array_len(a.p.types, pt));
+    call store_slot_q(mut a, count, 0, "%rax");
+  } else {
+    call load_slot_q(mut a, base, 0, "%rax");
+    call load_ptr_q(mut a, "%rax", 8, "%rax");
+    call store_slot_q(mut a, count, 0, "%rax");
+  }
+  call zero_rax(mut a);
+  call store_slot_q(mut a, index, 0, "%rax");
+  call raw(mut a, codegen.cat2(start_l, ":"));
+  call load_slot_q(mut a, index, 0, "%rax");
+  call load_slot_q(mut a, count, 0, "%rdx");
+  call ins(mut a, "cmpq", "%rdx, %rax");
+  call ins(mut a, "jae", done);
+  let b: Bind = Bind {
+    uid: uid, name: "", ty: var_ty, depth: 0, mutable: true, decl: decl_let,
+    mode: 0, has_span: false, file: 0, start: 0, end: 0,
+  };
+  let v_off: u64 = slot_of_binding(mut a, b);
+  call load_slot_q(mut a, base, 0, "%r10");
+  if not types.is_array(a.p.types, pt) {
+    call load_ptr_q(mut a, "%r10", 0, "%r10");
+  }
+  call load_slot_q(mut a, index, 0, "%rax");
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rcx"));
+  call ins(mut a, "imulq", "%rcx, %rax");
+  call ins(mut a, "addq", "%rax, %r10");
+  if has_info {
+    call copy_addr_slot(mut a, "%r10", v_off, type_size(a, var_ty));
+  }
+  call block(mut a, n.b);
+  call raw(mut a, codegen.cat2(inc_l, ":"));
+  call load_slot_q(mut a, index, 0, "%rax");
+  call ins(mut a, "incq", "%rax");
+  call store_slot_q(mut a, index, 0, "%rax");
+  call ins(mut a, "jmp", start_l);
+  call raw(mut a, codegen.cat2(done, ":"));
+  let _b: Opt[str] = vec.pop(mut a.breaks);
+  let _c: Opt[str] = vec.pop(mut a.conts);
+  let _r: Opt[u64] = vec.pop(mut a.loop_bases);
+  ret ();
+}
+
+fn pat_cond(a: mut Asm, pat: u32, off: u64, t: u32, skip: str) -> unit {
+  let n: Node = ast.node(a.p.ast, pat);
+  if n.kind == nk_pwild or n.kind == nk_pbind or n.kind == nk_pstr {
+    ret ();
+  }
+  if n.kind == nk_pint {
+    call load_slot_scalar(mut a, off, t);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call set_rax(mut a, n.n);
+    call ins(mut a, "cmpq", "%rax, %rdx");
+    call ins(mut a, "jne", skip);
+    ret ();
+  }
+  if n.kind == nk_pbool {
+    call load_slot_scalar(mut a, off, t);
+    call ins(mut a, "movq", "%rax, %rdx");
+    if n.n != 0 {
+      call set_rax(mut a, 1);
+    } else {
+      call zero_rax(mut a);
+    }
+    call ins(mut a, "cmpq", "%rax, %rdx");
+    call ins(mut a, "jne", skip);
+    ret ();
+  }
+  if n.kind == nk_pvariant {
+    let tag: u32 = variant_tag(a.p, t, n.text);
+    call ins(mut a, "cmpl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
+    call ins(mut a, "jne", skip);
+    let params: Vec[u32] = payload_types(a.p, t, tag);
+    let count: u64 = ast.kid_count(a.p.ast, pat);
+    let i: u64 = 0;
+    while i < count and i < params.len {
+      let sub: u32 = ast.kid(a.p.ast, pat, i);
+      let delta: u64 = payload_offset(a.p, t, tag, i);
+      call pat_cond(mut a, sub, off - delta, params[i], skip);
+      set i = i + 1;
+    }
+    ret ();
+  }
+  call fail(mut a, "a pattern the backend does not cover");
+  ret ();
+}
+
+fn bind_pattern(a: mut Asm, pat: u32, off: u64, t: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, pat);
+  if n.kind == nk_pbind {
+    match map.get(a.p.pattern_bindings, pat as u64) {
+      Some(b) => {
+        let dst: u64 = slot_of_binding(mut a, b);
+        call copy_slot_slot(mut a, off, dst, type_size(a, b.ty));
+      },
+      None => {}
+    }
+    ret ();
+  }
+  if n.kind == nk_pvariant {
+    let tag: u32 = variant_tag(a.p, t, n.text);
+    let params: Vec[u32] = payload_types(a.p, t, tag);
+    let count: u64 = ast.kid_count(a.p.ast, pat);
+    let i: u64 = 0;
+    while i < count and i < params.len {
+      let sub: u32 = ast.kid(a.p.ast, pat, i);
+      let delta: u64 = payload_offset(a.p, t, tag, i);
+      call bind_pattern(mut a, sub, off - delta, params[i]);
+      set i = i + 1;
+    }
+    ret ();
+  }
+  ret ();
+}
+
+fn stmt_match(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let st: u32 = store_ty(a, expr_ty(a, n.a));
+  call gen_expr(mut a, n.a);
+  let sub: u64 = slot_of_temp(mut a, n.a, st);
+  let done: str = next_label(mut a, "ma");
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let arm: u32 = ast.kid(a.p.ast, id, i);
+    let an: Node = ast.node(a.p.ast, arm);
+    let next: str = next_label(mut a, "ar");
+    call pat_cond(mut a, an.a, sub, st, next);
+    call bind_pattern(mut a, an.a, sub, st);
+    call block(mut a, an.b);
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(next, ":"));
+    set i = i + 1;
+  }
+  call raw(mut a, codegen.cat2(done, ":"));
+  ret ();
+}
+
+fn exit_regions(a: mut Asm) -> unit {
+  if a.loop_bases.len == 0 {
+    ret ();
+  }
+  let base: u64 = a.loop_bases[a.loop_bases.len - 1];
+  let i: u64 = base;
+  while i < a.regions {
+    call ins(mut a, "call", "cairn_region_exit");
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn stmt(a: mut Asm, id: u32) -> unit {
+  if a.why.len > 0 or id == 0 {
+    ret ();
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_let {
+    call stmt_let(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_set {
+    call stmt_set(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_ret {
+    call stmt_ret(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call stmt_if(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_while {
+    call stmt_while(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_for {
+    call stmt_for(mut a, id);
+    ret ();
+  }
+  if n.kind == nk_match {
+    call stmt_match(mut a, id);
     ret ();
   }
   if n.kind == nk_break {
@@ -755,6 +3172,7 @@ fn stmt(a: mut Asm, id: u32) -> unit {
       call fail(mut a, "a break outside a loop");
       ret ();
     }
+    call exit_regions(mut a);
     call ins(mut a, "jmp", a.breaks[a.breaks.len - 1]);
     ret ();
   }
@@ -763,11 +3181,20 @@ fn stmt(a: mut Asm, id: u32) -> unit {
       call fail(mut a, "a cont outside a loop");
       ret ();
     }
+    call exit_regions(mut a);
     call ins(mut a, "jmp", a.conts[a.conts.len - 1]);
     ret ();
   }
   if n.kind == nk_call_stmt {
-    call expr(mut a, n.a);
+    call gen_expr(mut a, n.a);
+    ret ();
+  }
+  if n.kind == nk_region {
+    call ins(mut a, "call", "cairn_region_enter");
+    set a.regions = a.regions + 1;
+    call block(mut a, n.a);
+    set a.regions = a.regions - 1;
+    call ins(mut a, "call", "cairn_region_exit");
     ret ();
   }
   if n.kind == nk_block {
@@ -777,115 +3204,89 @@ fn stmt(a: mut Asm, id: u32) -> unit {
   call fail(mut a, codegen.cat2("statement kind ", codegen.deci(n.kind as u64)));
   ret ();
 }
+
 // ---------------------------------------------------------------- functions
-
-fn round16(n: u64) -> u64 {
-  ret ((n + 15) / 16) * 16;
-}
-
-fn symbol(a: view Asm, t: Target) -> str {
-  if str.eq(t.name, "main") and str.eq(t.module, a.p.root) {
-    ret "cairn_main";
-  }
-  ret codegen.cat4("F_", t.module, "_", t.name);
-}
-
-fn fn_symbol(a: view Asm, f: FuncRec) -> str {
-  if str.eq(f.name, "main") and str.eq(f.module, a.p.root) {
-    ret "cairn_main";
-  }
-  ret codegen.cat4("F_", f.module, "_", f.name);
-}
 
 fn function(a: mut Asm, f: FuncRec) -> unit {
   call vec.clear(mut a.cur);
-  call vec.clear(mut a.traps);
   call vec.clear(mut a.breaks);
   call vec.clear(mut a.conts);
-  call map.clear(mut a.slots);
-  set a.locals = 0;
-  set a.depth = 0;
-  set a.max_depth = 0;
+  call vec.clear(mut a.loop_bases);
+  call map.clear(mut a.locs);
+  call map.clear(mut a.temps);
+  call map.clear(mut a.bases);
+  call map.clear(mut a.argv);
+  call map.clear(mut a.slices);
+  call map.clear(mut a.coerced);
+  call map.clear(mut a.saved);
+  set a.next_off = 0;
+  set a.regions = 0;
   set a.ret_ty = f.ret_ty;
+  set a.ret_off = take_slot(mut a, 8, 8);
 
-  // The incoming registers are only valid before the first call, so the parameter
-  // stores come before `cairn_enter`.
-  let regs: [str; 6] = ["%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"];
+  let regs: [str; 5] = ["%rsi", "%rdx", "%rcx", "%r8", "%r9"];
   let i: u64 = 0;
   while i < f.nparams as u64 {
-    let b: Bind = program.param_at(a.p, f, i);
-    if b.decl == decl_mut_param or b.decl == decl_view_param {
-      call fail(mut a, "a mut or view parameter");
-      ret ();
-    }
-    if is_str_ty(a, b.ty) {
-      call fail(mut a, "a str parameter, which takes two registers");
-      ret ();
-    }
-    let off: u64 = slot_of(mut a, b.uid, b.ty);
-    call ins(mut a, "movq", codegen.cat3(regs[i], ", ", mem(off)));
+    let _off: u64 = slot_of_param(mut a, program.param_at(a.p, f, i).uid);
     set i = i + 1;
   }
-  let setup: Vec[str] = vec.with_cap(8);
-  set i = 0;
-  while i < a.cur.len {
-    call vec.push(mut setup, a.cur[i]);
-    set i = i + 1;
-  }
-  call vec.clear(mut a.cur);
 
   let body: u32 = ast.node(a.p.ast, f.decl).b;
   call block(mut a, body);
 
-  let frame: u64 = round16(spill_area + a.max_depth * 8);
-  let name: str = fn_symbol(a, f);
+  let frame: u64 = round16(a.next_off + outgoing_area);
+  let name: str = fn_sym(f);
   let decl: Node = ast.node(a.p.ast, f.decl);
-  call vec.push(mut a.out, "");
-  if str.eq(name, "cairn_main") {
-    call vec.push(mut a.out, ".globl cairn_main");
-    call vec.push(mut a.out, ".type cairn_main, @function");
-  }
-  call vec.push(mut a.out, codegen.cat2(name, ":"));
-  call vec.push(mut a.out, "  pushq %rbp");
-  call vec.push(mut a.out, "  movq %rsp, %rbp");
-  call vec.push(mut a.out, codegen.cat3("  subq $", codegen.deci(frame), ", %rsp"));
+  let pos: Pos = node_pos(a, decl);
+  call emit_out(mut a, "");
+  call emit_out(mut a, codegen.cat2(name, ":"));
+  call emit_out(mut a, "  pushq %rbp");
+  call emit_out(mut a, "  movq %rsp, %rbp");
+  call emit_out(mut a, codegen.cat3("  subq $", codegen.deci(frame), ", %rsp"));
+  call emit_out(mut a, codegen.cat3("  movq %rdi, ", mem(a.ret_off), ""));
   set i = 0;
-  while i < setup.len {
-    call vec.push(mut a.out, setup[i]);
+  while i < f.nparams as u64 {
+    let b: Bind = program.param_at(a.p, f, i);
+    let off: u64 = slot_of_param(mut a, b.uid);
+    if i < 5 {
+      call emit_out(mut a, codegen.cat3("  movq ", regs[i], codegen.cat3(", ", mem(off), "")));
+    } else {
+      call emit_out(mut a, codegen.cat3("  movq ", codegen.cat2(codegen.deci(16 + (i - 5) * 8), "(%rbp)"), ", %rax"));
+      call emit_out(mut a, codegen.cat3("  movq %rax, ", mem(off), ""));
+    }
     set i = i + 1;
   }
-  // The stack guard and region bookkeeping live in the runtime.
-  let fname_label: str = str_label(mut a, f.name);
-  call vec.push(mut a.out, codegen.cat3("  leaq ", codegen.cat2(fname_label, "(%rip)"), ", %rdi"));
+  let name_label: str = str_label(mut a, f.name);
+  call emit_out(mut a, codegen.cat3("  leaq ", codegen.cat2(name_label, "(%rip)"), ", %rdi"));
   let file_label: str = str_label(mut a, file_path(a, decl.file));
-  call vec.push(mut a.out, codegen.cat3("  leaq ", codegen.cat2(file_label, "(%rip)"), ", %rsi"));
-  let pos: Pos = diag.line_col_from(a.srcs, a.marks, decl.file, decl.start);
-  call vec.push(mut a.out, codegen.cat3("  movl $", codegen.deci(pos.line), ", %edx"));
-  call vec.push(mut a.out, codegen.cat3("  movl $", codegen.deci(pos.col), ", %ecx"));
-  call vec.push(mut a.out, "  call cairn_enter");
+  call emit_out(mut a, codegen.cat3("  leaq ", codegen.cat2(file_label, "(%rip)"), ", %rsi"));
+  call emit_out(mut a, codegen.cat3("  movl $", codegen.deci(pos.line), ", %edx"));
+  call emit_out(mut a, codegen.cat3("  movl $", codegen.deci(pos.col), ", %ecx"));
+  call emit_out(mut a, "  call cairn_enter");
   set i = 0;
   while i < a.cur.len {
-    call vec.push(mut a.out, a.cur[i]);
+    call emit_out(mut a, a.cur[i]);
     set i = i + 1;
   }
-  set i = 0;
-  while i < a.traps.len {
-    call vec.push(mut a.out, a.traps[i]);
-    set i = i + 1;
+  call emit_out(mut a, "  call cairn_leave");
+  call emit_out(mut a, codegen.cat3("  movq ", mem(a.ret_off), ", %rax"));
+  let ret_size: u64 = type_size(a, f.ret_ty);
+  if ret_size > 0 {
+    call emit_out(mut a, "  movq %rax, %rdi");
+    call emit_out(mut a, "  xorl %eax, %eax");
+    call emit_out(mut a, codegen.cat3("  movq $", codegen.deci(ret_size), ", %rcx"));
+    call emit_out(mut a, "  rep stosb");
   }
-  call vec.push(mut a.out, "  call cairn_leave");
-  call vec.push(mut a.out, "  xorl %eax, %eax");
-  call vec.push(mut a.out, "  leave");
-  call vec.push(mut a.out, "  ret");
+  call emit_out(mut a, "  leave");
+  call emit_out(mut a, "  ret");
   ret ();
 }
 
 fn generate(p: Program, d: view Diags, why: mut str) -> str {
   let srcs: Vec[FileRef] = diag.snapshot_sources(d);
   let marks: Vec[u64] = diag.snapshot_lines(d);
-  let a: Asm = asm_init(p, srcs, marks);
-  let head: Vec[str] = vec.with_cap(4);
-  call vec.push(mut head, ".text");
+  let q: Program = p;
+  let a: Asm = asm_init(q, srcs, marks);
   let i: u64 = 0;
   while i < a.p.funcs.len {
     let f: FuncRec = program.func_at(a.p, i as u32);
@@ -898,16 +3299,39 @@ fn generate(p: Program, d: view Diags, why: mut str) -> str {
     set why = a.why;
     ret "";
   }
+  let main_sym: str = codegen.cat4("F_", a.p.root, "_", "main");
+  call emit_out(mut a, "");
+  call emit_out(mut a, ".globl cairn_main");
+  call emit_out(mut a, ".type cairn_main, @function");
+  call emit_out(mut a, "cairn_main:");
+  call emit_out(mut a, "  pushq %rbp");
+  call emit_out(mut a, "  movq %rsp, %rbp");
+  call emit_out(mut a, "  subq $16, %rsp");
+  call emit_out(mut a, "  leaq -8(%rbp), %rdi");
+  call emit_out(mut a, codegen.cat2("  call ", main_sym));
+  call emit_out(mut a, "  movl -8(%rbp), %eax");
+  call emit_out(mut a, "  leave");
+  call emit_out(mut a, "  ret");
+
   let parts: Vec[str] = vec.with_cap(64);
-  set i = 0;
-  while i < head.len {
-    call vec.push(mut parts, head[i]);
-    set i = i + 1;
-  }
+  call vec.push(mut parts, ".text");
   set i = 0;
   while i < a.out.len {
     call vec.push(mut parts, a.out[i]);
     set i = i + 1;
+  }
+  set i = 0;
+  while i < a.thunk_body.len {
+    call vec.push(mut parts, a.thunk_body[i]);
+    set i = i + 1;
+  }
+  if a.vars.len > 0 {
+    call vec.push(mut parts, ".data");
+    set i = 0;
+    while i < a.vars.len {
+      call vec.push(mut parts, a.vars[i]);
+      set i = i + 1;
+    }
   }
   call vec.push(mut parts, ".section .rodata");
   set i = 0;

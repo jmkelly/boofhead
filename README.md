@@ -22,7 +22,7 @@ expensive.
 | Region inference and ownership graphs | One integer depth per binding, one comparison per store | A value cannot outlive its allocating region |
 | Type inference | Every binding is annotated | More tokens, fewer repair loops |
 | Traits and monomorphisation | Function pointers and six builtin containers | No generic abstraction |
-| LLVM by default | Cranelift, plus a C emitter for the ceiling | Some peak performance |
+| LLVM by default | An x86-64 backend for development, a C emitter for the ceiling | Some peak performance |
 
 ## The language
 
@@ -70,7 +70,7 @@ while running {
 - `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the
   plan.
 - `selfhost/` is `cairn-c`, the compiler written in Cairn. `./cairn` builds it from
-  `bootstrap/cairn-c.c` and runs it.
+  `bootstrap/cairn-c.c` and runs it. `--emit=asm` selects its own x86-64 backend.
 - `compiler/` is the interface and decision documents that outlive the deleted Python
   host.
 - `corpus/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases,

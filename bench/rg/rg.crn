@@ -1,0 +1,200 @@
+// A literal search over an explicit file list, in the shape of `rg -F -n`.
+// tools/rgbench.py runs it against ripgrep on one list so the two tools do the
+// same work on the same bytes.
+//
+//   rg scan      <pattern> <list>   print path:line:text, library str.find
+//   rg fast      <pattern> <list>   the same, first byte filtered by hand
+//   rg count     <pattern> <list>   str.find, print nothing
+//   rg fastcount <pattern> <list>   first byte filter, print nothing
+//   rg copy      <pattern> <list>   read and copy every file, search nothing
+//   rg io        <pattern> <list>   read every file, search nothing
+//
+// The modes separate the cost of reading, of copying a Buf into a str, of
+// searching, and of writing matches out. `str.find` compares the whole needle
+// at every offset, so `fast` exists to measure what a first byte check buys
+// inside the language, without a library change.
+use io;
+use os;
+use str;
+
+const nl: u8 = 10;
+
+struct FileStat {
+  hits: u64,
+  bytes: u64
+}
+
+// Offset of the byte after the newline that ends the line containing `at`.
+fn line_start(data: str, at: u64) -> u64 {
+  let i: u64 = at;
+  while i > 0 {
+    if data[i - 1] == nl {
+      ret i;
+    }
+    set i = i - 1;
+  }
+  ret 0;
+}
+
+// Offset of the newline that ends the line containing `at`, or the length.
+fn line_end(data: str, at: u64) -> u64 {
+  let i: u64 = at;
+  while i < data.len {
+    if data[i] == nl {
+      ret i;
+    }
+    set i = i + 1;
+  }
+  ret data.len;
+}
+
+// Offset of the next newline at or after `at`, or the length.
+fn next_line(data: str, at: u64) -> u64 {
+  ret line_end(data, at);
+}
+
+fn match_at(data: str, at: u64, pat: str) -> bool {
+  let k: u64 = 1;
+  while k < pat.len {
+    if data[at + k] != pat[k] {
+      ret false;
+    }
+    set k = k + 1;
+  }
+  ret true;
+}
+
+fn find_first(data: str, from: u64, pat: str, first: u8) -> Opt[u64] {
+  if pat.len > data.len {
+    ret None;
+  }
+  let limit: u64 = data.len - pat.len;
+  let i: u64 = from;
+  while i <= limit {
+    if data[i] == first and match_at(data, i, pat) {
+      ret Some(i);
+    }
+    set i = i + 1;
+  }
+  ret None;
+}
+
+fn scan_text(path: str, data: str, pat: str, fast: bool, quiet: bool) -> u64 {
+  let hits: u64 = 0;
+  let from: u64 = 0;
+  let counted: u64 = 0;
+  let line: u64 = 1;
+  let done: bool = false;
+  let first: u8 = pat[0];
+  while not done {
+    let found: Opt[u64] = None;
+    if fast {
+      set found = find_first(data, from, pat, first);
+    } else {
+      let rest: str = str.sub(data, from, data.len);
+      match str.find(rest, pat) {
+        Some(off) => { set found = Some(from + off); },
+        None => { set found = None; }
+      }
+    }
+    match found {
+      Some(at) => {
+        let i: u64 = counted;
+        while i < at {
+          if data[i] == nl {
+            set line = line + 1;
+          }
+          set i = i + 1;
+        }
+        let begin: u64 = line_start(data, at);
+        let end: u64 = line_end(data, at);
+        if not quiet {
+          let text: str = str.sub(data, begin, end);
+          call io.print(path, ":", line, ":", text, "\n");
+        }
+        set hits = hits + 1;
+        set counted = end;
+        if end < data.len {
+          set from = end + 1;
+        } else {
+          set done = true;
+        }
+      },
+      None => { set done = true; }
+    }
+  }
+  ret hits;
+}
+
+fn read_file(path: str, pat: str, mode: str) -> FileStat {
+  let out: FileStat = FileStat { hits: 0, bytes: 0 };
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          call io.close(f);
+          set out.bytes = bytes.len;
+          if not str.eq(mode, "io") {
+            let data: str = str.from_bytes(bytes);
+            let fast: bool = str.eq(mode, "fast") or str.eq(mode, "fastcount");
+            let quiet: bool = str.eq(mode, "count") or str.eq(mode, "fastcount");
+            if not str.eq(mode, "copy") {
+              set out.hits = scan_text(path, data, pat, fast, quiet);
+            }
+          }
+        },
+        Err(e) => { call io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret out;
+}
+
+fn read_text(path: str) -> str {
+  let out: str = "";
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => { call io.close(f); set out = str.from_bytes(bytes); },
+        Err(e) => { call io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  if args.len != 3 {
+    call io.eprint("usage: rg scan|fast|count|fastcount|copy|io <pattern> <list>\n");
+    ret 2;
+  }
+  let mode: str = args[0];
+  let pat: str = args[1];
+  if pat.len == 0 {
+    call io.eprint("rg: empty pattern\n");
+    ret 2;
+  }
+  let list: str = read_text(args[2]);
+  let files: u64 = 0;
+  let bytes: u64 = 0;
+  let hits: u64 = 0;
+  let from: u64 = 0;
+  while from < list.len {
+    let end: u64 = next_line(list, from);
+    let path: str = str.sub(list, from, end);
+    if path.len > 0 {
+      region {
+        let st: FileStat = read_file(path, pat, mode);
+        set files = files + 1;
+        set bytes = bytes + st.bytes;
+        set hits = hits + st.hits;
+      }
+    }
+    set from = end + 1;
+  }
+  call io.eprint("files=", files, " bytes=", bytes, " matches=", hits, "\n");
+  ret 0;
+}

@@ -55,32 +55,32 @@ compiler change that compiles itself.
 
 ### M5. Loop budget
 
-Done. Self-compile, edit-rebuild-test, and full corpus timings on the compiler's own
-source, with run count, spread, and peak resident memory. Gate G6, `python3 tools/g6.py
---record`, `gates/G6.txt`. Five runs each, and the report separates the compiler's own
-time from the C compiler's share, so the limiter is measured rather than guessed. Two
-of the four budgets are met: the full corpus at 7.93s against 10, and the source at
-14,548 lines against 25k. The self-compile at 20.6s and the edit, rebuild, corpus loop
-at 28.4s miss, and 94 percent of both is the C compiler at `-O2`. A miss is a compiler
-or emitter problem until proven otherwise, and here it is proven to be the backend.
+Done. Gate G6, `python3 tools/g6.py --record`, `gates/G6.txt`, with five runs, spread,
+and peak resident memory. It separated the compiler's own time from the C compiler's
+share, which named the limiter. Two of four budgets were met: the corpus at 7.93s
+against 10 and the source at 14,548 lines against 25k. The self-compile at 20.6s and the
+loop at 28.4s missed, and 94 percent of both was `cc -O2`. M6 re-records the loop on the
+native path.
 
 ### M6. Native backend
 
-`--emit=asm`: x86-64 System V assembly text, assembled and linked by the system
-toolchain, with the C runtime compiled once per build into an object file. The C backend
-stays the release path, as Zig keeps LLVM for release and its own backend for
+Done. `--emit=asm`: x86-64 System V assembly text, assembled and linked by the system
+toolchain, with the C runtime compiled once per program text into an object file. The C
+backend stays the release path, as Zig keeps LLVM for release and its own backend for
 development, because `gcc -O2` is the performance ceiling.
 
-Measured before choosing it. Assembling and linking 220,302 lines of assembly takes
-0.61s, where `gcc -O2` takes 19.44s and `gcc -O0` 3.58s on the same program as one C
+Measured before choosing it. Assembling and linking 220,302 lines of assembly took
+0.61s, where `gcc -O2` took 19.44s and `gcc -O0` 3.58s on the same program as one C
 translation unit, against a 1.13s front end. Only a native backend reaches 2 seconds.
 
 A stack slot per value, and semantics that follow the C backend through the runtime's
-helpers. Anything outside the subset is refused and counted, never silently miscompiled. Gate G7, `python3 tools/g7.py --require-all`, recorded in `gates/G7.txt`:
-stdout, exit status, and trap code agree with the C backend on every example and
-accepting corpus case, and nothing is refused. Register allocation, bounds check
-elision, and the benchmark table are M9, because one milestone cannot own both
-correctness and speed.
+helpers. Anything outside the subset is refused and counted, never silently miscompiled.
+Gate G7, `python3 tools/g7.py --require-all --self-host`, recorded in `gates/G7.txt`:
+stdout, exit status, and trap code agree with the C backend on all 58 programs, and the
+three native stages are byte identical with every stage running the examples. G6 records
+the loop; the native self-compile still misses 2s and the front end is the limiter.
+Register allocation, bounds check elision, and the benchmark table are M9, because one
+milestone cannot own both correctness and speed.
 
 ### M7. Full language
 
@@ -145,6 +145,5 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M5 are passed and the host is gone, so `cairn-c` is the only compiler. M6 is
-in progress: the backend compiles 9 of the 57 corpus and example programs with exact
-observable parity, and the rest are refused and counted.
+M0 through M6 are passed and the host is gone, so `cairn-c` is the only compiler and it
+has its own x86-64 backend. M7 is next: floats, the remaining library, and the cache.

@@ -10,10 +10,9 @@ M3's gate was G4, corpus parity plus identical emitted C against the host, recor
 ## Scope
 
 `cairn-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
-only compiler after M4 deleted the host.
-
-The C emitter is the only backend. Floats, `math`, `time`, and `rand` remain `B0xxx`
-rejections, unchanged from the host.
+only compiler after M4 deleted the host. `--emit=c` is the release backend and
+`--emit=asm` is the x86-64 development backend. Floats, `math`, `time`, and `rand`
+remain `B0xxx` rejections, unchanged from the host.
 
 ## Build shape
 
@@ -212,8 +211,8 @@ Recorded 2026-12-13. The gate is green.
   With `fmt` and `grammar` in Cairn it is 14,548, still inside the 25k budget.
 
 ## Known limitations to record
-- Temp files are keyed by the FNV hash of the emitted C under `/tmp`. There is no
-  file removal in Cairn-0, so they persist. `CAIRN_KEEP_C` behaviour is unchanged.
+- Temp files persist under `/tmp`, keyed by an FNV hash of their text. The
+  `CAIRN_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
 - Module paths are built from the root's directory string. Absolute roots stay
   absolute; relative roots stay relative. There is no canonicalising filesystem call.
 - Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt
