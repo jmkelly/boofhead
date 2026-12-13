@@ -8,6 +8,7 @@ check can fail.
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -127,13 +128,23 @@ def resolves(doc, target):
     return (ROOT / doc).parent.joinpath(target).exists() or (ROOT / target).exists()
 
 
+def repo_documents():
+    """Tracked and untracked-but-not-ignored markdown, as git sees the tree."""
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others",
+         "--exclude-standard", "*.md"],
+        capture_output=True, text=True, check=True,
+    )
+    return {path for path in result.stdout.split("\0") if path}
+
+
 def run():
     global failures, checks
     failures = []
     checks = [0]
 
     registered = {path for path, _, _ in DOCS}
-    found = {str(file.relative_to(ROOT)) for file in ROOT.rglob("*.md")}
+    found = repo_documents()
     check(found == registered, "every document is registered", str(sorted(found ^ registered)))
 
     texts = {}
