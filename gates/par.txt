@@ -1,0 +1,40 @@
+concurrency cost probe
+  machine: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+  allowed cpus: 24, pinned to 8
+  load average at start: 2.45
+  cc: cc, flags: -O2 -std=gnu11 -pthread -lm
+
+[micro]
+  hand stack switch          21.4 ns
+  ucontext swapcontext      857.0 ns
+  alloc atomic bump, 1 thread       10.6 ns/alloc aggregate
+  alloc tlab 64KiB,  1 thread        2.7 ns/alloc aggregate
+  alloc atomic bump, 2 threads      25.4 ns/alloc aggregate
+  alloc tlab 64KiB,  2 threads       1.3 ns/alloc aggregate
+  alloc atomic bump, 4 threads      25.2 ns/alloc aggregate
+  alloc tlab 64KiB,  4 threads       0.6 ns/alloc aggregate
+  alloc atomic bump, 8 threads      24.0 ns/alloc aggregate
+  alloc tlab 64KiB,  8 threads       0.3 ns/alloc aggregate
+
+[proto]
+  allowed cpus 8, spin limit 200
+  pthread create+join           36913 ns/thread
+  region, 1 chunk, caller        8870 ns
+  region,    8 chunks, awake     9150 ns    1144 ns/chunk
+  region,   32 chunks, awake     8660 ns     271 ns/chunk
+  region,  128 chunks, awake     9010 ns      70 ns/chunk
+  region,  512 chunks, awake    20115 ns      39 ns/chunk
+  serial sum 32MiB, best         2.30 ms
+  sum    1 chunks                2.95 ms  speedup  0.78  ok
+  sum    2 chunks                1.57 ms  speedup  1.46  ok
+  sum    4 chunks                0.85 ms  speedup  2.69  ok
+  sum    8 chunks                0.47 ms  speedup  4.88  ok
+  chain  1 chunk, baseline       5.28 ms
+  chain  2 chunks                2.80 ms  speedup  1.89
+  chain  4 chunks                1.48 ms  speedup  3.57
+  chain  8 chunks                0.77 ms  speedup  6.87
+  counter 2 ways: one line     7.53 ms, own line     6.12 ms,   1.2x
+  counter 4 ways: one line    10.54 ms, own line     7.27 ms,   1.4x
+  counter 8 ways: one line    14.33 ms, own line     7.19 ms,   2.0x
+
+  load average at end: 2.90

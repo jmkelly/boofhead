@@ -106,7 +106,8 @@ within 20 percent per benchmark with the limiter named. The stack depth check st
 T0005 at function entry. Beyond that, not scheduled, and each candidate needs a gate that
 measures its cost. Generics with explicit instantiation if M3 and G9 show duplication
 dominates. Networking, synchronous
-only. `par` with deterministic reduction over immutable inputs. `--emit=wasm`.
+only. `--emit=wasm`. `CONCURRENCY.md` owns the concurrency and async sequence, and
+nothing it proposes is scheduled until its gate exists.
 
 ## Cairn-0 subset
 
