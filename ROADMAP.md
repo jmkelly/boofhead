@@ -66,13 +66,21 @@ or emitter problem until proven otherwise, and here it is proven to be the backe
 
 ### M6. Native backend
 
-Cranelift behind `--emit=native`, one function at a time. Bounds check elision when the
-index is provably in range in a block. A stack depth check at function entry, so
-exhaustion is T0005. Gate G7. Parity is observable behaviour, so the native binary and
-the binary built from C agree on stdout, exit status, and trap code across the corpus. Byte
-identical artifacts are not required, because one backend emits C text and the other
-emits instructions. The benchmark table against `clang -O2` has a median within 20
-percent per benchmark, with the limiter named.
+`--emit=asm`: x86-64 System V assembly text, assembled and linked by the system
+toolchain, with the C runtime compiled once per build into an object file. The C backend
+stays the release path, as Zig keeps LLVM for release and its own backend for
+development, because `gcc -O2` is the performance ceiling.
+
+Measured before choosing it. Assembling and linking 220,302 lines of assembly takes
+0.61s, where `gcc -O2` takes 19.44s and `gcc -O0` 3.58s on the same program as one C
+translation unit, against a 1.13s front end. Only a native backend reaches 2 seconds.
+
+A stack slot per value, and semantics that follow the C backend through the runtime's
+helpers. Anything outside the subset is refused and counted, never silently miscompiled. Gate G7, `python3 tools/g7.py --require-all`, recorded in `gates/G7.txt`:
+stdout, exit status, and trap code agree with the C backend on every example and
+accepting corpus case, and nothing is refused. Register allocation, bounds check
+elision, and the benchmark table are M9, because one milestone cannot own both
+correctness and speed.
 
 ### M7. Full language
 
@@ -90,10 +98,14 @@ per solved task, and failure classification. Gate G9. Recorded results with tria
 spread, and a named limiter. The design is accepted if Cairn's solved-task cost does not
 exceed Rust's.
 
-### M9. Version 2 candidates
+### M9. Optimiser and version 2 candidates
 
-Not scheduled. Each candidate needs a gate that measures its cost. Generics with
-explicit instantiation if M3 and G9 show duplication dominates. Networking, synchronous
+The optimiser first: register allocation, bounds check elision where the index is
+provably in range in a block, and a benchmark table against `clang -O2` whose median is
+within 20 percent per benchmark with the limiter named. The stack depth check stays
+T0005 at function entry. Beyond that, not scheduled, and each candidate needs a gate that
+measures its cost. Generics with explicit instantiation if M3 and G9 show duplication
+dominates. Networking, synchronous
 only. `par` with deterministic reduction over immutable inputs. `--emit=wasm`.
 
 ## Cairn-0 subset
@@ -133,6 +145,6 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M5 are passed and the host is gone, so `cairn-c` is the only compiler and
-every change has to keep it compiling itself. The next step is M6, the native
-backend.
+M0 through M5 are passed and the host is gone, so `cairn-c` is the only compiler. M6 is
+in progress: the backend compiles 9 of the 57 corpus and example programs with exact
+observable parity, and the rest are refused and counted.

@@ -82,6 +82,21 @@ live in those documents, and the corpus is the evidence.
   self-compile is therefore 20.5s, 94 percent of it the C compiler. The G6 targets
   stand as written and two of the four are met; the two misses name the C compiler as
   the limiter, and M6 removes it.
+- **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
+  assembly and lets the system assembler and linker finish, which measured 0.61s for
+  220,302 lines against 19.44s for `gcc -O2` on the same program as C. `--emit=c` stays
+  the release path. `--emit=native` is still a `B0003` rejection, because nothing emits
+  machine code yet.
+- **The asm backend refuses what it does not cover.** A construct outside the subset
+  sets a reason and exits 3 with `the asm backend does not cover <what>`; `tools/g7.py`
+  counts those as unsupported, so a gap can never look like a pass. Widths are covered
+  for every integer type, and structs, arrays, `match`, `for`, regions, views, and the
+  builtin modules are not yet.
+- **A slot holds the canonical value.** Every value in a frame slot or in `%rax` is
+  sign extended for a signed type and zero extended for an unsigned one, so 64-bit
+  registers can carry any Cairn integer and comparisons only choose `setl` or `setb`.
+  A value narrower than 64 bits is re-normalised after every runtime helper call, since
+  the C ABI only guarantees the low half of an `int32_t` return.
 - **The binary is not reproducible, the C is.** The C compiler embeds the path of the
   file it compiles, so the same C at two paths gives two binaries. `cairn-c` names its
   temporary C by the hash of the text, so every stage after the bootstrap compiles the

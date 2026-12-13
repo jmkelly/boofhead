@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Gate G7, in progress: the native backend agrees with the C backend.
+
+One program, two backends, the same observable result: stdout, exit status, and the
+trap code when it traps. A case the native backend does not cover yet is counted as
+unsupported with the reason the compiler gave, so the report says how far the backend
+reaches instead of hiding a gap behind a pass.
+
+Run from the repository root:
+
+  python3 tools/g7.py                 # every program both backends can be given
+  python3 tools/g7.py --require-all   # also fail on anything unsupported
+  python3 tools/g7.py --filter len    # only programs whose name contains "len"
+  python3 tools/g7.py --record        # write gates/G7.txt
+
+Exit codes: 0 agreement on every program that compiled, 1 a difference, 3 a tooling
+failure. `--require-all` turns an unsupported program into a difference.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+GATE = ROOT / "gates" / "G7.txt"
+COMPILER = ROOT / "cairn"
+EXAMPLES = ROOT / "examples"
+CORPUS = ROOT / "corpus"
+TIMEOUT = 300
+TRAP = re.compile(rb"T[0-9]{4}")
+UNSUPPORTED = b"the asm backend does not cover"
+
+
+class Failure(Exception):
+    """A build, usage, or tooling failure. Reported, then exit 3."""
+
+
+def run(argv: list, cwd: Path, extra: dict | None = None, stdin: bytes = b""):
+    try:
+        return subprocess.run(
+            [str(arg) for arg in argv],
+            cwd=str(cwd),
+            env={**os.environ, **(extra or {})},
+            input=stdin,
+            capture_output=True,
+            timeout=TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failure(f"cannot run {argv[0]}: {exc}")
+
+
+def read(path: Path) -> bytes:
+    return path.read_bytes() if path.exists() else b""
+
+
+def case_env(case: Path) -> dict:
+    env = dict(os.environ)
+    path = case / "env.json"
+    if path.exists():
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        env.update({str(k): str(v) for k, v in raw.items()})
+    return env
+
+
+def targets(needle: str) -> list[dict]:
+    """The examples, then every corpus case that is not a diagnostic or a flag case."""
+    found: list[dict] = []
+    for path in sorted(EXAMPLES.glob("*.crn")):
+        name = f"examples/{path.name}"
+        if needle and needle not in name:
+            continue
+        found.append({"name": name, "root": path, "cwd": ROOT, "args": [],
+                      "stdin": b"", "env": dict(os.environ), "cflags": []})
+    for path in sorted(CORPUS.glob("**/main.crn")):
+        case = path.parent
+        name = f"corpus/{case.relative_to(CORPUS).as_posix()}"
+        if needle and needle not in name:
+            continue
+        if (case / "expect.jsonl").exists() or (case / "build_flags").exists():
+            continue
+        if (case / "deny_nondet").exists():
+            continue
+        args = []
+        if (case / "args.json").exists():
+            args = json.loads((case / "args.json").read_text(encoding="utf-8"))
+        found.append({
+            "name": name, "root": path, "cwd": case, "args": args,
+            "stdin": read(case / "stdin"), "env": case_env(case), "cflags": [],
+        })
+    if not found:
+        raise Failure(f"no program matches {needle!r}")
+    return found
+
+
+def observe(target: dict, backend: str) -> dict:
+    """Run one program through one backend and return what an observer sees."""
+    root = target["root"].relative_to(target["cwd"]).as_posix()
+    argv = [COMPILER, "run", root, "--emit=" + backend, "--", *target["args"]]
+    done = run(argv, target["cwd"], target["env"], target["stdin"])
+    stderr = done.stderr
+    if done.returncode == 3 and UNSUPPORTED in stderr:
+        return {"status": "unsupported", "why": stderr.decode("utf-8", "replace").strip()}
+    if b"cairn-c: cannot " in stderr or b"cairn-c: cc failed" in stderr:
+        return {"status": "broken", "why": stderr.decode("utf-8", "replace").strip()}
+    trap = TRAP.search(stderr)
+    return {
+        "status": "ok",
+        "stdout": done.stdout,
+        "exit": done.returncode,
+        "trap": trap.group(0) if trap else b"",
+        "stderr": stderr,
+    }
+
+
+def compare(target: dict) -> dict:
+    c = observe(target, "c")
+    native = observe(target, "asm")
+    if c["status"] != "ok":
+        return {"name": target["name"], "status": "broken",
+                "why": f"the C backend failed: {c.get('why', c)}"}
+    if native["status"] == "unsupported":
+        return {"name": target["name"], "status": "unsupported",
+                "why": native["why"].split("cover ", 1)[-1]}
+    if native["status"] == "broken":
+        return {"name": target["name"], "status": "broken", "why": native["why"]}
+    problems = []
+    if native["stdout"] != c["stdout"]:
+        problems.append(f"stdout {native['stdout']!r}, want {c['stdout']!r}")
+    if native["exit"] != c["exit"]:
+        problems.append(f"exit {native['exit']}, want {c['exit']}")
+    if native["trap"] != c["trap"]:
+        problems.append(f"trap {native['trap']!r}, want {c['trap']!r}")
+    if problems:
+        return {"name": target["name"], "status": "difference",
+                "why": "; ".join(problems)}
+    if native["stderr"] != c["stderr"]:
+        return {"name": target["name"], "status": "stderr", "why": "stderr differs"}
+    return {"name": target["name"], "status": "ok"}
+
+
+def report(results: list[dict]) -> list[str]:
+    counts = Counter(result["status"] for result in results)
+    covered = counts["ok"] + counts["stderr"]
+    total = len(results)
+    lines = [
+        f"programs: {total}",
+        f"agreement: {counts['ok']} clean, {counts['stderr']} differ in stderr text only",
+        f"unsupported: {counts['unsupported']}",
+        f"difference: {counts['difference']}",
+        f"broken: {counts['broken']}",
+        f"coverage: {covered} of {total} programs",
+    ]
+    for status in ("difference", "broken", "stderr"):
+        for result in results:
+            if result["status"] == status:
+                lines.append(f"{status} {result['name']}: {result['why']}")
+    reasons = Counter(
+        result["why"] for result in results if result["status"] == "unsupported"
+    )
+    for reason, count in sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0])):
+        lines.append(f"unsupported ({count}): {reason}")
+    return lines
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="g7.py", description=__doc__)
+    parser.add_argument("--filter", default="", metavar="SUBSTR")
+    parser.add_argument("--require-all", action="store_true",
+                        help="fail on a program the native backend cannot compile")
+    parser.add_argument("--record", action="store_true", help="write gates/G7.txt")
+    try:
+        opts = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if not exc.code else 3
+    started = time.monotonic()
+    try:
+        chosen = targets(opts.filter)
+        results = [compare(target) for target in chosen]
+    except Failure as exc:
+        sys.stderr.write(f"g7: {exc}\n")
+        return 3
+    lines = report(results)
+    failed = any(result["status"] in ("difference", "broken") for result in results)
+    if opts.require_all and any(r["status"] == "unsupported" for r in results):
+        failed = True
+    verdict = "difference" if failed else "agreement"
+    lines.append(f"elapsed {time.monotonic() - started:.2f}s")
+    lines.append(f"verdict: {verdict}")
+    text = "\n".join(["G7 native backend", *lines]) + "\n"
+    if opts.record:
+        GATE.write_text(text, encoding="utf-8")
+        print(f"recorded {GATE.relative_to(ROOT)}")
+    print(text)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

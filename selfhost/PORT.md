@@ -21,6 +21,8 @@ One Cairn program, one binary, modules from `selfhost/`.
 
 ```
 ./cairn build selfhost/main.crn -o /tmp/cairn-c
+./cairn build examples/sum.crn --emit=asm -o /tmp/sum   # native backend
+python3 tools/g7.py              # native against C, on every program
 python3 tools/g5.py              # four stages, corpus, fmt and grammar
 python3 tools/bootstrap.py --check   # stage 0 C matches a fresh emit
 python3 tools/embed_grammar.py --check
@@ -49,6 +51,7 @@ grammar copy still matches the file.
 | `library.crn` | builtin signatures and builtin module tables |
 | `checker.crn` | module graph, signature tables, body checking, `Program` |
 | `codegen.crn` | C text, byte identical to the host emitter |
+| `asm.crn` | x86-64 assembly, the native backend |
 | `fmt.crn` | canonical formatting, byte identical to the host |
 | `grammar.crn` | the `grammar` JSON, from the tables and the embedded EBNF |
 | `runtime_text.crn` | generated runtime C chunks |

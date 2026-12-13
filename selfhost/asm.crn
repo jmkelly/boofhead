@@ -1,0 +1,920 @@
+use ast;
+use buf;
+use codegen;
+use diag;
+use map;
+use program;
+use str;
+use types;
+use vec;
+
+// x86-64 assembly, the native backend. codegen.crn stays the release path and this
+// one trades generated-code speed for compiler simplicity: every value lives in a
+// stack slot, %rax carries a result, %rcx and %rdx are scratch, and checked
+// arithmetic is inlined with a branch to a trap call.
+//
+// System V AMD64: arguments in %rdi, %rsi, %rdx, %rcx, %r8, %r9 with a 16-byte
+// aligned %rsp at every call, %rax for the integer result, and %rdx as the second
+// half of a `str`, which is a data pointer and a length. The prologue rounds the
+// frame up to 16 bytes, so the alignment holds without bookkeeping.
+//
+// Coverage is a subset on purpose. Anything outside it sets `why` and the caller
+// stops with an internal error naming the construct, so a gap is loud rather than
+// wrong. tools/g7.py reports how much of the corpus the subset reaches.
+
+// Slots grow down from %rbp, and the spill area sits below every local, so a local
+// offset never collides with a temporary. 4096 bytes is 512 locals, which a
+// generated function does not approach; `slot` fails loudly past it.
+const spill_area: u64 = 512;
+
+struct Asm {
+  p: Program,
+  srcs: Vec[FileRef],
+  marks: Vec[u64],
+  out: Vec[str],
+  data: Vec[str],
+  strings: Map[str, u64],
+  slots: Map[u64, u64],
+  cur: Vec[str],
+  traps: Vec[str],
+  breaks: Vec[str],
+  conts: Vec[str],
+  ret_ty: u32,
+  locals: u64,
+  depth: u64,
+  max_depth: u64,
+  label: u64,
+  why: str
+}
+
+fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64]) -> Asm {
+  ret Asm {
+    p: p,
+    srcs: srcs,
+    marks: marks,
+    out: vec.with_cap(256),
+    data: vec.with_cap(32),
+    strings: map.with_cap(64),
+    slots: map.with_cap(32),
+    cur: vec.with_cap(256),
+    traps: vec.with_cap(8),
+    breaks: vec.with_cap(4),
+    conts: vec.with_cap(4),
+    ret_ty: 0,
+    locals: 0,
+    depth: 0,
+    max_depth: 0,
+    label: 0,
+    why: "",
+  };
+}
+
+fn fail(a: mut Asm, what: str) -> unit {
+  if a.why.len == 0 {
+    set a.why = what;
+  }
+  ret ();
+}
+
+// ------------------------------------------------------------------- text
+
+fn line(a: mut Asm, text: str) -> unit {
+  call vec.push(mut a.cur, codegen.cat2("  ", text));
+  ret ();
+}
+
+fn raw(a: mut Asm, text: str) -> unit {
+  call vec.push(mut a.cur, text);
+  ret ();
+}
+
+fn next_label(a: mut Asm, stem: str) -> str {
+  set a.label = a.label + 1;
+  ret codegen.cat3(".L", stem, codegen.deci(a.label));
+}
+
+// One string constant in .rodata, interned by its bytes, referenced by label.
+fn str_label(a: mut Asm, text: str) -> str {
+  match map.get(a.strings, text) {
+    Some(k) => { ret codegen.cat2(".Lstr", codegen.deci(k)); },
+    None => {}
+  }
+  let index: u64 = a.data.len;
+  call map.set(mut a.strings, text, index);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, codegen.cat2(".Lstr", codegen.deci(index)));
+  call buf.push_str(mut out, ": .asciz \"");
+  let i: u64 = 0;
+  while i < text.len {
+    let b: u8 = text[i];
+    if b == 0x22 {
+      call buf.push_str(mut out, "\\\"");
+    } else if b == 0x5c {
+      call buf.push_str(mut out, "\\\\");
+    } else if b >= 0x20 and b < 0x7f {
+      call buf.push(mut out, b);
+    } else {
+      // Three-digit octal, which as reads one byte at a time without guessing.
+      call buf.push_str(mut out, "\\");
+      call buf.push(mut out, ((0x30 as u64) + ((b as u64) >> (6 as u64))) as u8);
+      call buf.push(mut out, ((0x30 as u64) + (((b as u64) >> (3 as u64)) & (7 as u64))) as u8);
+      call buf.push(mut out, ((0x30 as u64) + ((b as u64) & (7 as u64))) as u8);
+    }
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, "\"");
+  call vec.push(mut a.data, buf.str(out));
+  ret codegen.cat2(".Lstr", codegen.deci(index));
+}
+
+// ------------------------------------------------------------------ slots
+
+// Slot offsets are positive and always used as `-off(%rbp)`.
+fn spill(a: mut Asm, depth: u64) -> u64 {
+  if depth + 1 > a.max_depth {
+    set a.max_depth = depth + 1;
+  }
+  ret spill_area + (depth + 1) * 8;
+}
+
+fn mem(off: u64) -> str {
+  ret codegen.cat3("-", codegen.deci(off), "(%rbp)");
+}
+
+fn slot_of(a: mut Asm, uid: u64, t: u32) -> u64 {
+  match map.get(a.slots, uid) {
+    Some(off) => { ret off; },
+    None => {}
+  }
+  let size: u64 = 8;
+  if types.is_str(a.p.types, t) {
+    set size = 16;
+  }
+  set a.locals = a.locals + size;
+  if a.locals > spill_area {
+    call fail(mut a, "a function wants more than 32 locals");
+  }
+  call map.set(mut a.slots, uid, a.locals);
+  ret a.locals;
+}
+
+// ------------------------------------------------------------------- types
+
+fn int_name(a: view Asm, t: u32) -> str {
+  let bits: u32 = types.int_bits(a.p.types, t);
+  let base: str = codegen.cat2("i", codegen.deci(bits as u64));
+  if not types.is_signed(a.p.types, t) {
+    ret codegen.cat2("u", codegen.deci(bits as u64));
+  }
+  ret base;
+}
+
+fn is_bool(a: view Asm, t: u32) -> bool {
+  ret types.is_prim_named(a.p.types, t, "bool");
+}
+
+fn is_str_ty(a: view Asm, t: u32) -> bool {
+  ret types.is_str(a.p.types, t);
+}
+
+fn bits_ok(a: view Asm, t: u32) -> bool {
+  ret types.is_integer(a.p.types, t) or is_bool(a, t);
+}
+
+// The lowest value a signed type holds, as a 64-bit pattern.
+fn min_pattern(bits: u32) -> u64 {
+  if bits == 64 {
+    ret 0x8000000000000000;
+  }
+  ret (1 as u64) << ((bits as u64) - 1);
+}
+
+fn max_pattern(bits: u32, signed: bool) -> u64 {
+  if signed {
+    if bits == 64 {
+      ret 0x7fffffffffffffff;
+    }
+    ret ((1 as u64) << ((bits as u64) - 1)) - ((1 as u64));
+  }
+  if bits == 64 {
+    ret 0xffffffffffffffff;
+  }
+  ret ((1 as u64) << (bits as u64)) - ((1 as u64));
+}
+
+fn hex_text(value: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "0x");
+  let digits: str = "0123456789abcdef";
+  let i: u64 = 16;
+  let started: bool = false;
+  while i > 0 {
+    set i = i - 1;
+    let nibble: u64 = (value >> (i * 4)) & 15;
+    if nibble != 0 or started or i == 0 {
+      set started = true;
+      call buf.push(mut out, digits[nibble]);
+    }
+  }
+  ret buf.str(out);
+}
+
+// ---------------------------------------------------------------- operands
+
+fn expr_ty(a: view Asm, id: u32) -> u32 {
+  ret program.expr_type_or(a.p, id as u64, 0);
+}
+
+fn ins(a: mut Asm, op: str, operands: str) -> unit {
+  if operands.len == 0 {
+    call raw(mut a, codegen.cat2("  ", op));
+  } else {
+    call raw(mut a, codegen.cat3("  ", op, codegen.cat3(" ", operands, "")));
+  }
+  ret ();
+}
+
+fn load_a(a: mut Asm, off: u64) -> unit {
+  call ins(mut a, "movq", codegen.cat3(mem(off), ", %rax", ""));
+  ret ();
+}
+
+fn load_pair(a: mut Asm, off: u64) -> unit {
+  call load_a(mut a, off);
+  call ins(mut a, "movq", codegen.cat3(mem(off - 8), ", %rdx", ""));
+  ret ();
+}
+
+fn store_a(a: mut Asm, off: u64) -> unit {
+  call ins(mut a, "movq", codegen.cat3("%rax, ", mem(off), ""));
+  ret ();
+}
+
+fn store_pair(a: mut Asm, off: u64) -> unit {
+  call ins(mut a, "movq", codegen.cat3("%rax, ", mem(off), ""));
+  call ins(mut a, "movq", codegen.cat3("%rdx, ", mem(off - 8), ""));
+  ret ();
+}
+
+fn push_temp(a: mut Asm) -> u64 {
+  let off: u64 = spill(mut a, a.depth);
+  set a.depth = a.depth + 1;
+  ret off;
+}
+
+fn pop_temp(a: mut Asm) -> unit {
+  set a.depth = a.depth - 1;
+  ret ();
+}
+
+fn file_path(a: view Asm, file: u32) -> str {
+  if (file as u64) < a.srcs.len {
+    ret a.srcs[file as u64].path;
+  }
+  ret "";
+}
+
+// The trap helpers want `(file, line, col)` after their own arguments.
+fn emit_loc(a: mut Asm, n: Node, file_reg: str, line_reg: str, col_reg: str) -> unit {
+  let label: str = str_label(mut a, file_path(a, n.file));
+  call raw(mut a, codegen.cat3("  leaq ", codegen.cat3(label, "(%rip)", ""), codegen.cat3(", ", file_reg, "")));
+  let pos: Pos = diag.line_col_from(a.srcs, a.marks, n.file, n.start);
+  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.line), codegen.cat3(", ", line_reg, "")));
+  call raw(mut a, codegen.cat3("  movl $", codegen.deci(pos.col), codegen.cat3(", ", col_reg, "")));
+  ret ();
+}
+// ------------------------------------------------------------- expressions
+
+fn is_cmp_op(op: str) -> bool {
+  ret str.eq(op, "==") or str.eq(op, "!=") or str.eq(op, "<")
+    or str.eq(op, "<=") or str.eq(op, ">") or str.eq(op, ">=");
+}
+
+fn arith_name(op: str) -> str {
+  if str.eq(op, "+") {
+    ret "add";
+  }
+  if str.eq(op, "-") {
+    ret "sub";
+  }
+  if str.eq(op, "*") {
+    ret "mul";
+  }
+  if str.eq(op, "/") {
+    ret "div";
+  }
+  if str.eq(op, "%") {
+    ret "rem";
+  }
+  ret "";
+}
+
+// Truncate and extend to the type's width, so every value in a slot is canonical:
+// sign extended for signed, zero extended for unsigned, 0 or 1 for bool.
+fn normalize(a: mut Asm, t: u32) -> unit {
+  if is_bool(a, t) {
+    call ins(mut a, "testq", "%rax, %rax");
+    call ins(mut a, "setne", "%al");
+    call ins(mut a, "movzbq", "%al, %rax");
+    ret ();
+  }
+  if not types.is_integer(a.p.types, t) {
+    ret ();
+  }
+  let bits: u32 = types.int_bits(a.p.types, t);
+  if bits == 64 {
+    ret ();
+  }
+  if types.is_signed(a.p.types, t) {
+    if bits == 8 {
+      call ins(mut a, "movsbq", "%al, %rax");
+      ret ();
+    }
+    if bits == 16 {
+      call ins(mut a, "movswq", "%ax, %rax");
+      ret ();
+    }
+    call ins(mut a, "movslq", "%eax, %rax");
+    ret ();
+  }
+  if bits == 8 {
+    call ins(mut a, "movzbq", "%al, %rax");
+    ret ();
+  }
+  if bits == 16 {
+    call ins(mut a, "movzwq", "%ax, %rax");
+    ret ();
+  }
+  call ins(mut a, "movl", "%eax, %eax");
+  ret ();
+}
+
+fn set_cc(a: mut Asm, op: str, signed: bool) -> unit {
+  if str.eq(op, "==") {
+    call ins(mut a, "sete", "%al");
+  } else if str.eq(op, "!=") {
+    call ins(mut a, "setne", "%al");
+  } else if str.eq(op, "<") {
+    if signed {
+      call ins(mut a, "setl", "%al");
+    } else {
+      call ins(mut a, "setb", "%al");
+    }
+  } else if str.eq(op, "<=") {
+    if signed {
+      call ins(mut a, "setle", "%al");
+    } else {
+      call ins(mut a, "setbe", "%al");
+    }
+  } else if str.eq(op, ">") {
+    if signed {
+      call ins(mut a, "setg", "%al");
+    } else {
+      call ins(mut a, "seta", "%al");
+    }
+  } else if signed {
+    call ins(mut a, "setge", "%al");
+  } else {
+    call ins(mut a, "setae", "%al");
+  }
+  call ins(mut a, "movzbq", "%al, %rax");
+  ret ();
+}
+
+fn expr(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  let t: u32 = expr_ty(a, id);
+  if n.kind == nk_int {
+    call raw(mut a, codegen.cat3("movabsq $", hex_text(n.n), ", %rax"));
+    call normalize(mut a, t);
+    ret ();
+  }
+  if n.kind == nk_bool {
+    if n.n == 0 {
+      call ins(mut a, "xorl", "%eax, %eax");
+    } else {
+      call ins(mut a, "movl", "$1, %eax");
+    }
+    ret ();
+  }
+  if n.kind == nk_unit {
+    call ins(mut a, "xorl", "%eax, %eax");
+    ret ();
+  }
+  if n.kind == nk_str {
+    let label: str = str_label(mut a, n.text);
+    call raw(mut a, codegen.cat3("leaq ", codegen.cat2(label, "(%rip)"), ", %rax"));
+    call raw(mut a, codegen.cat2("movabsq $", codegen.cat3(codegen.deci(n.text.len), ", %rdx", "")));
+    ret ();
+  }
+  if n.kind == nk_name {
+    if not program.has_binding(a.p, id as u64) {
+      call fail(mut a, "a name that is not a local binding");
+      ret ();
+    }
+    let b: Bind = program.binding_of(a.p, id as u64);
+    if b.decl == decl_mut_param or b.decl == decl_view_param {
+      call fail(mut a, "a mut or view parameter, which is passed by address");
+      ret ();
+    }
+    let off: u64 = slot_of(mut a, b.uid, b.ty);
+    if is_str_ty(a, b.ty) {
+      call load_pair(mut a, off);
+    } else {
+      call load_a(mut a, off);
+    }
+    ret ();
+  }
+  if n.kind == nk_paren {
+    call expr(mut a, n.a);
+    ret ();
+  }
+  if n.kind == nk_cast {
+    call expr(mut a, n.a);
+    call normalize(mut a, t);
+    ret ();
+  }
+  if n.kind == nk_unary {
+    call unary(mut a, id, n);
+    ret ();
+  }
+  if n.kind == nk_binary {
+    call binary(mut a, id, n);
+    ret ();
+  }
+  if n.kind == nk_call {
+    call call_expr(mut a, id);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("expression kind ", codegen.deci(n.kind as u64)));
+  ret ();
+}
+
+fn unary(a: mut Asm, id: u32, n: Node) -> unit {
+  if str.eq(n.text, "not") {
+    call expr(mut a, n.a);
+    call ins(mut a, "testq", "%rax, %rax");
+    call ins(mut a, "sete", "%al");
+    call ins(mut a, "movzbq", "%al, %rax");
+    ret ();
+  }
+  if str.eq(n.text, "-") {
+    let t: u32 = expr_ty(a, id);
+    let inner: Node = ast.node(a.p.ast, n.a);
+    if inner.kind == nk_int {
+      // Folded, like the C emitter, so `-128` as an i8 is the literal and not a
+      // negate of 128, which would trap.
+      let negated: u64 = (0 as u64) -% inner.n;
+      call raw(mut a, codegen.cat3("movabsq $", hex_text(negated), ", %rax"));
+    } else {
+      call expr(mut a, n.a);
+      call ins(mut a, "movq", "%rax, %rdi");
+      call emit_loc(mut a, n, "%rsi", "%edx", "%ecx");
+      call raw(mut a, codegen.cat2("call cairn_neg_", int_name(a, t)));
+    }
+    call normalize(mut a, t);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("unary ", n.text));
+  ret ();
+}
+
+fn binary(a: mut Asm, id: u32, n: Node) -> unit {
+  let op: str = n.text;
+  let t: u32 = expr_ty(a, id);
+  let operand: u32 = expr_ty(a, n.a);
+  if str.eq(op, "and") or str.eq(op, "or") {
+    call short_circuit(mut a, n, str.eq(op, "or"));
+    ret ();
+  }
+  let left: u64 = push_temp(mut a);
+  call expr(mut a, n.a);
+  call store_a(mut a, left);
+  call expr(mut a, n.b);
+  if is_cmp_op(op) {
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_a(mut a, left);
+    call pop_temp(mut a);
+    call ins(mut a, "cmpq", "%rdx, %rax");
+    call set_cc(mut a, op, types.is_signed(a.p.types, operand));
+    ret ();
+  }
+  if str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^") {
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_a(mut a, left);
+    call pop_temp(mut a);
+    if str.eq(op, "&") {
+      call ins(mut a, "andq", "%rdx, %rax");
+    } else if str.eq(op, "|") {
+      call ins(mut a, "orq", "%rdx, %rax");
+    } else {
+      call ins(mut a, "xorq", "%rdx, %rax");
+    }
+    ret ();
+  }
+  let name: str = arith_name(op);
+  if name.len == 0 {
+    call fail(mut a, codegen.cat2("operator ", op));
+    ret ();
+  }
+  call ins(mut a, "movq", "%rax, %rsi");
+  call load_a(mut a, left);
+  call pop_temp(mut a);
+  call ins(mut a, "movq", "%rax, %rdi");
+  call emit_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+  call raw(mut a, codegen.cat3("call cairn_", name, codegen.cat3("_", int_name(a, t), "")));
+  call normalize(mut a, t);
+  ret ();
+}
+
+// `and` and `or` are the only operators that do not evaluate both sides.
+fn short_circuit(a: mut Asm, n: Node, is_or: bool) -> unit {
+  let done: str = next_label(mut a, "sc_done");
+  let skip: str = next_label(mut a, "sc_skip");
+  call expr(mut a, n.a);
+  call ins(mut a, "testq", "%rax, %rax");
+  if is_or {
+    call ins(mut a, "jne", skip);
+  } else {
+    call ins(mut a, "je", skip);
+  }
+  call expr(mut a, n.b);
+  call ins(mut a, "testq", "%rax, %rax");
+  call ins(mut a, "setne", "%al");
+  call ins(mut a, "movzbq", "%al, %rax");
+  call ins(mut a, "jmp", done);
+  call raw(mut a, codegen.cat2(skip, ":"));
+  if is_or {
+    call ins(mut a, "movl", "$1, %eax");
+  } else {
+    call ins(mut a, "xorl", "%eax, %eax");
+  }
+  call raw(mut a, codegen.cat2(done, ":"));
+  ret ();
+}
+
+fn call_expr(a: mut Asm, id: u32) -> unit {
+  match map.get(a.p.call_targets, id as u64) {
+    Some(t) => {
+      if t.kind == target_builtin {
+        if str.eq(t.module, "io") and str.eq(t.name, "print") {
+          call io_print(mut a, id, "cairn_print_");
+          ret ();
+        }
+        if str.eq(t.module, "io") and str.eq(t.name, "eprint") {
+          call io_print(mut a, id, "cairn_eprint_");
+          ret ();
+        }
+        call fail(mut a, codegen.cat3(t.module, ".", t.name));
+        ret ();
+      }
+      if t.kind == target_direct {
+        call call_direct(mut a, id, t);
+        ret ();
+      }
+      call fail(mut a, "an indirect call");
+      ret ();
+    },
+    None => {}
+  }
+  call fail(mut a, "a call with no resolved target");
+  ret ();
+}
+
+fn call_direct(a: mut Asm, id: u32, t: Target) -> unit {
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  if count > 6 {
+    call fail(mut a, "a call with more than six arguments");
+    ret ();
+  }
+  let temps: Vec[u64] = vec.with_cap(count);
+  let i: u64 = 0;
+  while i < count {
+    let arg: u32 = ast.kid(a.p.ast, id, i);
+    if is_str_ty(a, expr_ty(a, arg)) {
+      call fail(mut a, "a str argument, which takes two registers");
+      ret ();
+    }
+    let off: u64 = push_temp(mut a);
+    call vec.push(mut temps, off);
+    call expr(mut a, arg);
+    call store_a(mut a, off);
+    set i = i + 1;
+  }
+  let regs: [str; 6] = ["%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"];
+  set i = 0;
+  while i < count {
+    call load_a(mut a, temps[i]);
+    call ins(mut a, "movq", codegen.cat3("%rax, ", regs[i], ""));
+    call pop_temp(mut a);
+    set i = i + 1;
+  }
+  call raw(mut a, codegen.cat2("call ", symbol(a, t)));
+  call normalize(mut a, t.ty);
+  ret ();
+}
+
+// `io.print` and `io.eprint` lower to one typed runtime call per argument.
+fn io_print(a: mut Asm, id: u32, prefix: str) -> unit {
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let arg: u32 = ast.kid(a.p.ast, id, i);
+    let t: u32 = expr_ty(a, arg);
+    call expr(mut a, arg);
+    if is_str_ty(a, t) {
+      call ins(mut a, "movq", "%rax, %rdi");
+      call ins(mut a, "movq", "%rdx, %rsi");
+      call raw(mut a, codegen.cat3("call ", prefix, "str"));
+    } else if is_bool(a, t) {
+      call ins(mut a, "movq", "%rax, %rdi");
+      call raw(mut a, codegen.cat3("call ", prefix, "bool"));
+    } else if types.is_signed(a.p.types, t) {
+      call ins(mut a, "movq", "%rax, %rdi");
+      call raw(mut a, codegen.cat3("call ", prefix, "i64"));
+    } else {
+      call ins(mut a, "movq", "%rax, %rdi");
+      call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+    }
+    set i = i + 1;
+  }
+  call ins(mut a, "xorl", "%eax, %eax");
+  ret ();
+}
+// -------------------------------------------------------------- statements
+
+fn block(a: mut Asm, id: u32) -> unit {
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    call stmt(mut a, ast.kid(a.p.ast, id, i));
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn stmt(a: mut Asm, id: u32) -> unit {
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_let {
+    if not program.has_let_binding(a.p, id as u64) {
+      call fail(mut a, "a let without a binding");
+      ret ();
+    }
+    let b: Bind = program.let_binding_of(a.p, id as u64);
+    let off: u64 = slot_of(mut a, b.uid, b.ty);
+    call expr(mut a, n.b);
+    if is_str_ty(a, b.ty) {
+      call store_pair(mut a, off);
+    } else {
+      call store_a(mut a, off);
+    }
+    ret ();
+  }
+  if n.kind == nk_set {
+    let place: Node = ast.node(a.p.ast, n.a);
+    if place.kind != nk_name {
+      call fail(mut a, "a set through a field or an index");
+      ret ();
+    }
+    if not program.has_binding(a.p, n.a as u64) {
+      call fail(mut a, "a set to something that is not a local");
+      ret ();
+    }
+    let b: Bind = program.binding_of(a.p, n.a as u64);
+    if b.decl == decl_mut_param or b.decl == decl_view_param {
+      call fail(mut a, "a set through a mut or view parameter");
+      ret ();
+    }
+    let off: u64 = slot_of(mut a, b.uid, b.ty);
+    call expr(mut a, n.b);
+    if is_str_ty(a, b.ty) {
+      call store_pair(mut a, off);
+    } else {
+      call store_a(mut a, off);
+    }
+    ret ();
+  }
+  if n.kind == nk_ret {
+    call expr(mut a, n.a);
+    let saved: u64 = spill(mut a, 0);
+    if is_str_ty(a, a.ret_ty) {
+      call store_pair(mut a, saved);
+    } else {
+      call store_a(mut a, saved);
+    }
+    call ins(mut a, "call", "cairn_leave");
+    if is_str_ty(a, a.ret_ty) {
+      call load_pair(mut a, saved);
+    } else {
+      call load_a(mut a, saved);
+    }
+    call ins(mut a, "leave", "");
+    call ins(mut a, "ret", "");
+    ret ();
+  }
+  if n.kind == nk_if {
+    let other: str = next_label(mut a, "else");
+    let done: str = next_label(mut a, "fi");
+    call expr(mut a, n.a);
+    call ins(mut a, "testq", "%rax, %rax");
+    call ins(mut a, "je", other);
+    call block(mut a, n.b);
+    if n.c != 0 {
+      call ins(mut a, "jmp", done);
+    }
+    call raw(mut a, codegen.cat2(other, ":"));
+    if n.c != 0 {
+      let els: Node = ast.node(a.p.ast, n.c);
+      if els.kind == nk_if {
+        call stmt(mut a, n.c);
+      } else {
+        call block(mut a, n.c);
+      }
+      call raw(mut a, codegen.cat2(done, ":"));
+    }
+    ret ();
+  }
+  if n.kind == nk_while {
+    let start: str = next_label(mut a, "loop");
+    let done: str = next_label(mut a, "od");
+    call vec.push(mut a.breaks, done);
+    call vec.push(mut a.conts, start);
+    call raw(mut a, codegen.cat2(start, ":"));
+    call expr(mut a, n.a);
+    call ins(mut a, "testq", "%rax, %rax");
+    call ins(mut a, "je", done);
+    call block(mut a, n.b);
+    call ins(mut a, "jmp", start);
+    call raw(mut a, codegen.cat2(done, ":"));
+    let _b: Opt[str] = vec.pop(mut a.breaks);
+    let _c: Opt[str] = vec.pop(mut a.conts);
+    ret ();
+  }
+  if n.kind == nk_break {
+    if a.breaks.len == 0 {
+      call fail(mut a, "a break outside a loop");
+      ret ();
+    }
+    call ins(mut a, "jmp", a.breaks[a.breaks.len - 1]);
+    ret ();
+  }
+  if n.kind == nk_cont {
+    if a.conts.len == 0 {
+      call fail(mut a, "a cont outside a loop");
+      ret ();
+    }
+    call ins(mut a, "jmp", a.conts[a.conts.len - 1]);
+    ret ();
+  }
+  if n.kind == nk_call_stmt {
+    call expr(mut a, n.a);
+    ret ();
+  }
+  if n.kind == nk_block {
+    call block(mut a, id);
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("statement kind ", codegen.deci(n.kind as u64)));
+  ret ();
+}
+// ---------------------------------------------------------------- functions
+
+fn round16(n: u64) -> u64 {
+  ret ((n + 15) / 16) * 16;
+}
+
+fn symbol(a: view Asm, t: Target) -> str {
+  if str.eq(t.name, "main") and str.eq(t.module, a.p.root) {
+    ret "cairn_main";
+  }
+  ret codegen.cat4("F_", t.module, "_", t.name);
+}
+
+fn fn_symbol(a: view Asm, f: FuncRec) -> str {
+  if str.eq(f.name, "main") and str.eq(f.module, a.p.root) {
+    ret "cairn_main";
+  }
+  ret codegen.cat4("F_", f.module, "_", f.name);
+}
+
+fn function(a: mut Asm, f: FuncRec) -> unit {
+  call vec.clear(mut a.cur);
+  call vec.clear(mut a.traps);
+  call vec.clear(mut a.breaks);
+  call vec.clear(mut a.conts);
+  call map.clear(mut a.slots);
+  set a.locals = 0;
+  set a.depth = 0;
+  set a.max_depth = 0;
+  set a.ret_ty = f.ret_ty;
+
+  // The incoming registers are only valid before the first call, so the parameter
+  // stores come before `cairn_enter`.
+  let regs: [str; 6] = ["%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"];
+  let i: u64 = 0;
+  while i < f.nparams as u64 {
+    let b: Bind = program.param_at(a.p, f, i);
+    if b.decl == decl_mut_param or b.decl == decl_view_param {
+      call fail(mut a, "a mut or view parameter");
+      ret ();
+    }
+    if is_str_ty(a, b.ty) {
+      call fail(mut a, "a str parameter, which takes two registers");
+      ret ();
+    }
+    let off: u64 = slot_of(mut a, b.uid, b.ty);
+    call ins(mut a, "movq", codegen.cat3(regs[i], ", ", mem(off)));
+    set i = i + 1;
+  }
+  let setup: Vec[str] = vec.with_cap(8);
+  set i = 0;
+  while i < a.cur.len {
+    call vec.push(mut setup, a.cur[i]);
+    set i = i + 1;
+  }
+  call vec.clear(mut a.cur);
+
+  let body: u32 = ast.node(a.p.ast, f.decl).b;
+  call block(mut a, body);
+
+  let frame: u64 = round16(spill_area + a.max_depth * 8);
+  let name: str = fn_symbol(a, f);
+  let decl: Node = ast.node(a.p.ast, f.decl);
+  call vec.push(mut a.out, "");
+  if str.eq(name, "cairn_main") {
+    call vec.push(mut a.out, ".globl cairn_main");
+    call vec.push(mut a.out, ".type cairn_main, @function");
+  }
+  call vec.push(mut a.out, codegen.cat2(name, ":"));
+  call vec.push(mut a.out, "  pushq %rbp");
+  call vec.push(mut a.out, "  movq %rsp, %rbp");
+  call vec.push(mut a.out, codegen.cat3("  subq $", codegen.deci(frame), ", %rsp"));
+  set i = 0;
+  while i < setup.len {
+    call vec.push(mut a.out, setup[i]);
+    set i = i + 1;
+  }
+  // The stack guard and region bookkeeping live in the runtime.
+  let fname_label: str = str_label(mut a, f.name);
+  call vec.push(mut a.out, codegen.cat3("  leaq ", codegen.cat2(fname_label, "(%rip)"), ", %rdi"));
+  let file_label: str = str_label(mut a, file_path(a, decl.file));
+  call vec.push(mut a.out, codegen.cat3("  leaq ", codegen.cat2(file_label, "(%rip)"), ", %rsi"));
+  let pos: Pos = diag.line_col_from(a.srcs, a.marks, decl.file, decl.start);
+  call vec.push(mut a.out, codegen.cat3("  movl $", codegen.deci(pos.line), ", %edx"));
+  call vec.push(mut a.out, codegen.cat3("  movl $", codegen.deci(pos.col), ", %ecx"));
+  call vec.push(mut a.out, "  call cairn_enter");
+  set i = 0;
+  while i < a.cur.len {
+    call vec.push(mut a.out, a.cur[i]);
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < a.traps.len {
+    call vec.push(mut a.out, a.traps[i]);
+    set i = i + 1;
+  }
+  call vec.push(mut a.out, "  call cairn_leave");
+  call vec.push(mut a.out, "  xorl %eax, %eax");
+  call vec.push(mut a.out, "  leave");
+  call vec.push(mut a.out, "  ret");
+  ret ();
+}
+
+fn generate(p: Program, d: view Diags, why: mut str) -> str {
+  let srcs: Vec[FileRef] = diag.snapshot_sources(d);
+  let marks: Vec[u64] = diag.snapshot_lines(d);
+  let a: Asm = asm_init(p, srcs, marks);
+  let head: Vec[str] = vec.with_cap(4);
+  call vec.push(mut head, ".text");
+  let i: u64 = 0;
+  while i < a.p.funcs.len {
+    let f: FuncRec = program.func_at(a.p, i as u32);
+    if f.decl != 0 and a.why.len == 0 {
+      call function(mut a, f);
+    }
+    set i = i + 1;
+  }
+  if a.why.len > 0 {
+    set why = a.why;
+    ret "";
+  }
+  let parts: Vec[str] = vec.with_cap(64);
+  set i = 0;
+  while i < head.len {
+    call vec.push(mut parts, head[i]);
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < a.out.len {
+    call vec.push(mut parts, a.out[i]);
+    set i = i + 1;
+  }
+  call vec.push(mut parts, ".section .rodata");
+  set i = 0;
+  while i < a.data.len {
+    call vec.push(mut parts, a.data[i]);
+    set i = i + 1;
+  }
+  call vec.push(mut parts, ".section .note.GNU-stack,\"\",@progbits");
+  ret codegen.cat2(codegen.join(parts, "\n"), "\n");
+}

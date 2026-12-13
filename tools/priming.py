@@ -24,7 +24,7 @@ DOCS = [
     ("SPEC.md", 1300, "normative language specification"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 110, "live implementation choices"),
+    ("compiler/DECISIONS.md", 130, "live implementation choices"),
     ("selfhost/PORT.md", 220, "cairn-c interfaces and data model"),
 ]
 

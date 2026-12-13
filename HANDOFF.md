@@ -21,6 +21,8 @@ python3 tools/g6.py --record
 ./cairn build examples/hello.crn -o /tmp/hello
 ./cairn fmt --check examples/sum.crn
 ./cairn grammar
+./cairn build examples/sum.crn --emit=asm -o /tmp/sum   # native backend
+python3 tools/g7.py                                     # native against C
 CAIRN_KEEP_C=1 ./cairn build examples/sum.crn -o /tmp/sum
 ```
 
@@ -57,12 +59,17 @@ self-compile and the edit, rebuild, corpus loop miss, and 94 percent of their ti
 the C compiler at `-O2`, measured in `gates/G6.txt`. The loop is 20 to 28 seconds
 until M6 removes that step.
 
-**M6. Native backend.** Not started. `ROADMAP.md` owns the gate and
-`compiler/DECISIONS.md` lists the limitations that come before it.
+**M6. Native backend.** In progress. `--emit=asm` covers integer widths, arithmetic,
+calls, `if`, `while`, `break`, `cont`, casts, and `io.print`. It agrees with the C
+backend on 9 of the 57 corpus and example programs with zero differences, and refuses
+the rest by name: structs, arrays, `match`, `for`, regions, views, `str` parameters, and
+every container builtin. `gates/G7.txt` is the current count, and `tools/g7.py
+--require-all` is the gate that has to go green. `ROADMAP.md` owns the order.
 
 ## State
 
-M1 to M4 are done. The Python host is deleted, so `cairn-c` is the only compiler.
+M1 to M5 are done and M6 is part way. The Python host is deleted, so `cairn-c` is the
+only compiler.
 
 - The corpus has 96 cases and passes through stages 0, 2 and 3.
 - G5: stages 1, 2 and 3 are byte identical binaries, and stages 0, 1 and 2 emit the
@@ -72,8 +79,8 @@ M1 to M4 are done. The Python host is deleted, so `cairn-c` is the only compiler
 - The eight example programs build and print their recorded stdout.
 - `tools/strict.py` builds 57 of 57 cases clean under `clang -Wall -Wextra -Werror`
   with `-fsanitize=address,undefined`, on cairn-c's own C.
-- The compiler is 14,548 lines in Cairn, excluding the generated text and the probes,
-  against the 25k budget.
+- The compiler is 15,608 lines in Cairn, excluding the generated text and the probes,
+  against the 25k budget. `selfhost/asm.crn` is 920 of them.
 - Recorded runs are `gates/G1.txt`, `G2.txt`, `G4.txt`, `coverage.txt`, `G5.txt`, and
   `G6.txt`. G2, G4, and coverage needed the host, so they are history now; `ROADMAP.md`
   says what replaced each one.

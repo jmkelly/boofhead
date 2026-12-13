@@ -1,3 +1,4 @@
+use asm;
 use ast;
 use buf;
 use checker;
@@ -11,6 +12,7 @@ use map;
 use os;
 use parser;
 use program;
+use runtime_text;
 use str;
 use vec;
 
@@ -18,7 +20,7 @@ use vec;
 // the two diagnostic destinations. compiler/cairn/driver.py, the host this mirrors
 // until M4 deletes it, is the reference for each command's behaviour.
 
-const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
+const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c|asm] [--cc CC]\n  cairn-c run   <root.crn> [--emit=asm] [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -534,6 +536,110 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   ret 0;
 }
 
+// ------------------------------------------------------------------- native
+
+// The assembly text for one program, or "" after the diagnostics have been written.
+// `why` is set when the program is outside what the backend covers yet.
+fn compile_to_asm(root: str, why: mut str) -> Opt[str] {
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  call checker.check_root(mut p, root, mut d);
+  if diag.error_count(d) > 0 {
+    call emit_diagnostics(d, false);
+    ret None;
+  }
+  let text: str = asm.generate(p, d, mut why);
+  if text.len == 0 {
+    ret None;
+  }
+  ret Some(text);
+}
+
+// The runtime compiled on its own, keyed by the hash of its text. It is 1,237 lines,
+// so compiling it per build costs a fraction of a second and needs no existence test,
+// which Cairn-0 cannot express.
+fn runtime_object(cc: str) -> Opt[str] {
+  let rt: Buf = buf.init();
+  call runtime_text.add(mut rt);
+  let text: str = buf.str(rt);
+  let cpath: str = temp_path(text, ".c");
+  if not write_text(cpath, text) {
+    ret None;
+  }
+  let opath: str = temp_path(text, ".o");
+  let argv: Vec[str] = vec.with_cap(6);
+  call vec.push(mut argv, cc);
+  call vec.push(mut argv, "-std=gnu11");
+  call vec.push(mut argv, "-O2");
+  call vec.push(mut argv, "-fno-strict-aliasing");
+  call vec.push(mut argv, "-c");
+  call vec.push(mut argv, "-o");
+  call vec.push(mut argv, opath);
+  call vec.push(mut argv, cpath);
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("cairn-c: cc failed on the runtime at ", cpath, "\n");
+        ret None;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret None;
+    }
+  }
+  ret Some(opath);
+}
+
+fn build_asm(root: str, out: str, cc: str) -> i32 {
+  let why: str = "";
+  let text: Opt[str] = compile_to_asm(root, mut why);
+  let body: str = "";
+  match text {
+    Some(value) => { set body = value; },
+    None => {
+      if why.len > 0 {
+        call io.eprint("cairn-c: the asm backend does not cover ", why, "\n");
+        ret 3;
+      }
+      ret 1;
+    }
+  }
+  let spath: str = temp_path(body, ".s");
+  if not write_text(spath, body) {
+    ret 3;
+  }
+  let rt: Opt[str] = runtime_object(cc);
+  let opath: str = "";
+  match rt {
+    Some(value) => { set opath = value; },
+    None => { ret 3; }
+  }
+  let argv: Vec[str] = vec.with_cap(8);
+  call vec.push(mut argv, cc);
+  call vec.push(mut argv, "-o");
+  call vec.push(mut argv, out);
+  call vec.push(mut argv, spath);
+  call vec.push(mut argv, opath);
+  call vec.push(mut argv, "-lm");
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("cairn-c: the assembler or linker failed, kept ", spath, "\n");
+        ret 3;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  if keep_c() {
+    call io.print(spath, "\n");
+  }
+  ret 0;
+}
+
 fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(8);
@@ -546,6 +652,14 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   let emit: str = flag_value(flags, "--emit");
   if emit.len == 0 {
     set emit = "c";
+  }
+  if str.eq(emit, "asm") {
+    let native_cc: str = choose_cc(flag_value(flags, "--cc"));
+    let native_out: str = flag_value(flags, "-o");
+    if native_out.len == 0 {
+      set native_out = default_out(root);
+    }
+    ret build_asm(root, native_out, native_cc);
   }
   if not str.eq(emit, "c") {
     ret reject_flag(root, emit_message(emit));
@@ -587,7 +701,33 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   ret 0;
 }
 
-fn run_program(root: str, tail: view Vec[str]) -> i32 {
+fn run_asm(root: str, tail: view Vec[str]) -> i32 {
+  let bin: str = temp_path(root, "");
+  let status: i32 = build_asm(root, bin, choose_cc(""));
+  if status != 0 {
+    ret status;
+  }
+  let run_args: Vec[str] = vec.with_cap(tail.len + 1);
+  call vec.push(mut run_args, bin);
+  let i: u64 = 0;
+  while i < tail.len {
+    call vec.push(mut run_args, tail[i]);
+    set i = i + 1;
+  }
+  match os.spawn(run_args) {
+    Ok(code) => { ret code; },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", bin, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  ret 3;
+}
+
+fn run_program(root: str, tail: view Vec[str], use_asm: bool) -> i32 {
+  if use_asm {
+    ret run_asm(root, tail);
+  }
   let text: Opt[str] = compile_to_c(root);
   let c: str = "";
   match text {
@@ -637,7 +777,7 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   if positional.len != 1 {
     ret fail_usage("run takes one root file");
   }
-  ret run_program(positional[0], tail);
+  ret run_program(positional[0], tail, has_flag(flags, "--emit=asm"));
 }
 
 fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
@@ -661,7 +801,7 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
       ret 1;
     }
   }
-  ret run_program(root, tail);
+  ret run_program(root, tail, has_flag(flags, "--emit=asm"));
 }
 
 fn main() -> i32 {
