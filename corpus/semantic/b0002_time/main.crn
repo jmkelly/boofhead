@@ -1,5 +1,0 @@
-use time;
-
-fn main() -> i32 {
-  ret 0;
-}

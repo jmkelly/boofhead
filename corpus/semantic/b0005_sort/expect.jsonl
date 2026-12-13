@@ -1,3 +1,0 @@
-{"code":"B0005","severity":"error","file":"main.crn","line":8,"col":8,"start":142,"end":153,"message":"sort.u64 is not in Cairn-0","text":"sort.u64(a)"}
-{"code":"B0005","severity":"error","file":"main.crn","line":9,"col":8,"start":162,"end":173,"message":"sort.i64 is not in Cairn-0","text":"sort.i64(b)"}
-{"code":"B0005","severity":"error","file":"main.crn","line":10,"col":8,"start":182,"end":193,"message":"sort.str is not in Cairn-0","text":"sort.str(c)"}

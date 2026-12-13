@@ -53,45 +53,98 @@ fn keyword_at(i: u64) -> str {
   ret words[i];
 }
 
+// The keyword set, in the order `keyword_at` gives it. The lexer asks this once per
+// identifier, so a length and first byte dispatch answers almost every name without
+// touching the table: no length has more than two words starting with one byte.
 fn is_keyword(text: str) -> bool {
-  let i: u64 = 0;
-  while i < keyword_count() {
-    if str.eq(text, keyword_at(i)) {
-      ret true;
-    }
-    set i = i + 1;
+  let n: u64 = text.len;
+  if n < 2 or n > 6 {
+    ret false;
   }
+  let c: u8 = text[0];
+  if n == 2 {
+    if c == b'a' { ret str.eq(text, "as"); }
+    if c == b'f' { ret str.eq(text, "fn"); }
+    if c == b'i' { ret str.eq(text, "if") or str.eq(text, "in"); }
+    if c == b'o' { ret str.eq(text, "or"); }
+    ret false;
+  }
+  if n == 3 {
+    if c == b'a' { ret str.eq(text, "and"); }
+    if c == b'f' { ret str.eq(text, "for"); }
+    if c == b'l' { ret str.eq(text, "let"); }
+    if c == b'm' { ret str.eq(text, "mut"); }
+    if c == b'n' { ret str.eq(text, "not"); }
+    if c == b'r' { ret str.eq(text, "ret"); }
+    if c == b's' { ret str.eq(text, "set"); }
+    if c == b'u' { ret str.eq(text, "use"); }
+    ret false;
+  }
+  if n == 4 {
+    if c == b'c' { ret str.eq(text, "call") or str.eq(text, "cont"); }
+    if c == b'e' { ret str.eq(text, "else") or str.eq(text, "enum"); }
+    if c == b't' { ret str.eq(text, "true"); }
+    if c == b'v' { ret str.eq(text, "view"); }
+    ret false;
+  }
+  if n == 5 {
+    if c == b'b' { ret str.eq(text, "break"); }
+    if c == b'c' { ret str.eq(text, "const"); }
+    if c == b'f' { ret str.eq(text, "false"); }
+    if c == b'm' { ret str.eq(text, "match"); }
+    if c == b'w' { ret str.eq(text, "while"); }
+    ret false;
+  }
+  if c == b'r' { ret str.eq(text, "region"); }
+  if c == b's' { ret str.eq(text, "struct"); }
   ret false;
 }
 
 // SPEC.md 16.3. These are not identifiers, and the lexer rejects them E0001
-// rather than falling through.
+// rather than falling through. Same dispatch: length, then first byte.
 fn is_reserved(text: str) -> bool {
-  if str.eq(text, "async") { ret true; }
-  if str.eq(text, "await") { ret true; }
-  if str.eq(text, "unsafe") { ret true; }
-  if str.eq(text, "impl") { ret true; }
-  if str.eq(text, "trait") { ret true; }
-  if str.eq(text, "dyn") { ret true; }
-  if str.eq(text, "pub") { ret true; }
-  if str.eq(text, "mod") { ret true; }
-  if str.eq(text, "type") { ret true; }
-  if str.eq(text, "loop") { ret true; }
-  if str.eq(text, "do") { ret true; }
-  if str.eq(text, "goto") { ret true; }
-  if str.eq(text, "yield") { ret true; }
-  if str.eq(text, "defer") { ret true; }
-  if str.eq(text, "try") { ret true; }
-  if str.eq(text, "catch") { ret true; }
-  if str.eq(text, "throw") { ret true; }
-  if str.eq(text, "new") { ret true; }
-  if str.eq(text, "self") { ret true; }
-  if str.eq(text, "Self") { ret true; }
-  if str.eq(text, "static") { ret true; }
-  if str.eq(text, "extern") { ret true; }
-  if str.eq(text, "macro") { ret true; }
-  if str.eq(text, "gen") { ret true; }
-  if str.eq(text, "var") { ret true; }
+  let n: u64 = text.len;
+  if n == 2 {
+    ret str.eq(text, "do");
+  }
+  if n == 3 {
+    let c: u8 = text[0];
+    if c == b'd' { ret str.eq(text, "dyn"); }
+    if c == b'g' { ret str.eq(text, "gen"); }
+    if c == b'm' { ret str.eq(text, "mod"); }
+    if c == b'n' { ret str.eq(text, "new"); }
+    if c == b'p' { ret str.eq(text, "pub"); }
+    if c == b't' { ret str.eq(text, "try"); }
+    if c == b'v' { ret str.eq(text, "var"); }
+    ret false;
+  }
+  if n == 4 {
+    let c: u8 = text[0];
+    if c == b'g' { ret str.eq(text, "goto"); }
+    if c == b'i' { ret str.eq(text, "impl"); }
+    if c == b'l' { ret str.eq(text, "loop"); }
+    if c == b'S' { ret str.eq(text, "Self"); }
+    if c == b's' { ret str.eq(text, "self"); }
+    if c == b't' { ret str.eq(text, "type"); }
+    ret false;
+  }
+  if n == 5 {
+    let c: u8 = text[0];
+    if c == b'a' { ret str.eq(text, "async") or str.eq(text, "await"); }
+    if c == b'c' { ret str.eq(text, "catch"); }
+    if c == b'd' { ret str.eq(text, "defer"); }
+    if c == b'm' { ret str.eq(text, "macro"); }
+    if c == b't' { ret str.eq(text, "trait") or str.eq(text, "throw"); }
+    if c == b'y' { ret str.eq(text, "yield"); }
+    ret false;
+  }
+  if n == 6 {
+    let c: u8 = text[0];
+    if c == b'e' { ret str.eq(text, "extern"); }
+    if c == b's' { ret str.eq(text, "static"); }
+    if c == b'u' { ret str.eq(text, "unsafe"); }
+    ret false;
+  }
   ret false;
 }
 

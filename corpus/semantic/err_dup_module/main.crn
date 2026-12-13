@@ -1,0 +1,8 @@
+use io;
+use one.dup;
+use two.dup;
+
+fn main() -> i32 {
+  call io.print(dup.n(), "\n");
+  ret 0;
+}

@@ -1,0 +1,24 @@
+use io;
+
+// All six comparisons on f64 and f32, including the three cases that a translator
+// gets wrong: NaN compares false against everything, -0.0 equals 0.0, and infinity
+// orders above every finite value.
+
+fn main() -> i32 {
+  let one: f64 = 1.0;
+  let two: f64 = 2.0;
+  let z: f64 = 0.0;
+  let nan: f64 = z / z;
+  let inf: f64 = one / z;
+  let nzero: f64 = -0.0;
+  call io.print(one < two, " ", one <= two, " ", one > two, " ", one >= two, "\n");
+  call io.print(one == two, " ", one != two, " ", one == one, " ", one != one, "\n");
+  call io.print(nan == nan, " ", nan != nan, " ", nan < one, " ", nan > one, "\n");
+  call io.print(nan <= one, " ", nan >= one, "\n");
+  call io.print(nzero == z, " ", nzero < z, " ", nzero > z, "\n");
+  call io.print(inf > one, " ", -inf < one, " ", inf == inf, " ", inf != inf, "\n");
+  let f: f32 = 1.5;
+  let g: f32 = 2.5;
+  call io.print(f < g, " ", f == f, " ", g >= f, " ", f != g, "\n");
+  ret 0;
+}

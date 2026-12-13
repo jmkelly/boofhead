@@ -18,6 +18,7 @@ Run from the repository root:
   python3 tools/g7.py --record        # write gates/G7.txt
   python3 tools/g7.py --jobs 8        # faster, same report and order
   python3 tools/g7.py --self-host     # also the native compiler fixpoint
+  python3 tools/g7.py --compiler build/dev   # judge a compiler that is not ./cairn
 
 Exit codes: 0 agreement on every program that compiled, 1 a difference or a self-host
 difference, 3 a tooling failure. `--require-all` turns an unsupported program into a
@@ -109,10 +110,10 @@ def targets(needle: str) -> list[dict]:
     return found
 
 
-def observe(target: dict, backend: str) -> dict:
+def observe(target: dict, backend: str, compiler: Path) -> dict:
     """Run one program through one backend and return what an observer sees."""
     root = target["root"].relative_to(target["cwd"]).as_posix()
-    argv = [COMPILER, "run", root, "--emit=" + backend, "--", *target["args"]]
+    argv = [compiler, "run", root, "--emit=" + backend, "--", *target["args"]]
     done = run(argv, target["cwd"], target["env"], target["stdin"])
     stderr = done.stderr
     if done.returncode == 3 and UNSUPPORTED in stderr:
@@ -129,9 +130,9 @@ def observe(target: dict, backend: str) -> dict:
     }
 
 
-def compare(target: dict) -> dict:
-    c = observe(target, "c")
-    native = observe(target, "asm")
+def compare(target: dict, compiler: Path) -> dict:
+    c = observe(target, "c", compiler)
+    native = observe(target, "asm", compiler)
     if c["status"] != "ok":
         return {"name": target["name"], "status": "broken",
                 "why": f"the C backend failed: {c.get('why', c)}"}
@@ -155,10 +156,10 @@ def compare(target: dict) -> dict:
     return {"name": target["name"], "status": "ok"}
 
 
-def self_host() -> tuple[list[str], bool]:
+def self_host(compiler: Path) -> tuple[list[str], bool]:
     """Build the compiler three times with the native backend and compare stages."""
     stages = []
-    builder: Path = COMPILER
+    builder: Path = compiler
     for number in (1, 2, 3):
         target = ROOT / "build" / f"g7-self-{number}"
         done = run([builder, "build", "selfhost/main.crn", "--emit=asm",
@@ -222,22 +223,25 @@ def main(argv: list[str]) -> int:
                         help="run N programs at once, results stay in order")
     parser.add_argument("--self-host", action="store_true",
                         help="also build the compiler three times with --emit=asm")
+    parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
+                        help="the compiler to judge, default ./cairn")
     try:
         opts = parser.parse_args(argv)
     except SystemExit as exc:
         return 0 if not exc.code else 3
     started = time.monotonic()
+    compiler = Path(opts.compiler).resolve()
     self_host_ok = True
     self_host_lines: list[str] = []
     try:
         chosen = targets(opts.filter)
         if opts.jobs > 1:
             with ThreadPoolExecutor(max_workers=opts.jobs) as pool:
-                results = list(pool.map(compare, chosen))
+                results = list(pool.map(lambda t: compare(t, compiler), chosen))
         else:
-            results = [compare(target) for target in chosen]
+            results = [compare(target, compiler) for target in chosen]
         if opts.self_host:
-            self_host_lines, self_host_ok = self_host()
+            self_host_lines, self_host_ok = self_host(compiler)
     except Failure as exc:
         sys.stderr.write(f"g7: {exc}\n")
         return 3

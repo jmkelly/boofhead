@@ -1,0 +1,30 @@
+use io;
+
+// Every legal float cast: integer to float with round to nearest even, float to
+// integer with truncation toward zero, float to float, and the out of range float
+// to float case that yields an infinity rather than a trap. The trap is T0007 and
+// its own case is a trap case, not this one.
+
+fn main() -> i32 {
+  let u: u64 = 18446744073709551615;
+  let i: i64 = -5;
+  let small: i8 = -128;
+  let byte: u8 = 255;
+  call io.print(u as f64, " ", i as f64, " ", small as f64, " ", byte as f64, "\n");
+  call io.print(u as f32, " ", i as f32, " ", byte as f32, "\n");
+  let t: f64 = 3.99;
+  let n: f64 = -3.99;
+  call io.print(t as i64, " ", n as i64, " ", t as u8, " ", n as i32, "\n");
+  let p: f32 = 0.1;
+  let q: f64 = 0.1;
+  call io.print(p, " ", p as f64, " ", q, "\n");
+  let e: f64 = 16777217.0;
+  let ef: f32 = e as f32;
+  call io.print(ef, " ", ef as f64, " ", ef as f32, "\n");
+  let big: f64 = 1e300;
+  let bf: f32 = big as f32;
+  call io.print(bf, " ", bf as f64, "\n");
+  let fmax: f32 = 3.4028235e38;
+  call io.print(fmax as f64, " ", fmax as f32, "\n");
+  ret 0;
+}

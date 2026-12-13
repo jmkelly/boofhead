@@ -1,0 +1,18 @@
+use io;
+use math;
+
+fn main() -> i32 {
+  let i: i32 = 1;
+  let f: f64 = 1.5;
+  let g: f64 = i + f;
+  let h: f64 = f % f;
+  let k: f64 = f & f;
+  let s: i64 = ~f;
+  let m: f32 = f;
+  let n: bool = f << f == 0.0;
+  let p: u8 = true as f64 as u8;
+  let q: f64 = math.sqrt(i);
+  let r: f64 = math.min(i, f);
+  call io.print(g, h, k, m, n, p, q, r, s, "\n");
+  ret 0;
+}

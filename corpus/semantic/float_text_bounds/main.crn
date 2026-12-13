@@ -1,0 +1,23 @@
+use io;
+
+// The text layout boundaries: positional in the middle, exponential at both ends,
+// the smallest subnormal, the largest finite value, and the two zeros. A change to
+// the threshold or to the digit search moves one of these lines.
+
+fn main() -> i32 {
+  let a: f64 = 1e-7;
+  let b: f64 = 1e-8;
+  let c: f64 = 1e20;
+  let d: f64 = 1e21;
+  let e: f64 = 5e-324;
+  let f: f64 = 1.7976931348623157e308;
+  let g: f64 = 0.1;
+  let h: f64 = -0.0;
+  let i: f64 = 1.0;
+  let j: f32 = 0.1;
+  let k: f32 = 3.4028235e38;
+  call io.print(a, " ", b, " ", c, " ", d, "\n");
+  call io.print(e, " ", f, " ", g, " ", h, " ", i, "\n");
+  call io.print(j, " ", k, "\n");
+  ret 0;
+}

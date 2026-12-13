@@ -17,6 +17,9 @@ use vec;
 // One C file: the runtime fragment, type declarations in first-need order, the
 // interned string data, thunks, a prototype per function, then the bodies.
 
+// Matches `const_float` in checker.crn, which owns the constant kinds 4 and up.
+const const_float: u32 = 4;
+
 // A type waiting to be declared. Types are interned by display text, so equal
 // keys are the same type and the sort's tie order never reaches the output.
 struct Need {
@@ -979,7 +982,7 @@ fn emit(g: mut Gen, id: u32) -> str {
     ret int_lit(mut g, id);
   }
   if n.kind == nk_float {
-    ret "0";
+    ret float_lit(mut g, id);
   }
   if n.kind == nk_str {
     ret str_lit(mut g, n.text);
@@ -1031,6 +1034,45 @@ fn int_lit(g: mut Gen, id: u32) -> str {
   ret cast_lit(ct, false, n.n);
 }
 
+// A float literal keeps the source digits, because the C compiler rounds them
+// correctly for the target type. `f32` takes the `f` suffix so the rounding is one
+// step, not a double rounding through `double`.
+fn without_underscores(text: str) -> str {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < text.len {
+    if text[i] != 0x5f {
+      call buf.push(mut out, text[i]);
+    }
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+fn float_text_lit(g: mut Gen, text: str, t: u32, neg: bool) -> str {
+  let ct: str = ctype(mut g, t);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "((");
+  call buf.push_str(mut out, ct);
+  call buf.push_str(mut out, ")");
+  if neg {
+    call buf.push_str(mut out, "-");
+  }
+  call buf.push_str(mut out, without_underscores(text));
+  if types.is_prim_named(g.p.types, t, "f32") {
+    call buf.push_str(mut out, "f");
+  }
+  call buf.push_str(mut out, ")");
+  ret buf.str(out);
+}
+
+fn float_lit(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let f64_ty: u32 = prim_id(mut g, "f64");
+  let t: u32 = program.expr_type_or(g.p, id as u64, f64_ty);
+  ret float_text_lit(mut g, n.text, t, false);
+}
+
 fn emit_name(g: mut Gen, id: u32) -> str {
   match map.get(g.p.bare_variants, id as u64) {
     Some(synthetic) => { ret emit_variant_lit(mut g, synthetic); },
@@ -1063,6 +1105,9 @@ fn const_value(g: mut Gen, c: ConstRec) -> str {
   }
   if c.kind == const_bool {
     ret bool_lit(c.bval);
+  }
+  if c.kind == const_float {
+    ret float_text_lit(mut g, c.sval, c.ty, c.negative);
   }
   let ct: str = ctype(mut g, c.ty);
   ret cast_lit(ct, c.negative, c.ival);
@@ -1185,6 +1230,19 @@ fn emit_unary(g: mut Gen, id: u32) -> str {
   let inner: u32 = ast.unparen(g.p.ast, n.a);
   let inn: Node = ast.node(g.p.ast, inner);
   if str.eq(n.text, "-") and inn.kind == nk_int {
+    if types.is_float(g.p.types, t) {
+      // `((f64)(-1ULL))` is a huge positive double, so the sign goes on the
+      // converted value instead of the integer token. The `ULL` keeps the C
+      // compiler quiet about a decimal above `INT64_MAX`, and the decimal value
+      // keeps bases and underscores out of the C text.
+      let out: Buf = buf.init();
+      call buf.push_str(mut out, "((");
+      call buf.push_str(mut out, ct);
+      call buf.push_str(mut out, ")-(double)");
+      call buf.push_str(mut out, deci(inn.n));
+      call buf.push_str(mut out, "ULL)");
+      ret buf.str(out);
+    }
     if inn.n == 0 {
       ret cast_lit(ct, false, 0);
     }
@@ -1193,6 +1251,9 @@ fn emit_unary(g: mut Gen, id: u32) -> str {
   let operand_text: str = emit(mut g, n.a);
   let operand: str = temp_init(mut g, ct, operand_text);
   let name: str = types.name_of(g.p.types, t);
+  if types.is_float(g.p.types, t) {
+    ret cat3("(-", operand, ")");
+  }
   if str.eq(n.text, "~") {
     let unsigned: str = unsigned_name(name);
     let out: Buf = buf.init();
@@ -1299,6 +1360,19 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, " ");
     call buf.push_str(mut out, right);
     call buf.push_str(mut out, "))");
+    ret buf.str(out);
+  }
+  if types.is_float(g.p.types, lt) {
+    let right_text: str = emit(mut g, n.b);
+    let right: str = temp_init(mut g, ct, right_text);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, left);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, right);
+    call buf.push_str(mut out, ")");
     ret buf.str(out);
   }
   if str.eq(n.text, "<<") or str.eq(n.text, ">>") {
@@ -1416,6 +1490,19 @@ fn emit_cast(g: mut Gen, id: u32) -> str {
     let sct: str = ctype(mut g, st);
     let inner: str = temp_init(mut g, sct, value);
     ret cat3("((uint8_t)(", inner, " != 0))");
+  }
+  if types.is_float(g.p.types, source) and not types.is_float(g.p.types, target) {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_");
+    call buf.push_str(mut out, types.name_of(g.p.types, source));
+    call buf.push_str(mut out, "_to_");
+    call buf.push_str(mut out, types.name_of(g.p.types, target));
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, value);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, node_loc(mut g, n));
+    call buf.push_str(mut out, ")");
+    ret buf.str(out);
   }
   ret cat3("((", ct, cat3(")(", value, "))"));
 }
@@ -1698,6 +1785,15 @@ fn builtin_call(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   if str.eq(t.module, "test") {
     ret b_test(mut g, call_id, t);
+  }
+  if str.eq(t.module, "math") {
+    ret b_math(mut g, call_id, t);
+  }
+  if str.eq(t.module, "time") {
+    ret cat3("cairn_time_", t.name, "()");
+  }
+  if str.eq(t.module, "rand") {
+    ret b_rand(mut g, call_id, t);
   }
   ret "((cairn_unit){0})";
 }
@@ -2013,6 +2109,12 @@ fn b_buf(g: mut Gen, call_id: u32, t: Target) -> str {
     call w(mut g, cat4("cairn_buf_push_i64(", amp(b), ", ", cat2(value, ");")));
     ret "((cairn_unit){0})";
   }
+  if str.eq(t.name, "push_f64") {
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let value: str = temp_init(mut g, "double", value_text);
+    call w(mut g, cat4("cairn_buf_push_f64(", amp(b), ", ", cat2(value, ");")));
+    ret "((cairn_unit){0})";
+  }
   ret "((cairn_unit){0})";
 }
 
@@ -2084,13 +2186,19 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     call w(mut g, line);
     ret held;
   }
-  if str.eq(t.name, "parse_i64") or str.eq(t.name, "parse_u64") {
+  if str.eq(t.name, "parse_i64") or str.eq(t.name, "parse_u64")
+    or str.eq(t.name, "parse_f64")
+  {
     let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let s: str = temp_init(mut g, "cairn_str", s_text);
     let inner_ty: u32 = prim_id(mut g, "i64");
     if str.eq(t.name, "parse_u64") {
       let u64_ty: u32 = prim_id(mut g, "u64");
       set inner_ty = u64_ty;
+    }
+    if str.eq(t.name, "parse_f64") {
+      let f64_ty: u32 = prim_id(mut g, "f64");
+      set inner_ty = f64_ty;
     }
     let perr: u32 = types.struct_ty(mut g.p.types, "ParseErr");
     let res: u32 = res_of(mut g, inner_ty, perr);
@@ -2163,6 +2271,12 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
         let text: str = emit(mut g, arg);
         let held: str = temp_init(mut g, "uint8_t", text);
         call w(mut g, cat4(prefix, "bool(", held, ");"));
+      } else if types.is_float(g.p.types, at) {
+        let text: str = emit(mut g, arg);
+        let ct: str = ctype(mut g, at);
+        let held: str = temp_init(mut g, ct, text);
+        call w(mut g, cat4(prefix, types.name_of(g.p.types, at), "(",
+          cat2(held, ");")));
       } else if first_is_i(mut g, at) {
         let text: str = emit(mut g, arg);
         let held: str = temp_init(mut g, "int64_t", text);
@@ -2445,6 +2559,10 @@ fn thunk(g: mut Gen, elem: u32) -> Thunk {
 
 fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
   if not str.eq(t.name, "by") {
+    if str.eq(t.name, "u64") or str.eq(t.name, "i64") or str.eq(t.name, "str") {
+      let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+      call w(mut g, cat4("cairn_sort_", t.name, "(", cat2(amp(v), ");")));
+    }
     ret "((cairn_unit){0})";
   }
   let elem: u32 = t.inst[0];
@@ -2560,6 +2678,57 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((cairn_unit){0})";
   }
   ret "((cairn_unit){0})";
+}
+
+// `math` emits one runtime call per operation, named by the argument type, so a
+// second backend calls the same symbols. Only an integer `abs` takes a location,
+// because it alone can trap.
+fn b_math(g: mut Gen, call_id: u32, t: Target) -> str {
+  let count: u64 = ast.kid_count(g.p.ast, call_id);
+  let f64_ty: u32 = prim_id(mut g, "f64");
+  let ty: u32 = expr_type(mut g, arg_at(mut g, call_id, 0), f64_ty);
+  let ct: str = ctype(mut g, ty);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "cairn_math_");
+  call buf.push_str(mut out, t.name);
+  call buf.push_str(mut out, "_");
+  call buf.push_str(mut out, types.name_of(g.p.types, ty));
+  call buf.push_str(mut out, "(");
+  let i: u64 = 0;
+  while i < count {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, i));
+    let held: str = temp_init(mut g, ct, value_text);
+    call buf.push_str(mut out, held);
+    set i = i + 1;
+  }
+  if types.is_integer(g.p.types, ty) and str.eq(t.name, "abs") {
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, node_loc(mut g, ast.node(g.p.ast, call_id)));
+  }
+  call buf.push_str(mut out, ")");
+  ret buf.str(out);
+}
+
+// The state lives in the user's `Rng`, so the runtime takes a `void *` and the
+// seed writes the caller's value rather than returning one.
+fn b_rand(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.name, "pcg32") {
+    let rng: u32 = types.struct_ty(mut g.p.types, "Rng");
+    let ct: str = ctype(mut g, rng);
+    let held: str = temp_empty(mut g, ct);
+    let seed_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let seed: str = temp_init(mut g, "uint64_t", seed_text);
+    let inc_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let inc: str = temp_init(mut g, "uint64_t", inc_text);
+    call w(mut g, cat4("cairn_rand_seed(", amp(held), ", ",
+      cat4(seed, ", ", inc, ");")));
+    ret held;
+  }
+  let r: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  ret cat3("cairn_rand_next(", amp(r), ")");
 }
 
 // ---------------------------------------------------------------- statements

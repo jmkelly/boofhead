@@ -1,0 +1,1 @@
+trap: T0002 overflow at main.crn:6:17 (op abs_i8)

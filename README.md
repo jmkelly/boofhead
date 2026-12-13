@@ -28,7 +28,8 @@ expensive.
 
 Twenty six keywords. Eleven statement forms. No null, no exceptions, no `unsafe`, no
 macros, no closures, no threads, no generics, no package manager, and no undefined
-behaviour.
+behaviour. The scalars are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, and
+`unit`.
 
 ```cairn
 use io;
@@ -76,3 +77,9 @@ while running {
 - `corpus/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases,
   sample programs, machine readable grammar, recorded gates, and scripts.
 - `HANDOFF.md` is the brief for the next agent.
+## Numbers
+
+The compiler checks its own 19,195 lines in 0.163s and builds itself natively in 0.94s; a
+warm artifact cache makes a repeat build free. `gates/G6.txt` holds the loop budget,
+`gates/bench.txt` seven benchmark pairs against C, `gates/rg.txt` a search tool against
+ripgrep, and `gates/G8.txt` the v1 surface check.

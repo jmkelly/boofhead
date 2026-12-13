@@ -24,6 +24,10 @@ use vec;
 // host does: `unit` where a type could not be resolved, `i64` for a bad
 // integer literal, and so on. Nothing here stops at the first error.
 
+// `program.crn` numbers the constant kinds; a float one carries the literal text,
+// because the compiler does not parse it, the C compiler does.
+const const_float: u32 = 4;
+
 // How a type node is being resolved. A slice is legal only in a parameter, and
 // a `let` reports its own view type so the type node stays quiet.
 const pos_stored: u32 = 0;
@@ -161,7 +165,6 @@ struct Chk {
   imports: Vec[Imp],
   use_sites: Vec[UseSite],
   used_mods: Vec[ModUse],
-  excluded: Vec[str],
   env: Vec[SBind],
   bases: Vec[u32],
   bindings: Vec[Bind],
@@ -187,7 +190,6 @@ fn chk_init(root_dir: str) -> Chk {
     imports: vec.with_cap(8),
     use_sites: vec.with_cap(8),
     used_mods: vec.with_cap(8),
-    excluded: vec.with_cap(2),
     env: vec.with_cap(32),
     bases: vec.with_cap(8),
     bindings: vec.with_cap(16),
@@ -895,22 +897,6 @@ fn add_used_mod(st: mut Chk, leaf: str, target: str) -> unit {
   ret ();
 }
 
-fn is_excluded(st: view Chk, module: str) -> bool {
-  let i: u64 = 0;
-  while i < st.excluded.len {
-    if str.eq(st.excluded[i], module) {
-      ret true;
-    }
-    set i = i + 1;
-  }
-  ret false;
-}
-
-fn add_excluded(st: mut Chk, module: str) -> unit {
-  call vec.push(mut st.excluded, module);
-  ret ();
-}
-
 fn check_leaf_case(p: view Program, d: mut Diags, use_node: u32, leaf: str) -> bool {
   if leaf.len > 0 and is_upper(leaf[0]) {
     let n: Node = ast.node(p.ast, use_node);
@@ -947,21 +933,10 @@ fn visit_module(
         set i = i + 1;
         cont;
       }
-      let code: str = library.excluded_code(target);
-      if not library.is_builtin_module(target) and code.len == 0
-        and in_stack(stack, target)
-      {
+      if not library.is_builtin_module(target) and in_stack(stack, target) {
         call err_at(mut d, "E0206", site, cat(
           "import cycle: ", cycle_text(stack, target)
         ));
-        set i = i + 1;
-        cont;
-      }
-      if code.len > 0 {
-        call err_at(mut d, code, site, cat(bq(target), " is not in Cairn-0"));
-        call add_excluded(mut st, target);
-        call vec.push(mut st.imports, Imp { leaf: leaf, target: target });
-        call add_use_site(mut st, leaf, target, site);
         set i = i + 1;
         cont;
       }
@@ -1193,11 +1168,6 @@ fn named_type(
   let prim: Look = types.lookup(p.types, name);
   if prim.ok {
     let rec: TypeRec = types.rec(p.types, prim.id);
-    if rec.kind == ty_prim and (str.eq(name, "f32") or str.eq(name, "f64"))
-    {
-      call err_at(mut d, "B0001", s, cat(bq(name), " is not in Cairn-0"));
-      ret prim_id(p, "i64");
-    }
     if rec.kind == ty_prim {
       ret prim.id;
     }
@@ -1399,15 +1369,23 @@ fn eval_const(
       sval: "",
     };
   }
+  if n.kind == nk_float {
+    ret CVal {
+      has: true, kind: const_float, ival: 0, negative: false, bval: false,
+      sval: n.text,
+    };
+  }
   if n.kind == nk_unary and str.eq(n.text, "-") {
     let inner: CVal = eval_const(mut st, mut p, mut d, n.a, leaf);
     if not inner.has {
       ret none_val();
     }
-    if inner.kind == const_int or inner.kind == const_byte {
+    if inner.kind == const_int or inner.kind == const_byte
+      or inner.kind == const_float
+    {
       let out: CVal = inner;
       set out.negative = not inner.negative;
-      if inner.ival == 0 {
+      if inner.kind != const_float and inner.ival == 0 {
         set out.negative = false;
       }
       ret out;
@@ -3179,8 +3157,7 @@ fn check_expr(
     ret check_int_lit(mut st, mut p, mut d, id, expected);
   }
   if n.kind == nk_float {
-    call err_at(mut d, "B0001", sp(n), "float literals are not in Cairn-0");
-    ret record(mut st, mut p, id, prim_id(p, "f64"), 0);
+    ret check_float_lit(mut st, mut p, mut d, id, expected);
   }
   if n.kind == nk_str {
     ret record(mut st, mut p, id, types.str_ty(mut p.types), 0);
@@ -3367,7 +3344,10 @@ fn check_int_lit(
 ) -> u32 {
   let n: Node = ast.node(p.ast, id);
   if expected.has and types.is_float(p.types, expected.ty) {
-    call err_at(mut d, "B0001", sp(n), "float literals are not in Cairn-0");
+    if lit_overflow(n.text) {
+      call err_at(mut d, "E0005", sp(n), cat4("literal ", lit_text(n),
+        " does not fit ", types.name_of(p.types, expected.ty)));
+    }
     ret record(mut st, mut p, id, expected.ty, 0);
   }
   if expected.has and types.is_integer(p.types, expected.ty) {
@@ -3384,6 +3364,24 @@ fn check_int_lit(
   call err_at(mut d, "E0101", sp(n), cat3("expected ",
     types.display(p.types, expected.ty), ", found an integer"));
   ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+}
+
+// A float literal needs a float expected type, and it takes that type whole: an
+// integer literal in the same position is converted, so this one is not.
+fn check_float_lit(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  if expected.has and types.is_float(p.types, expected.ty) {
+    ret record(mut st, mut p, id, expected.ty, 0);
+  }
+  if not expected.has {
+    call err_at(mut d, "E0101", sp(n), "this literal has no expected type");
+    ret record(mut st, mut p, id, prim_id(p, "f64"), 0);
+  }
+  call err_at(mut d, "E0101", sp(n), cat3("expected ",
+    types.display(p.types, expected.ty), ", found a float literal"));
+  ret record(mut st, mut p, id, prim_id(p, "f64"), 0);
 }
 
 fn fnptr_of(p: mut Program, f: FuncRec) -> u32 {
@@ -3583,13 +3581,6 @@ fn check_qualified_call(
     ret record(mut st, mut p, id, unit_id, 0);
   }
   call add_used_mod(mut st, st.cur_module, module);
-  if is_excluded(st, module) {
-    call check_args_plain(mut st, mut p, mut d, id);
-    if expected.has {
-      ret record(mut st, mut p, id, expected.ty, 0);
-    }
-    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
-  }
   if library.is_builtin_module(module) {
     ret check_builtin(mut st, mut p, mut d, id, module, expected);
   }
@@ -4266,9 +4257,8 @@ fn check_unary(
     ret expected.ty;
   }
   let actual: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
-  if types.is_float(p.types, actual) {
-    call err_at(mut d, "B0001", sp(n), "float arithmetic is not in Cairn-0");
-    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+  if types.is_float(p.types, actual) and str.eq(n.text, "-") {
+    ret record(mut st, mut p, id, actual, 0);
   }
   if not types.is_integer(p.types, actual) {
     call err_at(mut d, "E0101", sp(n), cat4(bq(n.text),
@@ -4280,6 +4270,11 @@ fn check_unary(
       types.name_of(p.types, actual), ""));
   }
   ret record(mut st, mut p, id, actual, 0);
+}
+
+// `%` and the bitwise operators are integer only, so float arithmetic is `+ - * /`.
+fn is_float_arith(op: str) -> bool {
+  ret str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*") or str.eq(op, "/");
 }
 
 fn check_binary(
@@ -4299,10 +4294,6 @@ fn check_binary(
     or str.eq(op, ">=");
   if str.eq(op, "==") or str.eq(op, "!=") or ordering {
     let lr: Pair = operands(mut st, mut p, mut d, id, library.no_hint());
-    if types.is_float(p.types, lr.a) or types.is_float(p.types, lr.b) {
-      call err_at(mut d, "B0001", sp(n), "float comparison is not in Cairn-0");
-      ret record(mut st, mut p, id, bool_ty, 0);
-    }
     let l_bool: bool = str.eq(types.name_of(p.types, lr.a), "bool");
     let r_bool: bool = str.eq(types.name_of(p.types, lr.b), "bool");
     if ordering and (l_bool or r_bool) {
@@ -4312,9 +4303,17 @@ fn check_binary(
     }
     let both_int: bool = types.is_integer(p.types, lr.a)
       and types.is_integer(p.types, lr.b);
-    if not (both_int or (l_bool and r_bool)) {
-      call err_at(mut d, "E0101", sp(n), cat4(bq(op), " is not defined on ",
-        types.display(p.types, lr.a), ""));
+    let both_float: bool = types.is_float(p.types, lr.a)
+      and types.is_float(p.types, lr.b);
+    if not (both_int or both_float or (l_bool and r_bool)) {
+      if types.is_numeric(p.types, lr.a) and types.is_numeric(p.types, lr.b) {
+        call err_at(mut d, "E0102", sp(n), cat3(bq(op), " needs one type, found ",
+          cat(types.display(p.types, lr.a),
+            cat(" and ", types.display(p.types, lr.b)))));
+      } else {
+        call err_at(mut d, "E0101", sp(n), cat4(bq(op), " is not defined on ",
+          types.display(p.types, lr.a), ""));
+      }
     } else if lr.a != lr.b {
       call err_at(mut d, "E0102", sp(n), cat3(bq(op), " needs one type, found ",
         cat(types.display(p.types, lr.a),
@@ -4324,8 +4323,20 @@ fn check_binary(
   }
   let lr: Pair = operands(mut st, mut p, mut d, id, expected);
   if types.is_float(p.types, lr.a) or types.is_float(p.types, lr.b) {
-    call err_at(mut d, "B0001", sp(n), "float arithmetic is not in Cairn-0");
-    ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
+    if types.is_numeric(p.types, lr.a) and types.is_numeric(p.types, lr.b) {
+      if lr.a != lr.b {
+        call err_at(mut d, "E0102", sp(n), cat3(bq(op), " needs one type, found ",
+          cat(types.display(p.types, lr.a),
+            cat(" and ", types.display(p.types, lr.b)))));
+        ret record(mut st, mut p, id, lr.a, 0);
+      }
+      if is_float_arith(op) {
+        ret record(mut st, mut p, id, lr.a, 0);
+      }
+    }
+    call err_at(mut d, "E0101", sp(n), cat4(bq(op), " is not defined on ",
+      types.display(p.types, lr.a), ""));
+    ret record(mut st, mut p, id, lr.a, 0);
   }
   if str.eq(types.name_of(p.types, lr.a), "bool")
     and types.is_prim(p.types, lr.a)
@@ -4380,15 +4391,18 @@ fn check_cast(
 ) -> u32 {
   let n: Node = ast.node(p.ast, id);
   let target: u32 = resolve_type(mut st, mut p, mut d, n.b, st.cur_module, pos_stored);
-  let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(target));
-  if types.is_float(p.types, actual) or types.is_float(p.types, target) {
-    call err_at(mut d, "B0001", sp(n), "float casts are not in Cairn-0");
-    ret record(mut st, mut p, id, target, 0);
+  let operand: Node = ast.node(p.ast, ast.unparen(p.ast, n.a));
+  let hint: Hint = library.hint(target);
+  if operand.kind == nk_float and not types.is_float(p.types, target) {
+    let f64_ty: u32 = prim_id(p, "f64");
+    let wider: Hint = library.hint(f64_ty);
+    set hint = wider;
   }
+  let actual: u32 = check_expr(mut st, mut p, mut d, n.a, hint);
   let u8_ty: u32 = prim_id(p, "u8");
   let bool_ty: u32 = prim_id(p, "bool");
-  let ok: bool = types.is_integer(p.types, actual)
-    and types.is_integer(p.types, target);
+  let ok: bool = types.is_numeric(p.types, actual)
+    and types.is_numeric(p.types, target);
   if not ok and actual == bool_ty and target == u8_ty {
     set ok = true;
   }
@@ -4412,11 +4426,6 @@ fn coerce(
   }
   let a_prim: bool = types.is_prim(p.types, actual);
   let e_prim: bool = types.is_prim(p.types, expected);
-  if a_prim and e_prim {
-    if types.is_float(p.types, actual) or types.is_float(p.types, expected) {
-      ret ();
-    }
-  }
   if types.is_fnptr(p.types, actual) and types.is_fnptr(p.types, expected) {
     if types.fn_param_count(p.types, actual)
       != types.fn_param_count(p.types, expected)
@@ -4428,7 +4437,9 @@ fn coerce(
     ret ();
   }
   if a_prim and e_prim {
-    if types.is_integer(p.types, actual) and types.is_integer(p.types, expected) {
+    if types.is_numeric(p.types, actual)
+      and types.is_numeric(p.types, expected)
+    {
       call err_at(mut d, "E0102", s, cat4("expected ",
         types.display(p.types, expected), ", found ",
         types.display(p.types, actual)));
@@ -4532,7 +4543,7 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
     ret library.no_hint();
   }
   if n.kind == nk_float {
-    ret library.hint(prim_id(p, "f64"));
+    ret library.no_hint();
   }
   if n.kind == nk_name {
     let look: BindLook = lookup_binding(st, n.text);
@@ -4700,7 +4711,7 @@ fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
     let i: u64 = 0;
     while i < st.use_sites.len {
       let site: UseSite = st.use_sites[i];
-      if str.eq(site.leaf, leaf) and not is_excluded(st, site.target) {
+      if str.eq(site.leaf, leaf) {
         if not used_mod(st, leaf, site.target) {
           call err_at(mut d, "E0205", Sp {
             file: site.file, start: site.start, end: site.end,

@@ -1,0 +1,8 @@
+use io;
+use math;
+
+fn main() -> i32 {
+  let c: i8 = -128;
+  call io.print(math.abs(c), "\n");
+  ret 0;
+}

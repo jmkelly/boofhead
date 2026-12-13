@@ -6,8 +6,9 @@ compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
-is the development path. Floats, `math`, `time`, `rand`, `--emit=native`, `--opt`, and
-the incremental cache are rejected with their `B0xxx` code.
+is the development path, and `--emit=native` names the same one. `--opt` and an unknown
+`--emit` value are rejected with `B0003`. Floats, `math`, `time`, `rand`, and the fixed
+sorts are in.
 
 ## Driver and command line
 
@@ -17,8 +18,8 @@ command below is that binary's, and `SPEC.md` Section 14 fixes what each one doe
 
 ```
 cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=c|asm] [--cc CC]
-cairn run   <root.crn> [--emit=asm] [-- ARGS...]
+cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--cc CC]
+cairn run   <root.crn> [--emit=c|asm|native] [-- ARGS...]
 cairn test  <root.crn> [--deny=nondet]
 cairn fmt   <root.crn> [--check]
 cairn grammar
@@ -37,6 +38,16 @@ it to its own object, and links the C runtime object compiled once per program t
 temporary directory, runs the binary with the remaining arguments, and returns the
 child's exit code. `cairn test` is `cairn run` with `--deny=nondet` checking that the
 program imports none of `os`, `time`, `rand`.
+
+Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
+mixed with the driver string, the entry is `<CAIRN_CACHE>/<key>.bin`, and `CAIRN_CACHE`
+defaults to `/tmp/cairn-cache`. A hit copies the entry to `-o` (or execs it, for `run`)
+and never invokes the toolchain; a miss builds as above and stores the result. The store
+writes beside the entry and renames it into place, so a concurrent build never reads a
+partial file. `CAIRN_KEEP_C=1` bypasses the cache, because it asks for the emitted text.
+The key covers the generated program, not the toolchain's version, so a different `cc`
+at the same path is not detected; point `CAIRN_CACHE` at a fresh directory to force a
+rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current
 working directory when possible. `Span.file` is that string. Sort diagnostics by
@@ -99,7 +110,7 @@ str.parse_u64(s: str) -> Res[u64, ParseErr]
 str.hash(s: str) -> u64
 str.utf8_valid(view []u8) -> bool
 
-io.print(...) -> unit          # any number of str, integer, bool
+io.print(...) -> unit          # any number of str, integer, bool, float
 io.eprint(...) -> unit
 io.open(path: str, mode: OpenMode) -> Res[File, IoErr]
 io.close(f: File) -> Res[unit, IoErr]
@@ -118,8 +129,22 @@ mem.copy(mut dst: []T, src: []T) -> unit
 mem.fill(mut dst: []T, value: T) -> unit
 mem.eq_bytes(a: []u8, b: []u8) -> bool
 
+math.abs(v: T) -> T            # T is any integer width, f32, or f64
+math.min(a: T, b: T) -> T
+math.max(a: T, b: T) -> T
+math.sqrt(v: T) -> T           # T is f32 or f64
+math.floor, ceil, trunc, sin, cos, tan, ln, exp: (v: T) -> T
+math.fmod(a: T, b: T) -> T
+
 sort.by(v: mut Vec[T], cmp: fn(T, T) -> i32) -> unit
-# sort.u64, sort.i64, sort.str are B0005 in Cairn-0.
+sort.u64(mut v: Vec[u64]) -> unit
+sort.i64(mut v: Vec[i64]) -> unit
+sort.str(mut v: Vec[str]) -> unit
+
+time.mono() -> u64
+time.wall() -> u64
+rand.pcg32(seed: u64, inc: u64) -> Rng
+rand.next(mut r: Rng) -> u64
 
 test.assert(cond: bool, msg: str) -> unit
 test.eq_i64(a: i64, b: i64) -> unit
@@ -133,8 +158,9 @@ Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and O
 inc: u64 }.
 ```
 
-`io.print` accepts `str`, every integer width, `bool`. Floats are `B0001`. It writes
-the value with no padding and no separator. `bool` prints `true` or `false`.
+`io.print` accepts `str`, every integer width, `bool`, and the two float types. It
+writes the value with no padding and no separator. `bool` prints `true` or `false`, and
+a float prints its shortest round-trip text.
 
 Depth rules. `SPEC.md` Sections 5.3 and 5.4 state the model. The implementation
 choices that keep it sound, including the allocating set and the equal-depth rule, are
@@ -161,6 +187,7 @@ typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } cairn_buf;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } cairn_vec;
 typedef struct { const void *data; uint64_t len; } cairn_slice;
 typedef struct { void *root; uint64_t len; } cairn_map;
+typedef struct { uint64_t state; uint64_t inc; } cairn_rng;
 ```
 
 A user `str` value is `cairn_str`. A user `Buf` value is `cairn_buf`. Any `Vec[T]`
@@ -194,6 +221,43 @@ cairn_sub_*, cairn_mul_*, cairn_div_*, cairn_rem_*, cairn_neg_<signed widths>
 
 Wrapping operators are emitted by codegen with unsigned casts, not runtime helpers.
 Shift is `(T)((UT)a << b)` after a `cairn_shift` check.
+
+Floats. Codegen emits the C operator for float `+ - * /` and for the six
+comparisons, and a C cast for integer to float and float to float. Nothing else is
+inlined: text, the integer cast, and `math` are runtime calls, so a second backend
+emits the same names.
+
+```c
+void cairn_f64_text(double v, char *out, size_t cap);
+void cairn_f32_text(float v, char *out, size_t cap);
+void cairn_print_f64(double v);
+void cairn_print_f32(float v);
+void cairn_eprint_f64(double v);
+void cairn_eprint_f32(float v);
+void cairn_buf_push_f64(cairn_buf *b, double v);
+int  cairn_str_parse_f64(cairn_str s, double *out);
+
+int8_t cairn_f64_to_i8(double v, const char *f, int l, int c);
+int8_t cairn_f32_to_i8(float v, const char *f, int l, int c);
+... one pair per width: i8 i16 i32 i64 u8 u16 u32 u64, as cairn_f64_to_u64 ...
+
+float  cairn_math_abs_f32(float v);      double cairn_math_abs_f64(double v);
+... min, max, sqrt, floor, ceil, trunc, sin, cos, tan, ln, exp, then
+cairn_math_fmod_f32(float a, float b) and its f64 twin ...
+int8_t cairn_math_abs_i8(int8_t v, const char *f, int l, int c);
+... min and max per integer width take two values and no location ...
+```
+
+Text. `cairn_f64_text` and `cairn_f32_text` write the text Section 10.5 of the spec
+fixes and NUL terminate it, so `cap` MUST be at least 48. `str.parse_f64` returns 0 on
+success, 1 malformed, 2 out of range, and takes the language's decimal literal, so
+trailing junk, a hex float, `inf`, `nan`, whitespace, and `_` are malformed.
+
+Float to integer truncates toward zero and raises T0007 outside the target range or on
+NaN, with the value written by the text function. Float division follows IEEE-754 and
+takes no helper. `math.min` and `math.max` on floats are `fmin` and `fmax`. Integer
+`math.abs` raises T0002 on the minimum value and takes the location; the float one does
+not.
 
 Vec.
 
@@ -297,6 +361,14 @@ void cairn_mem_copy(cairn_slice dst, cairn_slice src, uint64_t esize,
 void cairn_mem_fill(cairn_slice dst, const void *value, uint64_t esize);
 int cairn_mem_eq_bytes(cairn_slice a, cairn_slice b);
 
+uint64_t cairn_time_mono(void);
+uint64_t cairn_time_wall(void);
+void cairn_rand_seed(void *state, uint64_t seed, uint64_t inc);
+uint64_t cairn_rand_next(void *state);
+void cairn_sort_u64(cairn_vec *v);
+void cairn_sort_i64(cairn_vec *v);
+void cairn_sort_str(cairn_vec *v);
+
 void cairn_test_assert(int cond, cairn_str msg, const char *f, int l, int c);
 void cairn_test_eq_i64(int64_t a, int64_t b, const char *f, int l, int c);
 void cairn_test_eq_u64(uint64_t a, uint64_t b, const char *f, int l, int c);
@@ -308,6 +380,12 @@ _Noreturn void cairn_test_fail(cairn_str msg, const char *f, int l, int c);
 void cairn_sort_by(cairn_vec *v, uint64_t esize,
                    int (*cmp)(const void *, const void *));
 ```
+
+`cairn_sort_by` is a stable merge sort over a scratch run, and the three fixed sorts are
+one call each with `cairn_cmp_u64`, `cairn_cmp_i64`, and `cairn_cmp_str`. `time` reads
+`CLOCK_MONOTONIC` and `CLOCK_REALTIME` in nanoseconds. `Rng` is `cairn_rng` bit for bit,
+and the runtime takes `void *` so a user value needs no cast: `cairn_rand_seed` writes
+the caller's two words and `cairn_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation.

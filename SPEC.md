@@ -110,7 +110,8 @@ treated as identifiers. The list is in Section 16.3.
   digits only. A literal has no intrinsic type. Its type comes from the expected type
   at that position, or from an `as` cast. If no expected type exists the program is
   rejected (`E0101`).
-- Float `1.5`, `1.0e9`, `2.5e-3`. A float literal requires a float expected type.
+- Float `1.5`, `1.0e9`, `2.5e-3`. A float literal requires a float expected type, which
+  a cast to a non-float supplies as `f64`.
 - String `"text"` is a `str`. Escapes are exactly `\\ \" \n \r \t \0 \xHH \u{...}`.
   Any other escape is `E0007`. `\xHH` is a single byte and MUST be less than `0x80`
   (use `\u{...}` for other code points).
@@ -870,10 +871,15 @@ is part of the specification so that the output is deterministic even when a com
 is not a strict weak ordering.
 
 `str.parse_i64` and friends return `Res[T, ParseErr]`. `ParseErr` is a declared struct
-with a `kind` field. There is no locale, no thousands separator, and no leading `+`.
+with a `kind` field holding `1` for malformed text and `2` for a value out of range.
+There is no locale, no thousands separator, and no leading `+`.
 
-Float printing is shortest round-trip, using the standard's one algorithm. `f64` and
-`f32` print identically on every target.
+Float text is the shortest digit string that reads back as the same value, so no
+digit is printed that the reader would round away. The decimal point is positional
+when the exponent of the leading digit is in `-6` to `20`, and exponential otherwise,
+which gives `0.1`, `1`, `1e300`, and `5e-324`. The values with no digits print `nan`,
+`inf`, `-inf`, and `-0`. Every target prints the same text for the same bits.
+`str.parse_f64` reads that form back for every finite value, and rejects the rest.
 
 ### 10.6 Out of scope for version 1
 
@@ -1071,7 +1077,8 @@ canonical form is the only accepted form for a formatting check, and `cairn chec
 no test discovery, no attributes, and no test framework. `test.eq_i64` and its
 siblings trap with the file, line, and both values, which is the whole assertion
 mechanism. `--deny=nondet` rejects the program if it imports `os`, `time`, or `rand`,
-because those modules are the only sources of nondeterminism.
+because those modules are the only sources of nondeterminism. The rejection is `E0209`,
+with a zero-length span on the root file.
 
 ---
 
@@ -1245,6 +1252,7 @@ change the grouping.
 | E0206 | import cycle |
 | E0207 | duplicate definition in one scope |
 | E0208 | case rule violated |
+| E0209 | nondeterminism rejected by `--deny=nondet` |
 
 ### Memory
 

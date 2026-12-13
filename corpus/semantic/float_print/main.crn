@@ -1,0 +1,9 @@
+use io;
+
+fn main() -> i32 {
+  call io.print(1.5, "\n");
+  call io.eprint(2.5, "\n");
+  let m: i32 = 3.5;
+  call io.print(m, "\n");
+  ret 0;
+}

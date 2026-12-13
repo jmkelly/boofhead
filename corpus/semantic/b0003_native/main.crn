@@ -1,6 +1,0 @@
-use io;
-
-fn main() -> i32 {
-  call io.print("native\n");
-  ret 0;
-}

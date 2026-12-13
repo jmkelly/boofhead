@@ -1,0 +1,1 @@
+{"code":"E0204","severity":"error","file":"main.crn","line":3,"col":1,"start":21,"end":33,"message":"duplicate module leaf name `dup`"}

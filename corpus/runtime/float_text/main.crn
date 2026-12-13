@@ -1,0 +1,55 @@
+use io;
+use buf;
+use str;
+use vec;
+
+// buf.push_f64 and str.parse_f64 round trip through the printer's own text.
+fn main() -> i32 {
+  let values: Vec[f64] = vec.with_cap(8);
+  call vec.push(mut values, 0.1);
+  call vec.push(mut values, 1.0);
+  call vec.push(mut values, 1e300);
+  call vec.push(mut values, 4.9e-324);
+  call vec.push(mut values, -2.5);
+  call vec.push(mut values, 0.0);
+  let i: u64 = 0;
+  while i < values.len {
+    let b: Buf = buf.init();
+    call buf.push_f64(mut b, values[i]);
+    let text: str = buf.str(b);
+    call io.print(text, " ");
+    match str.parse_f64(text) {
+      Ok(v) => {
+        if v == values[i] {
+          call io.print("same\n");
+        } else {
+          call io.print("differ\n");
+        }
+      },
+      Err(e) => { call io.print("bad ", e.kind, "\n"); }
+    }
+    set i = i + 1;
+  }
+  call io.print(text_kind("2.5x"), " ", text_kind(""), " ", text_kind("1e400"), "\n");
+  call io.print(text_kind("1e-400"), " ", text_kind("+1"), " ", text_kind("0x1p3"), "\n");
+  call io.print(text_kind(" 1"), " ", text_kind("1_0"), " ", text_kind("5."), "\n");
+  ret 0;
+}
+
+// The parse kind as text, so the case pins success, junk, and range separately.
+fn text_kind(s: str) -> str {
+  match str.parse_f64(s) {
+    Ok(v) => {
+      let b: Buf = buf.init();
+      call buf.push_str(mut b, "ok ");
+      call buf.push_f64(mut b, v);
+      ret buf.str(b);
+    },
+    Err(e) => {
+      let b: Buf = buf.init();
+      call buf.push_str(mut b, "err ");
+      call buf.push_i64(mut b, e.kind as i64);
+      ret buf.str(b);
+    }
+  }
+}

@@ -1,0 +1,27 @@
+use io;
+
+// The shortest round-trip text, and the IEEE values with no digits at all.
+fn main() -> i32 {
+  let tenth: f64 = 0.1;
+  let one: f64 = 1.0;
+  let big: f64 = 1e300;
+  let max: f64 = 1.7976931348623157e308;
+  let small: f64 = 4.9e-324;
+  let zero: f64 = 0.0;
+  let nzero: f64 = -0.0;
+  let inf: f64 = 1.0 / zero;
+  let ninf: f64 = -1.0 / zero;
+  let nan: f64 = zero / zero;
+  let f32tenth: f32 = 0.1;
+  let f32max: f32 = 3.4028235e38;
+  let f32small: f32 = 1e-45;
+  let f32zero: f32 = 1e-46;
+  let huge: f64 = 1e400;
+  let tiny: f64 = 1e-400;
+  call io.print(tenth, " ", one, " ", big, " ", max, " ", small, "\n");
+  call io.print(nzero, " ", inf, " ", ninf, " ", nan, "\n");
+  call io.print(f32tenth, " ", f32max, " ", f32small, " ", f32zero, "\n");
+  call io.print(huge, " ", tiny, "\n");
+  call io.eprint("eprint ", f32tenth, "\n");
+  ret 0;
+}

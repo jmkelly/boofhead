@@ -10,9 +10,9 @@ M3's gate was G4, corpus parity plus identical emitted C against the host, recor
 ## Scope
 
 `cairn-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
-only compiler after M4 deleted the host. `--emit=c` is the release backend and
-`--emit=asm` is the x86-64 development backend. Floats, `math`, `time`, and `rand`
-remain `B0xxx` rejections, unchanged from the host.
+only compiler after M4 deleted the host. `--emit=c` is the release backend, and
+`--emit=asm` and `--emit=native` are the x86-64 development backend. `--opt` is the only
+remaining rejection.
 
 ## Build shape
 
@@ -202,13 +202,12 @@ host, and `tools/g5.py` holds the same ground now.
 
 Recorded 2026-12-13. The gate is green.
 
-- Corpus through `cairn-c`: 96 of 96.
-- Byte identical C: 63 of 63, the eight examples plus the 55 accepting corpus cases.
-- The eight examples print their recorded stdout under both compilers.
-- `cairn-c` builds itself in 20.5 seconds, and stages 1 to 3 are byte identical
-  binaries. G5 records that from the committed bootstrap C.
-- The compiler was 13,128 lines at G4, excluding the generated text and the probes.
-  With `fmt` and `grammar` in Cairn it is 14,548, still inside the 25k budget.
+- Corpus through `cairn-c`: 109 of 109, through stages 0, 2 and 3.
+- Byte identical C: stages 0, 1 and 2 emit the same 63,701 lines.
+- The nine examples print their recorded stdout under both backends.
+- `cairn-c` builds itself in 0.94 seconds natively, and native stages 1 to 3 are byte
+  identical. G5 records the C path from the committed bootstrap.
+- The compiler is 19,195 lines, excluding the generated text and the probes.
 
 ## Known limitations to record
 - Temp files persist under `/tmp`, keyed by an FNV hash of their text. The

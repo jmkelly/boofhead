@@ -1,2 +1,0 @@
-{"code":"B0001","severity":"error","file":"main.crn","line":2,"col":11,"start":29,"end":32,"message":"f64 is not in Cairn-0","text":"f64"}
-{"code":"B0001","severity":"error","file":"main.crn","line":2,"col":17,"start":35,"end":38,"message":"float literal is not in Cairn-0","text":"1.5"}

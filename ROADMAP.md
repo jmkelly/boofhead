@@ -78,9 +78,9 @@ helpers. Anything outside the subset is refused and counted, never silently misc
 Gate G7, `python3 tools/g7.py --require-all --self-host`, recorded in `gates/G7.txt`:
 stdout, exit status, and trap code agree with the C backend on all 58 programs, and the
 three native stages are byte identical with every stage running the examples. G6 records
-the loop; the native self-compile still misses 2s and the front end is the limiter.
-Register allocation, bounds check elision, and the benchmark table are M9, because one
-milestone cannot own both correctness and speed.
+the loop. The native self-compile is 0.94s, the loop 1.14s, and the front end 0.163s
+after the work recorded under M7. Register allocation, bounds check elision, and the
+benchmark table are M9, because one milestone cannot own both correctness and speed.
 
 ### M7. Full language
 
@@ -88,6 +88,13 @@ Floats, `math`, `time`, `rand`, the remaining library, JSON diagnostics and
 `cairn check --format`, and the incremental cache. The `B0xxx` codes are deleted as
 their features land. Gate G8. Every spec section implemented, every code reachable by a
 case, and two builds of the same source byte identical.
+
+Done. Floats in both widths, `math`, `time`, `rand`, `sort.u64`, `sort.i64`, `sort.str`,
+JSON diagnostics, and the incremental cache; the only exclusion left is `--opt`. Gate G8,
+`python3 tools/g8.py --record`: every builtin in the library table is called by a case,
+every code `SPEC.md` cites is produced by a case, the `B0` list in `cairn grammar` equals
+the table below, the formatter is idempotent on every source, and two builds of one
+program are byte identical under both backends.
 
 ### M8. Authoring evaluation
 
@@ -121,29 +128,23 @@ statements.
 
 | Code | Excluded |
 | --- | --- |
-| B0001 | `f32`, `f64`, float literals, arithmetic, casts, and printing |
-| B0002 | `math`, `time`, and `rand` |
-| B0003 | `--emit=native`, `--opt`, and the incremental cache |
-| B0004 | `--format=json` and `cairn check --format`, implemented and never emitted |
-| B0005 | `sort.u64`, `sort.i64`, and `sort.str` |
+| B0003 | an unknown `--emit=` value and `--opt` |
 
-Included in the library for Cairn-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `mem`,
-`sort` through `sort.by`, and `test`. Excluding floats is the biggest reduction,
-because a compiler does no floating point arithmetic. Float support arrives at M7 as a
-version bump.
+Included in the library for Cairn-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
+`rand`, `mem`, `math`, `sort`, and `test`, with `f32` and `f64` in every type position.
 
 ## Loop budgets
 
 These are the G6 targets on the compiler's own source.
 
-| Measure | Target |
-| --- | --- |
-| `cairn-c` compiles `cairn-c` | under 2 seconds |
-| edit one function, rebuild, run the corpus | under 3 seconds |
-| full corpus | under 10 seconds |
-| compiler source, excluding the library | under 25k lines |
+| Measure | Target | Measured |
+| --- | --- | --- |
+| `cairn-c` compiles `cairn-c` | under 2 seconds | 0.94s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.14s |
+| full corpus | under 10 seconds | 4.9s cold, 0.2s warm |
+| compiler source, excluding the library | under 25k lines | 19,195 |
 
 ## Stop line
 
-M0 through M6 are passed and the host is gone, so `cairn-c` is the only compiler and it
-has its own x86-64 backend. M7 is next: floats, the remaining library, and the cache.
+M0 through M7 are passed, the host is gone, and the language is complete but for `--opt`.
+M8 is next: the authoring evaluation.

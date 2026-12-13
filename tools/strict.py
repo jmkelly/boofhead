@@ -60,9 +60,12 @@ FLAGS = [
 class Target:
     def __init__(self, name: str, root: Path, stdin: bytes, env: dict[str, str],
                  stdout: bytes, stderr: bytes | None, exit_code: int,
-                 argv: list[str], cflags: list[str]) -> None:
+                 argv: list[str], cflags: list[str], cwd: Path | None = None,
+                 arg: str = "") -> None:
         self.name = name
         self.root = root
+        self.cwd = cwd or root.parent
+        self.arg = arg or root.name
         self.stdin = stdin
         self.env = env
         self.stdout = stdout
@@ -92,7 +95,7 @@ def targets() -> list[Target]:
         found.append(
             Target(
                 f"examples/{name}", path, b"", dict(os.environ),
-                want_out.encode(), None, want_code, [], [],
+                want_out.encode(), None, want_code, [], [], EXAMPLES_DIR, name,
             )
         )
     for path in sorted(CORPUS.glob("**/main.crn")):
@@ -115,16 +118,22 @@ def targets() -> list[Target]:
                 if (case / "args.json").exists() else [],
                 (case / "cflags").read_text().split()
                 if (case / "cflags").exists() else [],
+                case, "main.crn",
             )
         )
     return found
 
 
-def emit_c(compiler: Path, root: Path, workdir: Path) -> str:
-    """The C the compiler emits for `root`, through its own CAIRN_KEEP_C protocol."""
+def emit_c(compiler: Path, target: Target, workdir: Path) -> str:
+    """The C the compiler emits for a target, through its CAIRN_KEEP_C protocol.
+
+    The compiler is run from the target's own directory with the name the case
+    records, so a trap string in the emitted C holds the same display path the
+    recorded stderr holds.
+    """
     done = subprocess.run(
-        [str(compiler), "build", str(root), "-o", str(workdir / "unused")],
-        cwd=str(ROOT),
+        [str(compiler), "build", target.arg, "-o", str(workdir / "unused")],
+        cwd=str(target.cwd),
         env={**os.environ, "CAIRN_KEEP_C": "1", "CC": "true"},
         capture_output=True,
         text=True,
@@ -141,7 +150,7 @@ def emit_c(compiler: Path, root: Path, workdir: Path) -> str:
 def check_one(target: Target, cc: str, workdir: Path, compiler: Path) -> list[str]:
     problems: list[str] = []
     try:
-        text = emit_c(compiler, target.root, workdir)
+        text = emit_c(compiler, target, workdir)
     except Exception as exc:  # a crash is a failed target, not a failed run
         return [f"{target.name}: emit failed: {exc}"]
 

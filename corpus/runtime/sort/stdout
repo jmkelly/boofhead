@@ -1,0 +1,8 @@
+empty:
+one: 7
+sorted: 1 2 3
+reverse: 1 2 3 4
+dup: 1 1 5 5 5
+mixed len 100 ordered true first 0 last 100
+i64: -9 -1 0 7
+str: apple apple fig pear

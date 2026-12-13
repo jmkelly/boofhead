@@ -1,0 +1,23 @@
+use io;
+use rand;
+
+// The reference PCG32 sequence for seed 42, sequence 54, zero extended.
+fn main() -> i32 {
+  let r: Rng = rand.pcg32(42, 54);
+  let i: u64 = 0;
+  while i < 10 {
+    call io.print(rand.next(mut r), "\n");
+    set i = i + 1;
+  }
+  let b: Rng = rand.pcg32(42, 54);
+  let first: u64 = rand.next(mut b);
+  let second: u64 = rand.next(mut b);
+  call io.print("second differs ", second != first, "\n");
+  let c: Rng = rand.pcg32(7, 54);
+  let other: u64 = rand.next(mut c);
+  call io.print("seed matters ", other != first, "\n");
+  let d: Rng = rand.pcg32(42, 55);
+  let seq: u64 = rand.next(mut d);
+  call io.print("seq matters ", seq != first, "\n");
+  ret 0;
+}

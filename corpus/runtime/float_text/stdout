@@ -1,0 +1,9 @@
+0.1 same
+1 same
+1e300 same
+5e-324 same
+-2.5 same
+0 same
+err 1 err 1 err 2
+ok 0 err 1 err 1
+err 1 err 1 err 1

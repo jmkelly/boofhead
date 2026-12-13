@@ -94,7 +94,7 @@ def same(label: str, left: bytes | str, right: bytes | str) -> None:
 
 
 def examples_table() -> dict[str, tuple[str, int]]:
-    """The eight examples with their recorded output, owned by tools/examples.py."""
+    """The examples with their recorded output, owned by tools/examples.py."""
     from examples import EXAMPLES
 
     return EXAMPLES
@@ -178,7 +178,7 @@ def corpus_counts(line: str) -> tuple[int, int]:
 
 
 def examples(compiler: Path) -> str:
-    """Build and run the eight examples, comparing recorded stdout and exit."""
+    """Build and run every example, comparing recorded stdout and exit."""
     table = examples_table()
     for name, (want_out, want_code) in table.items():
         path = f"examples/{name}"

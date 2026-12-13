@@ -1,49 +1,49 @@
 # Cairn handoff
 
 `README.md` is the overview, `SPEC.md` is normative, `compiler/CONTRACT.md` holds the
-compiler interfaces, and `selfhost/PORT.md` holds the Cairn compiler's own. This file
-is the brief for the next agent.
+compiler interfaces, and `compiler/DECISIONS.md` holds the live interpretation choices.
+`selfhost/PORT.md` holds the compiler's own. This file is the brief for the next agent.
 
 ## Commands
 
 ```
-python3 tools/corpus.py
-python3 tools/strict.py
-python3 tools/speclint.py
-python3 tools/priming.py
-python3 tools/embed_grammar.py --check
+./cairn build selfhost/main.crn --emit=asm -o /tmp/cairn-c    # 0.94s, the dev loop
+./cairn build selfhost/main.crn -o /tmp/cairn-release          # 25.7s, release path
+python3 tools/corpus.py                                    # 109 cases, 0.2s warm
+python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
+python3 tools/g8.py --record                                # v1 surface
+python3 tools/g6.py --record                                # loop budget
+python3 tools/g7.py --require-all --self-host --jobs 8 --record   # native backend
+python3 tools/g5.py --record                                # fixpoint
+python3 tools/bench.py --record                             # Cairn against C, time and RSS
+python3 tools/rgbench.py --record                            # ripgrep against a Cairn tool
+python3 tools/prof.py BIN SAMPLES                            # symbolise a profile sample
 python3 tools/bootstrap.py --check
-python3 tools/g5.py --record
-python3 tools/g6.py --record
-python3 tools/rgbench.py --record                          # ripgrep against a Cairn search tool
-./cairn build selfhost/main.crn -o /tmp/cairn-c
-./cairn build selfhost/main.crn --emit=asm -o /tmp/cairn-native
-./cairn run examples/parse.crn
-./cairn check examples/parse.crn --format=json
-./cairn build examples/hello.crn -o /tmp/hello
-./cairn fmt --check examples/sum.crn
-./cairn grammar
-./cairn build examples/sum.crn --emit=asm -o /tmp/sum   # native backend
-python3 tools/g7.py                                     # native against C
-CAIRN_KEEP_C=1 ./cairn build examples/sum.crn -o /tmp/sum
+python3 tools/speclint.py && python3 tools/priming.py
+python3 tools/g6.py --runs 7
 ```
 
 `./cairn` is a shell launcher that builds the stage 0 compiler and runs it.
 `compiler/CONTRACT.md` owns the launcher, the commands, and the exit codes.
-`cairn run` builds to a temporary directory.
-`CAIRN_KEEP_C=1` keeps the generated C and prints its path. `CC` selects the C
-compiler. The build flags are `-std=gnu11 -O2 -fno-strict-aliasing -lm`.
+
+Loop facts that cost time to rediscover. `build` and `run` cache the artifact by the hash
+of the generated text, so a repeat build costs the front end and no more; `CAIRN_KEEP_C=1`
+bypasses the cache and prints the emitted text's path. A compiler built from source carries
+the runtime text of the compiler that built it, so a runtime change shows up in stage 2:
+re-record the bootstrap before believing a runtime measurement or a native fixpoint.
+`g7.py`, `bench.py`, and `rgbench.py` take `--compiler PATH` to judge a candidate.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `selfhost/` | `cairn-c` in Cairn, generated runtime and grammar text, probes |
+| `selfhost/` | `cairn-c` in Cairn, the embedded runtime and grammar text, probes |
 | `bootstrap/` | stage 0, the C the compiler emits for itself |
-| `corpus/` | conformance cases with recorded expectations |
-| `tools/` | corpus, strict, g5, g6, bootstrap, embed_grammar, speclint, priming |
-| `gates/` | recorded G1, G2, G4, G5, G6, and coverage runs |
-| `examples/` | eight programs, one per feature |
+| `corpus/` | conformance cases with recorded expectations and exact trap text |
+| `tools/` | corpus, strict, g5, g6, g7, g8, bootstrap, bench, rgbench, prof, linters |
+| `gates/` | recorded G1, G5, G6, G7, G8, bench, and rg runs |
+| `bench/` | seven program pairs, each a Cairn source and a C twin |
+| `examples/` | nine programs, one per feature |
 | `grammar/` | machine readable grammar |
 | `compiler/` | the interface and decision documents |
 | `SPEC.md`, `DESIGN.md`, `ROADMAP.md` | language, rationale, plan |
@@ -54,43 +54,47 @@ The depth, view, and move rules in `compiler/DECISIONS.md` break silently when
 weakened. The failing pattern is
 `let v: Vec = ...; region { call vec.push(mut v, x); }`.
 
+Emitted C is one translation unit pasted from `runtime_text.crn`, so the public `cairn_*`
+symbols must stay non-static: the native backend links the runtime object and calls them.
+The inner helpers are `static inline`, and that is where the byte-at-a-time wins are.
+
+`Map` is 64-entry sorted blocks; ascending order is contract through `map.keys`, and an
+insert must not move more than one block. A contiguous sorted array puts the checker back
+to 2.4s. A gate is recorded on a quiet machine: `tools/g6.py` clears the artifact cache
+before every cold sample on purpose, so a warm number there is not a self-compile.
+
 ## Open work
 
-**M7. Full language.** `ROADMAP.md` owns the order. Floats, `math`, `time`, `rand`, the
-remaining library, `--format=json` for `cairn check`, and the incremental cache. The
-`B0xxx` codes are deleted as their features land.
+**M8. Authoring evaluation.** `ROADMAP.md` owns the design and Gate G9; nothing exists.
 
-**The loop budget.** G6 is recorded and two of four budgets are met. The native
-self-compile is 2.92s against 2, the edit, rebuild, corpus loop 11.03s against 3, the
-corpus 8.07s against 10, and the source 18,092 lines against 25k. The self-compile
-limiter is the front end at 2.14s and the assembler at 0.55s; the loop limiter is the
-corpus runner at 8.07s. The backend is 0.24s of the self-compile.
+**M9. Optimiser.** `--opt` is the only remaining `B0003` rejection. The native backend
+emits a slot per value; register-resident operands are the next step and the plan is in
+`selfhost/asm.crn`'s helpers. `tools/bench.py --emit=asm` measures a candidate against
+the C twin in seconds.
 
-**Runtime against ripgrep.** `python3 tools/rgbench.py --record` writes `gates/rg.txt`.
-`bench/rg/rg.crn` is a literal search tool, checked byte for byte against `rg -F -n`
-on 38,574 files and 353.6 MiB. Single core over that tree it takes 0.76s against
-ripgrep's 0.84s with a hand written first byte filter, and 1.77s on `str.find`. On one
-file of the same bytes it is 16x ripgrep, which scans at 3.3 GiB/s to Cairn's 0.41
-GiB/s. ripgrep pays 18.9us per file, which is what the tree number hides. The native
-backend takes 23.0s where the C backend takes 2.8s on that one file.
+**The compiler's own memory.** It allocates about 100 MiB to keep 87 MiB for 20k lines,
+because the AST and token arenas are `Vec`s that double and every abandoned run stays in
+the region. A chunked arena (`CAIRN_MAP_NODE` blocks are the model) is the fix.
+
+**Map deletes** do not merge underfull nodes, and `File` is still copyable; both are in
+`compiler/DECISIONS.md` with their version 2 shape.
 
 ## State
 
-M1 to M6 are done. The Python host is deleted, so `cairn-c` is the only compiler, and
-it now has its own x86-64 backend.
+M0 to M7 are passed. The language is complete but for `--opt`, and the Python host is
+gone, so `cairn-c` is the only compiler.
 
-- The corpus has 97 cases and passes through stages 0, 2 and 3.
-- G5: stages 1, 2 and 3 are byte identical binaries, and stages 0, 1 and 2 emit the
-  same 57,275 lines of C for the compiler's own source.
-- G7: all 58 programs agree with the C backend, and `--self-host` builds three native
-  stages that are byte identical.
-- `cairn-c fmt` and `cairn-c grammar` matched the host byte for byte on the 128 sources then in tree.
-  That parity is in `gates/G5.txt`, recorded before the host was deleted.
-- The eight example programs build and print their recorded stdout under both backends.
-- `tools/strict.py` builds 58 of 58 cases clean under `clang -Wall -Wextra -Werror`
-  with `-fsanitize=address,undefined`, on cairn-c's own C.
-- The compiler is 18,092 lines in Cairn, excluding the generated text and the probes,
-  against the 25k budget. `selfhost/asm.crn` is 3,344 of them.
-- Recorded runs are `gates/G1.txt`, `G2.txt`, `G4.txt`, `coverage.txt`, `G5.txt`,
-  `G6.txt`, `G7.txt`, and `rg.txt`. G2, G4, and coverage needed the host, so they are
-  history now; `ROADMAP.md` says what replaced each one.
+- The corpus has 109 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+  trap line, not just the code.
+- G5: the fixpoint holds, stages 1 to 3 are identical, and stages 0 to 2 emit one C text.
+- G7: every program the native backend covers matches the C backend's output and exit
+  status.{{G7_COVERAGE}}
+- G8: eight checks, all green: builtins reached, spec codes reached, one `B0` code left,
+  the formatter is idempotent, examples registered, the cache is consulted, and both
+  backends are reproducible.
+- G6: self-compile 0.94s against 2s, loop 1.14s against 3s, corpus 4.9s cold against 10s,
+  19,195 source lines against 25k. All four met.
+- `strict.py` builds 74 targets at `-Werror` with `-fsanitize=address,undefined`.
+- The compiler checks its own source in 0.163s and holds 87 MiB.
+- Recorded runs: `gates/G1.txt`, `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `bench.txt`,
+  `rg.txt`. G2, G4, and coverage needed the host and cannot be reproduced.

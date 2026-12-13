@@ -20,7 +20,7 @@ use vec;
 // the two diagnostic destinations. compiler/cairn/driver.py, the host this mirrors
 // until M4 deletes it, is the reference for each command's behaviour.
 
-const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c|asm] [--cc CC]\n  cairn-c run   <root.crn> [--emit=asm] [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
+const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c|asm|native] [--cc CC]\n  cairn-c run   <root.crn> [--emit=c|asm|native] [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -171,6 +171,91 @@ fn temp_path(text: str, suffix: str) -> str {
   call push_hex16(mut out, str.hash(text));
   call buf.push_str(mut out, suffix);
   ret buf.str(out);
+}
+
+// ------------------------------------------------------------------- cache
+
+// Artifacts are content addressed from the generated text and the compiler
+// driver. A hit means that exact program was already assembled and linked with
+// that `cc`, so the artifact is reused instead of running the toolchain again.
+// `CAIRN_CACHE` names the directory, as SPEC.md Section 12 says; the default is
+// under /tmp because Cairn-0 cannot remove a file.
+fn cache_dir() -> str {
+  match os.env("CAIRN_CACHE") {
+    Some(v) => {
+      if v.len > 0 {
+        ret v;
+      }
+    },
+    None => {}
+  }
+  ret "/tmp/cairn-cache";
+}
+
+// FNV-1a of the generated text mixed with FNV-1a of the driver. The 64 bit hash
+// is the same key `temp_path` already trusts, and a changed driver changes the
+// key without copying the text.
+fn cache_key(text: str, cc: str) -> u64 {
+  let h: u64 = str.hash(text);
+  let d: u64 = str.hash(cc) *% 0x100000001b3;
+  ret h ^ d ^ 0x636169726e636163;
+}
+
+fn cache_path(text: str, cc: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, cache_dir());
+  call buf.push_str(mut out, "/");
+  call push_hex16(mut out, cache_key(text, cc));
+  call buf.push_str(mut out, ".bin");
+  ret buf.str(out);
+}
+
+fn cache_copy(key: str, to: str) -> i32 {
+  if str.eq(key, to) {
+    ret 0;
+  }
+  let argv: Vec[str] = vec.with_cap(3);
+  call vec.push(mut argv, "cp");
+  call vec.push(mut argv, key);
+  call vec.push(mut argv, to);
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status == 0 {
+        ret 0;
+      }
+    },
+    Err(_e) => {}
+  }
+  ret 3;
+}
+
+// The copy lands beside the destination and is renamed into place, so a second
+// build reading the entry never sees a partial file. A failure is silent: the
+// cache is an optimisation, never a precondition.
+fn cache_store(key: str, from: str) -> unit {
+  let argv: Vec[str] = vec.with_cap(7);
+  call vec.push(mut argv, "sh");
+  call vec.push(mut argv, "-c");
+  call vec.push(mut argv, "mkdir -p \"$1\" && cp \"$2\" \"$3.$$\" && mv -f \"$3.$$\" \"$3\"");
+  call vec.push(mut argv, "cache");
+  call vec.push(mut argv, cache_dir());
+  call vec.push(mut argv, from);
+  call vec.push(mut argv, key);
+  match os.spawn(argv) {
+    Ok(_status) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+// The cached artifact, or the build that fills it. Returns the executable path
+// to run, or an empty string after a failure that has already been reported.
+fn cached_binary(text: str, cc: str) -> str {
+  let key: str = cache_path(text, cc);
+  if path_exists(key) {
+    ret key;
+  }
+  ret "";
 }
 
 // The default output is the root's basename without `.crn`, in the root's
@@ -360,7 +445,7 @@ fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
     let k: u64 = 0;
     while k < 3 {
       if imports_module(p, module, banned[k]) {
-        call diag.error(mut d, "B0002", file, 0, 0,
+        call diag.error(mut d, "E0209", file, 0, 0,
           deny_import_message(banned[k]));
       }
       set k = k + 1;
@@ -375,7 +460,7 @@ fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
         if t.kind == target_builtin and str.eq(t.module, "io")
           and str.eq(t.name, "stdin_bytes")
         {
-          call diag.error(mut d, "B0002", file, 0, 0,
+          call diag.error(mut d, "E0209", file, 0, 0,
             "`--deny=nondet` rejects `io.stdin_bytes`, which reads nondeterministic input");
         }
       },
@@ -577,8 +662,10 @@ fn runtime_object(cc: str, key: str) -> Opt[str] {
   let rt: Buf = buf.init();
   call runtime_text.add(mut rt);
   let text: str = buf.str(rt);
-  let cpath: str = temp_path(codegen.cat2(text, key), ".c");
-  let opath: str = temp_path(codegen.cat2(text, key), ".o");
+  // Keyed by the program text as well, so two concurrent builds never share a
+  // partial object, and by the driver, so two compilers never share one either.
+  let cpath: str = temp_path(codegen.cat3(text, key, cc), ".c");
+  let opath: str = temp_path(codegen.cat3(text, key, cc), ".o");
   if path_exists(opath) {
     ret Some(opath);
   }
@@ -684,7 +771,19 @@ fn build_asm(root: str, out: str, cc: str) -> i32 {
       ret 1;
     }
   }
-  ret assemble_text(body, out, cc);
+  let key: str = cache_path(body, cc);
+  let cache_on: bool = not keep_c();
+  if cache_on and path_exists(key) {
+    let copied: i32 = cache_copy(key, out);
+    if copied == 0 {
+      ret 0;
+    }
+  }
+  let status: i32 = assemble_text(body, out, cc);
+  if status == 0 and cache_on {
+    call cache_store(key, out);
+  }
+  ret status;
 }
 
 fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
@@ -700,7 +799,9 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if emit.len == 0 {
     set emit = "c";
   }
-  if str.eq(emit, "asm") {
+  // `native` names the same path as `asm`: assembly text assembled and linked by
+  // the system toolchain. The name stays because M6 made it mean machine code.
+  if str.eq(emit, "asm") or str.eq(emit, "native") {
     let native_cc: str = choose_cc(flag_value(flags, "--cc"));
     let native_out: str = flag_value(flags, "-o");
     if native_out.len == 0 {
@@ -725,6 +826,16 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     Some(body) => { set c = body; },
     None => { ret 1; }
   }
+  let use_cache: bool = not keep_c();
+  if use_cache {
+    let hit: str = cached_binary(c, cc);
+    if hit.len > 0 {
+      let copied: i32 = cache_copy(hit, out);
+      if copied == 0 {
+        ret 0;
+      }
+    }
+  }
   let cpath: str = temp_path(c, ".c");
   if not write_text(cpath, c) {
     ret 3;
@@ -745,6 +856,9 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if keep_c() {
     call io.print(cpath, "\n");
   }
+  if use_cache {
+    call cache_store(cache_path(c, cc), out);
+  }
   ret 0;
 }
 
@@ -762,10 +876,15 @@ fn run_asm(root: str, tail: view Vec[str]) -> i32 {
       ret 1;
     }
   }
-  let bin: str = temp_path(body, "");
-  let status: i32 = assemble_text(body, bin, choose_cc(""));
-  if status != 0 {
-    ret status;
+  let cc: str = choose_cc("");
+  let bin: str = cached_binary(body, cc);
+  if bin.len == 0 {
+    set bin = temp_path(body, "");
+    let status: i32 = assemble_text(body, bin, cc);
+    if status != 0 {
+      ret status;
+    }
+    call cache_store(cache_path(body, cc), bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);
@@ -794,23 +913,27 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool) -> i32 {
     Some(body) => { set c = body; },
     None => { ret 1; }
   }
-  let cpath: str = temp_path(c, ".c");
-  if not write_text(cpath, c) {
-    ret 3;
-  }
-  let bin: str = temp_path(c, "");
   let cc: str = choose_cc("");
-  let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
-  match os.spawn(cc_args) {
-    Ok(status) => {
-      if status != 0 {
-        ret 3;
-      }
-    },
-    Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+  let bin: str = cached_binary(c, cc);
+  if bin.len == 0 {
+    let cpath: str = temp_path(c, ".c");
+    if not write_text(cpath, c) {
       ret 3;
     }
+    set bin = temp_path(c, "");
+    let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
+    match os.spawn(cc_args) {
+      Ok(status) => {
+        if status != 0 {
+          ret 3;
+        }
+      },
+      Err(e) => {
+        call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+        ret 3;
+      }
+    }
+    call cache_store(cache_path(c, cc), bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);
@@ -829,6 +952,10 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool) -> i32 {
   ret 3;
 }
 
+fn uses_native_backend(flags: view Vec[str]) -> bool {
+  ret has_flag(flags, "--emit=asm") or has_flag(flags, "--emit=native");
+}
+
 fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(4);
@@ -837,7 +964,7 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   if positional.len != 1 {
     ret fail_usage("run takes one root file");
   }
-  ret run_program(positional[0], tail, has_flag(flags, "--emit=asm"));
+  ret run_program(positional[0], tail, uses_native_backend(flags));
 }
 
 fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
@@ -861,7 +988,7 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
       ret 1;
     }
   }
-  ret run_program(root, tail, has_flag(flags, "--emit=asm"));
+  ret run_program(root, tail, uses_native_backend(flags));
 }
 
 fn main() -> i32 {

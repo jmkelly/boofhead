@@ -49,6 +49,7 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0206", "import cycle");
   call rows_push(mut codes, "E0207", "duplicate definition in one scope");
   call rows_push(mut codes, "E0208", "case rule violated");
+  call rows_push(mut codes, "E0209", "nondeterminism rejected by `--deny=nondet`");
   call rows_push(mut codes, "E0301", "value escapes its region");
   call rows_push(mut codes, "E0302", "value at a deeper depth stored into a shallower place");
   call rows_push(mut codes, "E0311", "assignment to a read-only place");
@@ -64,11 +65,7 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0503", "match subject type is not matchable");
   call rows_push(mut codes, "W0001", "unused binding, unless its name begins with `_`");
   call rows_push(mut codes, "W0002", "unused constant");
-  call rows_push(mut codes, "B0001", "f32, f64, floats, and float arithmetic are not in Cairn-0");
-  call rows_push(mut codes, "B0002", "math, time, and rand are not in Cairn-0");
-  call rows_push(mut codes, "B0003", "native emission, optimisation, and the cache are not in Cairn-0");
-  call rows_push(mut codes, "B0004", "JSON diagnostics are not in Cairn-0");
-  call rows_push(mut codes, "B0005", "sort.u64, sort.i64, and sort.str are not in Cairn-0");
+  call rows_push(mut codes, "B0003", "an unknown `--emit` value, and `--opt`, are not in Cairn-0");
   ret codes;
 }
 

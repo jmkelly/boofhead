@@ -1,0 +1,91 @@
+use io;
+use vec;
+use sort;
+
+fn show_u(label: str, v: view Vec[u64]) -> unit {
+  call io.print(label, ":");
+  let i: u64 = 0;
+  while i < v.len {
+    call io.print(" ", v[i]);
+    set i = i + 1;
+  }
+  call io.print("\n");
+  ret ();
+}
+
+fn ordered_u(v: view Vec[u64]) -> bool {
+  let i: u64 = 0;
+  while i + 1 < v.len {
+    if v[i] > v[i + 1] {
+      ret false;
+    }
+    set i = i + 1;
+  }
+  ret true;
+}
+
+fn main() -> i32 {
+  let empty: Vec[u64] = vec.with_cap(1);
+  call sort.u64(mut empty);
+  call show_u("empty", empty);
+  let one: Vec[u64] = vec.with_cap(1);
+  call vec.push(mut one, 7);
+  call sort.u64(mut one);
+  call show_u("one", one);
+  let sorted: Vec[u64] = vec.with_cap(4);
+  call vec.push(mut sorted, 1);
+  call vec.push(mut sorted, 2);
+  call vec.push(mut sorted, 3);
+  call sort.u64(mut sorted);
+  call show_u("sorted", sorted);
+  let reverse: Vec[u64] = vec.with_cap(4);
+  call vec.push(mut reverse, 4);
+  call vec.push(mut reverse, 3);
+  call vec.push(mut reverse, 2);
+  call vec.push(mut reverse, 1);
+  call sort.u64(mut reverse);
+  call show_u("reverse", reverse);
+  let dup: Vec[u64] = vec.with_cap(6);
+  call vec.push(mut dup, 5);
+  call vec.push(mut dup, 5);
+  call vec.push(mut dup, 1);
+  call vec.push(mut dup, 5);
+  call vec.push(mut dup, 1);
+  call sort.u64(mut dup);
+  call show_u("dup", dup);
+  let mixed: Vec[u64] = vec.with_cap(100);
+  let i: u64 = 0;
+  while i < 100 {
+    call vec.push(mut mixed, i * 37 % 101);
+    set i = i + 1;
+  }
+  call sort.u64(mut mixed);
+  call io.print("mixed len ", mixed.len, " ordered ", ordered_u(mixed), " first ", mixed[0], " last ", mixed[99], "\n");
+  let neg: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut neg, 0);
+  call vec.push(mut neg, -9);
+  call vec.push(mut neg, 7);
+  call vec.push(mut neg, -1);
+  call sort.i64(mut neg);
+  let j: u64 = 0;
+  call io.print("i64:");
+  while j < neg.len {
+    call io.print(" ", neg[j]);
+    set j = j + 1;
+  }
+  call io.print("\n");
+  let words: Vec[str] = vec.with_cap(6);
+  call vec.push(mut words, "pear");
+  call vec.push(mut words, "apple");
+  call vec.push(mut words, "fig");
+  call vec.push(mut words, "apple");
+  call sort.str(mut words);
+  let k: u64 = 0;
+  call io.print("str:");
+  while k < words.len {
+    call io.print(" ", words[k]);
+    set k = k + 1;
+  }
+  call io.print("\n");
+  ret 0;
+}

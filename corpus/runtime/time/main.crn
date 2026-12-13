@@ -1,0 +1,23 @@
+use io;
+use time;
+
+// Only invariants are printed: the values themselves are the wall clock.
+fn main() -> i32 {
+  let start: u64 = time.mono();
+  let last: u64 = start;
+  let rising: bool = true;
+  let i: u64 = 0;
+  while i < 1000 {
+    let now: u64 = time.mono();
+    if now < last {
+      set rising = false;
+    }
+    set last = now;
+    set i = i + 1;
+  }
+  let wall: u64 = time.wall();
+  call io.print("mono non-decreasing ", rising, "\n");
+  call io.print("mono advances ", last > start, "\n");
+  call io.print("wall positive ", wall > 0, "\n");
+  ret 0;
+}

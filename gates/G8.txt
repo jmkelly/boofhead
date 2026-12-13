@@ -1,0 +1,12 @@
+G8 v1 surface
+builtins: 69 of 69 named builtins are called by a corpus case or example
+codes: 44 of 44 spec codes are produced by a case
+exclusions: 1 B0 codes listed, 1 reached by a case
+grammar: 6176 bytes, stable across two runs: yes
+formatter: 139 of 148 sources format and are idempotent under a second pass, 9 rejected sources skipped
+examples: 9 of 9 programs are registered in tools/examples.py with their recorded output
+cache: first build ran the toolchain 1 time(s), second build ran it 0 time(s), outputs identical
+reproduc: two c builds of examples/sum.crn are identical (68320 bytes)
+reproduc: two asm builds of examples/sum.crn are identical (68384 bytes)
+checks: 8 of 8 passed
+verdict: v1 surface reached

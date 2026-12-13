@@ -1,0 +1,42 @@
+use io;
+use vec;
+
+// A float field sits where its alignment says, and an enum payload area is sized
+// for the widest variant, so these numbers move if layout drifts.
+struct A {
+  a: f32,
+  b: f64
+}
+
+struct B {
+  a: u8,
+  b: f32,
+  c: u8,
+  d: f64
+}
+
+enum E {
+  Small(u8),
+  Big(f64),
+  Pair(f32, i8)
+}
+
+fn main() -> i32 {
+  let a: A = A { a: 1.5, b: 2.5 };
+  let b: B = B { a: 1, b: 3.5, c: 2, d: 4.5 };
+  call io.print(a.a, " ", a.b, " ", b.a, " ", b.b, " ", b.c, " ", b.d, "\n");
+  let vs: Vec[E] = vec.with_cap(4);
+  call vec.push(mut vs, Small(7));
+  call vec.push(mut vs, Big(6.5));
+  call vec.push(mut vs, Pair(5.5, -3));
+  let i: u64 = 0;
+  while i < vs.len {
+    match vs[i] {
+      Small(x) => { call io.print("small ", x, "\n"); },
+      Big(x) => { call io.print("big ", x, "\n"); },
+      Pair(x, y) => { call io.print("pair ", x, " ", y, "\n"); }
+    }
+    set i = i + 1;
+  }
+  ret 0;
+}

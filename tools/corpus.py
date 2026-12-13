@@ -325,8 +325,18 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
     elif expect_path.exists():
         expect_path.unlink()
         notes.append("removed expect.jsonl: check is clean")
+    args = []
+    if (case_dir / "args.json").exists():
+        raw = json.loads((case_dir / "args.json").read_text(encoding="utf-8"))
+        if not isinstance(raw, list) or not all(isinstance(a, str) for a in raw):
+            raise Problem("args.json must be an array of strings")
+        args = raw
+    run_argv = [str(compiler), "run", "main.crn"]
+    if args:
+        run_argv.append("--")
+        run_argv.extend(args)
     done = invoke(
-        [str(compiler), "run", "main.crn"],
+        run_argv,
         case_dir,
         stdin=read_bytes(case_dir / "stdin"),
         env=run_env(case_dir),
@@ -360,7 +370,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--corpus", default=str(DEFAULT_CORPUS), metavar="PATH",
                         help="corpus root, default ./corpus")
     parser.add_argument("-j", "--jobs", type=int, default=0, metavar="N",
-                        help="parallel cases, default min(8, cpu count)")
+                        help="parallel cases, default one per cpu")
     opts = parser.parse_args(argv)
 
     corpus = Path(opts.corpus).resolve()
@@ -384,7 +394,7 @@ def main(argv: list[str]) -> int:
         print(f"corpus: no such compiler {compiler}", file=sys.stderr)
         return 2
 
-    jobs = opts.jobs if opts.jobs > 0 else min(8, os.cpu_count() or 1)
+    jobs = opts.jobs if opts.jobs > 0 else max(1, os.cpu_count() or 1)
     started = time.monotonic()
     failures = 0
     names: list[str] = []

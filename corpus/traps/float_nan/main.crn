@@ -1,0 +1,9 @@
+use io;
+
+fn main() -> i32 {
+  let z: f64 = 0.0;
+  let n: f64 = z / z;
+  let i: i64 = n as i64;
+  call io.print(i, "\n");
+  ret 0;
+}

@@ -1,0 +1,27 @@
+use io;
+use math;
+
+// Floats end to end: literals, arithmetic, casts, printing, and math.
+fn mean(a: f64, b: f64) -> f64 {
+  ret (a + b) / 2.0;
+}
+
+fn main() -> i32 {
+  let xs: [f64; 4] = [0.5, 1.25, 2.0, 4.0];
+  let total: f64 = 0.0;
+  let i: u64 = 0;
+  while i < 4 {
+    set total = total + xs[i];
+    set i = i + 1;
+  }
+  let m: f64 = mean(total, 1.0);
+  call io.print("total ", total, " mean ", m, "\n");
+  call io.print("sqrt ", math.sqrt(total), " floor ", math.floor(m), "\n");
+  call io.print("ceil ", math.ceil(m), " abs ", math.abs(-m), "\n");
+  let n: i64 = m as i64;
+  let f: f32 = m as f32;
+  call io.print("int ", n, " f32 ", f, "\n");
+  let z: f64 = 0.0;
+  call io.print("nan ", z / z, " inf ", 1.0 / z, "\n");
+  ret 0;
+}

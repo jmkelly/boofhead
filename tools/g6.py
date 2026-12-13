@@ -8,6 +8,10 @@ reported beside it. A self-compile is split into the compiler's own work and the
 native toolchain's, because that split is what names the limiter when a budget is
 missed.
 
+The artifact cache makes a repeated build of unchanged text free, so every sample that
+must measure real work clears `CAIRN_CACHE` first. The corpus is measured cold, which
+is the gate, and warm, which is the loop a developer with unchanged cases pays.
+
 Run from the repository root:
 
   python3 tools/g6.py               # measure and print
@@ -93,8 +97,50 @@ def emitted_c(compiler: Path) -> str:
     return printed[0]
 
 
-def samples(label: str, runs: int, argv: list[str], extra: dict | None = None) -> dict:
-    times = [timed(argv, extra) for _ in range(runs)]
+def fresh_cache(label: str, index: int) -> str:
+    """An empty CAIRN_CACHE directory, so a sampled build cannot hit a cache."""
+    slug = "".join(ch if ch.isalnum() else "-" for ch in label)[:40]
+    path = BUILD / "g6-cache" / f"{slug}-{index}"
+    shutil.rmtree(path, ignore_errors=True)
+    return str(path)
+
+
+def samples(label: str, runs: int, argv: list[str], extra: dict | None = None,
+            cold: bool = False) -> dict:
+    times = []
+    for index in range(runs):
+        env = dict(extra or {})
+        if cold:
+            env["CAIRN_CACHE"] = fresh_cache(label, index)
+        times.append(timed(argv, env))
+    return {
+        "label": label,
+        "times": times,
+        "min": min(times),
+        "median": statistics.median(times),
+        "max": max(times),
+    }
+
+
+def corpus_samples(label: str, runs: int, compiler: Path, warm: bool) -> dict:
+    """The corpus through `compiler`, cold or warm.
+
+    Cold clears the artifact cache before every measured run, so the whole corpus
+    is assembled and linked again. Warm keeps the cache and warms it first, which
+    is what a developer with unchanged cases actually pays.
+    """
+    cache = BUILD / "g6-cache" / ("corpus-warm" if warm else "corpus-cold")
+    env = {"CAIRN_CACHE": str(cache)}
+    argv = [sys.executable, str(TOOLS / "corpus.py"), "--cairn", str(compiler)]
+    times = []
+    for index in range(runs):
+        if warm:
+            if index == 0:
+                shutil.rmtree(cache, ignore_errors=True)
+                timed(argv, env)
+        else:
+            shutil.rmtree(cache, ignore_errors=True)
+        times.append(timed(argv, env))
     return {
         "label": label,
         "times": times,
@@ -167,12 +213,13 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
 
     self_compile = samples(
         "native self-compile", runs,
-        [compiler, "build", SOURCE, "--emit=asm", "-o", out]
+        [compiler, "build", SOURCE, "--emit=asm", "-o", out], cold=True
     )
     lines.append(line_for(self_compile, runs))
 
     release = samples(
-        "release build, C emit", 1, [compiler, "build", SOURCE, "-o", out]
+        "release build, C emit", 1, [compiler, "build", SOURCE, "-o", out],
+        cold=True
     )
     lines.append(line_for(release, 1))
 
@@ -209,27 +256,28 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     work = edited_copy()
     edited = samples(
         "edit rebuild, asm", runs,
-        [compiler, "build", str(work / "main.crn"), "--emit=asm", "-o", out]
+        [compiler, "build", str(work / "main.crn"), "--emit=asm", "-o", out],
+        cold=True
     )
-    corpus = samples(
-        "full corpus", runs, [sys.executable, TOOLS / "corpus.py", "--cairn", out]
-    )
-    loop_median = edited["median"] + corpus["median"]
+    corpus = corpus_samples("corpus, cold artifacts", runs, out, warm=False)
+    corpus_warm = corpus_samples("corpus, warm cache", runs, out, warm=True)
+    loop_median = edited["median"] + corpus_warm["median"]
     loop = {
         "label": "edit rebuild corpus",
         "times": [],
-        "min": edited["min"] + corpus["min"],
+        "min": edited["min"] + corpus_warm["min"],
         "median": loop_median,
-        "max": edited["max"] + corpus["max"],
+        "max": edited["max"] + corpus_warm["max"],
     }
     lines.append(line_for(edited, runs))
     lines.append(line_for(corpus, runs))
+    lines.append(line_for(corpus_warm, runs))
     lines.append(line_for(loop, runs))
     met, text = verdict("edit rebuild corpus", loop,
-                        f"the corpus runner at {corpus['median']:.2f}s")
+                        f"the rebuild of the edited compiler at {edited['median']:.2f}s")
     results.append(met)
     lines.append(text)
-    met, text = verdict("full corpus", corpus, "the corpus runner")
+    met, text = verdict("full corpus", corpus, "the corpus runner and the toolchain")
     results.append(met)
     lines.append(text)
 
@@ -256,7 +304,12 @@ def main(argv: list[str]) -> int:
     if opts.runs < 1:
         sys.stderr.write("g6: --runs must be at least 1\n")
         return 3
-    lines: list[str] = [f"runs: {opts.runs}", f"compiler: {COMPILER.name}"]
+    lines: list[str] = [
+        f"runs: {opts.runs}",
+        f"compiler: {COMPILER.name}",
+        f"cpus: {os.cpu_count() or 1}",
+        "artifact cache: cleared before every cold sample, kept for the warm ones",
+    ]
     try:
         compiler = prepare()
         results = measure(lines, opts.runs, compiler)

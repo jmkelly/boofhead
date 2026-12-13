@@ -1,0 +1,60 @@
+use io;
+use vec;
+
+struct Point {
+  x: f64,
+  y: f32
+}
+
+const half: f64 = 0.5;
+
+const shift: f32 = -1.5;
+
+fn scale(p: Point, k: f64) -> Point {
+  ret Point { x: p.x * k, y: p.y as f32 };
+}
+
+fn half(v: f64) -> f64 {
+  ret v / 2.0;
+}
+
+fn main() -> i32 {
+  let a: f64 = 1.5;
+  let b: f64 = 2.25;
+  let p: Point = Point { x: a + b, y: 0.5 };
+  let q: Point = scale(p, 2.0);
+  call io.print(p.x, " ", p.y, " ", q.x, " ", q.y, " ", half(a), "\n");
+  let v: Vec[f64] = vec.with_cap(2);
+  call vec.push(mut v, a);
+  call vec.push(mut v, b);
+  call vec.push(mut v, 3.0);
+  call io.print(v[0], " ", v[1], " ", v[2], " len ", v.len, "\n");
+  let arr: [f32; 2] = [0.5, 1.5];
+  call io.print(arr[0], " ", arr[1], "\n");
+  let o: Opt[f64] = Some(2.5);
+  match o {
+    Some(x) => { call io.print("some ", x, "\n"); },
+    None => { call io.print("none\n"); }
+  }
+  let r: Res[f32, ParseErr] = Ok(0.5);
+  match r {
+    Ok(x) => { call io.print("ok ", x, "\n"); },
+    Err(e) => { call io.print("err ", e.kind, "\n"); }
+  }
+  let cmp: bool = a < b and b > a and b <= 2.25 and a == 1.5 and a != b;
+  call io.print("cmp ", cmp, " ", -a, " ", -a + b, "\n");
+  let n: i64 = b as i64;
+  let t: i32 = a as i32;
+  let f: f32 = a as f32;
+  let g: f64 = f as f64;
+  let u: u64 = 7.9 as i64 as u64;
+  let back: i8 = 127.9 as i8;
+  let bu: u64 = 3.9 as u64;
+  call io.print("cast ", n, " ", t, " ", f, " ", g, " ", u, " ", back, " ", bu, "\n");
+  let nan: f64 = 0.0 / 0.0;
+  let nz: f64 = -0.0;
+  let z: f64 = 0.0;
+  call io.print("nan ", nan != nan, " ", nan == nan, " ", nz == z, "\n");
+  call io.print("const ", half, " ", shift, " ", p.x * half, "\n");
+  ret 0;
+}

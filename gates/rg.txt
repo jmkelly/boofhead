@@ -1,49 +1,49 @@
 corpus   /usr/include, pattern 'sockaddr_storage', 5 runs, median reported
 host     x86_64, 24 cores, ripgrep 16.0.0
-builds   cairn build 1250 ms, --emit=asm 48 ms
+builds   cairn build 10 ms, --emit=asm 11 ms
 
 tree: 38574 files, 353.6 MiB, 101 matching lines
 identical output from rg, cairn-c and cairn-native in both strategies
 read pass: files=38574 bytes=370827884 matches=0
 
 tool                    median     best  spread    MiB/s  vs rg-j1
-rg -j1 --no-mmap        836.8ms   827.4ms      4%    422.6     1.00x
-rg -j1                  840.7ms   830.5ms      9%    420.7     1.00x
-rg (all cores)          149.6ms   144.0ms      4%   2363.4     5.59x
-cairn scan             1771.3ms  1760.2ms      9%    199.7     0.47x
-cairn fast              760.4ms   751.1ms     10%    465.1     1.10x
-cairn scan (asm)       1919.9ms  1915.2ms      9%    184.2     0.44x
-cairn count            1761.8ms  1755.8ms      8%    200.7     0.47x
-cairn fastcount         760.6ms   744.3ms      3%    465.0     1.10x
-cairn copy              325.9ms   320.3ms      3%   1085.0     2.57x
-cairn io                287.6ms   287.0ms      4%   1229.9     2.91x
+rg -j1 --no-mmap        840.8ms   831.5ms      2%    420.6     1.00x
+rg -j1                  842.3ms   832.9ms      4%    419.9     1.00x
+rg (all cores)          148.4ms   142.1ms      7%   2382.8     5.67x
+cairn scan             1752.9ms  1745.3ms      2%    201.8     0.48x
+cairn fast              758.4ms   755.8ms      3%    466.3     1.11x
+cairn scan (asm)       1779.3ms  1766.5ms      1%    198.8     0.47x
+cairn count            1758.2ms  1745.7ms      1%    201.1     0.48x
+cairn fastcount         762.1ms   753.3ms      1%    464.0     1.10x
+cairn copy              322.7ms   312.2ms      5%   1095.8     2.61x
+cairn io                287.7ms   279.6ms      4%   1229.4     2.92x
 
-cairn scan 2.12x single core rg, cairn fast 0.91x, rg on all cores 0.18x
-str.find    read   288 ms, copy   38 ms, search   1436 ms, print    9 ms, search alone   246 MiB/s
-first byte  read   288 ms, copy   38 ms, search    435 ms, print    0 ms, search alone   814 MiB/s
-rg moves   423 MiB/s of read and scan together,  1230 MiB/s is this tool's read alone
+cairn scan 2.08x single core rg, cairn fast 0.90x, rg on all cores 0.18x
+str.find    read   288 ms, copy   35 ms, search   1435 ms, print    0 ms, search alone   246 MiB/s
+first byte  read   288 ms, copy   35 ms, search    439 ms, print    0 ms, search alone   805 MiB/s
+rg moves   421 MiB/s of read and scan together,  1229 MiB/s is this tool's read alone
 
 one file: 1 files, 353.6 MiB, 101 matching lines
 identical output from rg, cairn-c and cairn-native in both strategies
 read pass: files=1 bytes=370827884 matches=0
 
 tool                    median     best  spread    MiB/s  vs rg-j1
-rg -j1 --no-mmap        108.4ms   107.8ms      1%   3263.4     1.00x
-rg -j1                  105.8ms   105.2ms      3%   3342.8     1.02x
-rg (all cores)          107.7ms   106.9ms      2%   3283.3     1.01x
-cairn scan             2822.7ms  2719.0ms      5%    125.3     0.04x
-cairn fast             1783.2ms  1674.3ms      7%    198.3     0.06x
-cairn scan (asm)      22993.7ms 22921.1ms      2%     15.4     0.00x
-cairn count            2833.7ms  2715.4ms      5%    124.8     0.04x
-cairn fastcount        1760.6ms  1703.2ms      8%    200.9     0.06x
-cairn copy              920.7ms   863.8ms      7%    384.1     0.12x
-cairn io                648.5ms   623.0ms      5%    545.4     0.17x
+rg -j1 --no-mmap        106.2ms   101.1ms      5%   3329.3     1.00x
+rg -j1                  104.2ms   100.2ms      8%   3394.3     1.02x
+rg (all cores)          105.8ms   100.8ms      7%   3341.4     1.00x
+cairn scan             2699.5ms  2677.0ms      1%    131.0     0.04x
+cairn fast             1686.0ms  1677.3ms      1%    209.8     0.06x
+cairn scan (asm)       3272.5ms  3243.6ms      2%    108.1     0.03x
+cairn count            2691.8ms  2676.5ms      1%    131.4     0.04x
+cairn fastcount        1692.5ms  1685.0ms      1%    209.0     0.06x
+cairn copy              894.9ms   865.4ms      4%    395.2     0.12x
+cairn io                629.9ms   628.7ms      1%    561.4     0.17x
 
-cairn scan 26.05x single core rg, cairn fast 16.46x, rg on all cores 0.99x
-str.find    read   648 ms, copy  272 ms, search   1913 ms, print    0 ms, search alone   185 MiB/s
-first byte  read   648 ms, copy  272 ms, search    840 ms, print   23 ms, search alone   421 MiB/s
-rg moves  3263 MiB/s of read and scan together,   545 MiB/s is this tool's read alone
+cairn scan 25.41x single core rg, cairn fast 15.87x, rg on all cores 1.00x
+str.find    read   630 ms, copy  265 ms, search   1797 ms, print    8 ms, search alone   197 MiB/s
+first byte  read   630 ms, copy  265 ms, search    798 ms, print    0 ms, search alone   443 MiB/s
+rg moves  3329 MiB/s of read and scan together,   561 MiB/s is this tool's read alone
 
-tree minus one file: rg +0.728 s (+18.9 us per file), cairn -1.051 s, the read path paying for one large buffer instead of many small ones
-tree     search   814 MiB/s first byte,   246 MiB/s str.find, rg   423 MiB/s read and scan together
-one file search   421 MiB/s first byte,   185 MiB/s str.find, rg  3263 MiB/s read and scan together
+tree minus one file: rg +0.735 s (+19.0 us per file), cairn -0.947 s, the read path paying for one large buffer instead of many small ones
+tree     search   805 MiB/s first byte,   246 MiB/s str.find, rg   421 MiB/s read and scan together
+one file search   443 MiB/s first byte,   197 MiB/s str.find, rg  3329 MiB/s read and scan together
