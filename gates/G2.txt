@@ -10,7 +10,7 @@ PASS examples/owned.crn: exit 0, stdout '1 0\n'
 PASS examples/arena.crn: exit 0, stdout 'acc = 2095104\n'
 PASS examples/parse.crn: exit 0, stdout 'num 12\nword ab\nnum 7\n'
 
-check time for eight examples: 1.078s
+check time for eight examples: 1.178s
 
 corpus exit 0
 ok   runtime/args
@@ -18,12 +18,22 @@ ok   runtime/buf_str
 ok   runtime/exit_code
 ok   runtime/file_io
 ok   runtime/hello
+ok   runtime/io_streams
 ok   runtime/map_ops
 ok   runtime/mem_ops
 ok   runtime/nondet
+ok   runtime/nondet_stdin
+ok   runtime/os_process
 ok   runtime/regions
 ok   runtime/sort_by
+ok   runtime/str_hash
 ok   runtime/str_lib
+ok   runtime/test_assert
+ok   runtime/test_eq_bytes
+ok   runtime/test_eq_i64
+ok   runtime/test_eq_str
+ok   runtime/test_eq_u64
+ok   runtime/test_fail
 ok   runtime/vec_ops
 ok   semantic/arrays
 ok   semantic/b0001_float
@@ -65,16 +75,21 @@ ok   semantic/err_unresolved
 ok   semantic/err_unused_use
 ok   semantic/err_view_return
 ok   semantic/fnptr
+ok   semantic/library_types
 ok   semantic/match_bool_int
 ok   semantic/modules
 ok   semantic/moves
 ok   semantic/nested_modules
 ok   semantic/opt_res
 ok   semantic/structs
+ok   semantic/view_slice
 ok   semantic/views
 ok   semantic/widths
+ok   syntax/byte_lit
+ok   syntax/else_if
 ok   syntax/err_bad_escape
 ok   syntax/err_bad_utf8
+ok   syntax/err_byte_lit_range
 ok   syntax/err_literal_range
 ok   syntax/err_missing_semicolon
 ok   syntax/err_nonassoc_compare
@@ -91,8 +106,8 @@ ok   traps/explicit
 ok   traps/overflow
 ok   traps/shift
 ok   traps/stack
-corpus: 78 cases, 78 passed, 0 failed in 7.99s (j=8)
+corpus: 93 cases, 93 passed, 0 failed in 10.39s (j=8)
 
 
-elapsed 18.787s
+elapsed 21.982s
 verdict: PASS
