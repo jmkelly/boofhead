@@ -10,7 +10,7 @@ PASS examples/owned.crn: exit 0, stdout '1 0\n'
 PASS examples/arena.crn: exit 0, stdout 'acc = 2095104\n'
 PASS examples/parse.crn: exit 0, stdout 'num 12\nword ab\nnum 7\n'
 
-check time for eight examples: 1.143s
+check time for eight examples: 1.134s
 
 corpus exit 0
 ok   runtime/args
@@ -28,6 +28,12 @@ ok   runtime/regions
 ok   runtime/sort_by
 ok   runtime/str_hash
 ok   runtime/str_lib
+ok   runtime/test_assert
+ok   runtime/test_eq_bytes
+ok   runtime/test_eq_i64
+ok   runtime/test_eq_str
+ok   runtime/test_eq_u64
+ok   runtime/test_fail
 ok   runtime/vec_ops
 ok   semantic/arrays
 ok   semantic/b0001_float
@@ -100,8 +106,8 @@ ok   traps/explicit
 ok   traps/overflow
 ok   traps/shift
 ok   traps/stack
-corpus: 87 cases, 87 passed, 0 failed in 9.20s (j=8)
+corpus: 93 cases, 93 passed, 0 failed in 10.48s (j=8)
 
 
-elapsed 20.603s
+elapsed 21.874s
 verdict: PASS
