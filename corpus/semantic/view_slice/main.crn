@@ -1,0 +1,52 @@
+use buf;
+use io;
+use vec;
+
+fn sum_bytes(v: view []u8) -> u64 {
+  let t: u64 = 0;
+  for e in v {
+    set t = t + e as u64;
+  }
+  ret t;
+}
+
+fn count(v: view []i64) -> u64 {
+  ret v.len;
+}
+
+fn first(v: view []i64) -> i64 {
+  ret v[0];
+}
+
+fn last_half(v: view []i64) -> i64 {
+  let total: i64 = 0;
+  for i in v.len / 2..v.len {
+    set total = total + v[i];
+  }
+  ret total;
+}
+
+fn main() -> i32 {
+  let bytes: [u8; 4] = [1, 2, 3, 4];
+  call io.print("array ", sum_bytes(bytes), "\n");
+  let text: str = "abc";
+  call io.print("str ", sum_bytes(text), "\n");
+  let b: Buf = buf.init();
+  call buf.push(mut b, 10);
+  call buf.push(mut b, 20);
+  call buf.push(mut b, 30);
+  call io.print("buf ", sum_bytes(view b), "\n");
+  let v: Vec[u8] = vec.with_cap(2);
+  call vec.push(mut v, 5);
+  call vec.push(mut v, 6);
+  call io.print("vec ", sum_bytes(v), "\n");
+  let xs: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut xs, 7);
+  call vec.push(mut xs, 8);
+  call vec.push(mut xs, 9);
+  call vec.push(mut xs, 10);
+  call io.print("i64 ", count(xs), " ", first(xs), " ", last_half(xs), "\n");
+  let fixed: [i64; 3] = [1, 2, 3];
+  call io.print("fixed ", count(view fixed), " ", last_half(fixed), "\n");
+  ret 0;
+}

@@ -1,0 +1,44 @@
+use io;
+
+fn io_kind(e: IoErr) -> i32 {
+  ret e.kind;
+}
+
+fn os_kind(e: OsErr) -> i32 {
+  ret e.kind;
+}
+
+fn describe(m: OpenMode) -> str {
+  match m {
+    Read => { ret "read"; },
+    Write => { ret "write"; }
+  }
+}
+
+fn main() -> i32 {
+  let read: OpenMode = Read;
+  let write: OpenMode = Write;
+  call io.print("modes ", describe(read), " ", describe(write), "\n");
+  let missing: IoErr = IoErr { kind: 7 };
+  let dead: OsErr = OsErr { kind: 9 };
+  call io.print("kinds ", io_kind(missing), " ", os_kind(dead), "\n");
+  match io.open("lib/data.txt", read) {
+    Ok(handle) => {
+      let f: File = handle;
+      match io.read_all(f) {
+        Ok(bytes) => { let b: Buf = bytes; call io.print("read ", b.len, " bytes\n"); },
+        Err(e) => { call io.print("read error ", io_kind(e), "\n"); }
+      }
+      match io.close(f) {
+        Ok(_u) => { call io.print("closed\n"); },
+        Err(e) => { call io.print("close error ", io_kind(e), "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", io_kind(e), "\n"); }
+  }
+  match io.open("lib/missing.txt", read) {
+    Ok(_handle) => { call io.print("unexpected open\n"); },
+    Err(e) => { call io.print("open error kind ", e.kind != 0, "\n"); }
+  }
+  ret 0;
+}
