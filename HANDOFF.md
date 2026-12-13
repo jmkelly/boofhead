@@ -68,11 +68,11 @@ corpus runner at 8.07s. The backend is 0.24s of the self-compile.
 
 **Runtime against ripgrep.** `python3 tools/rgbench.py --record` writes `gates/rg.txt`.
 `bench/rg/rg.crn` is a literal search tool, checked byte for byte against `rg -F -n`
-on 38,574 files and 353.6 MiB. Single core over that tree it takes 0.75s against
-ripgrep's 0.83s with a hand written first byte filter, and 1.75s on `str.find`. On one
-file of the same bytes it is 15x ripgrep, which scans at 3.1 GiB/s to Cairn's 0.42
-GiB/s. ripgrep pays 18.8us per file, which is what the tree number hides. The native
-backend takes 22.1s where the C backend takes 2.7s on that one file.
+on 38,574 files and 353.6 MiB. Single core over that tree it takes 0.76s against
+ripgrep's 0.84s with a hand written first byte filter, and 1.77s on `str.find`. On one
+file of the same bytes it is 16x ripgrep, which scans at 3.3 GiB/s to Cairn's 0.41
+GiB/s. ripgrep pays 18.9us per file, which is what the tree number hides. The native
+backend takes 23.0s where the C backend takes 2.8s on that one file.
 
 ## State
 
