@@ -70,6 +70,7 @@ while running {
 - `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the
   plan.
 - `compiler/` holds the host compiler and its interface and decisions documents.
+- `selfhost/` is `cairn-c`, the Cairn-written compiler, built by the host.
 - `corpus/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases,
   sample programs, machine readable grammar, recorded gates, and scripts.
 - `HANDOFF.md` is the brief for the next agent.

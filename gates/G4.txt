@@ -1,0 +1,7 @@
+G4 differential parity
+host: ./cairn
+cairn-c: /tmp/cairn-c
+c-diff: 63 files compared, 63 byte identical, 0 different
+corpus host: 96 cases, 96 passed, 0 failed
+corpus cairn-c: 96 cases, 96 passed, 0 failed
+result: parity

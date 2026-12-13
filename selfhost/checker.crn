@@ -4775,7 +4775,7 @@ fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
   let st: Chk = chk_init(dir_name(root_path));
   let root: u32 = load_module(mut p, mut d, root_path);
   if root == 0 {
-    let file: u32 = diag.add_source(mut d, root_path, "");
+    let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0,
       cat("cannot open ", bq(root_path)));
     ret ();

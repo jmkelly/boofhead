@@ -83,6 +83,16 @@ fn add_source(d: mut Diags, path: str, data: str) -> u32 {
   ret d.sources.len as u32 - 1;
 }
 
+// A source that exists only as a display path. The host's diagnostic span names
+// the path, its source lookup misses, and the text output shows no excerpt.
+fn add_phantom_source(d: mut Diags, path: str) -> u32 {
+  let start: u32 = d.lines.len as u32;
+  call vec.push(mut d.sources, FileRef {
+    path: path, data: "", ls_start: start, ls_len: 0,
+  });
+  ret d.sources.len as u32 - 1;
+}
+
 fn add(d: mut Diags, code: str, file: u32, start: u64, end: u64, message: str) -> unit {
   call vec.push(mut d.items, DiagRec {
     code: code, file: file, start: start, end: end, message: message,
@@ -301,12 +311,11 @@ fn text(d: view Diags) -> str {
       if item.end > item.start {
         set width = item.end - item.start;
       }
+      // The host computes max(1, len - col + 2); the subtraction is done the
+      // other way so a zero length line at column 1 cannot underflow.
       let room: u64 = 1;
-      if line.len + 1 >= pos.col {
-        set room = line.len - pos.col + 2;
-      }
-      if room < 1 {
-        set room = 1;
+      if pos.col < line.len + 2 {
+        set room = line.len + 2 - pos.col;
       }
       if width > room {
         set width = room;

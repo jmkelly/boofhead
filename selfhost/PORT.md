@@ -8,9 +8,8 @@ identical emitted C. `ROADMAP.md` owns the gate.
 
 ## Scope
 
-`cairn-c` implements `check`, `build`, and `run`. `fmt`, `grammar`, and
-`test --deny=nondet` stay in the host until M4. A ported `cairn test` runs the program
-and ignores the deny flag. Deferred features are recorded in `compiler/DECISIONS.md`.
+`cairn-c` implements `check`, `build`, `run`, and `test`. `fmt` and `grammar` stay
+in the host until M4; `compiler/DECISIONS.md` records the scope cut and why.
 
 The C emitter is the only backend. Floats, `math`, `time`, and `rand` remain `B0xxx`
 rejections, unchanged from the host.
@@ -96,22 +95,24 @@ anything else. The fields, in contract terms:
 
 - `ast`, `types`.
 - `module_order`: module node ids in load order, deduplicated.
-- `structures`, `enumerations`: `Vec` of records indexed by the `a` field of the
-  corresponding `Struct` and `Enum` type record. Field and variant payload type ids
-  live in flat `Vec[u32]` arenas with `(start, len)` on the record.
+- `structs`, `enums`: `Vec` of declaration-order records. `struct_names` and
+  `enum_names` map a type name to that index. Field and variant payload type ids live
+  in flat `Vec[u32]` arenas with `(start, len)` on the record.
 - `funcs`: `Vec` in collection order. A `Func` carries module, name, param start and
   count into `params: Vec[Bind]`, return type id, and declaration node id.
 - `consts`: `Vec` in collection order. A `Const` carries module, name, type id,
-  value kind, integer value, string value, and declaration node id.
+  value kind, `has_value`, integer value, string value, and declaration node id.
 - `expr_types: Map[u64, u32]` keyed by node id.
-- `let_bindings`, `pattern_bindings`, `bindings: Map[u64, u32]` into `bind_recs:
-  Vec[Bind]`, for `let` statements, patterns, and names.
-- `call_targets: Map[u64, u32]` into `targets: Vec[Target]`. A target is `Direct` with
-  a func index, `Indirect` with a type id, or `Builtin` with module, name, and
-  instantiation type ids.
-- `for_info`, `arm_info`: `Map[u64, u32]` into copy-shaped records.
-- `fn_refs`, `const_refs`, `bare_variants`, `variant_refs`: `Map[u64, u32]`.
-- `builtin_signatures`: per call node, the resolved signature codegen needs.
+- `bindings`, `let_bindings`, `pattern_bindings`: `Map[u64, Bind]`, for names, `let`
+  statements, and patterns.
+- `call_targets: Map[u64, Target]`. A target is `Direct` with a func index,
+  `Indirect` with a type id, or `Builtin` with module, name, and instantiation ids.
+- `for_info: Map[u64, ForRec]`, `arm_info: Map[u64, ArmRec]`, and `arm_payloads`, the
+  flat arena of payload type ids for match arms.
+- `fn_refs`, `const_refs`: `Map[u64, u32]`, and `bare_variants: Map[u64, u32]` for a
+  synthesized variant node. `variant_refs: Map[u64, Ref]`.
+- `sig_builtin: Map[u64, Sig]`: the resolved library signature per call node. Codegen
+  does not read it today; it is the port of the host's `builtin_signatures`.
 
 ## Emitter ordering
 
@@ -171,23 +172,36 @@ the constants ride along.
 ## Beats
 
 Each beat ends with a command, a recorded result, and a commit. A later beat may not
-start from a red earlier one.
+start from a red earlier one. All eight landed.
 
 | Beat | Work | Evidence |
 | --- | --- | --- |
 | 1 | harness, runtime text | `tools/g4.py --self-test`, runtime round trip diff |
-| 2 | tokens, diag, lexer | lexer probe over the syntax corpus, no panic, spans match |
-| 3 | ast, parser | all 100 corpus files parse, syntax case codes and spans match |
-| 4 | types, library | type unit probe, builtin arity and mode tables |
-| 5 | checker | corpus `check --format=json` parity, all 96 cases |
-| 6 | codegen | `tools/g4.py --c`, zero byte differences |
+| 2 | tokens, diag, lexer | 108 sources, zero token or span differences from the host |
+| 3 | ast, parser | 6,485-node differential, zero tree differences; syntax codes and spans match |
+| 4 | types, library | 163-line byte comparison of types and builtin resolution |
+| 5 | checker | 96 of 96 corpus cases on code, file, start, and end |
+| 6 | codegen | `tools/g4.py --c`, 63 of 63 byte identical |
 | 7 | driver | `tools/corpus.py --cairn /tmp/cairn-c`, 96 of 96 |
 | 8 | gate | `gates/G4.txt`, docs and decisions updated |
 
+## Result
+
+Recorded 2026-12-13. The gate is green.
+
+- Corpus through `cairn-c`: 96 of 96.
+- Byte identical C: 63 of 63, the eight examples plus the 55 accepting corpus cases.
+- The eight examples print their recorded stdout under both compilers.
+- `cairn-c` builds itself in 20.5 seconds; stage 2 and a rebuild of stage 2 are byte
+  identical binaries. That is M4 smoke evidence, not the G5 gate.
+- The compiler is 13,128 lines, excluding `runtime_text.crn` and the probes.
+
 ## Known limitations to record
 
-- `fmt`, `grammar`, and `--deny=nondet` are host only until M4.
+- `fmt` and `grammar` are host only until M4.
 - Temp files are keyed by the FNV hash of the emitted C under `/tmp`. There is no
   file removal in Cairn-0, so they persist. `CAIRN_KEEP_C` behaviour is unchanged.
 - Module paths are built from the root's directory string. Absolute roots stay
   absolute; relative roots stay relative. There is no canonicalising filesystem call.
+- Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt
+  where the host prints U+FFFD. JSON diagnostics, codes, and spans agree.

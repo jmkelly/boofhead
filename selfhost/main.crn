@@ -1,36 +1,561 @@
+use ast;
+use buf;
+use checker;
+use codegen;
+use diag;
 use io;
+use map;
 use os;
+use program;
 use str;
+use vec;
 
-// cairn-c command line. This is the skeleton the driver beat replaces; it parses
-// arguments and reports that the compiler is not wired yet.
+// cairn-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
+// the two diagnostic destinations; compiler/cairn/driver.py is the host behaviour
+// this mirrors. fmt and grammar stay in the host until M4 (selfhost/PORT.md), so
+// they are unknown commands here.
 
-fn usage() -> unit {
-  call io.eprint("usage:\n");
-  call io.eprint("  cairn-c check <root.crn> [--format=json]\n");
-  call io.eprint("  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n");
-  call io.eprint("  cairn-c run   <root.crn> [-- ARGS...]\n");
+const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n";
+
+const char_dash: u8 = 0x2d;
+const char_equals: u8 = 0x3d;
+const char_slash: u8 = 0x2f;
+
+// ------------------------------------------------------------------- usage
+
+fn usage_stdout() -> unit {
+  call io.print(usage_text);
   ret ();
+}
+
+fn usage_stderr() -> unit {
+  call io.eprint(usage_text);
+  ret ();
+}
+
+fn fail_usage(message: str) -> i32 {
+  call io.eprint("cairn-c: ", message, "\n");
+  call usage_stderr();
+  ret 2;
+}
+
+// ------------------------------------------------------------------- flags
+
+// Positional arguments, dash arguments, and the tail after `--`. `-o` takes the
+// next argument as part of the flag list, exactly as the host does.
+fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags: mut Vec[str], tail: mut Vec[str]) -> unit {
+  let i: u64 = start;
+  while i < args.len {
+    let arg: str = args[i];
+    if str.eq(arg, "--") {
+      set i = i + 1;
+      while i < args.len {
+        call vec.push(mut tail, args[i]);
+        set i = i + 1;
+      }
+      ret ();
+    }
+    if arg.len > 1 and arg[0] == char_dash {
+      if str.eq(arg, "-o") and i + 1 < args.len {
+        call vec.push(mut flags, arg);
+        call vec.push(mut flags, args[i + 1]);
+        set i = i + 2;
+      } else {
+        call vec.push(mut flags, arg);
+        set i = i + 1;
+      }
+    } else {
+      call vec.push(mut positional, arg);
+      set i = i + 1;
+    }
+  }
+  ret ();
+}
+
+fn has_flag(flags: view Vec[str], name: str) -> bool {
+  let i: u64 = 0;
+  while i < flags.len {
+    if str.eq(flags[i], name) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn starts_with(s: str, prefix: str) -> bool {
+  if s.len < prefix.len {
+    ret false;
+  }
+  let i: u64 = 0;
+  while i < prefix.len {
+    if s[i] != prefix[i] {
+      ret false;
+    }
+    set i = i + 1;
+  }
+  ret true;
+}
+
+fn ends_with(s: str, suffix: str) -> bool {
+  if s.len < suffix.len {
+    ret false;
+  }
+  let base: u64 = s.len - suffix.len;
+  let i: u64 = 0;
+  while i < suffix.len {
+    if s[base + i] != suffix[i] {
+      ret false;
+    }
+    set i = i + 1;
+  }
+  ret true;
+}
+
+// `name=value` or `name value`, first match wins, empty when absent.
+fn flag_value(flags: view Vec[str], name: str) -> str {
+  let i: u64 = 0;
+  while i < flags.len {
+    let flag: str = flags[i];
+    if starts_with(flag, name) and flag.len > name.len and flag[name.len] == char_equals {
+      ret str.sub(flag, name.len + 1, flag.len);
+    }
+    if str.eq(flag, name) and i + 1 < flags.len {
+      ret flags[i + 1];
+    }
+    set i = i + 1;
+  }
+  ret "";
+}
+
+// Whether `flag_value` would find something, including an empty `name=`.
+fn has_value_flag(flags: view Vec[str], name: str) -> bool {
+  let i: u64 = 0;
+  while i < flags.len {
+    let flag: str = flags[i];
+    if starts_with(flag, name) and flag.len > name.len and flag[name.len] == char_equals {
+      ret true;
+    }
+    if str.eq(flag, name) and i + 1 < flags.len {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// ------------------------------------------------------------------- output paths
+
+fn push_hex16(out: mut Buf, value: u64) -> unit {
+  let digits: str = "0123456789abcdef";
+  let i: u64 = 0;
+  while i < 16 {
+    let shift: u64 = (15 - i) * 4;
+    let nibble: u64 = (value >> shift) & 15;
+    call buf.push(mut out, digits[nibble]);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// /tmp/cairn-<hash of the C text><suffix>. There is no unlink in Cairn-0, so these
+// persist; a hash of the bytes keeps rebuilds idempotent.
+fn temp_path(text: str, suffix: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "/tmp/cairn-");
+  call push_hex16(mut out, str.hash(text));
+  call buf.push_str(mut out, suffix);
+  ret buf.str(out);
+}
+
+// The default output is the root's basename without `.crn`, in the root's
+// directory.
+fn default_out(root: str) -> str {
+  let last: u64 = 0;
+  let has_dir: bool = false;
+  let i: u64 = 0;
+  while i < root.len {
+    if root[i] == char_slash {
+      set last = i;
+      set has_dir = true;
+    }
+    set i = i + 1;
+  }
+  let base_start: u64 = 0;
+  if has_dir {
+    set base_start = last + 1;
+  }
+  let base_len: u64 = root.len - base_start;
+  let stem: u64 = base_len;
+  if base_len >= 4 and ends_with(root, ".crn") {
+    set stem = base_len - 4;
+  }
+  ret str.sub(root, 0, base_start + stem);
+}
+
+fn emit_message(emit: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "`--emit=");
+  call buf.push_str(mut out, emit);
+  call buf.push_str(mut out, "` is not in Cairn-0");
+  ret buf.str(out);
+}
+
+// ------------------------------------------------------------------- diagnostics
+
+fn emit_diagnostics(d: view Diags, as_json: bool) -> unit {
+  if d.items.len == 0 {
+    ret ();
+  }
+  if as_json {
+    let json_text: str = diag.jsonl(d);
+    if json_text.len > 0 {
+      call io.print(json_text, "\n");
+    }
+  } else {
+    let plain_text: str = diag.text(d);
+    if plain_text.len > 0 {
+      call io.eprint(plain_text, "\n");
+    }
+  }
+  ret ();
+}
+
+// A flag outside Cairn-0 has no source span. The host renders it through
+// `Diagnostics.text` with no source registered, so there is no code frame. A
+// zero-length source cannot take that route: `diag.text` computes
+// `line.len - col + 2` and traps on the underflow, and it draws a gutter a
+// source-less span does not have. The line is written here in the host's shape
+// until diag.crn can carry a source-less diagnostic.
+fn reject_flag(root: str, message: str) -> i32 {
+  call io.eprint("error[B0003] ", root, ":1:1: ", message, "\n");
+  ret 1;
+}
+
+// ------------------------------------------------------------------- compile
+
+// The C text, or `None` after the diagnostics have been written to stderr.
+fn compile_to_c(root: str) -> Opt[str] {
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  call checker.check_root(mut p, root, mut d);
+  if diag.error_count(d) > 0 {
+    call emit_diagnostics(d, false);
+    ret None;
+  }
+  let text: str = codegen.generate(p, d);
+  ret Some(text);
+}
+
+fn write_text(path: str, text: str) -> bool {
+  match io.open(path, Write) {
+    Ok(f) => {
+      match io.write_all(f, text) {
+        Ok(_w) => {
+          match io.close(f) {
+            Ok(_c) => { ret true; },
+            Err(e) => {
+              call io.eprint("cairn-c: close ", path, ": ", e.kind, "\n");
+              ret false;
+            }
+          }
+        },
+        Err(e) => {
+          call io.eprint("cairn-c: write ", path, ": ", e.kind, "\n");
+          call io.close(f);
+          ret false;
+        }
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: open ", path, ": ", e.kind, "\n");
+      ret false;
+    }
+  }
+  ret false;
+}
+
+fn choose_cc(from_flag: str) -> str {
+  if from_flag.len > 0 {
+    ret from_flag;
+  }
+  match os.env("CC") {
+    Some(v) => {
+      if v.len > 0 {
+        ret v;
+      }
+    },
+    None => {}
+  }
+  ret "cc";
+}
+
+fn keep_c() -> bool {
+  match os.env("CAIRN_KEEP_C") {
+    Some(v) => { ret str.eq(v, "1"); },
+    None => {}
+  }
+  ret false;
+}
+
+fn cc_argv(cc: str, cpath: str, out: str) -> Vec[str] {
+  let argv: Vec[str] = vec.with_cap(8);
+  call vec.push(mut argv, cc);
+  call vec.push(mut argv, "-std=gnu11");
+  call vec.push(mut argv, "-O2");
+  call vec.push(mut argv, "-fno-strict-aliasing");
+  call vec.push(mut argv, "-lm");
+  call vec.push(mut argv, "-o");
+  call vec.push(mut argv, out);
+  call vec.push(mut argv, cpath);
+  ret argv;
+}
+
+// ------------------------------------------------------------------- deny
+
+// The root source index. Every `--deny=nondet` diagnostic sits at zero on the
+// root path, as in the host.
+fn root_file(p: view Program) -> u32 {
+  match map.get(p.module_names, p.root) {
+    Some(mi) => { ret ast.node(p.ast, p.module_nodes[mi as u64]).file; },
+    None => {}
+  }
+  ret 0;
+}
+
+fn imports_module(p: view Program, module: u32, name: str) -> bool {
+  let count: u64 = ast.kid_count(p.ast, module);
+  let i: u64 = 0;
+  while i < count {
+    let n: Node = ast.node(p.ast, ast.kid(p.ast, module, i));
+    if n.kind == nk_use and str.eq(n.text2, name) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn deny_import_message(name: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "`--deny=nondet` rejects the import of `");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, "`");
+  ret buf.str(out);
+}
+
+// `os`, `time`, and `rand` are the only sources of nondeterminism, and
+// `io.stdin_bytes` reads the outside world. Names are tested in sorted order
+// because the host emits the set of banned imports that way.
+fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
+  let banned: [str; 3] = ["os", "rand", "time"];
+  let mi: u64 = 0;
+  while mi < p.module_nodes.len {
+    let module: u32 = p.module_nodes[mi];
+    let k: u64 = 0;
+    while k < 3 {
+      if imports_module(p, module, banned[k]) {
+        call diag.error(mut d, "B0002", file, 0, 0,
+          deny_import_message(banned[k]));
+      }
+      set k = k + 1;
+    }
+    set mi = mi + 1;
+  }
+  let calls: Vec[u64] = map.keys(p.call_targets);
+  let i: u64 = 0;
+  while i < calls.len {
+    match map.get(p.call_targets, calls[i]) {
+      Some(t) => {
+        if t.kind == target_builtin and str.eq(t.module, "io")
+          and str.eq(t.name, "stdin_bytes")
+        {
+          call diag.error(mut d, "B0002", file, 0, 0,
+            "`--deny=nondet` rejects `io.stdin_bytes`, which reads nondeterministic input");
+        }
+      },
+      None => {}
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// ------------------------------------------------------------------- commands
+
+fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(4);
+  let tail: Vec[str] = vec.with_cap(1);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("check takes one root file");
+  }
+  let as_json: bool = has_flag(flags, "--format=json");
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  call checker.check_root(mut p, positional[0], mut d);
+  call emit_diagnostics(d, as_json);
+  if diag.error_count(d) > 0 {
+    ret 1;
+  }
+  ret 0;
+}
+
+fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(8);
+  let tail: Vec[str] = vec.with_cap(1);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("build takes one root file");
+  }
+  let root: str = positional[0];
+  let emit: str = flag_value(flags, "--emit");
+  if emit.len == 0 {
+    set emit = "c";
+  }
+  if not str.eq(emit, "c") {
+    ret reject_flag(root, emit_message(emit));
+  }
+  if has_value_flag(flags, "--opt") {
+    ret reject_flag(root, "`--opt` is not in Cairn-0");
+  }
+  let cc: str = choose_cc(flag_value(flags, "--cc"));
+  let out: str = flag_value(flags, "-o");
+  if out.len == 0 {
+    set out = default_out(root);
+  }
+  let text: Opt[str] = compile_to_c(root);
+  let c: str = "";
+  match text {
+    Some(body) => { set c = body; },
+    None => { ret 1; }
+  }
+  let cpath: str = temp_path(c, ".c");
+  if not write_text(cpath, c) {
+    ret 3;
+  }
+  let cc_args: Vec[str] = cc_argv(cc, cpath, out);
+  match os.spawn(cc_args) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("cairn-c: cc failed, generated C kept at ", cpath, "\n");
+        ret 3;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  if keep_c() {
+    call io.print(cpath, "\n");
+  }
+  ret 0;
+}
+
+fn run_program(root: str, tail: view Vec[str]) -> i32 {
+  let text: Opt[str] = compile_to_c(root);
+  let c: str = "";
+  match text {
+    Some(body) => { set c = body; },
+    None => { ret 1; }
+  }
+  let cpath: str = temp_path(c, ".c");
+  if not write_text(cpath, c) {
+    ret 3;
+  }
+  let bin: str = temp_path(c, "");
+  let cc: str = choose_cc("");
+  let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
+  match os.spawn(cc_args) {
+    Ok(status) => {
+      if status != 0 {
+        ret 3;
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  let run_args: Vec[str] = vec.with_cap(tail.len + 1);
+  call vec.push(mut run_args, bin);
+  let i: u64 = 0;
+  while i < tail.len {
+    call vec.push(mut run_args, tail[i]);
+    set i = i + 1;
+  }
+  match os.spawn(run_args) {
+    Ok(status) => { ret status; },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot run `", bin, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  ret 3;
+}
+
+fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(4);
+  let tail: Vec[str] = vec.with_cap(4);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("run takes one root file");
+  }
+  ret run_program(positional[0], tail);
+}
+
+fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(4);
+  let tail: Vec[str] = vec.with_cap(4);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("test takes one root file");
+  }
+  let root: str = positional[0];
+  if has_flag(flags, "--deny=nondet") {
+    let p: Program = program.program_init();
+    let d: Diags = diag.diag_init();
+    call checker.check_root(mut p, root, mut d);
+    if diag.error_count(d) == 0 {
+      call deny_nondet(p, mut d, root_file(p));
+    }
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+      ret 1;
+    }
+  }
+  ret run_program(root, tail);
 }
 
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len == 0 {
-    call usage();
+    call usage_stdout();
     ret 2;
   }
   let command: str = args[0];
-  if str.eq(command, "check") or str.eq(command, "build") or str.eq(command, "run") {
-    call io.eprint("cairn-c: not wired yet\n");
-    ret 3;
-  }
   if str.eq(command, "-h") or str.eq(command, "--help") or str.eq(command, "help") {
-    call usage();
+    call usage_stdout();
     ret 0;
   }
-  call io.eprint("cairn-c: unknown command `");
-  call io.eprint(command);
-  call io.eprint("`\n");
-  call usage();
+  if str.eq(command, "check") {
+    ret cmd_check(args, 1);
+  }
+  if str.eq(command, "build") {
+    ret cmd_build(args, 1);
+  }
+  if str.eq(command, "run") {
+    ret cmd_run(args, 1);
+  }
+  if str.eq(command, "test") {
+    ret cmd_test(args, 1);
+  }
+  call io.eprint("cairn-c: unknown command `", command, "`\n");
+  call usage_stderr();
   ret 2;
 }

@@ -51,11 +51,37 @@ live in those documents, and the corpus is the evidence.
   type has no pointers. The checker uses the container depth.
 - The parser accepts any keyword after `.`, and the checker rejects all but `set`.
 - `Map` is a sorted dynamic array, so insert is O(n).
+- The host's `types.is_numeric` is dead and raises on any `Prim`, because `INT_WIDTH`
+  is a dict. The Cairn port implements the evident intent; no host caller existed.
+
+## The Cairn compiler
+
+- **Region free.** `cairn-c` allocates at depth 0 for its whole run. A region in the
+  compiler would reject its own tables under the equal-depth rule.
+- **Arenas of copy-shaped records.** AST nodes and type records are flat arenas.
+  Nested lists are `(start, len)` pairs into flat id arenas. Node id 0 is absent and
+  type id 0 is `unit`.
+- **Types intern by display text.** Two type ids are equal exactly when their
+  `display` strings match. The checker's container rules and codegen's mangling read
+  the interned id.
+- **Emitter order is contract.** String interning, type declaration order, binding
+  uids, and temp numbering reproduce the host's traversal order, because G4 compares
+  whole C files.
+- **`fmt` and `grammar` are host only.** `cairn-c` implements `check`, `build`, `run`,
+  and `test`, including `--deny=nondet`. A fixed-point compiler cannot call Python, so
+  M4 needs those two commands in Cairn or a recorded scope cut.
+- **Temp C files persist.** Cairn-0 has no file removal, so `cairn-c` writes
+  `/tmp/cairn-<hash>.c` keyed by the emitted text and leaves it.
+- **Invalid UTF-8 text output differs.** The host prints U+FFFD in the caret excerpt;
+  `cairn-c` prints the raw byte. JSON diagnostics and every code and span agree.
+- **The parser keeps one unreachable node.** The host's non-associative comparison
+  recovery discards a parsed operand; the arena keeps it, unreferenced.
 
 ## Evidence
 
 `python3 -m unittest discover -s compiler/tests` covers the front end, checker, codegen,
 and runtime. `python3 tools/corpus.py` compares diagnostics by `(code, file, start,
 end)` and compares stdout, stderr, and exit exactly. `python3 tools/strict.py` holds the
-emitted C to `-Werror` and the sanitizers. `gates/G2.txt` and `gates/coverage.txt` are
-the recorded runs.
+emitted C to `-Werror` and the sanitizers. `python3 tools/g4.py --c` compares the host's
+C with `cairn-c`'s byte for byte, and `--corpus` runs both compilers. `gates/G2.txt`,
+`gates/G4.txt`, and `gates/coverage.txt` are the recorded runs.

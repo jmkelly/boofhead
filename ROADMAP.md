@@ -32,10 +32,11 @@ reported as a number per construct. `tools/coverage.py --check` reports no gap.
 
 ### M3. The Cairn compiler
 
-`cairn-c`, written in Cairn for Cairn-0, built by M1. Same corpus, same output. Gate
-G4. `cairn-c` passes every corpus case the host passes, and both compilers emit byte
-identical output for the examples. The ergonomic cost of no generics, closures, or
-globals shows up as a number here.
+Done. `cairn-c` is written in Cairn for Cairn-0 and built by the host. It passes all
+96 corpus cases, and both compilers emit byte identical C on the 63 examples and
+accepting cases. Gate G4, `gates/G4.txt`. The ergonomic cost of no generics,
+closures, or globals is 13,128 lines against 8,242 host lines for the same phases, a
+ratio of 1.6, inside the 25k budget.
 
 ### M4. Fixpoint
 
@@ -118,4 +119,4 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0, M1, and M2 are passed. The next irreversible step is M3, the port to Cairn.
+M0 through M3 are passed. The next irreversible step is M4, which deletes the host.
