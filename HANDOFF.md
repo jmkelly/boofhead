@@ -1,7 +1,9 @@
-# Cairn M1 Handoff
+# Cairn M1 and M2 Handoff
 
 Status. The M1 host compiler for the Cairn-0 subset is implemented in `compiler/` and
-passes its gate. The compiler is written in Python and emits C. It is throwaway by
+passes its gate. M2 is closing the construct coverage gaps in the corpus and is not
+green yet. Six required constructs, all of them `test.*` builtins, are owned by a
+parallel branch. The compiler is written in Python and emits C. It is throwaway by
 design. The Cairn-written compiler (M3) does not exist yet.
 
 Read `compiler/DECISIONS.md` first. It records every place the spec was corrected or
@@ -10,13 +12,15 @@ interpreted. Read `compiler/CONTRACT.md` for the interfaces and the library sign
 ## What passes now
 
 - Eight example programs build through the C backend and print their recorded stdout.
-- The conformance corpus has 78 cases, 78 pass.
-- The unit suite has 220 tests, all pass.
+- The conformance corpus has 90 cases, all pass.
+- The unit suite has 227 tests, all pass.
 - `tools/speclint.py` and its selftest pass.
-- Every example is in canonical form under `cairn fmt --check`.
-- All eight examples are clean under `clang -Wall -Wextra -Werror` and under
-  `-fsanitize=address,undefined`.
-- `tools/coverage.py` reports 152 Cairn-0 constructs covered and 22 uncovered.
+- Every example and every accepting corpus case is in canonical form where it is run,
+  and builds clean under `clang -Wall -Wextra -Werror` plus
+  `-fsanitize=address,undefined` (`python3 tools/strict.py`, 51 targets, 51 clean).
+- `tools/coverage.py` reports 166 of 172 required Cairn-0 constructs covered. The six
+  gaps are `test.assert`, `test.eq_i64`, `test.eq_u64`, `test.eq_str`, `test.eq_bytes`,
+  and `test.fail`.
 
 The recorded runs are `gates/G1.txt`, `gates/G2.txt`, and `gates/coverage.txt`.
 
@@ -25,6 +29,7 @@ The recorded runs are `gates/G1.txt`, `gates/G2.txt`, and `gates/coverage.txt`.
 ```
 python3 -m unittest discover -s compiler/tests -q
 python3 tools/corpus.py
+python3 tools/strict.py
 python3 tools/gate2.py
 python3 tools/coverage.py
 python3 tools/speclint.py
@@ -53,9 +58,10 @@ and prints its path. `CC` selects the C compiler. The build flags are
 | `compiler/cairn/codegen.py` | One C file per program |
 | `compiler/cairn/runtime.py` | `RUNTIME_C`, the C runtime |
 | `compiler/cairn/driver.py` | CLI and C compilation |
-| `corpus/` | 78 cases with diagnostics, stdout, and exit codes |
+| `corpus/` | 90 cases with diagnostics, stdout, stderr, and exit codes |
 | `tools/corpus.py` | Corpus runner |
 | `tools/coverage.py` | M2 construct coverage report |
+| `tools/strict.py` | Builds every case with `-Werror` and the sanitizers |
 | `tools/gate2.py` | Builds the examples, runs the corpus, writes `gates/G2.txt` |
 
 ## Rules that must not be casually changed
@@ -76,12 +82,20 @@ and prints its path. `CC` selects the C compiler. The build flags are
 
 ## Open work
 
-**M2, corpus coverage.** Run `python3 tools/coverage.py --check` to see the 22 gaps.
-The largest are `else if`, byte literals, the reserved library types (`File`,
-`OpenMode`, `IoErr`, `OsErr`), `view []T`, the remaining `str`, `io`, `os`, and
-`test` builtins, and the warning family. Add cases under `corpus/` and rerun
-`tools/coverage.py` and `tools/corpus.py`. Do not add a case that only repeats an
-existing construct.
+**M2, corpus coverage.** `python3 tools/coverage.py --check` names six gaps, all
+`test.*` builtins. A parallel branch, `m2/test-builtins`, implements them and adds
+their cases. Everything else is closed: `else if`, byte literals, the reserved
+library types, `view []T`, `str.hash`, the `io`, `os`, and `test` surface it can
+reach, and the `W000x` family. A case that closes a gap must fail for the right reason
+before it passes, and it must not merely repeat a construct that is already covered. A
+negative case may repeat a construct on purpose, to pin a boundary such as the byte
+literal range (`corpus/syntax/err_byte_lit_range`) or a clean bill of health
+(`corpus/semantic/warn_clean`).
+
+Two things about the corpus are new in M2 and worth reading before adding a case.
+`expect.jsonl` now also carries a warning case, meaning check must exit 0 and match
+the multiset, after which the program runs. A case directory may hold `stdin`,
+`stderr`, `env.json`, and `cflags`. `compiler/CONTRACT.md` describes all five.
 
 **M3, the Cairn compiler.** Port `compiler/cairn/` to Cairn for Cairn-0. The port is
 mechanical because M1 settled semantics, diagnostics, and the corpus. Expect the
@@ -122,14 +136,23 @@ stress workstreams own `tools/coverage.py`, `compiler/DECISIONS.md`, and the add
 runtime tests. The orchestrator owns the frozen scaffold, `SPEC.md` corrections, the
 gate scripts, and this handoff.
 
+M2 was split by construct family. One agent owns the `io` and `os` builtins, the `W000x`
+family, and the corpus harness (`tools/corpus.py`, `tools/strict.py`, and their tests).
+A parallel branch owns the six `test.*` builtins. Read `tools/strict.py` before adding
+a case whose behaviour is a warning or a trap, because that tool is where the emitted C
+is held to `-Werror`.
+
 ## First hour for the next maintainer
 
 1. Run the commands above and read `gates/G2.txt`.
 2. Read `compiler/DECISIONS.md` and `compiler/README.md`.
 3. Run `python3 tools/coverage.py --check` and pick three uncovered constructs.
 4. Add corpus cases that fail for the right reason, then rerun the gate.
-5. Do not change depth or view rules to make a case pass. Add the case to the
+5. Run `python3 tools/strict.py` after any case that traps or warns, because that is
+   where the emitted C has to stay clean.
+6. Do not change depth or view rules to make a case pass. Add the case to the
    decisions record and fix the rule only with a sound argument.
 
-The M1 stop line is passed. The next irreversible step is M3. Start it only after M2
-is green.
+The M1 stop line is passed. M2's stop line is `tools/coverage.py --check` reporting
+no gap, which waits on the six `test.*` builtins. The next irreversible step is M3.
+Start it only after M2 is green.
