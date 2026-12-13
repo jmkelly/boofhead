@@ -48,6 +48,14 @@ fn fail_usage(message: str) -> i32 {
 
 // Positional arguments, dash arguments, and the tail after `--`. `-o` takes the
 // next argument as part of the flag list, exactly as the host does.
+// A flag that takes the next argument as its value. `flag_value` also reads
+// `--name=value`; this table is what lets `--cc clang` reach `flag_value` instead
+// of being parsed as a second root file. `--format` is not here: it is a boolean
+// unless written `--format=json`.
+fn takes_value(name: str) -> bool {
+  ret str.eq(name, "-o") or str.eq(name, "--cc") or str.eq(name, "--emit") or str.eq(name, "--opt");
+}
+
 fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags: mut Vec[str], tail: mut Vec[str]) -> unit {
   let i: u64 = start;
   while i < args.len {
@@ -61,7 +69,7 @@ fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags:
       ret ();
     }
     if arg.len > 1 and arg[0] == char_dash {
-      if str.eq(arg, "-o") and i + 1 < args.len {
+      if takes_value(arg) and i + 1 < args.len {
         call vec.push(mut flags, arg);
         call vec.push(mut flags, args[i + 1]);
         set i = i + 2;

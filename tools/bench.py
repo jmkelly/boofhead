@@ -7,8 +7,10 @@ compares their stdout byte for byte, then times them in alternating rounds.
 
 Fairness contract:
 
-- Both sides use the same flag set. Cairn goes through `./cairn build` (the C
-  emitter), C through `cc -std=gnu11 -O2 -fno-strict-aliasing -lm`.
+- Both sides use the same flag set and the same C compiler. Cairn goes through
+  `./cairn build` (the C emitter) and C through that compiler with
+  `-std=gnu11 -O2 -fno-strict-aliasing -lm`. `--cc` names the compiler for both
+  sides, so the twin can be `clang` without tilting one side.
 - The C twin runs the same algorithm, not an easier one: the region twins use
   `bench/arena.h`, a bump arena with the runtime's 64 KiB chunk policy, and the
   map twin uses the same 32-byte sorted-array node as the Cairn map runtime.
@@ -24,6 +26,7 @@ Fairness contract:
 
     python3 tools/bench.py
     python3 tools/bench.py --filter map --runs 7
+    python3 tools/bench.py --emit=asm --opt=2 --cc clang --runs 7
     python3 tools/bench.py --record
 
 `--record` writes gates/bench.txt with the machine details, the table, and the
@@ -78,20 +81,20 @@ def cpu_model():
     return "unknown"
 
 
-def cc_version():
-    done = run([shutil.which("cc") or "cc", "--version"])
+def cc_version(cc):
+    done = run([cc, "--version"])
     if done.returncode != 0:
         return "unknown"
     return done.stdout.decode().splitlines()[0]
 
 
-def host_lines():
+def host_lines(cc):
     load = " ".join(f"{v:.2f}" for v in os.getloadavg())
     return [
         f"cpu: {cpu_model()}",
         f"nproc: {len(os.sched_getaffinity(0))}",
         f"kernel: {os.uname().release}",
-        f"cc: {cc_version()}",
+        f"cc: {cc} ({cc_version(cc)})",
         f"load at start: {load}",
     ]
 
@@ -99,25 +102,25 @@ def host_lines():
 # ---------------------------------------------------------------- building
 
 
-def build_launcher():
-    cc = shutil.which("cc")
-    if not cc:
-        fail("no cc on PATH")
+def build_launcher(cc):
     done = run([cc, "-std=gnu11", "-O2", "-o", LAUNCHER, BENCH / "measure.c"])
     if done.returncode != 0:
         fail(f"cannot build {LAUNCHER.relative_to(ROOT)}:\n"
              f"{done.stderr.decode()}")
-    return cc
 
 
-def build_pair(name, cc, emit="c", compiler=CAIRN):
+def build_pair(name, cc, emit="c", compiler=CAIRN, opt=""):
     crn = BENCH / name / "main.crn"
     c = BENCH / name / "main.c"
     if not c.exists():
         fail(f"{c.relative_to(ROOT)} is missing")
     cairn_bin = BUILD / f"{name}-cairn"
     c_bin = BUILD / f"{name}-c"
-    done = run([compiler, "build", crn, "-o", cairn_bin, f"--emit={emit}"])
+    cairn_argv = [compiler, "build", crn, "-o", cairn_bin, f"--emit={emit}",
+                  "--cc", cc]
+    if opt:
+        cairn_argv.append(f"--opt={opt}")
+    done = run(cairn_argv)
     if done.returncode != 0:
         fail(f"cairn build {crn.relative_to(ROOT)}:\n{done.stderr.decode()}")
     done = run([cc, *CC_FLAGS, "-o", c_bin, c, "-lm"])
@@ -374,6 +377,11 @@ def main(argv):
                         help="backend for the Cairn side, default c")
     parser.add_argument("--compiler", default=str(CAIRN), metavar="PATH",
                         help="Cairn compiler, default ./cairn")
+    parser.add_argument("--cc", default="", metavar="PATH",
+                        help="C compiler for both the C twin and Cairn's own "
+                             "build, default cc on PATH")
+    parser.add_argument("--opt", default="", metavar="LEVEL",
+                        help="pass --opt=LEVEL to the Cairn side")
     parser.add_argument("--record", action="store_true",
                         help="write gates/bench.txt")
     args = parser.parse_args(argv)
@@ -386,8 +394,12 @@ def main(argv):
         fail(f"{CAIRN} is missing")
 
     BUILD.mkdir(parents=True, exist_ok=True)
-    host = host_lines()
-    cc = build_launcher()
+    cc = args.cc or shutil.which("cc") or "cc"
+    if not Path(cc).exists() and shutil.which(cc) is None:
+        fail(f"no compiler at {cc}")
+    cc = shutil.which(cc) or cc
+    host = host_lines(cc)
+    build_launcher(cc)
 
     names = pair_names()
     if args.filter:
@@ -399,7 +411,8 @@ def main(argv):
     report.say(f"command: python3 tools/bench.py {' '.join(argv)}".rstrip())
     report.say(f"bench: {len(names)} pairs, {args.runs} runs each, median, "
                f"1 warm-up, sides alternating")
-    report.say(f"flags: cairn ./cairn build --emit={args.emit}; cc "
+    opt = f" --opt={args.opt}" if args.opt else ""
+    report.say(f"flags: cairn ./cairn build --emit={args.emit}{opt}; cc "
                f"{' '.join(CC_FLAGS)} -lm")
     for line in host:
         report.say(line)
@@ -407,7 +420,7 @@ def main(argv):
 
     rows = {}
     for name in names:
-        cairn_bin, c_bin = build_pair(name, cc, args.emit, CAIRN)
+        cairn_bin, c_bin = build_pair(name, cc, args.emit, CAIRN, args.opt)
         line = verify(name, cairn_bin, c_bin)
         seconds, rss = timed_pair(cairn_bin, c_bin, args.runs)
         rows[name] = {
