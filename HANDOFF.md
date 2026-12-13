@@ -46,7 +46,7 @@ re-record the bootstrap before believing a runtime measurement or a native fixpo
 | `examples/` | nine programs, one per feature |
 | `grammar/` | machine readable grammar |
 | `compiler/` | the interface and decision documents |
-| `SPEC.md`, `DESIGN.md`, `ROADMAP.md` | language, rationale, plan |
+| `SPEC.md`, `DESIGN.md`, `ROADMAP.md`, `CONCURRENCY.md` | language, rationale, plan, study |
 
 ## Rules
 
@@ -66,18 +66,18 @@ before every cold sample on purpose, so a warm number there is not a self-compil
 ## Open work
 
 **M8. Authoring evaluation.** `ROADMAP.md` owns the design and Gate G9; nothing exists.
+`rustc` is absent, so the Rust arm needs `mise use -g rust@stable` or the Cairn arm first.
 
-**M9. Optimiser.** `--opt` is the only remaining `B0003` rejection. The native backend
-emits a slot per value; register-resident operands are the next step and the plan is in
-`selfhost/asm.crn`'s helpers. `tools/bench.py --emit=asm` measures a candidate against
-the C twin in seconds.
+**M9. Optimiser.** `--opt` is the last `B0003` rejection. The native backend keeps values
+in registers within one expression; carrying them across statements is the next step, and
+`tools/bench.py --emit=asm` puts a number on a candidate in seconds.
 
-**The compiler's own memory.** It allocates about 100 MiB to keep 87 MiB for 20k lines,
-because the AST and token arenas are `Vec`s that double and every abandoned run stays in
-the region. A chunked arena (`CAIRN_MAP_NODE` blocks are the model) is the fix.
+**The compiler's own memory.** 100 MiB allocated to keep 87 MiB for 20k lines, because
+the AST and token arenas double. Chunked arenas modeled on `CAIRN_MAP_NODE` are the fix.
 
-**Map deletes** do not merge underfull nodes, and `File` is still copyable; both are in
-`compiler/DECISIONS.md` with their version 2 shape.
+**M10 to M12.** `CONCURRENCY.md` has gates G10 to G20 and no code, and nothing starts
+before its gate. Map deletes leave underfull nodes and `File` is copyable; both have
+their version 2 shape in `compiler/DECISIONS.md`.
 
 ## State
 
@@ -92,8 +92,8 @@ gone, so `cairn-c` is the only compiler.
 - G8: eight checks, all green: builtins reached, spec codes reached, one `B0` code left,
   the formatter is idempotent, examples registered, the cache is consulted, and both
   backends are reproducible.
-- G6: self-compile 0.94s against 2s, loop 1.14s against 3s, corpus 4.9s cold against 10s,
-  19,195 source lines against 25k. All four met.
+- G6: self-compile 0.95s against 2s, loop 1.20s against 3s, corpus 8.98s cold against
+  10s, 19,741 source lines against 25k. All four met.
 - `strict.py` builds 74 targets at `-Werror` with `-fsanitize=address,undefined`.
 - The compiler checks its own source in 0.163s and holds 87 MiB.
 - Recorded runs: `gates/G1.txt`, `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `bench.txt`,
