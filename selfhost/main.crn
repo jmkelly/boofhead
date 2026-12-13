@@ -3,20 +3,22 @@ use buf;
 use checker;
 use codegen;
 use diag;
+use fmt;
 use grammar;
 use io;
+use lexer;
 use map;
 use os;
+use parser;
 use program;
 use str;
 use vec;
 
 // cairn-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
-// the two diagnostic destinations; compiler/cairn/driver.py is the host behaviour
-// this mirrors. fmt stays in the host until the port lands, so it is an unknown
-// command here.
+// the two diagnostic destinations. compiler/cairn/driver.py, the host this mirrors
+// until M4 deletes it, is the reference for each command's behaviour.
 
-const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c grammar\n";
+const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c] [--cc CC]\n  cairn-c run   <root.crn> [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -382,6 +384,132 @@ fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
   ret ();
 }
 
+// ------------------------------------------------------------------- fmt
+
+fn first_difference(a: str, b: str) -> u64 {
+  let limit: u64 = a.len;
+  if b.len < limit {
+    set limit = b.len;
+  }
+  let i: u64 = 0;
+  while i < limit {
+    if a[i] != b[i] {
+      ret i;
+    }
+    set i = i + 1;
+  }
+  ret limit;
+}
+
+fn line_begin(s: str, at: u64) -> u64 {
+  let i: u64 = at;
+  while i > 0 {
+    if s[i - 1] == 0x0a {
+      ret i;
+    }
+    set i = i - 1;
+  }
+  ret 0;
+}
+
+fn line_finish(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len {
+    if s[i] == 0x0a {
+      ret i;
+    }
+    set i = i + 1;
+  }
+  ret s.len;
+}
+
+fn line_number(s: str, at: u64) -> u64 {
+  let n: u64 = 1;
+  let i: u64 = 0;
+  while i < at and i < s.len {
+    if s[i] == 0x0a {
+      set n = n + 1;
+    }
+    set i = i + 1;
+  }
+  ret n;
+}
+
+// The line a --check run has to point at. The host prints a unified diff from
+// difflib, which is Python only; cairn-c names the first difference and the line
+// it sits on. compiler/DECISIONS.md records the difference.
+fn print_diff(root: str, data: str, text: str) -> unit {
+  let at: u64 = first_difference(data, text);
+  let number: u64 = line_number(data, at);
+  let from: u64 = line_begin(data, at);
+  let to: u64 = line_finish(data, from);
+  let base: u64 = line_begin(text, at);
+  let end: u64 = line_finish(text, base);
+  call io.print("--- ", root, "\n+++ ", root, " (canonical)\n");
+  call io.print("@@ line ", number, " @@\n");
+  call io.print("-", str.sub(data, from, to), "\n");
+  call io.print("+", str.sub(text, base, end), "\n");
+  ret ();
+}
+
+// 0 canonical or written, 1 diagnostics or not canonical, 3 unreadable.
+fn fmt_report(root: str, check_only: bool) -> i32 {
+  match io.open(root, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          call io.close(f);
+          let data: str = str.from_bytes(bytes);
+          let d: Diags = diag.diag_init();
+          let file: u32 = diag.add_source(mut d, root, data);
+          let toks: Vec[Tok] = vec.with_cap(256);
+          let notes: Vec[Comment] = vec.with_cap(16);
+          call lexer.lex(data, file, mut d, mut toks, mut notes);
+          let arena: Ast = ast.ast_init();
+          let module: u32 = parser.parse_module(
+            mut arena, toks, file, checker.stem(root), mut d
+          );
+          if diag.error_count(d) > 0 {
+            call emit_diagnostics(d, false);
+            ret 1;
+          }
+          let text: str = fmt.format_module(arena, module, notes);
+          if not check_only {
+            call io.print(text);
+            ret 0;
+          }
+          if str.eq(text, data) {
+            ret 0;
+          }
+          call print_diff(root, data, text);
+          ret 1;
+        },
+        Err(e) => {
+          call io.close(f);
+          call io.eprint("cairn-c: cannot read ", root, ": ", e.kind, "\n");
+          ret 3;
+        }
+      }
+    },
+    Err(e) => {
+      call io.eprint("cairn-c: cannot open ", root, ": ", e.kind, "\n");
+      ret 3;
+    }
+  }
+  ret 3;
+}
+
+fn cmd_fmt(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(2);
+  let tail: Vec[str] = vec.with_cap(1);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("fmt takes one root file");
+  }
+  ret fmt_report(positional[0], has_flag(flags, "--check"));
+}
+
 // ------------------------------------------------------------------- commands
 
 fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
@@ -399,6 +527,9 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   call emit_diagnostics(d, as_json);
   if diag.error_count(d) > 0 {
     ret 1;
+  }
+  if has_flag(flags, "--format") {
+    ret fmt_report(positional[0], true);
   }
   ret 0;
 }
@@ -555,6 +686,9 @@ fn main() -> i32 {
   }
   if str.eq(command, "test") {
     ret cmd_test(args, 1);
+  }
+  if str.eq(command, "fmt") {
+    ret cmd_fmt(args, 1);
   }
   if str.eq(command, "grammar") {
     call grammar.print_grammar();

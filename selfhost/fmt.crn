@@ -1,0 +1,1015 @@
+use ast;
+use buf;
+use str;
+use vec;
+
+// Canonical formatter. compiler/cairn/fmt.py is the reference and the output is
+// byte identical on every source in the repository.
+//
+// `Fmt` carries the emitted lines and the cursor into the comment list. Every
+// other piece of state is the arena, passed as a view, so a function that
+// emits text takes `Fmt` mut first and the views after it.
+//
+// Comments are flushed before the next construct whose start is at or after
+// the comment's start, which is the host's `_Formatter.flush`. A comment that
+// shares a line with the construct before it is appended to the line just
+// emitted.
+
+struct Fmt {
+  lines: Vec[str],
+  index: u64
+}
+
+const side_left: u32 = 0;
+const side_right: u32 = 1;
+const side_operand: u32 = 2;
+
+fn fmt_init() -> Fmt {
+  ret Fmt { lines: vec.with_cap(64), index: 0 };
+}
+
+// ------------------------------------------------------------------- output
+
+fn put_line(f: mut Fmt, indent: u64, text: str) -> unit {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < indent {
+    call buf.push_str(mut out, "  ");
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, text);
+  call vec.push(mut f.lines, buf.str(out));
+  ret ();
+}
+
+// Append `text` to the last line already emitted.
+fn append_last(f: mut Fmt, text: str) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, f.lines[f.lines.len - 1]);
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, text);
+  set f.lines[f.lines.len - 1] = buf.str(out);
+  ret ();
+}
+
+fn cat2(a: str, b: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  ret buf.str(out);
+}
+
+fn flush(f: mut Fmt, notes: view Vec[Comment], offset: u64, indent: u64, blank: bool) -> unit {
+  while f.index < notes.len and notes[f.index].start < offset and not notes[f.index].own_line {
+    let text: str = notes[f.index].text;
+    set f.index = f.index + 1;
+    if f.lines.len > 0 and f.lines[f.lines.len - 1].len > 0 {
+      call append_last(mut f, text);
+    } else {
+      call put_line(mut f, indent, text);
+    }
+  }
+  if blank and f.lines.len > 0 and f.lines[f.lines.len - 1].len > 0 {
+    call vec.push(mut f.lines, "");
+  }
+  while f.index < notes.len and notes[f.index].start < offset {
+    let text: str = notes[f.index].text;
+    set f.index = f.index + 1;
+    call put_line(mut f, indent, text);
+  }
+  ret ();
+}
+
+// 1 << 62 is past every source offset, which is the host's `flush_all`.
+fn flush_all(f: mut Fmt, notes: view Vec[Comment]) -> unit {
+  call flush(mut f, notes, 1 << 62, 0, false);
+  ret ();
+}
+
+// -------------------------------------------------------------- text escapes
+
+fn put_hex(out: mut Buf, value: u64, width: u64) -> unit {
+  let digits: str = "0123456789abcdef";
+  let i: u64 = width;
+  while i > 0 {
+    set i = i - 1;
+    let shift: u64 = i * 4;
+    call buf.push(mut out, digits[(value >> shift) & 15]);
+  }
+  ret ();
+}
+
+fn put_x_escape(out: mut Buf, value: u64) -> unit {
+  call buf.push_str(mut out, "\\x");
+  call put_hex(mut out, value, 2);
+  ret ();
+}
+
+// The decimal width of `value` in hex, at least one digit, for `\u{...}`.
+fn hex_width(value: u64) -> u64 {
+  if value < 16 {
+    ret 1;
+  }
+  let n: u64 = 0;
+  let at: u64 = value;
+  while at > 0 {
+    set at = at >> 4;
+    set n = n + 1;
+  }
+  ret n;
+}
+
+// One ASCII byte of a string literal, mirroring `_quote_bytes`.
+fn quote_ascii(out: mut Buf, b: u64) -> unit {
+  if b == 0x5c {
+    call buf.push_str(mut out, "\\\\");
+    ret ();
+  }
+  if b == 0x22 {
+    call buf.push_str(mut out, "\\\"");
+    ret ();
+  }
+  if b == 0x0a {
+    call buf.push_str(mut out, "\\n");
+    ret ();
+  }
+  if b == 0x0d {
+    call buf.push_str(mut out, "\\r");
+    ret ();
+  }
+  if b == 0x09 {
+    call buf.push_str(mut out, "\\t");
+    ret ();
+  }
+  if b == 0x00 {
+    call buf.push_str(mut out, "\\0");
+    ret ();
+  }
+  if b >= 0x20 and b < 0x7f {
+    call buf.push(mut out, b as u8);
+    ret ();
+  }
+  call put_x_escape(mut out, b);
+  ret ();
+}
+
+// The length of the UTF-8 sequence at `i`, or 0 when the byte does not start
+// one. The decoded bytes of a literal are valid UTF-8 because the lexer rejects
+// invalid source, so 0 only appears on a defensive path.
+fn seq_len(s: str, i: u64) -> u64 {
+  let b: u8 = s[i];
+  if b < 0x80 {
+    ret 1;
+  }
+  let want: u64 = 0;
+  if b >= 0xc2 and b <= 0xdf {
+    set want = 2;
+  } else if b >= 0xe0 and b <= 0xef {
+    set want = 3;
+  } else if b >= 0xf0 and b <= 0xf4 {
+    set want = 4;
+  } else {
+    ret 0;
+  }
+  if i + want > s.len {
+    ret 0;
+  }
+  let k: u64 = 1;
+  while k < want {
+    let c: u8 = s[i + k];
+    if c < 0x80 or c > 0xbf {
+      ret 0;
+    }
+    set k = k + 1;
+  }
+  ret want;
+}
+
+fn decode_cp(s: str, i: u64, n: u64) -> u64 {
+  let b: u64 = s[i] as u64;
+  if n == 2 {
+    ret ((b & 0x1f) << 6) | ((s[i + 1] as u64) & 0x3f);
+  }
+  if n == 3 {
+    ret ((b & 0x0f) << 12) | (((s[i + 1] as u64) & 0x3f) << 6) | ((s[i + 2] as u64) & 0x3f);
+  }
+  ret ((b & 0x07) << 18) | (((s[i + 1] as u64) & 0x3f) << 12) | (((s[i + 2] as u64) & 0x3f) << 6) | ((s[i + 3] as u64) & 0x3f);
+}
+
+// `_quote_bytes`. A byte that does not decode is escaped on its own, which is
+// Python's surrogateescape followed by the `\xNN` branch.
+fn quote_bytes(out: mut Buf, s: str) -> unit {
+  call buf.push_str(mut out, "\"");
+  let i: u64 = 0;
+  while i < s.len {
+    let b: u8 = s[i];
+    if b < 0x80 {
+      call quote_ascii(mut out, b as u64);
+      set i = i + 1;
+      cont;
+    }
+    let n: u64 = seq_len(s, i);
+    if n == 0 {
+      call put_x_escape(mut out, b as u64);
+      set i = i + 1;
+      cont;
+    }
+    let cp: u64 = decode_cp(s, i, n);
+    call buf.push_str(mut out, "\\u{");
+    call put_hex(mut out, cp, hex_width(cp));
+    call buf.push_str(mut out, "}");
+    set i = i + n;
+  }
+  call buf.push_str(mut out, "\"");
+  ret ();
+}
+
+// `_quote_byte`.
+fn quote_byte(out: mut Buf, value: u64) -> unit {
+  call buf.push_str(mut out, "b'");
+  if value == 0x27 {
+    call buf.push_str(mut out, "\\'");
+  } else if value == 0x5c {
+    call buf.push_str(mut out, "\\\\");
+  } else if value == 0x0a {
+    call buf.push_str(mut out, "\\n");
+  } else if value == 0x0d {
+    call buf.push_str(mut out, "\\r");
+  } else if value == 0x09 {
+    call buf.push_str(mut out, "\\t");
+  } else if value == 0x00 {
+    call buf.push_str(mut out, "\\0");
+  } else if value >= 0x20 and value < 0x7f {
+    call buf.push(mut out, value as u8);
+  } else {
+    call put_x_escape(mut out, value);
+  }
+  call buf.push_str(mut out, "'");
+  ret ();
+}
+
+// The code point count of a valid UTF-8 string, which is Python's `len`.
+fn char_count(s: str) -> u64 {
+  let n: u64 = 0;
+  let i: u64 = 0;
+  while i < s.len {
+    let b: u32 = s[i] as u32;
+    if (b & 0xc0) != 0x80 {
+      set n = n + 1;
+    }
+    set i = i + 1;
+  }
+  ret n;
+}
+
+// -------------------------------------------------------------------- types
+
+fn emit_type_list(a: view Ast, owner: u32, out: mut Buf) -> unit {
+  let count: u64 = ast.kid_count(a, owner);
+  let i: u64 = 0;
+  while i < count {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    call emit_type(a, ast.kid(a, owner, i), mut out);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn emit_type(a: view Ast, id: u32, out: mut Buf) -> unit {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_tname {
+    call buf.push_str(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_tgeneric {
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, "[");
+    call emit_type_list(a, id, mut out);
+    call buf.push_str(mut out, "]");
+    ret ();
+  }
+  if n.kind == nk_tslice {
+    call buf.push_str(mut out, "[]");
+    call emit_type(a, n.a, mut out);
+    ret ();
+  }
+  if n.kind == nk_tarray {
+    call buf.push_str(mut out, "[");
+    call emit_type(a, n.a, mut out);
+    call buf.push_str(mut out, "; ");
+    if n.text2.len > 0 {
+      call buf.push_str(mut out, n.text2);
+    } else {
+      call buf.push_u64(mut out, n.n);
+    }
+    call buf.push_str(mut out, "]");
+    ret ();
+  }
+  if n.kind == nk_tfn {
+    call buf.push_str(mut out, "fn(");
+    call emit_type_list(a, id, mut out);
+    call buf.push_str(mut out, ") -> ");
+    call emit_type(a, n.a, mut out);
+    ret ();
+  }
+  ret ();
+}
+
+fn type_text(a: view Ast, id: u32) -> str {
+  let out: Buf = buf.init();
+  call emit_type(a, id, mut out);
+  ret buf.str(out);
+}
+
+// -------------------------------------------------------------- expressions
+
+// `_PREC`, whose default for an unlisted binary operator is 10.
+fn op_prec(op: str) -> u64 {
+  if str.eq(op, "*") or str.eq(op, "/") or str.eq(op, "%") or str.eq(op, "*%") {
+    ret 4;
+  }
+  if str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "+%") or str.eq(op, "-%") {
+    ret 5;
+  }
+  if str.eq(op, "<<") or str.eq(op, ">>") {
+    ret 6;
+  }
+  if str.eq(op, "&") {
+    ret 7;
+  }
+  if str.eq(op, "^") {
+    ret 8;
+  }
+  if str.eq(op, "|") {
+    ret 9;
+  }
+  if str.eq(op, "and") {
+    ret 12;
+  }
+  if str.eq(op, "or") {
+    ret 13;
+  }
+  ret 10;
+}
+
+fn is_cmp_op(op: str) -> bool {
+  if str.eq(op, "==") or str.eq(op, "!=") {
+    ret true;
+  }
+  if str.eq(op, "<") or str.eq(op, "<=") {
+    ret true;
+  }
+  if str.eq(op, ">") or str.eq(op, ">=") {
+    ret true;
+  }
+  ret false;
+}
+
+fn expr_prec(a: view Ast, id: u32) -> u64 {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_paren {
+    ret 0;
+  }
+  if n.kind == nk_unary {
+    if str.eq(n.text, "not") {
+      ret 11;
+    }
+    ret 2;
+  }
+  if n.kind == nk_cast {
+    ret 3;
+  }
+  if n.kind == nk_binary {
+    ret op_prec(n.text);
+  }
+  ret 1;
+}
+
+fn emit_expr(a: view Ast, id: u32, out: mut Buf) -> unit {
+  let mode: u32 = ast.node(a, id).flags & mode_mask;
+  if mode == mode_mut {
+    call buf.push_str(mut out, "mut ");
+  } else if mode == mode_view {
+    call buf.push_str(mut out, "view ");
+  }
+  call emit_plain(a, id, mut out);
+  ret ();
+}
+
+// A child expression at `parent` precedence, parenthesised when the host's
+// `child` would. `side` picks the left or right operand rule; a unary
+// operand takes neither.
+fn emit_child(a: view Ast, id: u32, parent: u64, side: u32, out: mut Buf) -> unit {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_paren {
+    call emit_expr(a, id, mut out);
+    ret ();
+  }
+  let prec: u64 = expr_prec(a, id);
+  let need: bool = prec > parent;
+  if prec == parent {
+    if side == side_left {
+      set need = n.kind == nk_binary and is_cmp_op(n.text);
+    } else if side == side_right {
+      set need = true;
+    }
+  }
+  if need {
+    call buf.push_str(mut out, "(");
+  }
+  call emit_expr(a, id, mut out);
+  if need {
+    call buf.push_str(mut out, ")");
+  }
+  ret ();
+}
+
+// A comma separated expression list, which is a call's arguments, a variant
+// literal's arguments, or an array literal's elements.
+fn emit_args(a: view Ast, owner: u32, out: mut Buf) -> unit {
+  let count: u64 = ast.kid_count(a, owner);
+  let i: u64 = 0;
+  while i < count {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    call emit_expr(a, ast.kid(a, owner, i), mut out);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn emit_struct_lit(a: view Ast, id: u32, n: Node, out: mut Buf) -> unit {
+  call buf.push_str(mut out, n.text);
+  if ast.kid_count(a, id) == 0 {
+    call buf.push_str(mut out, " { }");
+    ret ();
+  }
+  call buf.push_str(mut out, " { ");
+  let count: u64 = ast.kid_count(a, id);
+  let i: u64 = 0;
+  while i < count {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    let field: Node = ast.node(a, ast.kid(a, id, i));
+    if field.text.len > 0 {
+      call buf.push_str(mut out, field.text);
+      call buf.push_str(mut out, ": ");
+    }
+    call emit_expr(a, field.a, mut out);
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, " }");
+  ret ();
+}
+
+
+// The node kinds that carry a mode in `flags`, which `emit_expr` prefixes.
+fn emit_plain(a: view Ast, id: u32, out: mut Buf) -> unit {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_int or n.kind == nk_float {
+    call buf.push_str(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_str {
+    call buf.push_str(mut out, n.text2);
+    ret ();
+  }
+  if n.kind == nk_byte {
+    call quote_byte(mut out, n.n);
+    ret ();
+  }
+  if n.kind == nk_bool {
+    if n.n == 0 {
+      call buf.push_str(mut out, "false");
+    } else {
+      call buf.push_str(mut out, "true");
+    }
+    ret ();
+  }
+  if n.kind == nk_unit {
+    call buf.push_str(mut out, "()");
+    ret ();
+  }
+  if n.kind == nk_name {
+    call buf.push_str(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_field_expr {
+    call emit_child(a, n.a, 1, side_left, mut out);
+    call buf.push_str(mut out, ".");
+    call buf.push_str(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_index {
+    call emit_child(a, n.a, 1, side_left, mut out);
+    call buf.push_str(mut out, "[");
+    call emit_expr(a, n.b, mut out);
+    call buf.push_str(mut out, "]");
+    ret ();
+  }
+  if n.kind == nk_call {
+    if n.text.len > 0 {
+      call buf.push_str(mut out, n.text);
+      call buf.push_str(mut out, ".");
+    }
+    call buf.push_str(mut out, n.text2);
+    call buf.push_str(mut out, "(");
+    call emit_args(a, id, mut out);
+    call buf.push_str(mut out, ")");
+    ret ();
+  }
+  if n.kind == nk_struct_lit {
+    call emit_struct_lit(a, id, n, mut out);
+    ret ();
+  }
+  if n.kind == nk_variant_lit {
+    call buf.push_str(mut out, n.text);
+    if ast.kid_count(a, id) > 0 {
+      call buf.push_str(mut out, "(");
+      call emit_args(a, id, mut out);
+      call buf.push_str(mut out, ")");
+    }
+    ret ();
+  }
+  if n.kind == nk_array {
+    if (n.flags & flag_repeat) != 0 {
+      call buf.push_str(mut out, "[");
+      call emit_expr(a, n.a, mut out);
+      call buf.push_str(mut out, "; ");
+      call emit_expr(a, n.b, mut out);
+      call buf.push_str(mut out, "]");
+      ret ();
+    }
+    call buf.push_str(mut out, "[");
+    call emit_args(a, id, mut out);
+    call buf.push_str(mut out, "]");
+    ret ();
+  }
+  if n.kind == nk_unary {
+    if str.eq(n.text, "not") {
+      call buf.push_str(mut out, "not ");
+      call emit_child(a, n.a, 11, side_operand, mut out);
+      ret ();
+    }
+    if str.eq(n.text, "mut") or str.eq(n.text, "view") {
+      call buf.push_str(mut out, n.text);
+      call buf.push_str(mut out, " ");
+      call emit_expr(a, n.a, mut out);
+      ret ();
+    }
+    call buf.push_str(mut out, n.text);
+    call emit_child(a, n.a, 2, side_operand, mut out);
+    ret ();
+  }
+  if n.kind == nk_binary {
+    let prec: u64 = op_prec(n.text);
+    call emit_child(a, n.a, prec, side_left, mut out);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, " ");
+    call emit_child(a, n.b, prec, side_right, mut out);
+    ret ();
+  }
+  if n.kind == nk_cast {
+    call emit_child(a, n.a, 3, side_left, mut out);
+    call buf.push_str(mut out, " as ");
+    call emit_type(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_paren {
+    call buf.push_str(mut out, "(");
+    call emit_expr(a, n.a, mut out);
+    call buf.push_str(mut out, ")");
+    ret ();
+  }
+  ret ();
+}
+
+// ---------------------------------------------------------------- patterns
+
+fn emit_pattern(a: view Ast, id: u32, out: mut Buf) -> unit {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_pwild {
+    call buf.push_str(mut out, "_");
+    ret ();
+  }
+  if n.kind == nk_pint {
+    call buf.push_u64(mut out, n.n);
+    ret ();
+  }
+  if n.kind == nk_pstr {
+    call quote_bytes(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_pbool {
+    if n.n == 0 {
+      call buf.push_str(mut out, "false");
+    } else {
+      call buf.push_str(mut out, "true");
+    }
+    ret ();
+  }
+  if n.kind == nk_pbind {
+    call buf.push_str(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_pvariant {
+    call buf.push_str(mut out, n.text);
+    if ast.kid_count(a, id) > 0 {
+      call buf.push_str(mut out, "(");
+      let count: u64 = ast.kid_count(a, id);
+      let i: u64 = 0;
+      while i < count {
+        if i > 0 {
+          call buf.push_str(mut out, ", ");
+        }
+        call emit_pattern(a, ast.kid(a, id, i), mut out);
+        set i = i + 1;
+      }
+      call buf.push_str(mut out, ")");
+    }
+    ret ();
+  }
+  ret ();
+}
+
+fn pattern_text(a: view Ast, id: u32) -> str {
+  let out: Buf = buf.init();
+  call emit_pattern(a, id, mut out);
+  ret buf.str(out);
+}
+
+fn expr_text(a: view Ast, id: u32) -> str {
+  let out: Buf = buf.init();
+  call emit_expr(a, id, mut out);
+  ret buf.str(out);
+}
+
+// -------------------------------------------------------------- statements
+
+fn join_lines(lines: view Vec[str], separator: str) -> str {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < lines.len {
+    if i > 0 {
+      call buf.push_str(mut out, separator);
+    }
+    call buf.push_str(mut out, lines[i]);
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+fn pad(indent: u64) -> str {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < indent {
+    call buf.push_str(mut out, "  ");
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+// The one line form of a statement, or "" when the statement is a block.
+fn simple_line(a: view Ast, id: u32) -> str {
+  let n: Node = ast.node(a, id);
+  let out: Buf = buf.init();
+  if n.kind == nk_let {
+    call buf.push_str(mut out, "let ");
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, ": ");
+    call emit_type(a, n.a, mut out);
+    call buf.push_str(mut out, " = ");
+    call emit_expr(a, n.b, mut out);
+    call buf.push_str(mut out, ";");
+    ret buf.str(out);
+  }
+  if n.kind == nk_set {
+    call buf.push_str(mut out, "set ");
+    call emit_expr(a, n.a, mut out);
+    call buf.push_str(mut out, " = ");
+    call emit_expr(a, n.b, mut out);
+    call buf.push_str(mut out, ";");
+    ret buf.str(out);
+  }
+  if n.kind == nk_ret {
+    call buf.push_str(mut out, "ret ");
+    call emit_expr(a, n.a, mut out);
+    call buf.push_str(mut out, ";");
+    ret buf.str(out);
+  }
+  if n.kind == nk_break {
+    ret "break;";
+  }
+  if n.kind == nk_cont {
+    ret "cont;";
+  }
+  if n.kind == nk_call_stmt {
+    call buf.push_str(mut out, "call ");
+    call emit_expr(a, n.a, mut out);
+    call buf.push_str(mut out, ";");
+    ret buf.str(out);
+  }
+  ret "";
+}
+
+// A struct literal in a condition keeps its parentheses, so `if S { }` cannot
+// read as a block.
+fn cond_text(a: view Ast, id: u32) -> str {
+  let n: Node = ast.node(a, id);
+  let text: str = expr_text(a, id);
+  if n.kind == nk_struct_lit {
+    ret cat2(cat2("(", text), ")");
+  }
+  ret text;
+}
+
+fn for_source_text(a: view Ast, id: u32) -> str {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_for_range {
+    ret cat2(cat2(expr_text(a, n.a), ".."), expr_text(a, n.b));
+  }
+  if n.kind == nk_for_iter {
+    ret expr_text(a, n.a);
+  }
+  ret expr_text(a, id);
+}
+
+fn block_body(f: mut Fmt, a: view Ast, notes: view Vec[Comment], block: u32, indent: u64) -> unit {
+  let n: Node = ast.node(a, block);
+  let count: u64 = ast.kid_count(a, block);
+  let i: u64 = 0;
+  while i < count {
+    let stmt: u32 = ast.kid(a, block, i);
+    call flush(mut f, notes, ast.node(a, stmt).start, indent, false);
+    call emit_stmt(mut f, a, notes, stmt, indent);
+    set i = i + 1;
+  }
+  call flush(mut f, notes, n.end, indent, false);
+  ret ();
+}
+
+// The inline form of an arm body, or "" when it needs more than one line. A
+// comment inside the braces stops the arm from inlining, as in the host.
+fn inline_block(f: mut Fmt, a: view Ast, notes: view Vec[Comment], block: u32) -> str {
+  let n: Node = ast.node(a, block);
+  let count: u64 = ast.kid_count(a, block);
+  if count == 0 {
+    ret "";
+  }
+  let parts: Vec[str] = vec.with_cap(count);
+  let i: u64 = 0;
+  while i < count {
+    let text: str = simple_line(a, ast.kid(a, block, i));
+    if text.len == 0 {
+      ret "";
+    }
+    call vec.push(mut parts, text);
+    set i = i + 1;
+  }
+  let k: u64 = f.index;
+  while k < notes.len {
+    if notes[k].start >= n.end {
+      break;
+    }
+    if notes[k].start > n.start {
+      ret "";
+    }
+    set k = k + 1;
+  }
+  ret join_lines(parts, " ");
+}
+
+fn if_stmt(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32, indent: u64, lead: str) -> unit {
+  let n: Node = ast.node(a, id);
+  call put_line(mut f, indent, cat2(lead, cat2(" ", cat2(cond_text(a, n.a), " {"))));
+  call block_body(mut f, a, notes, n.b, indent + 1);
+  if n.c == 0 {
+    call put_line(mut f, indent, "}");
+    ret ();
+  }
+  let other: Node = ast.node(a, n.c);
+  if other.kind == nk_if {
+    call if_stmt(mut f, a, notes, n.c, indent, "} else if");
+    ret ();
+  }
+  call put_line(mut f, indent, "} else {");
+  call block_body(mut f, a, notes, n.c, indent + 1);
+  call put_line(mut f, indent, "}");
+  ret ();
+}
+
+fn match_stmt(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32, indent: u64) -> unit {
+  let n: Node = ast.node(a, id);
+  call put_line(mut f, indent, cat2("match ", cat2(expr_text(a, n.a), " {")));
+  let count: u64 = ast.kid_count(a, id);
+  let i: u64 = 0;
+  while i < count {
+    let arm: u32 = ast.kid(a, id, i);
+    let arm_node: Node = ast.node(a, arm);
+    call flush(mut f, notes, arm_node.start, indent + 1, false);
+    let comma: str = ",";
+    if i + 1 == count {
+      set comma = "";
+    }
+    let pattern: str = pattern_text(a, arm_node.a);
+    let inline: str = inline_block(mut f, a, notes, arm_node.b);
+    if inline.len > 0 {
+      let candidate: str = cat2(pattern, cat2(" => { ", cat2(inline, cat2(" }", comma))));
+      if 2 * (indent + 1) + char_count(candidate) > 100 {
+        call put_line(mut f, indent + 1, cat2(pattern, cat2(" => {", "")));
+        call block_body(mut f, a, notes, arm_node.b, indent + 2);
+        call put_line(mut f, indent + 1, cat2("}", comma));
+      } else {
+        call put_line(mut f, indent + 1, candidate);
+      }
+    } else {
+      call put_line(mut f, indent + 1, cat2(pattern, " => {"));
+      call block_body(mut f, a, notes, arm_node.b, indent + 2);
+      call put_line(mut f, indent + 1, cat2("}", comma));
+    }
+    set i = i + 1;
+  }
+  call flush(mut f, notes, n.end, indent + 1, false);
+  call put_line(mut f, indent, "}");
+  ret ();
+}
+
+fn emit_stmt(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32, indent: u64) -> unit {
+  let n: Node = ast.node(a, id);
+  let simple: str = simple_line(a, id);
+  if simple.len > 0 {
+    call put_line(mut f, indent, simple);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call if_stmt(mut f, a, notes, id, indent, "if");
+    ret ();
+  }
+  if n.kind == nk_while {
+    call put_line(mut f, indent, cat2("while ", cat2(cond_text(a, n.a), " {")));
+    call block_body(mut f, a, notes, n.b, indent + 1);
+    call put_line(mut f, indent, "}");
+    ret ();
+  }
+  if n.kind == nk_for {
+    let head: str = cat2("for ", cat2(n.text, cat2(" in ", cat2(for_source_text(a, n.a), " {"))));
+    call put_line(mut f, indent, head);
+    call block_body(mut f, a, notes, n.b, indent + 1);
+    call put_line(mut f, indent, "}");
+    ret ();
+  }
+  if n.kind == nk_match {
+    call match_stmt(mut f, a, notes, id, indent);
+    ret ();
+  }
+  if n.kind == nk_region {
+    call put_line(mut f, indent, "region {");
+    call block_body(mut f, a, notes, n.a, indent + 1);
+    call put_line(mut f, indent, "}");
+    ret ();
+  }
+  if n.kind == nk_block {
+    call put_line(mut f, indent, "{");
+    call block_body(mut f, a, notes, id, indent + 1);
+    call put_line(mut f, indent, "}");
+    ret ();
+  }
+  ret ();
+}
+
+// ------------------------------------------------------------------- items
+
+fn param_list(a: view Ast, owner: u32, out: mut Buf) -> unit {
+  let count: u64 = ast.kid_count(a, owner);
+  let i: u64 = 0;
+  while i < count {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    let p: Node = ast.node(a, ast.kid(a, owner, i));
+    call buf.push_str(mut out, p.text);
+    call buf.push_str(mut out, ": ");
+    if (p.flags & mode_mask) == mode_view {
+      call buf.push_str(mut out, "view ");
+    } else if (p.flags & mode_mask) == mode_mut {
+      call buf.push_str(mut out, "mut ");
+    }
+    call emit_type(a, p.a, mut out);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn emit_item(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32) -> unit {
+  let n: Node = ast.node(a, id);
+  if n.kind == nk_use {
+    call put_line(mut f, 0, cat2("use ", cat2(n.text, ";")));
+    ret ();
+  }
+  if n.kind == nk_const {
+    let text: str = cat2(
+      "const ",
+      cat2(n.text, cat2(": ", cat2(type_text(a, n.a), cat2(" = ", cat2(expr_text(a, n.b), ";"))))),
+    );
+    call put_line(mut f, 0, text);
+    ret ();
+  }
+  if n.kind == nk_struct {
+    if ast.kid_count(a, id) == 0 {
+      call put_line(mut f, 0, cat2("struct ", cat2(n.text, " { }")));
+      ret ();
+    }
+    call put_line(mut f, 0, cat2("struct ", cat2(n.text, " {")));
+    let count: u64 = ast.kid_count(a, id);
+    let i: u64 = 0;
+    while i < count {
+      let field: u32 = ast.kid(a, id, i);
+      call flush(mut f, notes, ast.node(a, field).start, 1, false);
+      let fnode: Node = ast.node(a, field);
+      let comma: str = ",";
+      if i + 1 == count {
+        set comma = "";
+      }
+      call put_line(mut f, 1, cat2(fnode.text, cat2(": ", cat2(type_text(a, fnode.a), comma))));
+      set i = i + 1;
+    }
+    call flush(mut f, notes, n.end, 1, false);
+    call put_line(mut f, 0, "}");
+    ret ();
+  }
+  if n.kind == nk_enum {
+    if ast.kid_count(a, id) == 0 {
+      call put_line(mut f, 0, cat2("enum ", cat2(n.text, " { }")));
+      ret ();
+    }
+    call put_line(mut f, 0, cat2("enum ", cat2(n.text, " {")));
+    let count: u64 = ast.kid_count(a, id);
+    let i: u64 = 0;
+    while i < count {
+      let variant: u32 = ast.kid(a, id, i);
+      call flush(mut f, notes, ast.node(a, variant).start, 1, false);
+      let vnode: Node = ast.node(a, variant);
+      let comma: str = ",";
+      if i + 1 == count {
+        set comma = "";
+      }
+      let out: Buf = buf.init();
+      call buf.push_str(mut out, vnode.text);
+      if ast.kid_count(a, variant) > 0 {
+        call buf.push_str(mut out, "(");
+        call emit_type_list(a, variant, mut out);
+        call buf.push_str(mut out, ")");
+      }
+      call buf.push_str(mut out, comma);
+      call put_line(mut f, 1, buf.str(out));
+      set i = i + 1;
+    }
+    call flush(mut f, notes, n.end, 1, false);
+    call put_line(mut f, 0, "}");
+    ret ();
+  }
+  if n.kind == nk_fn {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "fn ");
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, "(");
+    call param_list(a, id, mut out);
+    call buf.push_str(mut out, ") -> ");
+    call buf.push_str(mut out, type_text(a, n.a));
+    call buf.push_str(mut out, " {");
+    call put_line(mut f, 0, buf.str(out));
+    call block_body(mut f, a, notes, n.b, 1);
+    call put_line(mut f, 0, "}");
+    ret ();
+  }
+  ret ();
+}
+
+// Items are emitted in declaration order, which for a parsed module is source
+// order, the order the host gets by sorting its five lists by span start.
+fn format_items(f: mut Fmt, a: view Ast, notes: view Vec[Comment], module: u32) -> unit {
+  let count: u64 = ast.kid_count(a, module);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(a, module, i);
+    let n: Node = ast.node(a, item);
+    let previous_use: bool = i > 0 and ast.node(a, ast.kid(a, module, i - 1)).kind == nk_use;
+    let grouped: bool = i > 0 and n.kind == nk_use and previous_use;
+    call flush(mut f, notes, n.start, 0, i > 0 and not grouped);
+    call emit_item(mut f, a, notes, item);
+    set i = i + 1;
+  }
+  call flush_all(mut f, notes);
+  ret ();
+}
+
+fn format_module(a: view Ast, module: u32, notes: view Vec[Comment]) -> str {
+  let f: Fmt = fmt_init();
+  call format_items(mut f, a, notes, module);
+  ret cat2(join_lines(f.lines, "\n"), "\n");
+}
