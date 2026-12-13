@@ -5,7 +5,10 @@ A case is a directory holding `main.crn`. A case with `expect.jsonl` is a reject
 case: `cairn check --format=json` must exit 1 and its diagnostics must match the
 expected multiset of `(code, normalized file, start, end)`. A case without it is an
 acceptance case: check must be clean, then `cairn run` must match `stdout` byte for
-byte and `exit`.
+byte and `exit`. `stderr` is compared the same way when the file exists, and `stdin`
+is fed to the program, otherwise the program reads end of file. `env.json` is an
+object of variables added to the run environment, so a case that reads the
+environment does not depend on the host.
 
 A case carrying `build_flags` is a host-flag rejection: `cairn build main.crn <flags>`
 must exit 1 with a `B0003` diagnostic naming `main.crn`. Those flags have no source
@@ -80,14 +83,22 @@ def diagnostic_key(case_dir: Path, diag: dict) -> tuple[str, str, int, int]:
     )
 
 
-def invoke(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
+def invoke(
+    argv: list[str],
+    cwd: Path,
+    stdin: bytes | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    """Run one command. No stdin bytes means end of file, never the terminal."""
     try:
         return subprocess.run(
             argv,
             cwd=str(cwd),
+            input=stdin if stdin is not None else b"",
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=TIMEOUT,
+            env=env,
         )
     except FileNotFoundError as exc:
         raise Problem(f"cannot run {argv[0]}: {exc}")
@@ -156,18 +167,44 @@ def expect_acceptance(case_dir: Path, compiler: Path) -> list[str]:
     if args:
         run_argv.append("--")
         run_argv.extend(args)
-    done = invoke(run_argv, case_dir)
+    done = invoke(
+        run_argv,
+        case_dir,
+        stdin=read_bytes(case_dir / "stdin"),
+        env=run_env(case_dir),
+    )
     expected_out = read_bytes(case_dir / "stdout")
     if done.stdout != expected_out:
         problems.append(
             "stdout differs: expected "
             f"{expected_out!r}, got {done.stdout!r}"
         )
+    stderr_path = case_dir / "stderr"
+    if stderr_path.exists() and done.stderr != stderr_path.read_bytes():
+        problems.append(
+            f"stderr differs: expected {stderr_path.read_bytes()!r}, "
+            f"got {done.stderr!r}"
+        )
     exit_file = case_dir / "exit"
     expected_code = int(exit_file.read_text().strip()) if exit_file.exists() else 0
     if done.returncode != expected_code:
         problems.append(f"exit {done.returncode}, expected {expected_code}")
     return problems
+
+
+def run_env(case_dir: Path) -> dict[str, str]:
+    """The host environment plus the case's `env.json`, which is an object."""
+    env = dict(os.environ)
+    path = case_dir / "env.json"
+    if not path.exists():
+        return env
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in raw.items()
+    ):
+        raise Problem("env.json must be an object of string values")
+    env.update(raw)
+    return env
 
 
 def expect_nondet_denied(case_dir: Path, compiler: Path) -> list[str]:
@@ -270,7 +307,12 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
     if expect_path.exists():
         expect_path.unlink()
         notes.append("removed expect.jsonl: check is clean")
-    done = invoke([str(compiler), "run", "main.crn"], case_dir)
+    done = invoke(
+        [str(compiler), "run", "main.crn"],
+        case_dir,
+        stdin=read_bytes(case_dir / "stdin"),
+        env=run_env(case_dir),
+    )
     (case_dir / "stdout").write_bytes(done.stdout)
     exit_file = case_dir / "exit"
     if done.returncode == 0:
@@ -278,6 +320,12 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
             exit_file.unlink()
     else:
         exit_file.write_text(f"{done.returncode}\n", encoding="utf-8")
+    stderr_path = case_dir / "stderr"
+    if stderr_path.exists():
+        stderr_path.write_bytes(done.stderr)
+        notes.append(f"rewrote {len(done.stderr)} stderr bytes")
+    elif done.stderr:
+        notes.append("stderr is unrecorded, add a stderr file to pin it")
     notes.append(f"recorded exit {done.returncode} and {len(done.stdout)} stdout bytes")
     return notes
 
@@ -288,7 +336,7 @@ def main(argv: list[str]) -> int:
                         help="only run cases whose name contains SUBSTR")
     parser.add_argument("--list", action="store_true", help="list case names and exit")
     parser.add_argument("--record", action="store_true",
-                        help="rewrite expect.jsonl, stdout, and exit from the compiler")
+                        help="rewrite expect.jsonl, stdout, stderr, and exit from the compiler")
     parser.add_argument("--cairn", default=str(DEFAULT_CAIRN), metavar="PATH",
                         help="compiler launcher, default ./cairn")
     parser.add_argument("--corpus", default=str(DEFAULT_CORPUS), metavar="PATH",

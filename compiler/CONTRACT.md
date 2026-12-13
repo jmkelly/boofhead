@@ -485,13 +485,20 @@ One directory per case under `corpus/`, either directly or grouped one level und
 <case>/lib/**/*.crn     optional imported modules, kept relative to main.crn
 <case>/expect.jsonl     optional expected diagnostics, one JSON object per line
 <case>/stdout           optional exact expected stdout
+<case>/stderr         optional exact expected stderr, compared when present
+<case>/stdin          optional bytes fed to the program, end of file by default
+<case>/env.json       optional object of variables added to the run environment
 <case>/exit             optional expected exit code, default 0
 <case>/args.json        optional array of program arguments
 <case>/deny_nondet      optional marker for `cairn test --deny=nondet`
 ```
 
 The runner compares diagnostics by `(code, file, start, end)` only; messages may
-change. It requires the exact stdout and exit code on a run. A case with an
+change. It requires the exact stdout and exit code on a run, and the exact stderr when
+a `stderr` file exists. Program stdin is the `stdin` file or empty, never the
+terminal, so a case that reads it cannot hang. `env.json` exists so a case that reads
+the environment does not depend on the host; the run still inherits the host
+environment, because `cairn run` builds with `cc` and needs `PATH`. A case with an
 `expect.jsonl` must fail `cairn check` and must not be run. A case without one must
 check clean and run. The runner resolves `file` in `expect.jsonl` relative to the
 case directory, accepting the same display path the compiler prints.

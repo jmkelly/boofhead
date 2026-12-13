@@ -55,11 +55,20 @@ def main(argv):
     if command == "run":
         if os.environ.get("FAKE_ECHO_ARGS"):
             out = ("@" + ",".join(argv[2:]) + "\\n").encode()
+        elif os.environ.get("FAKE_MIRROR_STDIN"):
+            out = sys.stdin.buffer.read()
+        elif os.environ.get("FAKE_ECHO_ENV"):
+            name = os.environ["FAKE_ECHO_ENV"]
+            out = (os.environ.get(name, "<unset>") + "\\n").encode()
         else:
             out = (here / "stdout").read_bytes() if (here / "stdout").exists() else b""
         out += os.environ.get("FAKE_RUN_SUFFIX", "").encode()
         sys.stdout.buffer.write(out)
         sys.stdout.flush()
+        if (here / "stderr").exists():
+            sys.stderr.buffer.write((here / "stderr").read_bytes())
+        sys.stderr.write(os.environ.get("FAKE_STDERR", ""))
+        sys.stderr.flush()
         code = os.environ.get("FAKE_RUN_EXIT")
         if code is None:
             code = (here / "exit").read_text().strip() if (here / "exit").exists() else "0"
@@ -201,6 +210,37 @@ class FakeCompilerCase(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("stdout differs", done.stdout)
 
+    def test_feeds_stdin_and_compares_stderr(self) -> None:
+        case = self.corpus / "runtime" / "mirror"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        (case / "stdin").write_bytes(b"abc\n")
+        (case / "stdout").write_bytes(b"abc\n")
+        (case / "stderr").write_bytes(b"note\n")
+        done = self.run_tool("--filter", "mirror", env={"FAKE_MIRROR_STDIN": "1"})
+        self.assertEqual(done.returncode, 0, done.stdout)
+        done = self.run_tool(
+            "--filter", "mirror",
+            env={"FAKE_MIRROR_STDIN": "1", "FAKE_STDERR": "extra\n"},
+        )
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("stderr differs", done.stdout)
+
+    def test_env_json_reaches_the_program(self) -> None:
+        case = self.corpus / "runtime" / "envcase"
+        write(case / "main.crn", "fn main() -> i32 { ret 0; }\n")
+        write(case / "stdout", "teal\n")
+        write(case / "env.json", json.dumps({"CAIRN_CASE_TOKEN": "teal"}) + "\n")
+        done = self.run_tool("--filter", "envcase", env={"FAKE_ECHO_ENV": "CAIRN_CASE_TOKEN"})
+        self.assertEqual(done.returncode, 0, done.stdout)
+        (case / "env.json").unlink()
+        done = self.run_tool("--filter", "envcase", env={"FAKE_ECHO_ENV": "CAIRN_CASE_TOKEN"})
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("stdout differs", done.stdout)
+        write(case / "env.json", "[]\n")
+        done = self.run_tool("--filter", "envcase")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("env.json must be an object", done.stdout)
+
     def test_build_flag_rejection(self) -> None:
         done = self.run_tool("--filter", "build", env={"FAKE_BUILD_EXIT": "0"})
         self.assertEqual(done.returncode, 1, done.stdout)
@@ -275,11 +315,13 @@ class RealCorpusShape(unittest.TestCase):
             flags = (case / "build_flags").exists()
             if flags:
                 self.assertFalse(rejection or deny, f"{case}: build_flags is exclusive")
-                for name in ("stdout", "exit", "args.json"):
+                for name in ("stdout", "exit", "args.json", "stdin", "stderr",
+                             "env.json"):
                     self.assertFalse((case / name).exists(), f"{case}: {name} with build_flags")
             elif rejection:
                 self.assertFalse(deny, f"{case}: reject and deny are exclusive")
-                for name in ("stdout", "exit", "args.json"):
+                for name in ("stdout", "exit", "args.json", "stdin", "stderr",
+                             "env.json"):
                     self.assertFalse((case / name).exists(), f"{case}: {name} on a rejection")
             elif not deny:
                 self.assertTrue((case / "stdout").exists(), f"{case}: no expected stdout")
@@ -287,13 +329,16 @@ class RealCorpusShape(unittest.TestCase):
                 if path.is_dir():
                     continue
                 name = path.relative_to(case).as_posix()
-                known = name in ("main.crn", "expect.jsonl", "stdout", "exit",
-                                 "args.json", "deny_nondet", "build_flags")
+                known = name in ("main.crn", "expect.jsonl", "stdout", "stderr",
+                                 "stdin", "env.json", "exit", "args.json",
+                                 "deny_nondet", "build_flags")
                 self.assertTrue(known or name.startswith("lib/"), f"{case}: stray {name}")
             if (case / "exit").exists():
                 int((case / "exit").read_text().strip())
             if (case / "args.json").exists():
                 self.assertIsInstance(json.loads((case / "args.json").read_text()), list)
+            if (case / "env.json").exists():
+                self.assertIsInstance(json.loads((case / "env.json").read_text()), dict)
 
     def test_spans_point_at_source(self) -> None:
         checked = 0
