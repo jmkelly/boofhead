@@ -1,0 +1,1 @@
+{"code":"W0002","severity":"warning","file":"main.crn","line":5,"col":7,"start":67,"end":79,"message":"unused constant `unused_const`"}

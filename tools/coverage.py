@@ -632,6 +632,10 @@ def recorded_codes(case_dir: Path) -> tuple[set[str], bool, list[str]]:
                 codes.add(code)
             else:
                 problems.append(f"expect.jsonl line {number}: no code")
+        # A case whose recorded codes are all warnings still accepts, so it is not a
+        # rejection. Only an error code makes the case one.
+        if codes and all(code.startswith("W") for code in codes):
+            rejection = False
     if (case_dir / "build_flags").exists():
         rejection = True
         codes.add("B0003")

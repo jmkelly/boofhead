@@ -4,9 +4,10 @@ A systems language for language models. Static safety, no garbage collector, fas
 compiles, near C performance, few semantics, and the same answer every time.
 
 Status. M1 host compiler. The Cairn-0 subset compiles through the C backend in
-`compiler/`. All eight example programs and 78 conformance cases pass. The compiler is
-written in Python and is throwaway by design. The Cairn-written compiler is M3.
-`gates/G2.txt` is the recorded gate. `HANDOFF.md` is the state, the open work, and the first hour for the next maintainer.
+`compiler/`. The eight example programs and the conformance corpus pass, and
+`gates/G2.txt` is the recorded gate. The compiler is written in Python and is
+throwaway by design. The Cairn-written compiler is M3. `HANDOFF.md` is the state, the
+open work, and the first hour for the next maintainer.
 
 Build strategy. The compiler is written in Cairn as early as the language can carry it,
 so that every later iteration happens in Cairn. `BOOTSTRAP.md` owns the stage plan, the
@@ -81,8 +82,8 @@ while running {
 - `grammar/cairn.ebnf` is the machine readable grammar, copied from Section 3.
 - `examples/` is one program per feature. All eight build and run through M1.
 - `compiler/` is the host compiler, C runtime, tests, and its implementation notes.
-- `corpus/` is 78 cases with recorded diagnostics, stdout, and exit codes.
-- `gates/` holds the recorded runs for G1 and G2.
+- `corpus/` is the conformance cases with recorded diagnostics, stdout, and exit codes.
+- `gates/` holds the recorded runs for G1, G2, and coverage.
 - `tools/speclint.py` checks the documents against each other.
 - `tools/corpus.py` runs the conformance corpus; `tools/gate2.py` records G2.
 
