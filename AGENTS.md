@@ -24,6 +24,28 @@ colon.
 `HANDOFF.md` first. Then `compiler/DECISIONS.md` before changing anything. `SPEC.md` is
 normative for the language.
 
+## Memory and context
+
+Context caching on DeepSeek V4.1 Flash is automatic and prefix based. A hit costs 2
+percent of a miss. Three agents on this repo measured 95 to 98 percent hit rates, so
+resending the conversation each turn is nearly free and re-reading a file costs one
+cold turn rather than a recurring charge.
+
+What breaks it. Any edit earlier in the prompt turns every later token into a miss, and
+so does changing the thinking level mid-session.
+
+What follows for the documents in this repo.
+
+- Stable content goes first and stops changing. `AGENTS.md` is the shared prefix every
+  agent loads, so keep it byte identical across agents and edit it between runs.
+- Ledgers append. `compiler/DECISIONS.md` gains entries at the end and loses nothing.
+- Briefs get rewritten only at milestone boundaries. `HANDOFF.md` is a brief, never
+  rewritten mid-run.
+- Volatile state goes last. Counts and current status sit at the end of a section,
+  never at the top of a file.
+- A handoff prompt points at the brief and does not restate it. `HANDOFF.md` is already
+  in the tree and already cached.
+
 ## Delegation models
 
 The `opencode-go` API workspace denies most models with a `403 permission_error`. Choose
