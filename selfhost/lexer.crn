@@ -1,3 +1,4 @@
+use ast;
 use buf;
 use diag;
 use str;
@@ -638,7 +639,9 @@ fn bad(
   ret end;
 }
 
-fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok]) -> unit {
+// Fill `out` with tokens and `notes` with the comments between them. `notes` is
+// only read by `fmt`; a caller that does not format passes a scratch Vec.
+fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok], notes: mut Vec[Comment]) -> unit {
   let valid: bool = str.utf8_valid(data);
   if not valid {
     let bad_at: u64 = utf8_bad_at(data);
@@ -665,10 +668,27 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok]) -> unit {
       cont;
     }
     if b == 0x2f and i + 1 < data.len and data[i + 1] == 0x2f {
+      let from: u64 = i;
       set i = i + 2;
       while i < data.len and data[i] != 0x0a and data[i] != 0x0d {
         set i = i + 1;
       }
+      // A comment with no token before it on its line is own line.
+      let own_line: bool = true;
+      if out.len > 0 {
+        set own_line = false;
+        let g: u64 = out[out.len - 1].end;
+        while g < from {
+          if data[g] == 0x0a or data[g] == 0x0d {
+            set own_line = true;
+          }
+          set g = g + 1;
+        }
+      }
+      call vec.push(mut notes, Comment {
+        file: file, start: from, end: i, text: str.sub(data, from, i),
+        own_line: own_line,
+      });
       cont;
     }
     if b == 0x22 {

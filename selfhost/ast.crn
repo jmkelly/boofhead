@@ -154,6 +154,17 @@ struct Ast {
   ids: Vec[u32]
 }
 
+// A `//` comment, recorded by the lexer. `text` is the raw line including the
+// two slashes. `own_line` is false when a token precedes it on the same line,
+// which is what `fmt` uses to append it to the line it follows.
+struct Comment {
+  file: u32,
+  start: u64,
+  end: u64,
+  text: str,
+  own_line: bool
+}
+
 fn ast_init() -> Ast {
   let nodes: Vec[Node] = vec.with_cap(256);
   call vec.push(mut nodes, Node {

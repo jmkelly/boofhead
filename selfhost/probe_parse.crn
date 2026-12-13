@@ -38,7 +38,8 @@ fn parse_file(d: mut Diags, path: str, a: mut Ast) -> bool {
           let data: str = str.from_bytes(bytes);
           let file: u32 = diag.add_source(mut d, path, data);
           let toks: Vec[Tok] = vec.with_cap(256);
-          call lexer.lex(data, file, mut d, mut toks);
+          let notes: Vec[Comment] = vec.with_cap(1);
+          call lexer.lex(data, file, mut d, mut toks, mut notes);
           let _module: u32 = parser.parse_module(mut a, toks, file, base_name(path), mut d);
           ret true;
         },
