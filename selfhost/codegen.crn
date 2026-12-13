@@ -1,0 +1,3029 @@
+use ast;
+use buf;
+use diag;
+use map;
+use program;
+use runtime_text;
+use sort;
+use str;
+use types;
+use vec;
+
+// C11 emission for a checked program: the port of `compiler/cairn/codegen.py`.
+// Byte equality with the host's C is the contract, so this file keeps the host's
+// traversal, its temp numbering, and its text to the character. Every order that
+// reads as arbitrary here is the host's, not a choice made twice.
+//
+// One C file: the runtime fragment, type declarations in first-need order, the
+// interned string data, thunks, a prototype per function, then the bodies.
+
+// A type waiting to be declared. Types are interned by display text, so equal
+// keys are the same type and the sort's tie order never reaches the output.
+struct Need {
+  text: str,
+  ty: u32
+}
+
+struct Thunk {
+  name: str,
+  wrap: str
+}
+
+// `stage` holds one function's lines and `marks` the diagnostic line table. Both
+// are snapshots because a view cannot be stored.
+struct Gen {
+  p: Program,
+  srcs: Vec[FileRef],
+  marks: Vec[u64],
+  stage: Vec[str],
+  strings: Map[str, str],
+  string_data: Vec[str],
+  type_decls: Vec[str],
+  declared: Map[str, bool],
+  thunks: Map[str, Thunk],
+  thunk_decls: Vec[str],
+  indent: u64,
+  tmpn: u64,
+  regions: u64,
+  loop_regions: Vec[u64]
+}
+
+// ---------------------------------------------------------------------- text
+
+fn cstring(text: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "\"");
+  let i: u64 = 0;
+  while i < text.len {
+    let ch: u8 = text[i];
+    if ch == 34 {
+      call buf.push_str(mut out, "\\\"");
+    } else if ch == 92 {
+      call buf.push_str(mut out, "\\\\");
+    } else if ch == 10 {
+      call buf.push_str(mut out, "\\n");
+    } else if ch == 13 {
+      call buf.push_str(mut out, "\\r");
+    } else if ch == 9 {
+      call buf.push_str(mut out, "\\t");
+    } else if ch >= 32 and ch < 127 {
+      call buf.push(mut out, ch);
+    } else {
+      call buf.push_str(mut out, "\\x");
+      call buf.push_str(mut out, diag.hex_byte(ch));
+    }
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, "\"");
+  ret buf.str(out);
+}
+
+fn deci(v: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_u64(mut out, v);
+  ret buf.str(out);
+}
+
+fn cat2(a: str, b: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  ret buf.str(out);
+}
+
+fn cat3(a: str, b: str, c: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  call buf.push_str(mut out, c);
+  ret buf.str(out);
+}
+
+fn cat4(a: str, b: str, c: str, d: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  call buf.push_str(mut out, c);
+  call buf.push_str(mut out, d);
+  ret buf.str(out);
+}
+
+fn join(v: []str, sep: str) -> str {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < v.len {
+    if i > 0 {
+      call buf.push_str(mut out, sep);
+    }
+    call buf.push_str(mut out, v[i]);
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+// `&(x)`, which the host writes around every place it passes by address.
+fn amp(text: str) -> str {
+  ret cat3("&(", text, ")");
+}
+
+// -------------------------------------------------------------------- driver
+
+fn generate(p: Program, d: view Diags) -> str {
+  let srcs: Vec[FileRef] = diag.snapshot_sources(d);
+  let marks: Vec[u64] = diag.snapshot_lines(d);
+  let g: Gen = Gen {
+    p: p,
+    srcs: srcs,
+    marks: marks,
+    stage: vec.with_cap(64),
+    strings: map.with_cap(64),
+    string_data: vec.with_cap(16),
+    type_decls: vec.with_cap(16),
+    declared: map.with_cap(16),
+    thunks: map.with_cap(4),
+    thunk_decls: vec.with_cap(4),
+    indent: 0,
+    tmpn: 0,
+    regions: 0,
+    loop_regions: vec.with_cap(4),
+  };
+  ret run(mut g);
+}
+
+fn need_cmp(a: Need, b: Need) -> i32 {
+  ret str.cmp(a.text, b.text);
+}
+
+fn type_order(g: mut Gen) -> Vec[Need] {
+  let keys: Vec[u64] = map.keys(g.p.expr_types);
+  let out: Vec[Need] = vec.with_cap(keys.len);
+  let i: u64 = 0;
+  while i < keys.len {
+    let t: u32 = program.expr_type_or(g.p, keys[i], unit_id);
+    let text: str = types.display(g.p.types, t);
+    call vec.push(mut out, Need { text: text, ty: t });
+    set i = i + 1;
+  }
+  call sort.by(mut out, need_cmp);
+  ret out;
+}
+
+fn run(g: mut Gen) -> str {
+  call intern_strings(mut g);
+  let order: Vec[Need] = type_order(mut g);
+  let i: u64 = 0;
+  while i < order.len {
+    call need(mut g, order[i].ty);
+    set i = i + 1;
+  }
+  let f: u64 = 0;
+  while f < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, f as u32);
+    let j: u64 = 0;
+    while j < rec.nparams as u64 {
+      let b: Bind = program.param_at(g.p, rec, j);
+      call need(mut g, b.ty);
+      set j = j + 1;
+    }
+    call need(mut g, rec.ret_ty);
+    set f = f + 1;
+  }
+
+  // The bodies come before the parts are assembled: emitting a body is what
+  // fills `thunk_decls`, and the thunk block sits above the prototypes.
+  let protos: Vec[str] = vec.with_cap(g.p.funcs.len);
+  let k: u64 = 0;
+  while k < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, k as u32);
+    let text: str = prototype(mut g, rec);
+    call vec.push(mut protos, cat2(text, ";"));
+    set k = k + 1;
+  }
+  let bodies: Vec[str] = vec.with_cap(g.p.funcs.len);
+  set k = 0;
+  while k < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, k as u32);
+    let body: str = function(mut g, rec);
+    call vec.push(mut bodies, body);
+    set k = k + 1;
+  }
+  let head: Vec[str] = vec.with_cap(8);
+  call vec.push(mut head, "/* Generated by the Cairn host compiler. Do not edit. */");
+  call vec.push(mut head, "#include <stdint.h>");
+  call vec.push(mut head, "#include <stddef.h>");
+  call vec.push(mut head, "#include <string.h>");
+  let rt: Buf = buf.init();
+  call runtime_text.add(mut rt);
+  let rt_text: str = buf.str(rt);
+  call vec.push(mut head, rt_text);
+  call vec.push(mut head, "typedef struct { uint8_t _pad; } cairn_unit;");
+  call vec.push(mut head, "");
+  let parts: Vec[str] = vec.with_cap(8);
+  let head_text: str = join(head, "\n");
+  call vec.push(mut parts, head_text);
+  if g.type_decls.len > 0 {
+    let block: str = join(g.type_decls, "\n");
+    call vec.push(mut parts, cat2(block, "\n"));
+  }
+  if g.string_data.len > 0 {
+    let block: str = join(g.string_data, "\n");
+    call vec.push(mut parts, cat2(block, "\n"));
+  }
+  if g.thunk_decls.len > 0 {
+    let block: str = join(g.thunk_decls, "\n");
+    call vec.push(mut parts, cat2(block, "\n"));
+  }
+  let proto_text: str = join(protos, "\n");
+  call vec.push(mut parts, cat2(proto_text, "\n"));
+  let body_text: str = join(bodies, "");
+  call vec.push(mut parts, body_text);
+  ret join(parts, "\n");
+}
+
+// ------------------------------------------------------------------- strings
+
+fn s_name(n: u64) -> str {
+  ret cat2("s", deci(n));
+}
+
+fn data_line(name: str, value: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "static const uint8_t ");
+  call buf.push_str(mut out, name);
+  if value.len == 0 {
+    call buf.push_str(mut out, "[1] = { 0 };");
+    ret buf.str(out);
+  }
+  call buf.push_str(mut out, "[] = { ");
+  let i: u64 = 0;
+  while i < value.len {
+    if i > 0 {
+      call buf.push_str(mut out, ",");
+    }
+    call buf.push_u64(mut out, value[i] as u64);
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, " };");
+  ret buf.str(out);
+}
+
+fn intern(g: mut Gen, value: str) -> str {
+  match map.get(g.strings, value) {
+    Some(name) => { ret name; },
+    None => {}
+  }
+  let name: str = s_name(g.strings.len as u64);
+  call map.set(mut g.strings, value, name);
+  let line: str = data_line(name, value);
+  call vec.push(mut g.string_data, line);
+  ret name;
+}
+
+fn str_lit(g: mut Gen, value: str) -> str {
+  let name: str = intern(mut g, value);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "((cairn_str){ (const uint8_t *)");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, ", ");
+  call buf.push_u64(mut out, value.len);
+  call buf.push_str(mut out, " })");
+  ret buf.str(out);
+}
+
+// The host's `intern_strings`: for each module in load order, the function
+// bodies in declaration order, then the constants. Two passes per module,
+// because the host walks `module.fns` and `module.consts` as separate lists.
+fn intern_strings(g: mut Gen) -> unit {
+  let m: u64 = 0;
+  while m < g.p.module_nodes.len {
+    let module: u32 = g.p.module_nodes[m];
+    let items: u64 = ast.kid_count(g.p.ast, module);
+    let i: u64 = 0;
+    while i < items {
+      let item: u32 = ast.kid(g.p.ast, module, i);
+      let n: Node = ast.node(g.p.ast, item);
+      if n.kind == nk_fn {
+        call walk(mut g, n.b);
+      }
+      set i = i + 1;
+    }
+    set i = 0;
+    while i < items {
+      let item: u32 = ast.kid(g.p.ast, module, i);
+      let n: Node = ast.node(g.p.ast, item);
+      if n.kind == nk_const {
+        call walk(mut g, n.b);
+      }
+      set i = i + 1;
+    }
+    set m = m + 1;
+  }
+  let c: u64 = 0;
+  while c < g.p.consts.len {
+    let rec: ConstRec = program.const_at(g.p, c as u32);
+    if rec.kind == const_str {
+      let _name: str = intern(mut g, rec.sval);
+    }
+    set c = c + 1;
+  }
+  ret ();
+}
+
+// The host walks dataclass fields in declaration order, `span` first. This
+// reproduces that order per node kind, with `list` where the host has a list.
+fn walk(g: mut Gen, id: u32) -> unit {
+  if id == 0 {
+    ret ();
+  }
+  let n: Node = ast.node(g.p.ast, id);
+  if n.kind == nk_str {
+    let _name: str = intern(mut g, n.text);
+    ret ();
+  }
+  if n.kind == nk_field_expr or n.kind == nk_unary or n.kind == nk_cast
+    or n.kind == nk_paren or n.kind == nk_for_iter or n.kind == nk_ret
+    or n.kind == nk_call_stmt or n.kind == nk_region or n.kind == nk_field_init {
+    call walk(mut g, n.a);
+    ret ();
+  }
+  if n.kind == nk_let {
+    call walk(mut g, n.b);
+    ret ();
+  }
+  if n.kind == nk_index or n.kind == nk_binary or n.kind == nk_for_range
+    or n.kind == nk_for or n.kind == nk_set or n.kind == nk_while
+    or n.kind == nk_arm {
+    call walk(mut g, n.a);
+    call walk(mut g, n.b);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call walk(mut g, n.a);
+    call walk(mut g, n.b);
+    call walk(mut g, n.c);
+    ret ();
+  }
+  if n.kind == nk_array {
+    call walk_list(mut g, id);
+    call walk(mut g, n.a);
+    call walk(mut g, n.b);
+    ret ();
+  }
+  if n.kind == nk_match {
+    call walk(mut g, n.a);
+    call walk_list(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_call or n.kind == nk_struct_lit or n.kind == nk_variant_lit
+    or n.kind == nk_pvariant or n.kind == nk_block {
+    call walk_list(mut g, id);
+    ret ();
+  }
+  ret ();
+}
+
+fn walk_list(g: mut Gen, id: u32) -> unit {
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let child: u32 = ast.kid(g.p.ast, id, i);
+    call walk(mut g, child);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// --------------------------------------------------------------------- types
+
+fn prim_id(g: mut Gen, name: str) -> u32 {
+  ret types.prim(mut g.p.types, name);
+}
+
+fn fnptr2(g: mut Gen, a: u32, b: u32, ret_ty: u32) -> u32 {
+  let ps: Vec[u32] = vec.with_cap(2);
+  call vec.push(mut ps, a);
+  call vec.push(mut ps, b);
+  ret types.fnptr(mut g.p.types, ps, ret_ty);
+}
+
+fn unsigned_name(name: str) -> str {
+  if str.eq(name, "i8") {
+    ret "u8";
+  }
+  if str.eq(name, "i16") {
+    ret "u16";
+  }
+  if str.eq(name, "i32") {
+    ret "u32";
+  }
+  if str.eq(name, "i64") {
+    ret "u64";
+  }
+  ret name;
+}
+
+fn prim_c(name: str) -> str {
+  if str.eq(name, "bool") {
+    ret "uint8_t";
+  }
+  if str.eq(name, "unit") {
+    ret "cairn_unit";
+  }
+  if str.eq(name, "i8") or str.eq(name, "i16") or str.eq(name, "i32")
+    or str.eq(name, "i64") or str.eq(name, "u8") or str.eq(name, "u16")
+    or str.eq(name, "u32") or str.eq(name, "u64") or str.eq(name, "f32")
+    or str.eq(name, "f64") {
+    ret name;
+  }
+  ret "i64";
+}
+
+fn mang(g: mut Gen, t: u32) -> str {
+  let r: TypeRec = types.rec(g.p.types, t);
+  if r.kind == ty_prim {
+    ret r.name;
+  }
+  if r.kind == ty_str {
+    ret "str";
+  }
+  if r.kind == ty_buf {
+    ret "buf";
+  }
+  if r.kind == ty_vec {
+    ret cat2("vec_", mang(mut g, r.a));
+  }
+  if r.kind == ty_map {
+    let key: str = mang(mut g, r.a);
+    let value: str = mang(mut g, r.b);
+    ret cat4("map_", key, "_", value);
+  }
+  if r.kind == ty_slice {
+    ret cat2("slice_", mang(mut g, r.a));
+  }
+  if r.kind == ty_struct {
+    ret cat2("s_", r.name);
+  }
+  if r.kind == ty_enum {
+    ret cat2("e_", r.name);
+  }
+  if r.kind == ty_opt {
+    ret cat2("opt_", mang(mut g, r.a));
+  }
+  if r.kind == ty_res {
+    let ok: str = mang(mut g, r.a);
+    let err: str = mang(mut g, r.b);
+    ret cat4("res_", ok, "_", err);
+  }
+  if r.kind == ty_array {
+    let elem: str = mang(mut g, r.a);
+    let len: str = deci(r.n);
+    ret cat4("arr_", elem, "_", len);
+  }
+  if r.kind == ty_fnptr {
+    let params: Vec[str] = vec.with_cap(r.n);
+    let i: u64 = 0;
+    while i < r.n {
+      let p: u32 = types.fn_param(g.p.types, t, i);
+      let text: str = mang(mut g, p);
+      call vec.push(mut params, text);
+      set i = i + 1;
+    }
+    let head: str = "void";
+    if params.len > 0 {
+      set head = join(params, "_");
+    }
+    let ret_ty: str = mang(mut g, r.a);
+    ret cat4("fn_", head, "_", ret_ty);
+  }
+  if r.kind == ty_view {
+    let inner: str = mang(mut g, r.a);
+    if types.is_mut_view(g.p.types, t) {
+      ret cat2(inner, "_mut");
+    }
+    ret cat2(inner, "_view");
+  }
+  ret "unknown";
+}
+
+fn ctype(g: mut Gen, t: u32) -> str {
+  let r: TypeRec = types.rec(g.p.types, t);
+  if r.kind == ty_prim {
+    ret prim_c(r.name);
+  }
+  if r.kind == ty_struct and str.eq(r.name, "File") {
+    ret "int32_t";
+  }
+  if r.kind == ty_str {
+    ret "cairn_str";
+  }
+  if r.kind == ty_buf {
+    ret "cairn_buf";
+  }
+  if r.kind == ty_vec {
+    ret "cairn_vec";
+  }
+  if r.kind == ty_map {
+    ret "cairn_map";
+  }
+  if r.kind == ty_slice {
+    ret "cairn_slice";
+  }
+  if r.kind == ty_view {
+    ret ctype(mut g, r.a);
+  }
+  call need(mut g, t);
+  let name: str = mang(mut g, t);
+  ret cat2("T_", name);
+}
+
+fn need(g: mut Gen, t: u32) -> unit {
+  let r: TypeRec = types.rec(g.p.types, t);
+  let k: u32 = r.kind;
+  if k != ty_struct and k != ty_enum and k != ty_opt and k != ty_res
+    and k != ty_array and k != ty_fnptr {
+    ret ();
+  }
+  if k == ty_struct and str.eq(r.name, "File") {
+    ret ();
+  }
+  let name: str = cat2("T_", mang(mut g, t));
+  if map.has(g.declared, name) {
+    ret ();
+  }
+  call map.set(mut g.declared, name, true);
+  if k == ty_array {
+    call need(mut g, r.a);
+    let elem: str = ctype(mut g, r.a);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef struct ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " { ");
+    call buf.push_str(mut out, elem);
+    call buf.push_str(mut out, " e[");
+    call buf.push_u64(mut out, r.n);
+    call buf.push_str(mut out, "]; } ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ";");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+    ret ();
+  }
+  if k == ty_struct {
+    let info: StructRec = program.struct_rec(g.p, r.name);
+    let count: u64 = info.nfields as u64;
+    let i: u64 = 0;
+    while i < count {
+      let f: FieldRec = program.struct_field(g.p, r.name, i);
+      call need(mut g, f.ty);
+      set i = i + 1;
+    }
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef struct ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " { ");
+    if count == 0 {
+      call buf.push_str(mut out, "uint8_t _pad;");
+    } else {
+      set i = 0;
+      while i < count {
+        let f: FieldRec = program.struct_field(g.p, r.name, i);
+        let ct: str = ctype(mut g, f.ty);
+        if i > 0 {
+          call buf.push_str(mut out, " ");
+        }
+        call buf.push_str(mut out, ct);
+        call buf.push_str(mut out, " f_");
+        call buf.push_str(mut out, f.name);
+        call buf.push_str(mut out, ";");
+        set i = i + 1;
+      }
+    }
+    call buf.push_str(mut out, " } ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ";");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+    ret ();
+  }
+  if k == ty_enum {
+    let info: EnumRec = program.enum_rec(g.p, r.name);
+    let count: u64 = info.nvariants as u64;
+    let members: Vec[str] = vec.with_cap(count);
+    let i: u64 = 0;
+    while i < count {
+      let v: VariantRec = program.variant_at(g.p, r.name, i);
+      let np: u64 = v.nparams as u64;
+      let j: u64 = 0;
+      while j < np {
+        let pt: u32 = program.variant_param(g.p, v, j);
+        call need(mut g, pt);
+        set j = j + 1;
+      }
+      if np > 0 {
+        let member: Buf = buf.init();
+        call buf.push_str(mut member, "struct { ");
+        set j = 0;
+        while j < np {
+          let pt: u32 = program.variant_param(g.p, v, j);
+          let ct: str = ctype(mut g, pt);
+          if j > 0 {
+            call buf.push_str(mut member, " ");
+          }
+          call buf.push_str(mut member, ct);
+          call buf.push_str(mut member, " f");
+          call buf.push_u64(mut member, j);
+          call buf.push_str(mut member, ";");
+          set j = j + 1;
+        }
+        call buf.push_str(mut member, " } v");
+        call buf.push_u64(mut member, i);
+        call buf.push_str(mut member, ";");
+        let text: str = buf.str(member);
+        call vec.push(mut members, text);
+      }
+      set i = i + 1;
+    }
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef struct ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " { uint32_t tag;");
+    if members.len > 0 {
+      let body: str = join(members, " ");
+      call buf.push_str(mut out, " union { ");
+      call buf.push_str(mut out, body);
+      call buf.push_str(mut out, " } u;");
+    }
+    call buf.push_str(mut out, " } ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ";");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+    ret ();
+  }
+  if k == ty_opt {
+    call need(mut g, r.a);
+    let elem: str = ctype(mut g, r.a);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef struct ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " { uint32_t tag; union { struct { ");
+    call buf.push_str(mut out, elem);
+    call buf.push_str(mut out, " e; } some; } u; } ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ";");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+    ret ();
+  }
+  if k == ty_res {
+    call need(mut g, r.a);
+    call need(mut g, r.b);
+    let ok: str = ctype(mut g, r.a);
+    let err: str = ctype(mut g, r.b);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef struct ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, " { uint32_t tag; union { struct { ");
+    call buf.push_str(mut out, ok);
+    call buf.push_str(mut out, " e; } ok; struct { ");
+    call buf.push_str(mut out, err);
+    call buf.push_str(mut out, " e; } err; } u; } ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ";");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+    ret ();
+  }
+  if k == ty_fnptr {
+    let i: u64 = 0;
+    while i < r.n {
+      let p: u32 = types.fn_param(g.p.types, t, i);
+      call need(mut g, p);
+      set i = i + 1;
+    }
+    call need(mut g, r.a);
+    let params: Vec[str] = vec.with_cap(r.n);
+    set i = 0;
+    while i < r.n {
+      let p: u32 = types.fn_param(g.p.types, t, i);
+      let ct: str = ctype(mut g, p);
+      call vec.push(mut params, ct);
+      set i = i + 1;
+    }
+    let list: str = "void";
+    if params.len > 0 {
+      set list = join(params, ", ");
+    }
+    let ret_ty: str = ctype(mut g, r.a);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "typedef ");
+    call buf.push_str(mut out, ret_ty);
+    call buf.push_str(mut out, " (*");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ")(");
+    call buf.push_str(mut out, list);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call vec.push(mut g.type_decls, line);
+  }
+  ret ();
+}
+
+fn payload_path(kind: u32, tag: u32, index: u64) -> str {
+  if kind == ty_opt {
+    ret "u.some.e";
+  }
+  if kind == ty_res {
+    if tag == 0 {
+      ret "u.ok.e";
+    }
+    ret "u.err.e";
+  }
+  ret cat4("u.v", deci(tag as u64), ".f", deci(index));
+}
+
+fn payload_types(g: mut Gen, t: u32, tag: u32) -> Vec[u32] {
+  let out: Vec[u32] = vec.with_cap(2);
+  let r: TypeRec = types.rec(g.p.types, t);
+  if r.kind == ty_opt {
+    if tag != 0 {
+      call vec.push(mut out, r.a);
+    }
+  } else if r.kind == ty_res {
+    if tag == 0 {
+      call vec.push(mut out, r.a);
+    } else {
+      call vec.push(mut out, r.b);
+    }
+  } else if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(g.p, r.name);
+    if (tag as u64) < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(g.p, r.name, tag as u64);
+      let i: u64 = 0;
+      while i < v.nparams as u64 {
+        let pt: u32 = program.variant_param(g.p, v, i);
+        call vec.push(mut out, pt);
+        set i = i + 1;
+      }
+    }
+  }
+  ret out;
+}
+
+fn variant_tag(g: mut Gen, t: u32, name: str) -> u32 {
+  let r: TypeRec = types.rec(g.p.types, t);
+  if r.kind == ty_opt {
+    if str.eq(name, "Some") {
+      ret 1;
+    }
+    ret 0;
+  }
+  if r.kind == ty_res {
+    if str.eq(name, "Ok") {
+      ret 0;
+    }
+    ret 1;
+  }
+  if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(g.p, r.name);
+    let i: u64 = 0;
+    while i < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(g.p, r.name, i);
+      if str.eq(v.name, name) {
+        ret i as u32;
+      }
+      set i = i + 1;
+    }
+  }
+  ret 0;
+}
+
+fn res_of(g: mut Gen, ok: u32, err: u32) -> u32 {
+  ret types.res_ty(mut g.p.types, ok, err);
+}
+
+// --------------------------------------------------------------------- names
+
+fn fname(g: mut Gen, f: FuncRec) -> str {
+  if str.eq(f.name, "main") and str.eq(f.module, g.p.root) {
+    ret "cairn_main";
+  }
+  ret cat4("F_", f.module, "_", f.name);
+}
+
+fn param_decl(g: mut Gen, b: Bind) -> str {
+  let ct: str = ctype(mut g, b.ty);
+  let uid: str = deci(b.uid);
+  if b.decl == decl_mut_param {
+    ret cat3(ct, " *v", uid);
+  }
+  if b.decl == decl_view_param {
+    ret cat4("const ", ct, " *v", uid);
+  }
+  ret cat3(ct, " v", uid);
+}
+
+fn prefix(g: mut Gen, f: FuncRec) -> str {
+  let name: str = fname(mut g, f);
+  if str.eq(name, "cairn_main") {
+    ret "";
+  }
+  ret "static ";
+}
+
+fn prototype(g: mut Gen, f: FuncRec) -> str {
+  let params: Vec[str] = vec.with_cap(f.nparams as u64);
+  let i: u64 = 0;
+  while i < f.nparams as u64 {
+    let b: Bind = program.param_at(g.p, f, i);
+    let text: str = param_decl(mut g, b);
+    call vec.push(mut params, text);
+    set i = i + 1;
+  }
+  let list: str = "void";
+  if params.len > 0 {
+    set list = join(params, ", ");
+  }
+  let pre: str = prefix(mut g, f);
+  let ret_ty: str = ctype(mut g, f.ret_ty);
+  let name: str = fname(mut g, f);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, pre);
+  call buf.push_str(mut out, ret_ty);
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, "(");
+  call buf.push_str(mut out, list);
+  call buf.push_str(mut out, ")");
+  ret buf.str(out);
+}
+
+fn binding_ref(b: Bind) -> str {
+  if b.decl == decl_mut_param or b.decl == decl_view_param {
+    ret cat3("(*v", deci(b.uid), ")");
+  }
+  ret cat2("v", deci(b.uid));
+}
+
+fn ref_binding(r: Ref) -> str {
+  if r.decl == decl_mut_param or r.decl == decl_view_param {
+    ret cat3("(*v", deci(r.uid), ")");
+  }
+  ret cat2("v", deci(r.uid));
+}
+
+// -------------------------------------------------------------------- output
+
+fn w(g: mut Gen, text: str) -> unit {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < g.indent {
+    call buf.push_str(mut out, "  ");
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, text);
+  let line: str = buf.str(out);
+  call vec.push(mut g.stage, line);
+  ret ();
+}
+
+fn temp_new(g: mut Gen) -> str {
+  let name: str = cat2("t", deci(g.tmpn));
+  set g.tmpn = g.tmpn + 1;
+  ret name;
+}
+
+fn temp_empty(g: mut Gen, ct: str) -> str {
+  let name: str = temp_new(mut g);
+  call w(mut g, cat4(ct, " ", name, ";"));
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "memset(&");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, ", 0, sizeof ");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, ");");
+  let line: str = buf.str(out);
+  call w(mut g, line);
+  ret name;
+}
+
+fn temp_init(g: mut Gen, ct: str, value: str) -> str {
+  let name: str = temp_new(mut g);
+  call w(mut g, cat4(ct, " ", name, cat3(" = ", value, ";")));
+  ret name;
+}
+
+fn loc(g: mut Gen, file: u32, off: u64) -> str {
+  let path: str = "";
+  let line: u64 = 1;
+  let col: u64 = 1;
+  if (file as u64) < g.srcs.len {
+    let src: FileRef = g.srcs[file as u64];
+    set path = src.path;
+    let pos: Pos = diag.line_col_from(g.srcs, g.marks, file, off);
+    set line = pos.line;
+    set col = pos.col;
+  }
+  ret cat4(cstring(path), ", ", deci(line), cat2(", ", deci(col)));
+}
+
+fn node_loc(g: mut Gen, n: Node) -> str {
+  ret loc(mut g, n.file, n.start);
+}
+
+fn esize(g: mut Gen, t: u32) -> str {
+  let ct: str = ctype(mut g, t);
+  ret cat3("sizeof(", ct, ")");
+}
+
+fn default_value(g: mut Gen, t: u32) -> str {
+  if t == unit_id {
+    ret "((cairn_unit){0})";
+  }
+  let ct: str = ctype(mut g, t);
+  ret cat3("((", ct, "){0})");
+}
+
+// `((T)N)` or `((T)(-N))`, the host's literal cast shapes.
+fn cast_lit(ct: str, neg: bool, v: u64) -> str {
+  let num: str = deci(v);
+  if neg {
+    ret cat3("((", ct, cat3(")(-", num, "ULL))"));
+  }
+  ret cat3("((", ct, cat3(")", num, "ULL)"));
+}
+
+fn bool_lit(v: bool) -> str {
+  if v {
+    ret "((uint8_t)1)";
+  }
+  ret "((uint8_t)0)";
+}
+
+// --------------------------------------------------------------- expressions
+
+fn expr_type(g: mut Gen, id: u32, fallback: u32) -> u32 {
+  ret program.expr_type_or(g.p, ast.unparen(g.p.ast, id) as u64, fallback);
+}
+
+fn emit(g: mut Gen, id: u32) -> str {
+  if id == 0 {
+    ret "((cairn_unit){0})";
+  }
+  let n: Node = ast.node(g.p.ast, id);
+  if n.kind == nk_paren {
+    let inner: str = emit(mut g, n.a);
+    ret cat3("(", inner, ")");
+  }
+  if n.kind == nk_int {
+    ret int_lit(mut g, id);
+  }
+  if n.kind == nk_float {
+    ret "0";
+  }
+  if n.kind == nk_str {
+    ret str_lit(mut g, n.text);
+  }
+  if n.kind == nk_byte {
+    ret cat3("((uint8_t)", deci(n.n), ")");
+  }
+  if n.kind == nk_bool {
+    ret bool_lit(n.n != 0);
+  }
+  if n.kind == nk_unit {
+    ret "((cairn_unit){0})";
+  }
+  if n.kind == nk_name {
+    ret emit_name(mut g, id);
+  }
+  if n.kind == nk_field_expr or n.kind == nk_index {
+    ret place_lvalue(mut g, id);
+  }
+  if n.kind == nk_call {
+    ret emit_call(mut g, id);
+  }
+  if n.kind == nk_struct_lit {
+    ret emit_struct_lit(mut g, id);
+  }
+  if n.kind == nk_variant_lit {
+    ret emit_variant_lit(mut g, id);
+  }
+  if n.kind == nk_array {
+    ret emit_array_lit(mut g, id);
+  }
+  if n.kind == nk_unary {
+    ret emit_unary(mut g, id);
+  }
+  if n.kind == nk_binary {
+    ret emit_binary(mut g, id);
+  }
+  if n.kind == nk_cast {
+    ret emit_cast(mut g, id);
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn int_lit(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let i64_ty: u32 = prim_id(mut g, "i64");
+  let t: u32 = program.expr_type_or(g.p, id as u64, i64_ty);
+  let ct: str = ctype(mut g, t);
+  ret cast_lit(ct, false, n.n);
+}
+
+fn emit_name(g: mut Gen, id: u32) -> str {
+  match map.get(g.p.bare_variants, id as u64) {
+    Some(synthetic) => { ret emit_variant_lit(mut g, synthetic); },
+    None => {}
+  }
+  if program.has_binding(g.p, id as u64) {
+    let b: Bind = program.binding_of(g.p, id as u64);
+    ret binding_ref(b);
+  }
+  match map.get(g.p.fn_refs, id as u64) {
+    Some(index) => {
+      let f: FuncRec = program.func_at(g.p, index);
+      ret fname(mut g, f);
+    },
+    None => {}
+  }
+  match map.get(g.p.const_refs, id as u64) {
+    Some(index) => {
+      let c: ConstRec = program.const_at(g.p, index);
+      ret const_value(mut g, c);
+    },
+    None => {}
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn const_value(g: mut Gen, c: ConstRec) -> str {
+  if c.kind == const_str {
+    ret str_lit(mut g, c.sval);
+  }
+  if c.kind == const_bool {
+    ret bool_lit(c.bval);
+  }
+  let ct: str = ctype(mut g, c.ty);
+  ret cast_lit(ct, c.negative, c.ival);
+}
+
+fn container_ref(g: mut Gen, id: u32) -> str {
+  if ast.is_place(g.p.ast, id) {
+    ret place_lvalue(mut g, id);
+  }
+  let t: u32 = expr_type(mut g, id, unit_id);
+  let ct: str = ctype(mut g, t);
+  let text: str = emit(mut g, id);
+  ret temp_init(mut g, ct, text);
+}
+
+fn place_lvalue(g: mut Gen, id: u32) -> str {
+  let at: u32 = ast.unparen(g.p.ast, id);
+  let n: Node = ast.node(g.p.ast, at);
+  if n.kind == nk_name {
+    ret emit_name(mut g, at);
+  }
+  if n.kind == nk_field_expr {
+    let base: u32 = n.a;
+    let bt: u32 = expr_type(mut g, base, unit_id);
+    let run: bool = types.is_vec(g.p.types, bt) or types.is_buf(g.p.types, bt)
+      or types.is_slice(g.p.types, bt) or types.is_str(g.p.types, bt)
+      or types.is_map(g.p.types, bt);
+    if run and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
+      let inner: str = container_ref(mut g, base);
+      ret cat3(inner, ".", n.text);
+    }
+    let inner: str = place_lvalue(mut g, base);
+    ret cat3(inner, ".f_", n.text);
+  }
+  if n.kind == nk_index {
+    ret index_lvalue(mut g, at);
+  }
+  let t: u32 = program.expr_type_or(g.p, at as u64, unit_id);
+  let ct: str = ctype(mut g, t);
+  let text: str = emit(mut g, at);
+  ret temp_init(mut g, ct, text);
+}
+
+fn index_lvalue(g: mut Gen, at: u32) -> str {
+  let n: Node = ast.node(g.p.ast, at);
+  let bt: u32 = expr_type(mut g, n.a, unit_id);
+  let base: str = container_ref(mut g, n.a);
+  let index_text: str = emit(mut g, n.b);
+  let idx: str = temp_init(mut g, "uint64_t", index_text);
+  let length: str = cat3("(", base, ").len");
+  if types.is_array(g.p.types, bt) {
+    set length = deci(types.array_len(g.p.types, bt));
+  }
+  let where: str = node_loc(mut g, n);
+  let line: Buf = buf.init();
+  call buf.push_str(mut line, "if (");
+  call buf.push_str(mut line, idx);
+  call buf.push_str(mut line, " >= ");
+  call buf.push_str(mut line, length);
+  call buf.push_str(mut line, ") { cairn_bounds(");
+  call buf.push_str(mut line, idx);
+  call buf.push_str(mut line, ", ");
+  call buf.push_str(mut line, length);
+  call buf.push_str(mut line, ", ");
+  call buf.push_str(mut line, where);
+  call buf.push_str(mut line, "); }");
+  let text: str = buf.str(line);
+  call w(mut g, text);
+  if types.is_array(g.p.types, bt) {
+    ret cat4(base, ".e[", idx, "]");
+  }
+  if types.is_vec(g.p.types, bt) or types.is_slice(g.p.types, bt) {
+    let elem: str = ctype(mut g, types.elem(g.p.types, bt));
+    ret cat4("((", elem, " *)(", cat3(base, ").data)[", cat2(idx, "]")));
+  }
+  if types.is_buf(g.p.types, bt) {
+    ret cat4("((uint8_t *)(", base, ").data)[", cat2(idx, "]"));
+  }
+  ret cat4("((", base, ").data[", cat2(idx, "])"));
+}
+
+fn isolated(g: mut Gen, id: u32) -> str {
+  let start: u64 = g.stage.len;
+  let text: str = emit(mut g, id);
+  if g.stage.len == start {
+    ret text;
+  }
+  let parts: Vec[str] = vec.with_cap(g.stage.len - start);
+  let i: u64 = start;
+  while i < g.stage.len {
+    let line: str = g.stage[i];
+    let k: u64 = 0;
+    while k < line.len and line[k] == 32 {
+      set k = k + 1;
+    }
+    let body: str = str.sub(line, k, line.len);
+    call vec.push(mut parts, body);
+    set i = i + 1;
+  }
+  while g.stage.len > start {
+    match vec.pop(mut g.stage) {
+      Some(_) => {},
+      None => {}
+    }
+  }
+  let body: str = join(parts, " ");
+  ret cat3("({ ", body, cat3(" ", text, "; })"));
+}
+
+fn emit_unary(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let i64_ty: u32 = prim_id(mut g, "i64");
+  let t: u32 = program.expr_type_or(g.p, id as u64, i64_ty);
+  let ct: str = ctype(mut g, t);
+  if str.eq(n.text, "not") {
+    let operand_text: str = emit(mut g, n.a);
+    let operand: str = temp_init(mut g, "uint8_t", operand_text);
+    ret cat3("((uint8_t)!", operand, ")");
+  }
+  let inner: u32 = ast.unparen(g.p.ast, n.a);
+  let inn: Node = ast.node(g.p.ast, inner);
+  if str.eq(n.text, "-") and inn.kind == nk_int {
+    if inn.n == 0 {
+      ret cast_lit(ct, false, 0);
+    }
+    ret cast_lit(ct, true, inn.n);
+  }
+  let operand_text: str = emit(mut g, n.a);
+  let operand: str = temp_init(mut g, ct, operand_text);
+  let name: str = types.name_of(g.p.types, t);
+  if str.eq(n.text, "~") {
+    let unsigned: str = unsigned_name(name);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((");
+    call buf.push_str(mut out, ct);
+    call buf.push_str(mut out, ")(~(");
+    call buf.push_str(mut out, unsigned);
+    call buf.push_str(mut out, ")");
+    call buf.push_str(mut out, operand);
+    call buf.push_str(mut out, "))");
+    ret buf.str(out);
+  }
+  let where: str = node_loc(mut g, n);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "cairn_neg_");
+  call buf.push_str(mut out, name);
+  call buf.push_str(mut out, "(");
+  call buf.push_str(mut out, operand);
+  call buf.push_str(mut out, ", ");
+  call buf.push_str(mut out, where);
+  call buf.push_str(mut out, ")");
+  ret buf.str(out);
+}
+
+fn arith_name(op: str) -> str {
+  if str.eq(op, "+") {
+    ret "add";
+  }
+  if str.eq(op, "-") {
+    ret "sub";
+  }
+  if str.eq(op, "*") {
+    ret "mul";
+  }
+  if str.eq(op, "/") {
+    ret "div";
+  }
+  ret "rem";
+}
+
+fn is_cmp(op: str) -> bool {
+  ret str.eq(op, "==") or str.eq(op, "!=") or str.eq(op, "<")
+    or str.eq(op, "<=") or str.eq(op, ">") or str.eq(op, ">=");
+}
+
+fn is_arith(op: str) -> bool {
+  ret str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*")
+    or str.eq(op, "/") or str.eq(op, "%");
+}
+
+// `((T)((U)left OP (U)right))` with `left` and `right` already materialised.
+fn wrap_unsigned(ct: str, unsigned: str, left: str, op: str, right: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "((");
+  call buf.push_str(mut out, ct);
+  call buf.push_str(mut out, ")((");
+  call buf.push_str(mut out, unsigned);
+  call buf.push_str(mut out, ")");
+  call buf.push_str(mut out, left);
+  call buf.push_str(mut out, " ");
+  call buf.push_str(mut out, op);
+  call buf.push_str(mut out, " (");
+  call buf.push_str(mut out, unsigned);
+  call buf.push_str(mut out, ")");
+  call buf.push_str(mut out, right);
+  call buf.push_str(mut out, "))");
+  ret buf.str(out);
+}
+
+fn emit_binary(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let i64_ty: u32 = prim_id(mut g, "i64");
+  let rt: u32 = program.expr_type_or(g.p, id as u64, i64_ty);
+  if str.eq(n.text, "and") or str.eq(n.text, "or") {
+    let left_text: str = emit(mut g, n.a);
+    let left: str = temp_init(mut g, "uint8_t", left_text);
+    let right: str = isolated(mut g, n.b);
+    let c_op: str = "||";
+    if str.eq(n.text, "and") {
+      set c_op = "&&";
+    }
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((uint8_t)(");
+    call buf.push_str(mut out, left);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, c_op);
+    call buf.push_str(mut out, " (");
+    call buf.push_str(mut out, right);
+    call buf.push_str(mut out, ")))");
+    ret buf.str(out);
+  }
+  let lt: u32 = expr_type(mut g, n.a, rt);
+  let ct: str = ctype(mut g, lt);
+  let left_text: str = emit(mut g, n.a);
+  let left: str = temp_init(mut g, ct, left_text);
+  if is_cmp(n.text) {
+    let right_text: str = emit(mut g, n.b);
+    let right: str = temp_init(mut g, ct, right_text);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((uint8_t)(");
+    call buf.push_str(mut out, left);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, n.text);
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, right);
+    call buf.push_str(mut out, "))");
+    ret buf.str(out);
+  }
+  if str.eq(n.text, "<<") or str.eq(n.text, ">>") {
+    let amount_text: str = emit(mut g, n.b);
+    let amount: str = temp_init(mut g, "uint64_t", amount_text);
+    let width: str = "64";
+    let name: str = types.name_of(g.p.types, lt);
+    if types.is_prim(g.p.types, lt) {
+      set width = str.sub(name, 1, name.len);
+    }
+    let where: str = node_loc(mut g, n);
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, "if (");
+    call buf.push_str(mut line, amount);
+    call buf.push_str(mut line, " >= ");
+    call buf.push_str(mut line, width);
+    call buf.push_str(mut line, "u) { cairn_shift(");
+    call buf.push_str(mut line, amount);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, width);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, where);
+    call buf.push_str(mut line, "); }");
+    let text: str = buf.str(line);
+    call w(mut g, text);
+    let unsigned: str = unsigned_name(name);
+    if str.eq(n.text, "<<") {
+      let out: Buf = buf.init();
+      call buf.push_str(mut out, "((");
+      call buf.push_str(mut out, ct);
+      call buf.push_str(mut out, ")((");
+      call buf.push_str(mut out, unsigned);
+      call buf.push_str(mut out, ")");
+      call buf.push_str(mut out, left);
+      call buf.push_str(mut out, " << ");
+      call buf.push_str(mut out, amount);
+      call buf.push_str(mut out, "))");
+      ret buf.str(out);
+    }
+    if types.is_signed(g.p.types, lt) {
+      ret cat4("((", ct, ")(", cat3(left, " >> ", cat2(amount, "))")));
+    }
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((");
+    call buf.push_str(mut out, ct);
+    call buf.push_str(mut out, ")((");
+    call buf.push_str(mut out, unsigned);
+    call buf.push_str(mut out, ")");
+    call buf.push_str(mut out, left);
+    call buf.push_str(mut out, " >> ");
+    call buf.push_str(mut out, amount);
+    call buf.push_str(mut out, "))");
+    ret buf.str(out);
+  }
+  if str.eq(n.text, "+%") or str.eq(n.text, "-%") or str.eq(n.text, "*%") {
+    let right_text: str = emit(mut g, n.b);
+    let right: str = temp_init(mut g, ct, right_text);
+    let name: str = types.name_of(g.p.types, lt);
+    let unsigned: str = unsigned_name(name);
+    let symbol: str = str.sub(n.text, 0, 1);
+    let body: str = wrap_unsigned(ct, unsigned, left, symbol, right);
+    ret body;
+  }
+  if str.eq(n.text, "&") or str.eq(n.text, "|") or str.eq(n.text, "^") {
+    let right_text: str = emit(mut g, n.b);
+    let right: str = temp_init(mut g, ct, right_text);
+    let name: str = types.name_of(g.p.types, lt);
+    let unsigned: str = unsigned_name(name);
+    ret wrap_unsigned(ct, unsigned, left, n.text, right);
+  }
+  let right_text: str = emit(mut g, n.b);
+  let right: str = temp_init(mut g, ct, right_text);
+  if is_arith(n.text) {
+    let name: str = types.name_of(g.p.types, lt);
+    let where: str = node_loc(mut g, n);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_");
+    call buf.push_str(mut out, arith_name(n.text));
+    call buf.push_str(mut out, "_");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, left);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, right);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ")");
+    ret buf.str(out);
+  }
+  ret left;
+}
+
+fn emit_cast(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let i64_ty: u32 = prim_id(mut g, "i64");
+  let target: u32 = program.expr_type_or(g.p, id as u64, i64_ty);
+  let ct: str = ctype(mut g, target);
+  let bool_ty: u32 = prim_id(mut g, "bool");
+  let known: bool = false;
+  let source: u32 = unit_id;
+  match map.get(g.p.expr_types, ast.unparen(g.p.ast, n.a) as u64) {
+    Some(t) => {
+      set known = true;
+      set source = t;
+    },
+    None => {}
+  }
+  let value: str = emit(mut g, n.a);
+  if target == bool_ty {
+    let st: u32 = source;
+    if not known {
+      let u8_ty: u32 = prim_id(mut g, "u8");
+      set st = u8_ty;
+    }
+    let sct: str = ctype(mut g, st);
+    let inner: str = temp_init(mut g, sct, value);
+    ret cat3("((uint8_t)(", inner, " != 0))");
+  }
+  ret cat3("((", ct, cat3(")(", value, "))"));
+}
+
+fn emit_struct_lit(g: mut Gen, id: u32) -> str {
+  let t: u32 = program.expr_type_or(g.p, id as u64, unit_id);
+  let ct: str = ctype(mut g, t);
+  let name: str = temp_empty(mut g, ct);
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let init: u32 = ast.kid(g.p.ast, id, i);
+    let init_node: Node = ast.node(g.p.ast, init);
+    let field: str = init_node.text;
+    if field.len == 0 {
+      let value_id: u32 = ast.unparen(g.p.ast, init_node.a);
+      let vn: Node = ast.node(g.p.ast, value_id);
+      if vn.kind == nk_name {
+        set field = vn.text;
+      }
+    }
+    if field.len > 0 {
+      let vt: u32 = expr_type(mut g, init_node.a, unit_id);
+      let vct: str = ctype(mut g, vt);
+      let value_text: str = emit(mut g, init_node.a);
+      let value: str = temp_init(mut g, vct, value_text);
+      call w(mut g, cat4(name, ".f_", field, cat3(" = ", value, ";")));
+    }
+    set i = i + 1;
+  }
+  ret name;
+}
+
+fn emit_variant_lit(g: mut Gen, id: u32) -> str {
+  match map.get(g.p.variant_refs, id as u64) {
+    Some(ref) => {
+      if ref.kind == ref_binding {
+        ret ref_binding(ref);
+      }
+      if ref.kind == ref_const {
+        let c: ConstRec = program.const_at(g.p, ref.index);
+        ret const_value(mut g, c);
+      }
+      if ref.kind == ref_func {
+        let f: FuncRec = program.func_at(g.p, ref.index);
+        ret fname(mut g, f);
+      }
+      ret "((cairn_unit){0})";
+    },
+    None => {}
+  }
+  let n: Node = ast.node(g.p.ast, id);
+  let t: u32 = program.expr_type_or(g.p, id as u64, unit_id);
+  let ct: str = ctype(mut g, t);
+  let tag: u32 = variant_tag(mut g, t, n.text);
+  let name: str = temp_empty(mut g, ct);
+  call w(mut g, cat4(name, ".tag = ", deci(tag as u64), ";"));
+  let kind: u32 = types.kind_of(g.p.types, t);
+  let params: Vec[u32] = payload_types(mut g, t, tag);
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count and i < params.len {
+    let arg: u32 = ast.kid(g.p.ast, id, i);
+    let ptype: str = ctype(mut g, params[i]);
+    let value_text: str = emit(mut g, arg);
+    let value: str = temp_init(mut g, ptype, value_text);
+    let path: str = payload_path(kind, tag, i);
+    call w(mut g, cat4(name, ".", path, cat3(" = ", value, ";")));
+    set i = i + 1;
+  }
+  ret name;
+}
+
+fn emit_array_lit(g: mut Gen, id: u32) -> str {
+  let n: Node = ast.node(g.p.ast, id);
+  let t: u32 = program.expr_type_or(g.p, id as u64, unit_id);
+  let ct: str = ctype(mut g, t);
+  let elem: u32 = unit_id;
+  if types.is_array(g.p.types, t) {
+    set elem = types.elem(g.p.types, t);
+  }
+  let et: str = ctype(mut g, elem);
+  let name: str = temp_empty(mut g, ct);
+  if n.flags & flag_repeat != 0 {
+    let value_text: str = emit(mut g, n.a);
+    let held: str = temp_init(mut g, et, value_text);
+    let index: str = cat2("i", deci(g.tmpn));
+    set g.tmpn = g.tmpn + 1;
+    let len: str = deci(types.array_len(g.p.types, t));
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "for (uint64_t ");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, " = 0; ");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, " < ");
+    call buf.push_str(mut out, len);
+    call buf.push_str(mut out, "; ");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, "++) { ");
+    call buf.push_str(mut out, name);
+    call buf.push_str(mut out, ".e[");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, "] = ");
+    call buf.push_str(mut out, held);
+    call buf.push_str(mut out, "; }");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret name;
+  }
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let item: u32 = ast.kid(g.p.ast, id, i);
+    let value_text: str = emit(mut g, item);
+    let value: str = temp_init(mut g, et, value_text);
+    call w(mut g, cat4(name, ".e[", deci(i), cat3("] = ", value, ";")));
+    set i = i + 1;
+  }
+  ret name;
+}
+
+// --------------------------------------------------------------------- calls
+
+fn arg_at(g: mut Gen, call_id: u32, i: u64) -> u32 {
+  ret ast.kid(g.p.ast, call_id, i);
+}
+
+fn emit_call(g: mut Gen, id: u32) -> str {
+  match map.get(g.p.call_targets, id as u64) {
+    Some(t) => {
+      if t.kind == target_direct {
+        let f: FuncRec = program.func_at(g.p, t.func);
+        let args: str = direct_args(mut g, id, f);
+        let name: str = fname(mut g, f);
+        ret cat3(name, "(", cat2(args, ")"));
+      }
+      if t.kind == target_indirect {
+        let callee: str = "0";
+        if program.has_binding(g.p, id as u64) {
+          let b: Bind = program.binding_of(g.p, id as u64);
+          set callee = binding_ref(b);
+        }
+        let args: str = indirect_args(mut g, id, t.ty);
+        ret cat3(callee, "(", cat2(args, ")"));
+      }
+      if t.kind == target_builtin {
+        ret builtin_call(mut g, id, t);
+      }
+      ret "((cairn_unit){0})";
+    },
+    None => {}
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn direct_args(g: mut Gen, call_id: u32, f: FuncRec) -> str {
+  let args: u64 = ast.kid_count(g.p.ast, call_id);
+  let nparams: u64 = f.nparams as u64;
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < args and i < nparams {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    let b: Bind = program.param_at(g.p, f, i);
+    let arg: u32 = arg_at(mut g, call_id, i);
+    let text: str = arg_text(mut g, arg, b.ty, b.mode);
+    call buf.push_str(mut out, text);
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+fn indirect_args(g: mut Gen, call_id: u32, fn_ty: u32) -> str {
+  let args: u64 = ast.kid_count(g.p.ast, call_id);
+  let nparams: u64 = types.fn_param_count(g.p.types, fn_ty);
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < args and i < nparams {
+    if i > 0 {
+      call buf.push_str(mut out, ", ");
+    }
+    let ptype: u32 = types.fn_param(g.p.types, fn_ty, i);
+    let arg: u32 = arg_at(mut g, call_id, i);
+    let text: str = arg_text(mut g, arg, ptype, mode_none);
+    call buf.push_str(mut out, text);
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+fn arg_text(g: mut Gen, arg: u32, ptype: u32, mode: u32) -> str {
+  if mode == mode_mut {
+    let place: str = place_lvalue(mut g, arg);
+    ret amp(place);
+  }
+  if mode == mode_view {
+    if types.is_slice(g.p.types, ptype) {
+      let at: u32 = expr_type(mut g, arg, unit_id);
+      if not types.is_slice(g.p.types, at) {
+        let value: str = slice_value(mut g, arg, ptype);
+        let held: str = temp_init(mut g, "cairn_slice", value);
+        ret amp(held);
+      }
+    }
+    let place: str = place_lvalue(mut g, arg);
+    ret amp(place);
+  }
+  if types.is_slice(g.p.types, ptype) {
+    ret slice_value(mut g, arg, ptype);
+  }
+  let ct: str = ctype(mut g, ptype);
+  let text: str = emit(mut g, arg);
+  ret temp_init(mut g, ct, text);
+}
+
+fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
+  let at: u32 = program.expr_type_or(g.p, ast.unparen(g.p.ast, arg) as u64, ptype);
+  if types.is_slice(g.p.types, at) {
+    ret container_ref(mut g, arg);
+  }
+  let base: str = container_ref(mut g, arg);
+  if types.is_vec(g.p.types, at) {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((cairn_slice){ (const void *)(");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").data, (");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").len })");
+    ret buf.str(out);
+  }
+  if types.is_array(g.p.types, at) {
+    let len: str = deci(types.array_len(g.p.types, at));
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((cairn_slice){ (const void *)(");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").e, ");
+    call buf.push_str(mut out, len);
+    call buf.push_str(mut out, " })");
+    ret buf.str(out);
+  }
+  if types.is_buf(g.p.types, at) or types.is_str(g.p.types, at) {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((cairn_slice){ (const void *)(");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").data, (");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").len })");
+    ret buf.str(out);
+  }
+  ret container_ref(mut g, arg);
+}
+
+// ------------------------------------------------------------------ builtins
+
+fn builtin_call(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.module, "vec") {
+    ret b_vec(mut g, call_id, t);
+  }
+  if str.eq(t.module, "map") {
+    ret b_map(mut g, call_id, t);
+  }
+  if str.eq(t.module, "buf") {
+    ret b_buf(mut g, call_id, t);
+  }
+  if str.eq(t.module, "str") {
+    ret b_str(mut g, call_id, t);
+  }
+  if str.eq(t.module, "io") {
+    ret b_io(mut g, call_id, t);
+  }
+  if str.eq(t.module, "os") {
+    ret b_os(mut g, call_id, t);
+  }
+  if str.eq(t.module, "mem") {
+    ret b_mem(mut g, call_id, t);
+  }
+  if str.eq(t.module, "sort") {
+    ret b_sort(mut g, call_id, t);
+  }
+  if str.eq(t.module, "test") {
+    ret b_test(mut g, call_id, t);
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn value_arg(g: mut Gen, arg: u32, ptype: u32) -> str {
+  let ct: str = ctype(mut g, ptype);
+  let text: str = emit(mut g, arg);
+  ret temp_init(mut g, ct, text);
+}
+
+fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
+  let vec: u32 = t.inst[0];
+  if t.ninst == 0 {
+    set vec = types.vec_ty(mut g.p.types, unit_id);
+  }
+  let elem: u32 = types.elem(g.p.types, vec);
+  let ct: str = ctype(mut g, elem);
+  let size: str = esize(mut g, elem);
+  if str.eq(t.name, "init") {
+    ret "((cairn_vec){0})";
+  }
+  if str.eq(t.name, "with_cap") {
+    let cap_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    ret cat4("cairn_vec_with_cap(", cap_text, ", ", cat2(size, ")"));
+  }
+  let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  if str.eq(t.name, "push") {
+    let held: str = value_arg(mut g, arg_at(mut g, call_id, 1), elem);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_vec_push(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(held));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "clear") {
+    call w(mut g, cat3("cairn_vec_clear(", amp(v), ");"));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "reserve") {
+    let cap_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_vec_reserve(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, cap_text);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "insert") {
+    let held: str = value_arg(mut g, arg_at(mut g, call_id, 2), elem);
+    let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let index: str = temp_init(mut g, "uint64_t", index_text);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_vec_insert(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(held));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "remove") {
+    let held: str = temp_empty(mut g, ct);
+    let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let index: str = temp_init(mut g, "uint64_t", index_text);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_vec_remove(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(held));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret held;
+  }
+  if str.eq(t.name, "pop") {
+    ret vec_optional(mut g, elem, v, false, "", size, "cairn_vec_pop", call_id);
+  }
+  if str.eq(t.name, "take") {
+    let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let index: str = temp_init(mut g, "uint64_t", index_text);
+    ret vec_optional(mut g, elem, v, true, index, size, "cairn_vec_take", call_id);
+  }
+  if str.eq(t.name, "copy") {
+    let src: str = place_lvalue(mut g, arg_at(mut g, call_id, 1));
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_vec_copy(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(src));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn vec_optional(g: mut Gen, elem: u32, v: str, has_index: bool, index: str,
+                size: str, fn_name: str, call_id: u32) -> str {
+  let opt: u32 = types.opt_ty(mut g.p.types, elem);
+  let ct: str = ctype(mut g, opt);
+  let held: str = temp_empty(mut g, ct);
+  call w(mut g, cat2(held, ".tag = 0;"));
+  let inner: str = cat2(held, ".u.some.e");
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "if (");
+  call buf.push_str(mut out, fn_name);
+  call buf.push_str(mut out, "(");
+  call buf.push_str(mut out, amp(v));
+  call buf.push_str(mut out, ", ");
+  if has_index {
+    call buf.push_str(mut out, index);
+    call buf.push_str(mut out, ", ");
+  }
+  call buf.push_str(mut out, amp(inner));
+  call buf.push_str(mut out, ", ");
+  call buf.push_str(mut out, size);
+  if has_index {
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+  }
+  call buf.push_str(mut out, ")) { ");
+  call buf.push_str(mut out, held);
+  call buf.push_str(mut out, ".tag = 1; }");
+  let line: str = buf.str(out);
+  call w(mut g, line);
+  ret held;
+}
+
+fn map_cmp(kind: u32, name: str) -> str {
+  if kind == ty_prim {
+    let numeric: bool = str.eq(name, "i8") or str.eq(name, "i16")
+      or str.eq(name, "i32") or str.eq(name, "i64") or str.eq(name, "u8")
+      or str.eq(name, "u16") or str.eq(name, "u32") or str.eq(name, "u64")
+      or str.eq(name, "bool");
+    if numeric {
+      ret cat2("cairn_cmp_", name);
+    }
+  }
+  ret "cairn_cmp_str";
+}
+
+fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
+  let m: u32 = t.inst[0];
+  if t.ninst == 0 {
+    let st: u32 = types.str_ty(mut g.p.types);
+    set m = types.map_ty(mut g.p.types, st, unit_id);
+  }
+  if str.eq(t.name, "init") or str.eq(t.name, "with_cap") {
+    ret "((cairn_map){0})";
+  }
+  let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  let key_ty: u32 = types.map_key(g.p.types, m);
+  let ksize: str = esize(mut g, key_ty);
+  if str.eq(t.name, "clear") {
+    call w(mut g, cat3("cairn_map_clear(", amp(v), ");"));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "keys") {
+    let vec: str = temp_init(mut g, "cairn_vec", "((cairn_vec){0})");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_map_keys(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(vec));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, ksize);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret vec;
+  }
+  let value_ty: u32 = types.map_value(g.p.types, m);
+  let vsize: str = esize(mut g, value_ty);
+  let kr: TypeRec = types.rec(g.p.types, key_ty);
+  let cmp: str = map_cmp(kr.kind, kr.name);
+  let key: str = value_arg(mut g, arg_at(mut g, call_id, 1), key_ty);
+  if str.eq(t.name, "set") {
+    let value: str = value_arg(mut g, arg_at(mut g, call_id, 2), value_ty);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_map_set(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(key));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(value));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, ksize);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, vsize);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, cmp);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "has") {
+    let call_text: Buf = buf.init();
+    call buf.push_str(mut call_text, "cairn_map_has(");
+    call buf.push_str(mut call_text, amp(v));
+    call buf.push_str(mut call_text, ", ");
+    call buf.push_str(mut call_text, amp(key));
+    call buf.push_str(mut call_text, ", ");
+    call buf.push_str(mut call_text, ksize);
+    call buf.push_str(mut call_text, ", ");
+    call buf.push_str(mut call_text, cmp);
+    call buf.push_str(mut call_text, ")");
+    let text: str = buf.str(call_text);
+    let held: str = temp_init(mut g, "int", text);
+    ret cat3("((uint8_t)(", held, " != 0))");
+  }
+  if str.eq(t.name, "get") or str.eq(t.name, "del") {
+    let opt: u32 = types.opt_ty(mut g.p.types, value_ty);
+    let ct: str = ctype(mut g, opt);
+    let held: str = temp_empty(mut g, ct);
+    call w(mut g, cat2(held, ".tag = 0;"));
+    let fn_name: str = "cairn_map_del";
+    if str.eq(t.name, "get") {
+      set fn_name = "cairn_map_get";
+    }
+    let inner: str = cat2(held, ".u.some.e");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "if (");
+    call buf.push_str(mut out, fn_name);
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(key));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(inner));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, ksize);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, vsize);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, cmp);
+    call buf.push_str(mut out, ")) { ");
+    call buf.push_str(mut out, held);
+    call buf.push_str(mut out, ".tag = 1; }");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret held;
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn b_buf(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.name, "init") {
+    ret "((cairn_buf){0})";
+  }
+  let b: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  if str.eq(t.name, "clear") {
+    call w(mut g, cat3("cairn_buf_clear(", amp(b), ");"));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "str") {
+    ret cat3("cairn_buf_str((cairn_buf *)", amp(b), ")");
+  }
+  if str.eq(t.name, "push") {
+    let byte_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let byte: str = temp_init(mut g, "uint8_t", byte_text);
+    call w(mut g, cat4("cairn_buf_push(", amp(b), ", ", cat2(byte, ");")));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "push_str") {
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let value: str = temp_init(mut g, "cairn_str", value_text);
+    call w(mut g, cat4("cairn_buf_push_str(", amp(b), ", ", cat2(value, ");")));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "push_u64") {
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let value: str = temp_init(mut g, "uint64_t", value_text);
+    call w(mut g, cat4("cairn_buf_push_u64(", amp(b), ", ", cat2(value, ");")));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "push_i64") {
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let value: str = temp_init(mut g, "int64_t", value_text);
+    call w(mut g, cat4("cairn_buf_push_i64(", amp(b), ", ", cat2(value, ");")));
+    ret "((cairn_unit){0})";
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.name, "eq") or str.eq(t.name, "cmp") {
+    let a_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let a: str = temp_init(mut g, "cairn_str", a_text);
+    let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let b: str = temp_init(mut g, "cairn_str", b_text);
+    if str.eq(t.name, "eq") {
+      ret cat4("((uint8_t)cairn_str_eq(", a, ", ", cat2(b, "))"));
+    }
+    ret cat4("cairn_str_cmp(", a, ", ", cat2(b, ")"));
+  }
+  if str.eq(t.name, "sub") {
+    let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let s: str = temp_init(mut g, "cairn_str", s_text);
+    let start_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let start: str = temp_init(mut g, "uint64_t", start_text);
+    let end_text: str = emit(mut g, arg_at(mut g, call_id, 2));
+    let end: str = temp_init(mut g, "uint64_t", end_text);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_str_sub(");
+    call buf.push_str(mut out, s);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, start);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, end);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ")");
+    ret buf.str(out);
+  }
+  if str.eq(t.name, "from_bytes") {
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
+    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    ret cat3("cairn_str_from_bytes(", held, ")");
+  }
+  if str.eq(t.name, "find") {
+    let hay_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let hay: str = temp_init(mut g, "cairn_str", hay_text);
+    let needle_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let needle: str = temp_init(mut g, "cairn_str", needle_text);
+    let u64_ty: u32 = prim_id(mut g, "u64");
+    let opt: u32 = types.opt_ty(mut g.p.types, u64_ty);
+    let ct: str = ctype(mut g, opt);
+    let held: str = temp_empty(mut g, ct);
+    let at: str = temp_empty(mut g, "uint64_t");
+    call w(mut g, cat2(held, ".tag = 0;"));
+    let inner: str = cat2(held, ".u.some.e");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "if (cairn_str_find(");
+    call buf.push_str(mut out, hay);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, needle);
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, at);
+    call buf.push_str(mut out, ")) { ");
+    call buf.push_str(mut out, held);
+    call buf.push_str(mut out, ".tag = 1; ");
+    call buf.push_str(mut out, inner);
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, at);
+    call buf.push_str(mut out, "; }");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret held;
+  }
+  if str.eq(t.name, "parse_i64") or str.eq(t.name, "parse_u64") {
+    let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let s: str = temp_init(mut g, "cairn_str", s_text);
+    let inner_ty: u32 = prim_id(mut g, "i64");
+    if str.eq(t.name, "parse_u64") {
+      let u64_ty: u32 = prim_id(mut g, "u64");
+      set inner_ty = u64_ty;
+    }
+    let perr: u32 = types.struct_ty(mut g.p.types, "ParseErr");
+    let res: u32 = res_of(mut g, inner_ty, perr);
+    let ct: str = ctype(mut g, res);
+    let held: str = temp_empty(mut g, ct);
+    let inner_ct: str = ctype(mut g, inner_ty);
+    let out: str = temp_empty(mut g, inner_ct);
+    let result: str = temp_empty(mut g, "int");
+    let call_text: Buf = buf.init();
+    call buf.push_str(mut call_text, "cairn_str_");
+    call buf.push_str(mut call_text, t.name);
+    call buf.push_str(mut call_text, "(");
+    call buf.push_str(mut call_text, s);
+    call buf.push_str(mut call_text, ", &");
+    call buf.push_str(mut call_text, out);
+    call buf.push_str(mut call_text, ");");
+    let text: str = buf.str(call_text);
+    call w(mut g, cat3(result, " = ", text));
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, "if (");
+    call buf.push_str(mut line, result);
+    call buf.push_str(mut line, " == 0) { ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".tag = 0; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e = ");
+    call buf.push_str(mut line, out);
+    call buf.push_str(mut line, "; } else { ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".tag = 1; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.err.e.f_kind = ");
+    call buf.push_str(mut line, result);
+    call buf.push_str(mut line, "; }");
+    let body: str = buf.str(line);
+    call w(mut g, body);
+    ret held;
+  }
+  if str.eq(t.name, "hash") {
+    let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let s: str = temp_init(mut g, "cairn_str", s_text);
+    ret cat3("cairn_str_hash(", s, ")");
+  }
+  if str.eq(t.name, "utf8_valid") {
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
+    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    ret cat3("((uint8_t)cairn_str_utf8_valid(", held, "))");
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
+  let count: u64 = ast.kid_count(g.p.ast, call_id);
+  if str.eq(t.name, "print") or str.eq(t.name, "eprint") {
+    let prefix: str = "cairn_eprint_";
+    if str.eq(t.name, "print") {
+      set prefix = "cairn_print_";
+    }
+    let i: u64 = 0;
+    while i < count {
+      let arg: u32 = arg_at(mut g, call_id, i);
+      let i64_ty: u32 = prim_id(mut g, "i64");
+      let at: u32 = expr_type(mut g, arg, i64_ty);
+      if types.is_str(g.p.types, at) {
+        let text: str = emit(mut g, arg);
+        let held: str = temp_init(mut g, "cairn_str", text);
+        call w(mut g, cat4(prefix, "str(", held, ");"));
+      } else if at == prim_id(mut g, "bool") {
+        let text: str = emit(mut g, arg);
+        let held: str = temp_init(mut g, "uint8_t", text);
+        call w(mut g, cat4(prefix, "bool(", held, ");"));
+      } else if first_is_i(mut g, at) {
+        let text: str = emit(mut g, arg);
+        let held: str = temp_init(mut g, "int64_t", text);
+        call w(mut g, cat4(prefix, "i64(", held, ");"));
+      } else {
+        let text: str = emit(mut g, arg);
+        let held: str = temp_init(mut g, "uint64_t", text);
+        call w(mut g, cat4(prefix, "u64(", held, ");"));
+      }
+      set i = i + 1;
+    }
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "stdin_bytes") {
+    let held: str = temp_init(mut g, "cairn_buf", "((cairn_buf){0})");
+    call w(mut g, cat3("cairn_io_stdin_bytes(&", held, ");"));
+    ret held;
+  }
+  if str.eq(t.name, "open") {
+    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let path: str = temp_init(mut g, "cairn_str", path_text);
+    let mode_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let mode: str = temp_init(mut g, "uint32_t", cat2(mode_text, ".tag"));
+    let fd: str = temp_empty(mut g, "int32_t");
+    let result: str = temp_empty(mut g, "int");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, result);
+    call buf.push_str(mut out, " = cairn_io_open(");
+    call buf.push_str(mut out, path);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, mode);
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, fd);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    let file_ty: u32 = types.struct_ty(mut g.p.types, "File");
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = res_of(mut g, file_ty, err_ty);
+    ret result_value(mut g, res, result, fd, true, file_ty);
+  }
+  if str.eq(t.name, "close") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let fd: str = temp_init(mut g, "int32_t", fd_text);
+    let result: str = temp_init(mut g, "int", cat3("cairn_io_close(", fd, ")"));
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = res_of(mut g, unit_id, err_ty);
+    ret result_value(mut g, res, result, "", false, unit_id);
+  }
+  if str.eq(t.name, "read_all") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let fd: str = temp_init(mut g, "int32_t", fd_text);
+    let buf_value: str = temp_init(mut g, "cairn_buf", "((cairn_buf){0})");
+    let call_text: str = cat4("cairn_io_read_all(", fd, ", &", cat2(buf_value, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let buf_ty: u32 = types.buf_ty(mut g.p.types);
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = res_of(mut g, buf_ty, err_ty);
+    ret result_value(mut g, res, result, buf_value, true, buf_ty);
+  }
+  if str.eq(t.name, "write_all") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let fd: str = temp_init(mut g, "int32_t", fd_text);
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
+    let held: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    let call_text: str = cat4("cairn_io_write_all(", fd, ", ", cat2(held, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = res_of(mut g, unit_id, err_ty);
+    ret result_value(mut g, res, result, "", false, unit_id);
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn first_is_i(g: mut Gen, t: u32) -> bool {
+  if not types.is_prim(g.p.types, t) {
+    ret false;
+  }
+  let name: str = types.name_of(g.p.types, t);
+  ret name.len > 0 and name[0] == 105;
+}
+
+fn result_value(g: mut Gen, t: u32, result: str, ok: str, has_ok: bool,
+                ok_type: u32) -> str {
+  let ct: str = ctype(mut g, t);
+  let held: str = temp_empty(mut g, ct);
+  let ok_text: str = ok;
+  if not has_ok {
+    set ok_text = default_value(mut g, ok_type);
+  }
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "if (");
+  call buf.push_str(mut out, result);
+  call buf.push_str(mut out, " == 0) { ");
+  call buf.push_str(mut out, held);
+  call buf.push_str(mut out, ".tag = 0; ");
+  call buf.push_str(mut out, held);
+  call buf.push_str(mut out, ".u.ok.e = ");
+  call buf.push_str(mut out, ok_text);
+  call buf.push_str(mut out, "; } else { ");
+  call buf.push_str(mut out, held);
+  call buf.push_str(mut out, ".tag = 1; ");
+  call buf.push_str(mut out, held);
+  call buf.push_str(mut out, ".u.err.e.f_kind = ");
+  call buf.push_str(mut out, result);
+  call buf.push_str(mut out, "; }");
+  let line: str = buf.str(out);
+  call w(mut g, line);
+  ret held;
+}
+
+fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.name, "args") {
+    let held: str = temp_init(mut g, "cairn_vec", "((cairn_vec){0})");
+    call w(mut g, cat3("cairn_os_args(&", held, ");"));
+    ret held;
+  }
+  if str.eq(t.name, "env") {
+    let key_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let key: str = temp_init(mut g, "cairn_str", key_text);
+    let st: u32 = types.str_ty(mut g.p.types);
+    let opt: u32 = types.opt_ty(mut g.p.types, st);
+    let ct: str = ctype(mut g, opt);
+    let held: str = temp_empty(mut g, ct);
+    let out: str = temp_empty(mut g, "cairn_str");
+    call w(mut g, cat2(held, ".tag = 0;"));
+    let inner: str = cat2(held, ".u.some.e");
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, "if (cairn_os_env(");
+    call buf.push_str(mut line, key);
+    call buf.push_str(mut line, ", &");
+    call buf.push_str(mut line, out);
+    call buf.push_str(mut line, ")) { ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".tag = 1; ");
+    call buf.push_str(mut line, inner);
+    call buf.push_str(mut line, " = ");
+    call buf.push_str(mut line, out);
+    call buf.push_str(mut line, "; }");
+    let text: str = buf.str(line);
+    call w(mut g, text);
+    ret held;
+  }
+  if str.eq(t.name, "exit") {
+    let i: u64 = 0;
+    while i < g.regions {
+      call w(mut g, "cairn_region_exit();");
+      set i = i + 1;
+    }
+    set g.regions = 0;
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let held: str = temp_init(mut g, "int32_t", value_text);
+    call w(mut g, cat3("cairn_os_exit(", held, ");"));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "trap") {
+    let msg_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let held: str = temp_init(mut g, "cairn_str", msg_text);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    call w(mut g, cat4("cairn_os_trap_at(", held, ", ", cat2(where, ");")));
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "spawn") {
+    let st: u32 = types.str_ty(mut g.p.types);
+    let sl: u32 = types.slice_ty(mut g.p.types, st);
+    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let status: str = temp_empty(mut g, "int32_t");
+    let call_text: str = cat4("cairn_os_spawn(", held, ", &", cat2(status, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let i32_ty: u32 = prim_id(mut g, "i32");
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "OsErr");
+    let res: u32 = res_of(mut g, i32_ty, err_ty);
+    ret result_value(mut g, res, result, status, true, i32_ty);
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
+  let et: u32 = t.inst[0];
+  if t.ninst == 0 {
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    set et = u8_ty;
+  }
+  if str.eq(t.name, "swap") {
+    let a: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+    let b: str = place_lvalue(mut g, arg_at(mut g, call_id, 1));
+    let size: str = esize(mut g, et);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_mem_swap(");
+    call buf.push_str(mut out, amp(a));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(b));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "copy") {
+    let sl: u32 = types.slice_ty(mut g.p.types, et);
+    let dst: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let src: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    let size: str = esize(mut g, et);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_mem_copy(");
+    call buf.push_str(mut out, dst);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, src);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "fill") {
+    let sl: u32 = types.slice_ty(mut g.p.types, et);
+    let dst: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let value: str = value_arg(mut g, arg_at(mut g, call_id, 1), et);
+    let size: str = esize(mut g, et);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_mem_fill(");
+    call buf.push_str(mut out, dst);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, amp(value));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "eq_bytes") {
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
+    let a: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let b: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    ret cat4("((uint8_t)cairn_mem_eq_bytes(", a, ", ", cat2(b, "))"));
+  }
+  ret "((cairn_unit){0})";
+}
+
+fn thunk(g: mut Gen, elem: u32) -> Thunk {
+  let mg: str = mang(mut g, elem);
+  match map.get(g.thunks, mg) {
+    Some(found) => { ret found; },
+    None => {}
+  }
+  let i32_ty: u32 = prim_id(mut g, "i32");
+  let ft: u32 = fnptr2(mut g, elem, elem, i32_ty);
+  let fct: str = ctype(mut g, ft);
+  let var_name: str = cat2("cairn_sort_fn_", mg);
+  let wrap: str = cat2("cairn_sort_wrap_", mg);
+  let decl: str = cat4("static ", fct, " ", cat2(var_name, ";"));
+  call vec.push(mut g.thunk_decls, decl);
+  let ect: str = ctype(mut g, elem);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "static int ");
+  call buf.push_str(mut out, wrap);
+  call buf.push_str(mut out, "(const void *a, const void *b) { return ");
+  call buf.push_str(mut out, var_name);
+  call buf.push_str(mut out, "(*(const ");
+  call buf.push_str(mut out, ect);
+  call buf.push_str(mut out, " *)a, *(const ");
+  call buf.push_str(mut out, ect);
+  call buf.push_str(mut out, " *)b); }");
+  let body: str = buf.str(out);
+  call vec.push(mut g.thunk_decls, body);
+  let made: Thunk = Thunk { name: var_name, wrap: wrap };
+  call map.set(mut g.thunks, mg, made);
+  ret made;
+}
+
+fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
+  if not str.eq(t.name, "by") {
+    ret "((cairn_unit){0})";
+  }
+  let elem: u32 = t.inst[0];
+  if t.ninst == 0 {
+    set elem = unit_id;
+  }
+  let th: Thunk = thunk(mut g, elem);
+  let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  let i32_ty: u32 = prim_id(mut g, "i32");
+  let ft: u32 = fnptr2(mut g, elem, elem, i32_ty);
+  let fct: str = ctype(mut g, ft);
+  let old: str = temp_init(mut g, fct, th.name);
+  let fn_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+  let fnv: str = temp_init(mut g, fct, fn_text);
+  call w(mut g, cat4(th.name, " = ", fnv, ";"));
+  let size: str = esize(mut g, elem);
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "cairn_sort_by(");
+  call buf.push_str(mut out, amp(v));
+  call buf.push_str(mut out, ", ");
+  call buf.push_str(mut out, size);
+  call buf.push_str(mut out, ", ");
+  call buf.push_str(mut out, th.wrap);
+  call buf.push_str(mut out, ");");
+  let line: str = buf.str(out);
+  call w(mut g, line);
+  call w(mut g, cat4(th.name, " = ", old, ";"));
+  ret "((cairn_unit){0})";
+}
+
+fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
+  let cn: Node = ast.node(g.p.ast, call_id);
+  let where: str = loc(mut g, cn.file, cn.start);
+  if str.eq(t.name, "assert") {
+    let cond_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let cond: str = temp_init(mut g, "uint8_t", cond_text);
+    let msg_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let msg: str = temp_init(mut g, "cairn_str", msg_text);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_test_assert(");
+    call buf.push_str(mut out, cond);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, msg);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "eq_i64") or str.eq(t.name, "eq_u64") {
+    let ct: str = "int64_t";
+    let fn_name: str = "cairn_test_eq_i64";
+    if str.eq(t.name, "eq_u64") {
+      set ct = "uint64_t";
+      set fn_name = "cairn_test_eq_u64";
+    }
+    let a_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let a: str = temp_init(mut g, ct, a_text);
+    let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let b: str = temp_init(mut g, ct, b_text);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, fn_name);
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, a);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, b);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "eq_str") {
+    let a_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let a: str = temp_init(mut g, "cairn_str", a_text);
+    let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let b: str = temp_init(mut g, "cairn_str", b_text);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_test_eq_str(");
+    call buf.push_str(mut out, a);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, b);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "eq_bytes") {
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
+    let a: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let b: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "cairn_test_eq_bytes(");
+    call buf.push_str(mut out, a);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, b);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret "((cairn_unit){0})";
+  }
+  if str.eq(t.name, "fail") {
+    let msg_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let msg: str = temp_init(mut g, "cairn_str", msg_text);
+    call w(mut g, cat4("cairn_test_fail(", msg, ", ", cat2(where, ");")));
+    ret "((cairn_unit){0})";
+  }
+  ret "((cairn_unit){0})";
+}
+
+// ---------------------------------------------------------------- statements
+
+fn emit_stmt(g: mut Gen, id: u32) -> unit {
+  if id == 0 {
+    ret ();
+  }
+  let n: Node = ast.node(g.p.ast, id);
+  if n.kind == nk_let {
+    call emit_let(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_set {
+    call emit_set(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call emit_if(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_while {
+    call emit_while(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_for {
+    call emit_for(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_match {
+    call emit_match(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_ret {
+    call emit_ret(mut g, id);
+    ret ();
+  }
+  if n.kind == nk_break {
+    call emit_exit_regions(mut g);
+    call w(mut g, "break;");
+    ret ();
+  }
+  if n.kind == nk_cont {
+    call emit_exit_regions(mut g);
+    call w(mut g, "continue;");
+    ret ();
+  }
+  if n.kind == nk_call_stmt {
+    let text: str = emit(mut g, n.a);
+    call w(mut g, cat3("(void)(", text, ");"));
+    ret ();
+  }
+  if n.kind == nk_region {
+    call w(mut g, "cairn_region_enter();");
+    set g.regions = g.regions + 1;
+    call w(mut g, "{");
+    set g.indent = g.indent + 1;
+    call emit_block(mut g, n.a);
+    set g.indent = g.indent - 1;
+    call w(mut g, "}");
+    set g.regions = g.regions - 1;
+    call w(mut g, "cairn_region_exit();");
+    ret ();
+  }
+  if n.kind == nk_block {
+    call w(mut g, "{");
+    set g.indent = g.indent + 1;
+    call emit_block(mut g, id);
+    set g.indent = g.indent - 1;
+    call w(mut g, "}");
+    ret ();
+  }
+  ret ();
+}
+
+fn emit_exit_regions(g: mut Gen) -> unit {
+  if g.loop_regions.len == 0 {
+    ret ();
+  }
+  let base: u64 = g.loop_regions[g.loop_regions.len - 1];
+  let i: u64 = base;
+  while i < g.regions {
+    call w(mut g, "cairn_region_exit();");
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn emit_block(g: mut Gen, id: u32) -> unit {
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    let stmt: u32 = ast.kid(g.p.ast, id, i);
+    call emit_stmt(mut g, stmt);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn emit_let(g: mut Gen, id: u32) -> unit {
+  if not program.has_let_binding(g.p, id as u64) {
+    ret ();
+  }
+  let b: Bind = program.let_binding_of(g.p, id as u64);
+  let ct: str = ctype(mut g, b.ty);
+  let n: Node = ast.node(g.p.ast, id);
+  let text: str = emit(mut g, n.b);
+  let uid: str = deci(b.uid);
+  call w(mut g, cat4(ct, " v", uid, cat3(" = ", text, ";")));
+  call w(mut g, cat3("(void)v", uid, ";"));
+  ret ();
+}
+
+fn emit_set(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  let at: u32 = ast.unparen(g.p.ast, n.a);
+  let place: Node = ast.node(g.p.ast, at);
+  if place.kind == nk_name {
+    let target: str = place_lvalue(mut g, at);
+    let text: str = emit(mut g, n.b);
+    call w(mut g, cat4(target, " = ", text, ";"));
+    ret ();
+  }
+  let t: u32 = program.expr_type_or(g.p, at as u64, unit_id);
+  let ct: str = ctype(mut g, t);
+  let text: str = emit(mut g, n.b);
+  let held: str = temp_init(mut g, ct, text);
+  let target: str = place_lvalue(mut g, at);
+  call w(mut g, cat4(target, " = ", held, ";"));
+  ret ();
+}
+
+fn emit_if(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  let cond: str = emit(mut g, n.a);
+  call w(mut g, cat3("if (", cond, ") {"));
+  set g.indent = g.indent + 1;
+  call emit_block(mut g, n.b);
+  set g.indent = g.indent - 1;
+  if n.c == 0 {
+    call w(mut g, "}");
+    ret ();
+  }
+  let alt: Node = ast.node(g.p.ast, n.c);
+  call w(mut g, "} else {");
+  set g.indent = g.indent + 1;
+  if alt.kind == nk_if {
+    call emit_if(mut g, n.c);
+  } else {
+    call emit_block(mut g, n.c);
+  }
+  set g.indent = g.indent - 1;
+  call w(mut g, "}");
+  ret ();
+}
+
+fn emit_while(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  call w(mut g, "for (;;) {");
+  set g.indent = g.indent + 1;
+  let cond: str = emit(mut g, n.a);
+  call w(mut g, cat3("if (!(", cond, ")) { break; }"));
+  let base: u64 = g.regions;
+  call vec.push(mut g.loop_regions, base);
+  call emit_block(mut g, n.b);
+  match vec.pop(mut g.loop_regions) {
+    Some(_) => {},
+    None => {}
+  }
+  set g.indent = g.indent - 1;
+  call w(mut g, "}");
+  ret ();
+}
+
+fn emit_for(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  let has_info: bool = false;
+  let uid: u64 = 0;
+  let var_ty: u32 = unit_id;
+  match map.get(g.p.for_info, id as u64) {
+    Some(info) => {
+      set has_info = true;
+      set uid = info.uid;
+      set var_ty = info.var_ty;
+    },
+    None => {}
+  }
+  let src: Node = ast.node(g.p.ast, n.a);
+  if src.kind == nk_for_range {
+    let start_text: str = emit(mut g, src.a);
+    let start: str = temp_init(mut g, "uint64_t", start_text);
+    let end_text: str = emit(mut g, src.b);
+    let end: str = temp_init(mut g, "uint64_t", end_text);
+    let loop_var: str = "iv";
+    if has_info {
+      set loop_var = cat2("v", deci(uid));
+    }
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "for (uint64_t ");
+    call buf.push_str(mut out, loop_var);
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, start);
+    call buf.push_str(mut out, "; ");
+    call buf.push_str(mut out, loop_var);
+    call buf.push_str(mut out, " < ");
+    call buf.push_str(mut out, end);
+    call buf.push_str(mut out, "; ");
+    call buf.push_str(mut out, loop_var);
+    call buf.push_str(mut out, "++) {");
+    let loop_head: str = buf.str(out);
+    call w(mut g, loop_head);
+    set g.indent = g.indent + 1;
+    let base: u64 = g.regions;
+    call vec.push(mut g.loop_regions, base);
+    call emit_block(mut g, n.b);
+    match vec.pop(mut g.loop_regions) {
+      Some(_) => {},
+      None => {}
+    }
+    set g.indent = g.indent - 1;
+    call w(mut g, "}");
+    ret ();
+  }
+  let place: u32 = src.a;
+  let pt: u32 = expr_type(mut g, place, unit_id);
+  let base_ref: str = container_ref(mut g, place);
+  let ct: str = ctype(mut g, var_ty);
+  let data_text: str = "0";
+  let count_text: str = "0";
+  if types.is_array(g.p.types, pt) {
+    set data_text = cat3("(", base_ref, ").e");
+    set count_text = deci(types.array_len(g.p.types, pt));
+  } else if types.is_vec(g.p.types, pt) or types.is_slice(g.p.types, pt) {
+    let head: str = cat3("(", ct, " *)(");
+    set data_text = cat3(head, base_ref, ").data");
+    set count_text = cat3("(", base_ref, ").len");
+  }
+  let data: str = temp_init(mut g, cat2(ct, " *"), data_text);
+  let count: str = temp_init(mut g, "uint64_t", count_text);
+  let index: str = cat2("i", deci(g.tmpn));
+  set g.tmpn = g.tmpn + 1;
+  let loop_var: str = "xv";
+  if has_info {
+    set loop_var = cat2("v", deci(uid));
+  }
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "for (uint64_t ");
+  call buf.push_str(mut out, index);
+  call buf.push_str(mut out, " = 0; ");
+  call buf.push_str(mut out, index);
+  call buf.push_str(mut out, " < ");
+  call buf.push_str(mut out, count);
+  call buf.push_str(mut out, "; ");
+  call buf.push_str(mut out, index);
+  call buf.push_str(mut out, "++) {");
+  let loop_head: str = buf.str(out);
+  call w(mut g, loop_head);
+  set g.indent = g.indent + 1;
+  let decl: str = cat3(ct, " ", cat3(loop_var, " = ", data));
+  let item: str = cat4(decl, "[", index, "];");
+  call w(mut g, item);
+  let base: u64 = g.regions;
+  call vec.push(mut g.loop_regions, base);
+  call emit_block(mut g, n.b);
+  match vec.pop(mut g.loop_regions) {
+    Some(_) => {},
+    None => {}
+  }
+  set g.indent = g.indent - 1;
+  call w(mut g, "}");
+  ret ();
+}
+
+fn emit_ret(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  let rt: u32 = expr_type(mut g, n.a, unit_id);
+  let ct: str = ctype(mut g, rt);
+  let text: str = emit(mut g, n.a);
+  let held: str = temp_init(mut g, ct, text);
+  let i: u64 = 0;
+  while i < g.regions {
+    call w(mut g, "cairn_region_exit();");
+    set i = i + 1;
+  }
+  call w(mut g, "cairn_leave();");
+  call w(mut g, cat3("return ", held, ";"));
+  ret ();
+}
+
+fn emit_match(g: mut Gen, id: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, id);
+  let i64_ty: u32 = prim_id(mut g, "i64");
+  let subject: u32 = expr_type(mut g, n.a, i64_ty);
+  let ct: str = ctype(mut g, subject);
+  let text: str = emit(mut g, n.a);
+  let held: str = temp_init(mut g, ct, text);
+  call w(mut g, "{");
+  set g.indent = g.indent + 1;
+  let first: bool = true;
+  let catch_all: bool = false;
+  let count: u64 = ast.kid_count(g.p.ast, id);
+  let i: u64 = 0;
+  while i < count and not catch_all {
+    let arm: u32 = ast.kid(g.p.ast, id, i);
+    let an: Node = ast.node(g.p.ast, arm);
+    let pat: u32 = an.a;
+    let pn: Node = ast.node(g.p.ast, pat);
+    if pn.kind == nk_pwild or pn.kind == nk_pbind {
+      set catch_all = true;
+      if first {
+        call w(mut g, "{");
+      } else {
+        call w(mut g, "else {");
+      }
+      set g.indent = g.indent + 1;
+      if pn.kind == nk_pbind {
+        call emit_pattern(mut g, pat, held, subject);
+      }
+      call emit_block(mut g, an.b);
+      set g.indent = g.indent - 1;
+      call w(mut g, "}");
+      set first = false;
+    } else {
+      let cond: str = pattern_condition(mut g, pat, held, subject);
+      if first {
+        call w(mut g, cat3("if (", cond, ") {"));
+      } else {
+        call w(mut g, cat3("else if (", cond, ") {"));
+      }
+      set g.indent = g.indent + 1;
+      if pn.kind == nk_pvariant {
+        call emit_pattern(mut g, pat, held, subject);
+      }
+      call emit_block(mut g, an.b);
+      set g.indent = g.indent - 1;
+      call w(mut g, "}");
+      set first = false;
+    }
+    set i = i + 1;
+  }
+  set g.indent = g.indent - 1;
+  call w(mut g, "}");
+  ret ();
+}
+
+fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
+  let n: Node = ast.node(g.p.ast, pat);
+  if n.kind == nk_pwild or n.kind == nk_pbind {
+    ret "1";
+  }
+  if n.kind == nk_pint {
+    ret cat3(source, " == ", deci(n.n));
+  }
+  if n.kind == nk_pbool {
+    let value: str = "0";
+    if n.n != 0 {
+      set value = "1";
+    }
+    ret cat3(source, " == ", value);
+  }
+  if n.kind == nk_pvariant {
+    let tag: u32 = variant_tag(mut g, stype, n.text);
+    let parts: Vec[str] = vec.with_cap(4);
+    let head: str = cat3(source, ".tag == ", deci(tag as u64));
+    call vec.push(mut parts, head);
+    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let kind: u32 = types.kind_of(g.p.types, stype);
+    let count: u64 = ast.kid_count(g.p.ast, pat);
+    let i: u64 = 0;
+    while i < count and i < params.len {
+      let sub: u32 = ast.kid(g.p.ast, pat, i);
+      let path: str = payload_path(kind, tag, i);
+      let inner: str = cat3(source, ".", path);
+      let text: str = pattern_condition(mut g, sub, inner, params[i]);
+      call vec.push(mut parts, text);
+      set i = i + 1;
+    }
+    let kept: Vec[str] = vec.with_cap(parts.len);
+    let j: u64 = 0;
+    while j < parts.len {
+      if not str.eq(parts[j], "1") {
+        call vec.push(mut kept, parts[j]);
+      }
+      set j = j + 1;
+    }
+    ret join(kept, " && ");
+  }
+  ret "1";
+}
+
+fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
+  let n: Node = ast.node(g.p.ast, pat);
+  if n.kind == nk_pwild {
+    ret ();
+  }
+  if n.kind == nk_pbind {
+    match map.get(g.p.pattern_bindings, pat as u64) {
+      Some(b) => {
+        let ct: str = ctype(mut g, b.ty);
+        let uid: str = deci(b.uid);
+        call w(mut g, cat4(ct, " v", uid, cat3(" = ", source, ";")));
+        call w(mut g, cat3("(void)v", uid, ";"));
+      },
+      None => {}
+    }
+    ret ();
+  }
+  if n.kind == nk_pvariant {
+    let tag: u32 = variant_tag(mut g, stype, n.text);
+    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let kind: u32 = types.kind_of(g.p.types, stype);
+    let count: u64 = ast.kid_count(g.p.ast, pat);
+    let i: u64 = 0;
+    while i < count and i < params.len {
+      let sub: u32 = ast.kid(g.p.ast, pat, i);
+      let path: str = payload_path(kind, tag, i);
+      let inner: str = cat3(source, ".", path);
+      call emit_pattern(mut g, sub, inner, params[i]);
+      set i = i + 1;
+    }
+  }
+  ret ();
+}
+
+// ----------------------------------------------------------------- functions
+
+fn function(g: mut Gen, f: FuncRec) -> str {
+  call vec.clear(mut g.stage);
+  set g.indent = 1;
+  set g.tmpn = 0;
+  set g.regions = 0;
+  call vec.clear(mut g.loop_regions);
+  let path: str = "";
+  let line: u64 = 1;
+  let col: u64 = 1;
+  let body: u32 = 0;
+  if f.decl != 0 {
+    let dn: Node = ast.node(g.p.ast, f.decl);
+    set body = dn.b;
+    if (dn.file as u64) < g.srcs.len {
+      let src: FileRef = g.srcs[dn.file as u64];
+      set path = src.path;
+      let pos: Pos = diag.line_col_from(g.srcs, g.marks, dn.file, dn.start);
+      set line = pos.line;
+      set col = pos.col;
+    }
+  }
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "cairn_enter(\"");
+  call buf.push_str(mut out, f.name);
+  call buf.push_str(mut out, "\", ");
+  call buf.push_str(mut out, cstring(path));
+  call buf.push_str(mut out, ", ");
+  call buf.push_u64(mut out, line);
+  call buf.push_str(mut out, ", ");
+  call buf.push_u64(mut out, col);
+  call buf.push_str(mut out, ");");
+  let head: str = buf.str(out);
+  call w(mut g, head);
+  call emit_block(mut g, body);
+  call w(mut g, "cairn_leave();");
+  let ret_text: str = default_value(mut g, f.ret_ty);
+  call w(mut g, cat3("return ", ret_text, ";"));
+  let lines: str = join(g.stage, "\n");
+  let proto: str = prototype(mut g, f);
+  ret cat4(proto, " {\n", lines, "\n}\n\n");
+}
