@@ -1,0 +1,6 @@
+fn main() -> i32 {
+  let wide: u8 = b'\u{e9}';
+  let escape: u8 = b'\xff';
+  let ok: u8 = b'\x7f';
+  ret 0;
+}

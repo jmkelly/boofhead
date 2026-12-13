@@ -1,0 +1,23 @@
+use io;
+use str;
+use vec;
+
+fn main() -> i32 {
+  call io.print(str.hash(""), "\n");
+  call io.print(str.hash("a"), "\n");
+  call io.print(str.hash("hello"), "\n");
+  call io.print(str.hash("world"), "\n");
+  let s: str = "hello";
+  call io.print(str.hash(s) == str.hash("hello"), " ", str.hash(s) == str.hash("hellp"), "\n");
+  let x: str = str.sub("xhellox", 1, 6);
+  call io.print(str.hash(x) == str.hash(s), "\n");
+  let v: Vec[u8] = vec.with_cap(5);
+  call vec.push(mut v, b'h');
+  call vec.push(mut v, b'e');
+  call vec.push(mut v, b'l');
+  call vec.push(mut v, b'l');
+  call vec.push(mut v, b'o');
+  let t: str = str.from_bytes(v);
+  call io.print(str.eq(t, s), " ", str.hash(t) == str.hash(s), "\n");
+  ret 0;
+}

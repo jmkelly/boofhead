@@ -1,0 +1,37 @@
+use buf;
+use io;
+use vec;
+
+const mark: u8 = b'#';
+
+fn is_digit(c: u8) -> bool {
+  ret c >= b'0' and c <= b'9';
+}
+
+fn main() -> i32 {
+  let a: u8 = b'A';
+  let nul: u8 = b'\0';
+  let nl: u8 = b'\n';
+  let tab: u8 = b'\t';
+  let quote: u8 = b'\'';
+  let dquote: u8 = b'"';
+  let back: u8 = b'\\';
+  let hex: u8 = b'\x7f';
+  let low: u8 = b'\x01';
+  call io.print("a ", a, " nul ", nul, " nl ", nl, " tab ", tab, "\n");
+  call io.print("quote ", quote, " dquote ", dquote, " back ", back, "\n");
+  call io.print("hex ", hex, " low ", low, " mark ", mark, "\n");
+  let digits: [u8; 3] = [b'7', b'x', b'!'];
+  call io.print(is_digit(digits[0]), " ", is_digit(digits[1]), "\n");
+  let v: Vec[u8] = vec.with_cap(4);
+  call vec.push(mut v, b'c');
+  call vec.push(mut v, b'a');
+  call vec.push(mut v, b'i');
+  call vec.push(mut v, b'r');
+  let b: Buf = buf.init();
+  call buf.push(mut b, b'~' - b'\x01');
+  call buf.push(mut b, b'z');
+  call io.print(buf.str(b), " ", v.len, "\n");
+  call io.print(b'\n');
+  ret 0;
+}
