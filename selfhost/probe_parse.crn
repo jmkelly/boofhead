@@ -1,0 +1,116 @@
+use ast;
+use buf;
+use diag;
+use io;
+use lexer;
+use os;
+use parser;
+use str;
+use tokens;
+use vec;
+
+// Parser probe. Lexes and parses every path in os.args() and prints the syntax
+// diagnostics in the order the host sorts them, one line each, so a run can be
+// diffed against `./cairn check --format=json` filtered to E000x codes.
+fn base_name(path: str) -> str {
+  let at: u64 = 0;
+  let cut: u64 = 0;
+  while at < path.len {
+    if path[at] == 0x2f {
+      set cut = at + 1;
+    }
+    set at = at + 1;
+  }
+  let base: str = str.sub(path, cut, path.len);
+  if base.len > 4 and str.eq(str.sub(base, base.len - 4, base.len), ".crn") {
+    ret str.sub(base, 0, base.len - 4);
+  }
+  ret base;
+}
+
+// Parse one file into the shared arena and diagnostic list. 0 on a read error.
+fn parse_file(d: mut Diags, path: str, a: mut Ast) -> bool {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          call io.close(f);
+          let data: str = str.from_bytes(bytes);
+          let file: u32 = diag.add_source(mut d, path, data);
+          let toks: Vec[Tok] = vec.with_cap(256);
+          call lexer.lex(data, file, mut d, mut toks);
+          let _module: u32 = parser.parse_module(mut a, toks, file, base_name(path), mut d);
+          ret true;
+        },
+        Err(e) => {
+          call io.close(f);
+          call io.eprint("read error ", path, " ", e.kind, "\n");
+          ret false;
+        }
+      }
+    },
+    Err(e) => { call io.eprint("open error ", path, " ", e.kind, "\n"); ret false; }
+  }
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  let d: Diags = diag.diag_init();
+  let a: Ast = ast.ast_init();
+  let files: u64 = 0;
+  let i: u64 = 0;
+  while i < args.len {
+    if parse_file(mut d, args[i], mut a) {
+      set files = files + 1;
+    }
+    set i = i + 1;
+  }
+  let items: Vec[DiagRec] = diag.sorted_items(d);
+  let codes: Vec[str] = vec.with_cap(8);
+  let counts: Vec[u64] = vec.with_cap(8);
+  let k: u64 = 0;
+  while k < items.len {
+    let item: DiagRec = items[k];
+    call io.print(item.code, " ", d.sources[item.file as u64].path, " ", item.start, " ", item.end, "\n");
+    let slot: u64 = codes.len;
+    let j: u64 = 0;
+    while j < codes.len {
+      if str.eq(codes[j], item.code) {
+        set slot = j;
+      }
+      set j = j + 1;
+    }
+    if slot == codes.len {
+      call vec.push(mut codes, item.code);
+      call vec.push(mut counts, 1);
+    } else {
+      let seen: u64 = counts[slot];
+      set counts[slot] = seen + 1;
+    }
+    set k = k + 1;
+  }
+  let total: u64 = 0;
+  let j: u64 = 0;
+  while j < counts.len {
+    set total = total + counts[j];
+    set j = j + 1;
+  }
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "files ");
+  call buf.push_u64(mut out, files);
+  call buf.push_str(mut out, " nodes ");
+  call buf.push_u64(mut out, a.nodes.len - 1);
+  call buf.push_str(mut out, " diagnostics ");
+  call buf.push_u64(mut out, total);
+  set j = 0;
+  while j < codes.len {
+    call buf.push_str(mut out, " ");
+    call buf.push_str(mut out, codes[j]);
+    call buf.push_str(mut out, "=");
+    call buf.push_u64(mut out, counts[j]);
+    set j = j + 1;
+  }
+  call buf.push_str(mut out, "\n");
+  call io.print(buf.str(out));
+  ret 0;
+}

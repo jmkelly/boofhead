@@ -16,10 +16,11 @@ permission_error`. Re-probe before trusting this table.
 
 ## Re-probed on 2026-12-13
 
-`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, and `minimax-m4` now return
-`permission_error` and are not usable. `deepseek-v4.1-flash`, `hy4-flash`, and
-`step-5` answered. The step tier is the available heavy option for the hardest
-beats.
+`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, and `minimax-m4` return
+`permission_error`. `deepseek-v4.1-flash`, `hy4-flash`, and `step-5` answered
+the `pi` CLI probe, but Paseo's `create_agent` denied `step-5`. The only model
+trusted for subagents is DeepSeek V4.1 Flash at `max` thinking. Probe through
+`create_agent`, not only through `pi`, before briefing a heavy beat.
 
 Kelso mode's own default agrees. Use the parent agent's model unless the task says
 otherwise, and reach for DeepSeek V4.1 Flash when unsure.

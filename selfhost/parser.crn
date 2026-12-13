@@ -1,9 +1,1428 @@
 use ast;
+use buf;
 use diag;
+use str;
 use tokens;
+use vec;
 
-// Tokens to one module node. Replaced by the parser beat; the signature is
-// fixed for the driver.
-fn parse_module(a: mut Ast, toks: []Tok, file: u32, name: str, d: mut Diags) -> u32 {
+// Recursive descent over the token vector, ported from
+// compiler/cairn/parser.py. SPEC.md Section 3 owns the grammar and
+// selfhost/ast.crn owns the node kinds and field meanings.
+//
+// `ParseState.pos` never moves past the final token, so `peek` is always in
+// range. `last_end` mirrors the host parser's `self.last`: it is the end of
+// the most recently taken token, and it is where every `span_to_last` node
+// span ends.
+//
+// Tok.text is always the raw source text of the token's span and Tok.value is
+// the decoded bytes of a string literal, so a string node keeps the raw text
+// in Node.text2 and the decoded bytes in Node.text.
+struct ParseState {
+  pos: u64,
+  last_end: u64,
+  file: u32
+}
+
+// ------------------------------------------------------------------- messages
+fn bt(s: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "`");
+  call buf.push_str(mut out, s);
+  call buf.push_str(mut out, "`");
+  ret buf.str(out);
+}
+
+fn join2(a: str, b: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  ret buf.str(out);
+}
+
+fn want(what: str) -> str {
+  ret join2("expected ", what);
+}
+
+fn want_quoted(what: str) -> str {
+  ret join2("expected ", bt(what));
+}
+
+// -------------------------------------------------------------------- reports
+fn err_tok(d: mut Diags, code: str, t: Tok, msg: str) -> unit {
+  call diag.error(mut d, code, t.file, t.start, t.end, msg);
+  ret ();
+}
+
+fn err_node(d: mut Diags, code: str, n: Node, msg: str) -> unit {
+  call diag.error(mut d, code, n.file, n.start, n.end, msg);
+  ret ();
+}
+
+// --------------------------------------------------------------------- cursor
+fn peek(p: view ParseState, toks: []Tok, off: u64) -> Tok {
+  let i: u64 = p.pos + off;
+  if i >= toks.len {
+    ret toks[toks.len - 1];
+  }
+  ret toks[i];
+}
+
+fn at_eof(p: view ParseState, toks: []Tok) -> bool {
+  ret peek(p, toks, 0).kind == tk_eof;
+}
+
+fn at_punct(p: view ParseState, toks: []Tok, text: str) -> bool {
+  ret tokens.is_punct(peek(p, toks, 0), text);
+}
+
+fn at_kw(p: view ParseState, toks: []Tok, word: str) -> bool {
+  ret tokens.is_kw(peek(p, toks, 0), word);
+}
+
+// Take the current token and move on. At the final token the cursor stays.
+fn advance(p: mut ParseState, toks: []Tok) -> Tok {
+  let t: Tok = toks[p.pos];
+  set p.last_end = t.end;
+  if p.pos + 1 < toks.len {
+    set p.pos = p.pos + 1;
+  }
+  ret t;
+}
+
+fn bump(p: mut ParseState, toks: []Tok) -> unit {
+  let t: Tok = toks[p.pos];
+  set p.last_end = t.end;
+  if p.pos + 1 < toks.len {
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn eat_punct(p: mut ParseState, toks: []Tok, text: str) -> bool {
+  if at_punct(p, toks, text) {
+    call bump(mut p, toks);
+    ret true;
+  }
+  ret false;
+}
+
+fn eat_kw(p: mut ParseState, toks: []Tok, word: str) -> bool {
+  if at_kw(p, toks, word) {
+    call bump(mut p, toks);
+    ret true;
+  }
+  ret false;
+}
+
+// Eat the punctuation when it is there, and drop the answer.
+fn drop_punct(p: mut ParseState, toks: []Tok, text: str) -> unit {
+  if at_punct(p, toks, text) {
+    call bump(mut p, toks);
+  }
+  ret ();
+}
+
+fn is_name(t: Tok) -> bool {
+  ret t.kind == tk_ident or t.kind == tk_uident;
+}
+
+fn is_cmp(t: Tok) -> bool {
+  if t.kind != tk_punct {
+    ret false;
+  }
+  if str.eq(t.text, "==") or str.eq(t.text, "!=") {
+    ret true;
+  }
+  if str.eq(t.text, "<") or str.eq(t.text, "<=") {
+    ret true;
+  }
+  if str.eq(t.text, ">") or str.eq(t.text, ">=") {
+    ret true;
+  }
+  ret false;
+}
+
+// A token that cannot begin or extend an expression, so recovery leaves it.
+fn stops_expr(t: Tok) -> bool {
+  if t.kind == tk_eof {
+    ret true;
+  }
+  if t.kind != tk_punct {
+    ret false;
+  }
+  if str.eq(t.text, "}") or str.eq(t.text, "]") or str.eq(t.text, ")") {
+    ret true;
+  }
+  if str.eq(t.text, ";") or str.eq(t.text, ",") or str.eq(t.text, "=>") {
+    ret true;
+  }
+  ret false;
+}
+
+fn is_stmt_word(w: str) -> bool {
+  if str.eq(w, "let") or str.eq(w, "set") or str.eq(w, "if") {
+    ret true;
+  }
+  if str.eq(w, "while") or str.eq(w, "for") or str.eq(w, "match") {
+    ret true;
+  }
+  if str.eq(w, "ret") or str.eq(w, "break") or str.eq(w, "cont") {
+    ret true;
+  }
+  if str.eq(w, "call") or str.eq(w, "region") {
+    ret true;
+  }
+  ret false;
+}
+
+fn is_item_word(w: str) -> bool {
+  if str.eq(w, "use") or str.eq(w, "const") or str.eq(w, "struct") {
+    ret true;
+  }
+  if str.eq(w, "enum") or str.eq(w, "fn") {
+    ret true;
+  }
+  ret false;
+}
+
+// --------------------------------------------------------------- expectations
+fn expect_punct(p: mut ParseState, toks: []Tok, d: mut Diags, text: str) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if at_punct(p, toks, text) {
+    ret advance(mut p, toks);
+  }
+  call err_tok(mut d, "E0001", t, want_quoted(text));
+  ret t;
+}
+
+fn expect_kw(p: mut ParseState, toks: []Tok, d: mut Diags, word: str) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if at_kw(p, toks, word) {
+    ret advance(mut p, toks);
+  }
+  call err_tok(mut d, "E0001", t, want_quoted(word));
+  ret t;
+}
+
+fn expect_name(p: mut ParseState, toks: []Tok, d: mut Diags, what: str) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if is_name(t) {
+    ret advance(mut p, toks);
+  }
+  call err_tok(mut d, "E0001", t, want(what));
+  ret t;
+}
+
+// A name after `.`. Keywords are legal members, which is how `map.set` reads.
+fn expect_member(p: mut ParseState, toks: []Tok, d: mut Diags) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if is_name(t) or t.kind == tk_keyword {
+    ret advance(mut p, toks);
+  }
+  call err_tok(mut d, "E0001", t, "expected a member name");
+  ret t;
+}
+
+fn expect_semi(p: mut ParseState, toks: []Tok, d: mut Diags) -> unit {
+  if eat_punct(mut p, toks, ";") {
+    ret ();
+  }
+  let t: Tok = peek(p, toks, 0);
+  call err_tok(mut d, "E0002", t, "missing `;`");
+  if t.kind == tk_eof {
+    ret ();
+  }
+  if tokens.is_punct(t, "}") {
+    ret ();
+  }
+  if t.kind == tk_keyword and (is_stmt_word(t.text) or is_item_word(t.text)) {
+    ret ();
+  }
+  while not at_eof(p, toks) and not at_punct(p, toks, ";") and not at_punct(p, toks, "}") {
+    call bump(mut p, toks);
+  }
+  call drop_punct(mut p, toks, ";");
+  ret ();
+}
+
+fn recover_stmt(p: mut ParseState, toks: []Tok) -> unit {
+  while not at_eof(p, toks) {
+    let t: Tok = peek(p, toks, 0);
+    if tokens.is_punct(t, ";") {
+      call bump(mut p, toks);
+      ret ();
+    }
+    if tokens.is_punct(t, "}") {
+      ret ();
+    }
+    if t.kind == tk_keyword and is_stmt_word(t.text) {
+      ret ();
+    }
+    call bump(mut p, toks);
+  }
+  ret ();
+}
+
+fn recover_item(p: mut ParseState, toks: []Tok) -> unit {
+  while not at_eof(p, toks) {
+    let t: Tok = peek(p, toks, 0);
+    if tokens.is_punct(t, ";") {
+      call bump(mut p, toks);
+      ret ();
+    }
+    if t.kind == tk_keyword and is_item_word(t.text) {
+      ret ();
+    }
+    call bump(mut p, toks);
+  }
+  ret ();
+}
+
+// ----------------------------------------------------------------- node spans
+fn mk_tok(a: mut Ast, kind: u32, t: Tok) -> u32 {
+  ret ast.mk(mut a, kind, t.file, t.start, t.end);
+}
+
+// A node spanning two nodes, which is the host's `left.span.merge(right.span)`.
+fn node_lr(a: mut Ast, kind: u32, l: u32, r: u32) -> u32 {
+  let ln: Node = ast.node(a, l);
+  let rn: Node = ast.node(a, r);
+  let start: u64 = ln.start;
+  if rn.start < start {
+    set start = rn.start;
+  }
+  let end: u64 = ln.end;
+  if rn.end > end {
+    set end = rn.end;
+  }
+  ret ast.mk(mut a, kind, ln.file, start, end);
+}
+
+// A node spanning a node and a token, which is `node.span.merge(token.span)`.
+fn node_lr_tok(a: mut Ast, kind: u32, l: u32, t: Tok) -> u32 {
+  let ln: Node = ast.node(a, l);
+  let start: u64 = ln.start;
+  if t.start < start {
+    set start = t.start;
+  }
+  let end: u64 = ln.end;
+  if t.end > end {
+    set end = t.end;
+  }
+  ret ast.mk(mut a, kind, ln.file, start, end);
+}
+
+// A node spanning a node and the last taken token, which is
+// `base.span.merge(self.last.span)` for an index expression.
+fn node_to(a: mut Ast, kind: u32, base: u32, upto: u64) -> u32 {
+  let bn: Node = ast.node(a, base);
+  let end: u64 = upto;
+  if end < bn.end {
+    set end = bn.end;
+  }
+  ret ast.mk(mut a, kind, bn.file, bn.start, end);
+}
+
+// ------------------------------------------------------------- literal nodes
+fn int_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_int, t);
+  set a.nodes[n as u64].text = t.text;
+  set a.nodes[n as u64].n = t.ival;
+  ret n;
+}
+
+fn float_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_float, t);
+  set a.nodes[n as u64].text = t.text;
+  ret n;
+}
+
+fn byte_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_byte, t);
+  set a.nodes[n as u64].n = t.ival;
+  ret n;
+}
+
+fn bool_node(a: mut Ast, t: Tok, value: bool) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_bool, t);
+  if value {
+    set a.nodes[n as u64].n = 1;
+  }
+  ret n;
+}
+
+// The decoded bytes of a string literal go in text, which codegen turns into
+// the C string, and the raw source text goes in text2 for the formatter.
+fn str_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_str, t);
+  set a.nodes[n as u64].text = t.value;
+  set a.nodes[n as u64].text2 = t.text;
+  ret n;
+}
+
+// A place node, or 0. Unwraps parentheses, which is the host's `as_place`.
+fn as_place(a: view Ast, id: u32) -> u32 {
+  let at: u32 = ast.unparen(a, id);
+  if ast.is_place_kind(ast.node(a, at).kind) {
+    ret at;
+  }
   ret 0;
+}
+
+// ----------------------------------------------------------------------- items
+fn parse_items(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags, out: mut Vec[u32]) -> unit {
+  while not at_eof(p, toks) {
+    let before: u64 = p.pos;
+    let t: Tok = peek(p, toks, 0);
+    if t.bad {
+      call bump(mut p, toks);
+      cont;
+    }
+    if tokens.is_kw(t, "use") {
+      let n: u32 = parse_use(mut p, toks, mut a, mut d);
+      call vec.push(mut out, n);
+    } else if tokens.is_kw(t, "const") {
+      let n: u32 = parse_const(mut p, toks, mut a, mut d);
+      call vec.push(mut out, n);
+    } else if tokens.is_kw(t, "struct") {
+      let n: u32 = parse_struct(mut p, toks, mut a, mut d);
+      call vec.push(mut out, n);
+    } else if tokens.is_kw(t, "enum") {
+      let n: u32 = parse_enum(mut p, toks, mut a, mut d);
+      call vec.push(mut out, n);
+    } else if tokens.is_kw(t, "fn") {
+      let n: u32 = parse_fn(mut p, toks, mut a, mut d);
+      call vec.push(mut out, n);
+    } else {
+      call err_tok(mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
+      call recover_item(mut p, toks);
+    }
+    if p.pos == before {
+      call bump(mut p, toks);
+    }
+  }
+  ret ();
+}
+
+fn parse_use(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let first: Tok = expect_name(mut p, toks, mut d, "module name");
+  let path: Buf = buf.init();
+  call buf.push_str(mut path, first.text);
+  let leaf: str = first.text;
+  while eat_punct(mut p, toks, ".") {
+    let t: Tok = expect_name(mut p, toks, mut d, "module name");
+    call buf.push_str(mut path, ".");
+    call buf.push_str(mut path, t.text);
+    set leaf = t.text;
+  }
+  call expect_semi(mut p, toks, mut d);
+  let n: u32 = ast.mk(mut a, nk_use, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = buf.str(path);
+  set a.nodes[n as u64].text2 = leaf;
+  ret n;
+}
+
+fn parse_const(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "constant name");
+  call expect_punct(mut p, toks, mut d, ":");
+  let ty: u32 = parse_type(mut p, toks, mut a, mut d);
+  call expect_punct(mut p, toks, mut d, "=");
+  let value: u32 = parse_expr(mut p, toks, mut a, mut d);
+  call expect_semi(mut p, toks, mut d);
+  let n: u32 = ast.mk(mut a, nk_const, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  set a.nodes[n as u64].a = ty;
+  set a.nodes[n as u64].b = value;
+  ret n;
+}
+
+fn parse_struct(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "struct name");
+  call expect_punct(mut p, toks, mut d, "{");
+  let fields: Vec[u32] = vec.with_cap(4);
+  while not at_punct(p, toks, "}") and not at_eof(p, toks) {
+    let before: u64 = p.pos;
+    let field_start: u64 = peek(p, toks, 0).start;
+    let field_name: Tok = expect_name(mut p, toks, mut d, "field name");
+    call expect_punct(mut p, toks, mut d, ":");
+    let field_type: u32 = parse_type(mut p, toks, mut a, mut d);
+    let f: u32 = ast.mk(mut a, nk_field, p.file, field_start, p.last_end);
+    set a.nodes[f as u64].text = field_name.text;
+    set a.nodes[f as u64].a = field_type;
+    call vec.push(mut fields, f);
+    if not eat_punct(mut p, toks, ",") {
+      break;
+    }
+    if p.pos == before {
+      call bump(mut p, toks);
+    }
+  }
+  call expect_punct(mut p, toks, mut d, "}");
+  let n: u32 = ast.mk(mut a, nk_struct, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  call ast.attach(mut a, n, fields);
+  ret n;
+}
+
+fn parse_enum(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "enum name");
+  call expect_punct(mut p, toks, mut d, "{");
+  let variants: Vec[u32] = vec.with_cap(4);
+  while not at_punct(p, toks, "}") and not at_eof(p, toks) {
+    let variant_start: u64 = peek(p, toks, 0).start;
+    let variant_name: Tok = expect_name(mut p, toks, mut d, "variant name");
+    let params: Vec[u32] = vec.with_cap(2);
+    if eat_punct(mut p, toks, "(") {
+      call type_list(mut p, toks, mut a, mut d, ")", mut params);
+      call expect_punct(mut p, toks, mut d, ")");
+    }
+    let v: u32 = ast.mk(mut a, nk_variant, p.file, variant_start, p.last_end);
+    set a.nodes[v as u64].text = variant_name.text;
+    call ast.attach(mut a, v, params);
+    call vec.push(mut variants, v);
+    if not eat_punct(mut p, toks, ",") {
+      break;
+    }
+  }
+  call expect_punct(mut p, toks, mut d, "}");
+  let n: u32 = ast.mk(mut a, nk_enum, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  call ast.attach(mut a, n, variants);
+  ret n;
+}
+
+fn parse_fn(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "function name");
+  call expect_punct(mut p, toks, mut d, "(");
+  let params: Vec[u32] = vec.with_cap(4);
+  while not at_punct(p, toks, ")") and not at_eof(p, toks) {
+    let param_start: u64 = peek(p, toks, 0).start;
+    let param_name: Tok = expect_name(mut p, toks, mut d, "parameter name");
+    call expect_punct(mut p, toks, mut d, ":");
+    let mode: u32 = mode_none;
+    if at_kw(p, toks, "view") {
+      call bump(mut p, toks);
+      set mode = mode_view;
+    } else if at_kw(p, toks, "mut") {
+      call bump(mut p, toks);
+      set mode = mode_mut;
+    }
+    let param_type: u32 = parse_type(mut p, toks, mut a, mut d);
+    let id: u32 = ast.mk(mut a, nk_param, p.file, param_start, p.last_end);
+    set a.nodes[id as u64].text = param_name.text;
+    set a.nodes[id as u64].a = param_type;
+    set a.nodes[id as u64].flags = mode;
+    call vec.push(mut params, id);
+    if not eat_punct(mut p, toks, ",") {
+      break;
+    }
+  }
+  call expect_punct(mut p, toks, mut d, ")");
+  call expect_punct(mut p, toks, mut d, "->");
+  let ret_type: u32 = parse_type(mut p, toks, mut a, mut d);
+  let body: u32 = parse_block(mut p, toks, mut a, mut d);
+  let n: u32 = ast.mk(mut a, nk_fn, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  set a.nodes[n as u64].a = ret_type;
+  set a.nodes[n as u64].b = body;
+  call ast.attach(mut a, n, params);
+  ret n;
+}
+
+// ----------------------------------------------------------------------- types
+fn parse_type(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
+  if t.bad {
+    call bump(mut p, toks);
+    let bad: u32 = mk_tok(mut a, nk_tname, t);
+    set a.nodes[bad as u64].text = "unit";
+    ret bad;
+  }
+  let start: u64 = t.start;
+  if eat_punct(mut p, toks, "[") {
+    if eat_punct(mut p, toks, "]") {
+      let elem: u32 = parse_type(mut p, toks, mut a, mut d);
+      let s: u32 = ast.mk(mut a, nk_tslice, p.file, start, p.last_end);
+      set a.nodes[s as u64].a = elem;
+      ret s;
+    }
+    let elem: u32 = parse_type(mut p, toks, mut a, mut d);
+    if eat_punct(mut p, toks, ";") {
+      let length_token: Tok = peek(p, toks, 0);
+      let count: u64 = 0;
+      let cname: str = "";
+      if length_token.kind == tk_int {
+        let taken: Tok = advance(mut p, toks);
+        set count = taken.ival;
+      } else if is_name(length_token) {
+        let taken: Tok = advance(mut p, toks);
+        set cname = taken.text;
+      } else {
+        call err_tok(mut d, "E0001", length_token, "expected array length");
+      }
+      call expect_punct(mut p, toks, mut d, "]");
+      let n: u32 = ast.mk(mut a, nk_tarray, p.file, start, p.last_end);
+      set a.nodes[n as u64].a = elem;
+      set a.nodes[n as u64].n = count;
+      set a.nodes[n as u64].text2 = cname;
+      ret n;
+    }
+    call err_tok(mut d, "E0001", peek(p, toks, 0), "expected `;` in array type; slice types are written `[]T`");
+    call expect_punct(mut p, toks, mut d, "]");
+    let s: u32 = ast.mk(mut a, nk_tslice, p.file, start, p.last_end);
+    set a.nodes[s as u64].a = elem;
+    ret s;
+  }
+  if eat_kw(mut p, toks, "fn") {
+    call expect_punct(mut p, toks, mut d, "(");
+    let params: Vec[u32] = vec.with_cap(2);
+    call type_list(mut p, toks, mut a, mut d, ")", mut params);
+    call expect_punct(mut p, toks, mut d, ")");
+    call expect_punct(mut p, toks, mut d, "->");
+    let ret_type: u32 = parse_type(mut p, toks, mut a, mut d);
+    let n: u32 = ast.mk(mut a, nk_tfn, p.file, start, p.last_end);
+    set a.nodes[n as u64].a = ret_type;
+    call ast.attach(mut a, n, params);
+    ret n;
+  }
+  let name: Tok = expect_name(mut p, toks, mut d, "type name");
+  if eat_punct(mut p, toks, "[") {
+    let args: Vec[u32] = vec.with_cap(2);
+    call type_list(mut p, toks, mut a, mut d, "]", mut args);
+    call expect_punct(mut p, toks, mut d, "]");
+    let n: u32 = ast.mk(mut a, nk_tgeneric, p.file, start, p.last_end);
+    set a.nodes[n as u64].text = name.text;
+    call ast.attach(mut a, n, args);
+    ret n;
+  }
+  let plain: u32 = mk_tok(mut a, nk_tname, name);
+  set a.nodes[plain as u64].text = name.text;
+  ret plain;
+}
+
+fn type_list(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags, closer: str, out: mut Vec[u32]) -> unit {
+  while not at_punct(p, toks, closer) and not at_eof(p, toks) {
+    let ty: u32 = parse_type(mut p, toks, mut a, mut d);
+    call vec.push(mut out, ty);
+    if eat_punct(mut p, toks, ",") {
+      cont;
+    }
+    break;
+  }
+  ret ();
+}
+
+// ------------------------------------------------------------------ statements
+fn parse_block(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let open: Tok = expect_punct(mut p, toks, mut d, "{");
+  let start: u64 = open.start;
+  let stmts: Vec[u32] = vec.with_cap(8);
+  while not at_punct(p, toks, "}") and not at_eof(p, toks) {
+    let before: u64 = p.pos;
+    let s: u32 = parse_stmt(mut p, toks, mut a, mut d);
+    if s != 0 {
+      call vec.push(mut stmts, s);
+    }
+    if p.pos == before {
+      call bump(mut p, toks);
+    }
+  }
+  if at_punct(p, toks, "}") {
+    call bump(mut p, toks);
+  } else {
+    call err_tok(mut d, "E0001", peek(p, toks, 0), "unterminated block");
+  }
+  let n: u32 = ast.mk(mut a, nk_block, p.file, start, p.last_end);
+  call ast.attach(mut a, n, stmts);
+  ret n;
+}
+
+fn parse_stmt(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
+  if t.bad {
+    call bump(mut p, toks);
+    ret 0;
+  }
+  if t.kind != tk_keyword {
+    call err_tok(mut d, "E0001", t, join2("expected a statement, got ", bt(t.text)));
+    call recover_stmt(mut p, toks);
+    ret 0;
+  }
+  if tokens.is_kw(t, "let") {
+    ret parse_let(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "set") {
+    ret parse_set(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "if") {
+    ret parse_if(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "while") {
+    ret parse_while(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "for") {
+    ret parse_for(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "match") {
+    ret parse_match(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "ret") {
+    ret parse_ret(mut p, toks, mut a, mut d);
+  }
+  if tokens.is_kw(t, "break") {
+    let kw: Tok = advance(mut p, toks);
+    call expect_semi(mut p, toks, mut d);
+    ret ast.mk(mut a, nk_break, p.file, kw.start, p.last_end);
+  }
+  if tokens.is_kw(t, "cont") {
+    let kw: Tok = advance(mut p, toks);
+    call expect_semi(mut p, toks, mut d);
+    ret ast.mk(mut a, nk_cont, p.file, kw.start, p.last_end);
+  }
+  if tokens.is_kw(t, "call") {
+    let kw: Tok = advance(mut p, toks);
+    let c: u32 = parse_call(mut p, toks, mut a, mut d);
+    call expect_semi(mut p, toks, mut d);
+    let n: u32 = ast.mk(mut a, nk_call_stmt, p.file, kw.start, p.last_end);
+    set a.nodes[n as u64].a = c;
+    ret n;
+  }
+  if tokens.is_kw(t, "region") {
+    let kw: Tok = advance(mut p, toks);
+    let body: u32 = parse_block(mut p, toks, mut a, mut d);
+    let n: u32 = ast.mk(mut a, nk_region, p.file, kw.start, p.last_end);
+    set a.nodes[n as u64].a = body;
+    ret n;
+  }
+  call err_tok(mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
+  call recover_stmt(mut p, toks);
+  ret 0;
+}
+
+fn parse_let(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "binding name");
+  let ty: u32 = 0;
+  if eat_punct(mut p, toks, ":") {
+    set ty = parse_type(mut p, toks, mut a, mut d);
+  } else {
+    call err_tok(mut d, "E0105", name, "let requires a type annotation");
+    let unit: u32 = mk_tok(mut a, nk_tname, name);
+    set a.nodes[unit as u64].text = "unit";
+    set ty = unit;
+  }
+  call expect_punct(mut p, toks, mut d, "=");
+  let init: u32 = parse_expr(mut p, toks, mut a, mut d);
+  call expect_semi(mut p, toks, mut d);
+  let n: u32 = ast.mk(mut a, nk_let, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  set a.nodes[n as u64].a = ty;
+  set a.nodes[n as u64].b = init;
+  ret n;
+}
+
+fn parse_set(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let place: u32 = parse_place(mut p, toks, mut a, mut d);
+  call expect_punct(mut p, toks, mut d, "=");
+  let value: u32 = parse_expr(mut p, toks, mut a, mut d);
+  call expect_semi(mut p, toks, mut d);
+  let n: u32 = ast.mk(mut a, nk_set, p.file, start, p.last_end);
+  set a.nodes[n as u64].a = place;
+  set a.nodes[n as u64].b = value;
+  ret n;
+}
+
+fn parse_place(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = expect_name(mut p, toks, mut d, "place");
+  let root: u64 = t.start;
+  let at: u32 = mk_tok(mut a, nk_name, t);
+  set a.nodes[at as u64].text = t.text;
+  while true {
+    if eat_punct(mut p, toks, ".") {
+      let member: Tok = expect_member(mut p, toks, mut d);
+      let f: u32 = node_lr_tok(mut a, nk_field_expr, at, member);
+      set a.nodes[f as u64].a = at;
+      set a.nodes[f as u64].text = member.text;
+      set at = f;
+    } else if eat_punct(mut p, toks, "[") {
+      let index: u32 = parse_expr(mut p, toks, mut a, mut d);
+      call expect_punct(mut p, toks, mut d, "]");
+      let x: u32 = ast.mk(mut a, nk_index, p.file, root, p.last_end);
+      set a.nodes[x as u64].a = at;
+      set a.nodes[x as u64].b = index;
+      set at = x;
+    } else {
+      break;
+    }
+  }
+  ret at;
+}
+
+fn parse_if(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let cond: u32 = parse_expr(mut p, toks, mut a, mut d);
+  let cn: Node = ast.node(a, cond);
+  if cn.kind == nk_struct_lit {
+    call err_node(mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
+  }
+  let then: u32 = parse_block(mut p, toks, mut a, mut d);
+  let els: u32 = 0;
+  if eat_kw(mut p, toks, "else") {
+    if at_kw(p, toks, "if") {
+      set els = parse_if(mut p, toks, mut a, mut d);
+    } else {
+      set els = parse_block(mut p, toks, mut a, mut d);
+    }
+  }
+  let n: u32 = ast.mk(mut a, nk_if, p.file, start, p.last_end);
+  set a.nodes[n as u64].a = cond;
+  set a.nodes[n as u64].b = then;
+  set a.nodes[n as u64].c = els;
+  ret n;
+}
+
+fn parse_while(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let cond: u32 = parse_expr(mut p, toks, mut a, mut d);
+  let cn: Node = ast.node(a, cond);
+  if cn.kind == nk_struct_lit {
+    call err_node(mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
+  }
+  let body: u32 = parse_block(mut p, toks, mut a, mut d);
+  let n: u32 = ast.mk(mut a, nk_while, p.file, start, p.last_end);
+  set a.nodes[n as u64].a = cond;
+  set a.nodes[n as u64].b = body;
+  ret n;
+}
+
+fn parse_for(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let name: Tok = expect_name(mut p, toks, mut d, "loop variable");
+  call expect_kw(mut p, toks, mut d, "in");
+  let first: u32 = parse_expr(mut p, toks, mut a, mut d);
+  let src: u32 = 0;
+  if eat_punct(mut p, toks, "..") {
+    let end: u32 = parse_expr(mut p, toks, mut a, mut d);
+    let range: u32 = node_lr(mut a, nk_for_range, first, end);
+    set a.nodes[range as u64].a = first;
+    set a.nodes[range as u64].b = end;
+    set src = range;
+  } else {
+    let place: u32 = as_place(a, first);
+    if place == 0 {
+      call err_node(mut d, "E0001", ast.node(a, first), "for source is not a place");
+      set place = first;
+    }
+    let pn: Node = ast.node(a, place);
+    let iter: u32 = ast.mk(mut a, nk_for_iter, pn.file, pn.start, pn.end);
+    set a.nodes[iter as u64].a = place;
+    set src = iter;
+  }
+  let body: u32 = parse_block(mut p, toks, mut a, mut d);
+  let n: u32 = ast.mk(mut a, nk_for, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  set a.nodes[n as u64].a = src;
+  set a.nodes[n as u64].b = body;
+  ret n;
+}
+
+fn parse_match(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let subject: u32 = parse_expr(mut p, toks, mut a, mut d);
+  call expect_punct(mut p, toks, mut d, "{");
+  let arms: Vec[u32] = vec.with_cap(4);
+  while not at_punct(p, toks, "}") and not at_eof(p, toks) {
+    let before: u64 = p.pos;
+    let arm_start: u64 = peek(p, toks, 0).start;
+    let pattern: u32 = parse_pattern(mut p, toks, mut a, mut d);
+    call expect_punct(mut p, toks, mut d, "=>");
+    let body: u32 = parse_block(mut p, toks, mut a, mut d);
+    let arm: u32 = ast.mk(mut a, nk_arm, p.file, arm_start, p.last_end);
+    set a.nodes[arm as u64].a = pattern;
+    set a.nodes[arm as u64].b = body;
+    call vec.push(mut arms, arm);
+    if not eat_punct(mut p, toks, ",") {
+      break;
+    }
+    if p.pos == before {
+      call bump(mut p, toks);
+    }
+  }
+  call expect_punct(mut p, toks, mut d, "}");
+  let n: u32 = ast.mk(mut a, nk_match, p.file, start, p.last_end);
+  set a.nodes[n as u64].a = subject;
+  call ast.attach(mut a, n, arms);
+  ret n;
+}
+
+fn parse_ret(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let kw: Tok = advance(mut p, toks);
+  let start: u64 = kw.start;
+  let value: u32 = parse_expr(mut p, toks, mut a, mut d);
+  call expect_semi(mut p, toks, mut d);
+  let n: u32 = ast.mk(mut a, nk_ret, p.file, start, p.last_end);
+  set a.nodes[n as u64].a = value;
+  ret n;
+}
+
+// -------------------------------------------------------------------- patterns
+fn parse_pattern(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
+  if t.bad {
+    call bump(mut p, toks);
+    ret mk_tok(mut a, nk_pwild, t);
+  }
+  if t.kind == tk_int {
+    let taken: Tok = advance(mut p, toks);
+    let n: u32 = mk_tok(mut a, nk_pint, taken);
+    set a.nodes[n as u64].n = taken.ival;
+    ret n;
+  }
+  if t.kind == tk_str {
+    let taken: Tok = advance(mut p, toks);
+    let n: u32 = mk_tok(mut a, nk_pstr, taken);
+    set a.nodes[n as u64].text = taken.value;
+    ret n;
+  }
+  if tokens.is_kw(t, "true") {
+    let taken: Tok = advance(mut p, toks);
+    let n: u32 = mk_tok(mut a, nk_pbool, taken);
+    set a.nodes[n as u64].n = 1;
+    ret n;
+  }
+  if tokens.is_kw(t, "false") {
+    let taken: Tok = advance(mut p, toks);
+    ret mk_tok(mut a, nk_pbool, taken);
+  }
+  if t.kind == tk_ident {
+    let taken: Tok = advance(mut p, toks);
+    if str.eq(taken.text, "_") {
+      ret mk_tok(mut a, nk_pwild, taken);
+    }
+    let n: u32 = mk_tok(mut a, nk_pbind, taken);
+    set a.nodes[n as u64].text = taken.text;
+    ret n;
+  }
+  if t.kind == tk_uident {
+    let taken: Tok = advance(mut p, toks);
+    let args: Vec[u32] = vec.with_cap(2);
+    if eat_punct(mut p, toks, "(") {
+      while not at_punct(p, toks, ")") and not at_eof(p, toks) {
+        let sub: u32 = parse_pattern(mut p, toks, mut a, mut d);
+        call vec.push(mut args, sub);
+        if eat_punct(mut p, toks, ",") {
+          cont;
+        }
+        break;
+      }
+      call expect_punct(mut p, toks, mut d, ")");
+    }
+    let n: u32 = ast.mk(mut a, nk_pvariant, p.file, taken.start, p.last_end);
+    set a.nodes[n as u64].text = taken.text;
+    call ast.attach(mut a, n, args);
+    ret n;
+  }
+  call err_tok(mut d, "E0001", t, "expected a pattern");
+  if not stops_expr(t) {
+    call bump(mut p, toks);
+  }
+  ret mk_tok(mut a, nk_pwild, t);
+}
+
+// ---------------------------------------------------------------- expressions
+fn parse_expr(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  ret parse_or(mut p, toks, mut a, mut d);
+}
+
+fn parse_or(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_and(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_kw(p, toks, "or") {
+    call bump(mut p, toks);
+    let right: u32 = parse_and(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = "or";
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_and(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_not(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_kw(p, toks, "and") {
+    call bump(mut p, toks);
+    let right: u32 = parse_not(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = "and";
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_not(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  if at_kw(p, toks, "not") {
+    let kw: Tok = advance(mut p, toks);
+    let operand: u32 = parse_not(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr_tok(mut a, nk_unary, operand, kw);
+    set a.nodes[n as u64].text = "not";
+    set a.nodes[n as u64].a = operand;
+    ret n;
+  }
+  ret parse_cmp(mut p, toks, mut a, mut d);
+}
+
+fn parse_cmp(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_bitor(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  if is_cmp(peek(p, toks, 0)) {
+    let op: Tok = advance(mut p, toks);
+    let right: u32 = parse_bitor(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = op.text;
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+    if is_cmp(peek(p, toks, 0)) {
+      call err_tok(mut d, "E0001", peek(p, toks, 0), "comparison is non-associative");
+      while is_cmp(peek(p, toks, 0)) {
+        call bump(mut p, toks);
+        let _ignored: u32 = parse_bitor(mut p, toks, mut a, mut d);
+      }
+    }
+  }
+  ret at;
+}
+
+fn parse_bitor(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_bitxor(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_punct(p, toks, "|") {
+    call bump(mut p, toks);
+    let right: u32 = parse_bitxor(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = "|";
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_bitxor(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_bitand(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_punct(p, toks, "^") {
+    call bump(mut p, toks);
+    let right: u32 = parse_bitand(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = "^";
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_bitand(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_shift(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_punct(p, toks, "&") {
+    call bump(mut p, toks);
+    let right: u32 = parse_shift(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = "&";
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_shift(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_add(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while at_punct(p, toks, "<<") or at_punct(p, toks, ">>") {
+    let op: Tok = advance(mut p, toks);
+    let right: u32 = parse_add(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = op.text;
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn is_add_op(t: Tok) -> bool {
+  if t.kind != tk_punct {
+    ret false;
+  }
+  if str.eq(t.text, "+") or str.eq(t.text, "-") {
+    ret true;
+  }
+  if str.eq(t.text, "+%") or str.eq(t.text, "-%") {
+    ret true;
+  }
+  ret false;
+}
+
+fn is_mul_op(t: Tok) -> bool {
+  if t.kind != tk_punct {
+    ret false;
+  }
+  if str.eq(t.text, "*") or str.eq(t.text, "/") or str.eq(t.text, "%") {
+    ret true;
+  }
+  if str.eq(t.text, "*%") {
+    ret true;
+  }
+  ret false;
+}
+
+fn parse_add(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_mul(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while is_add_op(peek(p, toks, 0)) {
+    let op: Tok = advance(mut p, toks);
+    let right: u32 = parse_mul(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = op.text;
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_mul(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let left: u32 = parse_cast(mut p, toks, mut a, mut d);
+  let at: u32 = left;
+  while is_mul_op(peek(p, toks, 0)) {
+    let op: Tok = advance(mut p, toks);
+    let right: u32 = parse_cast(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_binary, at, right);
+    set a.nodes[n as u64].text = op.text;
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = right;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_cast(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let value: u32 = parse_unary(mut p, toks, mut a, mut d);
+  let at: u32 = value;
+  while at_kw(p, toks, "as") {
+    call bump(mut p, toks);
+    let ty: u32 = parse_type(mut p, toks, mut a, mut d);
+    let n: u32 = node_lr(mut a, nk_cast, at, ty);
+    set a.nodes[n as u64].a = at;
+    set a.nodes[n as u64].b = ty;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_unary(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let ops: Vec[Tok] = vec.with_cap(2);
+  while at_punct(p, toks, "-") or at_punct(p, toks, "~") {
+    let op: Tok = advance(mut p, toks);
+    call vec.push(mut ops, op);
+  }
+  let operand: u32 = parse_postfix(mut p, toks, mut a, mut d);
+  let at: u32 = operand;
+  let i: u64 = ops.len;
+  while i > 0 {
+    set i = i - 1;
+    let op: Tok = ops[i];
+    let n: u32 = node_lr_tok(mut a, nk_unary, at, op);
+    set a.nodes[n as u64].text = op.text;
+    set a.nodes[n as u64].a = at;
+    set at = n;
+  }
+  ret at;
+}
+
+fn parse_postfix(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let base: u32 = parse_primary(mut p, toks, mut a, mut d);
+  let at: u32 = base;
+  while true {
+    if eat_punct(mut p, toks, ".") {
+      let member: Tok = expect_member(mut p, toks, mut d);
+      let f: u32 = node_lr_tok(mut a, nk_field_expr, at, member);
+      set a.nodes[f as u64].a = at;
+      set a.nodes[f as u64].text = member.text;
+      set at = f;
+    } else if eat_punct(mut p, toks, "[") {
+      let index: u32 = parse_expr(mut p, toks, mut a, mut d);
+      call expect_punct(mut p, toks, mut d, "]");
+      let x: u32 = node_to(mut a, nk_index, at, p.last_end);
+      set a.nodes[x as u64].a = at;
+      set a.nodes[x as u64].b = index;
+      set at = x;
+    } else {
+      break;
+    }
+  }
+  ret at;
+}
+
+fn parse_primary(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
+  if t.bad {
+    call bump(mut p, toks);
+    if t.kind == tk_str {
+      ret str_node(mut a, t);
+    }
+    if t.kind == tk_byte {
+      ret byte_node(mut a, t);
+    }
+    if t.kind == tk_int {
+      ret int_node(mut a, t);
+    }
+    let n: u32 = mk_tok(mut a, nk_name, t);
+    set a.nodes[n as u64].text = "<error>";
+    ret n;
+  }
+  if t.kind == tk_int {
+    call bump(mut p, toks);
+    ret int_node(mut a, t);
+  }
+  if t.kind == tk_float {
+    call bump(mut p, toks);
+    ret float_node(mut a, t);
+  }
+  if t.kind == tk_str {
+    call bump(mut p, toks);
+    ret str_node(mut a, t);
+  }
+  if t.kind == tk_byte {
+    call bump(mut p, toks);
+    ret byte_node(mut a, t);
+  }
+  if tokens.is_kw(t, "true") {
+    call bump(mut p, toks);
+    ret bool_node(mut a, t, true);
+  }
+  if tokens.is_kw(t, "false") {
+    call bump(mut p, toks);
+    ret bool_node(mut a, t, false);
+  }
+  if tokens.is_punct(t, "(") {
+    let open: Tok = advance(mut p, toks);
+    if eat_punct(mut p, toks, ")") {
+      ret ast.mk(mut a, nk_unit, p.file, open.start, p.last_end);
+    }
+    let inner: u32 = parse_expr(mut p, toks, mut a, mut d);
+    call expect_punct(mut p, toks, mut d, ")");
+    let n: u32 = ast.mk(mut a, nk_paren, p.file, open.start, p.last_end);
+    set a.nodes[n as u64].a = inner;
+    ret n;
+  }
+  if tokens.is_punct(t, "[") {
+    ret parse_array_lit(mut p, toks, mut a, mut d);
+  }
+  if t.kind == tk_ident {
+    if tokens.is_punct(peek(p, toks, 1), "(") {
+      ret parse_call(mut p, toks, mut a, mut d);
+    }
+    let second: Tok = peek(p, toks, 1);
+    let third: Tok = peek(p, toks, 2);
+    let fourth: Tok = peek(p, toks, 3);
+    let member_ok: bool = is_name(third) or third.kind == tk_keyword;
+    if tokens.is_punct(second, ".") and member_ok and tokens.is_punct(fourth, "(") {
+      ret parse_call(mut p, toks, mut a, mut d);
+    }
+    call bump(mut p, toks);
+    let n: u32 = mk_tok(mut a, nk_name, t);
+    set a.nodes[n as u64].text = t.text;
+    ret n;
+  }
+  if t.kind == tk_uident {
+    if tokens.is_punct(peek(p, toks, 1), "{") {
+      ret parse_struct_lit(mut p, toks, mut a, mut d);
+    }
+    if tokens.is_punct(peek(p, toks, 1), "(") {
+      ret parse_variant_lit(mut p, toks, mut a, mut d);
+    }
+    call bump(mut p, toks);
+    let n: u32 = mk_tok(mut a, nk_variant_lit, t);
+    set a.nodes[n as u64].text = t.text;
+    ret n;
+  }
+  call err_tok(mut d, "E0001", t, join2("expected an expression, got ", bt(t.text)));
+  if not stops_expr(t) {
+    call bump(mut p, toks);
+  }
+  let n: u32 = mk_tok(mut a, nk_name, t);
+  set a.nodes[n as u64].text = "<error>";
+  ret n;
+}
+
+fn parse_call(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let first: Tok = expect_name(mut p, toks, mut d, "function name");
+  let start: u64 = first.start;
+  let module: str = "";
+  let name: str = first.text;
+  if eat_punct(mut p, toks, ".") {
+    set module = first.text;
+    let member: Tok = expect_member(mut p, toks, mut d);
+    set name = member.text;
+  }
+  call expect_punct(mut p, toks, mut d, "(");
+  let args: Vec[u32] = vec.with_cap(4);
+  call args_into(mut p, toks, mut a, mut d, mut args);
+  call expect_punct(mut p, toks, mut d, ")");
+  let n: u32 = ast.mk(mut a, nk_call, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = module;
+  set a.nodes[n as u64].text2 = name;
+  call ast.attach(mut a, n, args);
+  ret n;
+}
+
+// An argument list, including the `mut` and `view` markers that live in the
+// argument node's low flag bits.
+fn args_into(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags, out: mut Vec[u32]) -> unit {
+  while not at_punct(p, toks, ")") and not at_eof(p, toks) {
+    if at_kw(p, toks, "mut") or at_kw(p, toks, "view") {
+      let marker: Tok = advance(mut p, toks);
+      let arg: u32 = parse_unary(mut p, toks, mut a, mut d);
+      let mode: u32 = mode_view;
+      if str.eq(marker.text, "mut") {
+        set mode = mode_mut;
+      }
+      let flags: u32 = ast.node(a, arg).flags;
+      set a.nodes[arg as u64].flags = (flags & ~mode_mask) | mode;
+      call vec.push(mut out, arg);
+    } else {
+      let arg: u32 = parse_expr(mut p, toks, mut a, mut d);
+      call vec.push(mut out, arg);
+    }
+    if eat_punct(mut p, toks, ",") {
+      cont;
+    }
+    break;
+  }
+  ret ();
+}
+
+fn parse_array_lit(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let open: Tok = advance(mut p, toks);
+  let start: u64 = open.start;
+  if eat_punct(mut p, toks, "]") {
+    ret ast.mk(mut a, nk_array, p.file, start, p.last_end);
+  }
+  let first: u32 = parse_expr(mut p, toks, mut a, mut d);
+  if eat_punct(mut p, toks, ";") {
+    let count: u32 = parse_expr(mut p, toks, mut a, mut d);
+    call drop_punct(mut p, toks, ",");
+    call expect_punct(mut p, toks, mut d, "]");
+    let n: u32 = ast.mk(mut a, nk_array, p.file, start, p.last_end);
+    set a.nodes[n as u64].a = first;
+    set a.nodes[n as u64].b = count;
+    set a.nodes[n as u64].flags = flag_repeat;
+    ret n;
+  }
+  let elems: Vec[u32] = vec.with_cap(4);
+  call vec.push(mut elems, first);
+  while eat_punct(mut p, toks, ",") {
+    if at_punct(p, toks, "]") {
+      break;
+    }
+    let e: u32 = parse_expr(mut p, toks, mut a, mut d);
+    call vec.push(mut elems, e);
+  }
+  call expect_punct(mut p, toks, mut d, "]");
+  let n: u32 = ast.mk(mut a, nk_array, p.file, start, p.last_end);
+  call ast.attach(mut a, n, elems);
+  ret n;
+}
+
+fn parse_struct_lit(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let name: Tok = advance(mut p, toks);
+  let start: u64 = name.start;
+  call expect_punct(mut p, toks, mut d, "{");
+  let fields: Vec[u32] = vec.with_cap(4);
+  while not at_punct(p, toks, "}") and not at_eof(p, toks) {
+    let first: Tok = peek(p, toks, 0);
+    let second: Tok = peek(p, toks, 1);
+    if is_name(first) and tokens.is_punct(second, ":") {
+      let field_name: Tok = advance(mut p, toks);
+      call bump(mut p, toks);
+      let value: u32 = parse_expr(mut p, toks, mut a, mut d);
+      let init: u32 = node_span(mut a, nk_field_init, value);
+      set a.nodes[init as u64].text = field_name.text;
+      set a.nodes[init as u64].a = value;
+      call vec.push(mut fields, init);
+    } else {
+      let value: u32 = parse_expr(mut p, toks, mut a, mut d);
+      let init: u32 = node_span(mut a, nk_field_init, value);
+      set a.nodes[init as u64].a = value;
+      call vec.push(mut fields, init);
+    }
+    if not eat_punct(mut p, toks, ",") {
+      break;
+    }
+  }
+  call expect_punct(mut p, toks, mut d, "}");
+  let n: u32 = ast.mk(mut a, nk_struct_lit, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  call ast.attach(mut a, n, fields);
+  ret n;
+}
+
+// A node that copies another node's span, which is a field init's span.
+fn node_span(a: mut Ast, kind: u32, from: u32) -> u32 {
+  let n: Node = ast.node(a, from);
+  ret ast.mk(mut a, kind, n.file, n.start, n.end);
+}
+
+fn parse_variant_lit(p: mut ParseState, toks: []Tok, a: mut Ast, d: mut Diags) -> u32 {
+  let name: Tok = advance(mut p, toks);
+  let start: u64 = name.start;
+  call expect_punct(mut p, toks, mut d, "(");
+  let args: Vec[u32] = vec.with_cap(2);
+  call args_into(mut p, toks, mut a, mut d, mut args);
+  call expect_punct(mut p, toks, mut d, ")");
+  let n: u32 = ast.mk(mut a, nk_variant_lit, p.file, start, p.last_end);
+  set a.nodes[n as u64].text = name.text;
+  call ast.attach(mut a, n, args);
+  ret n;
+}
+
+// --------------------------------------------------------------------- module
+fn parse_module(a: mut Ast, toks: []Tok, file: u32, name: str, d: mut Diags) -> u32 {
+  if toks.len == 0 {
+    ret 0;
+  }
+  let end: u64 = toks[toks.len - 1].end;
+  let m: u32 = ast.mk(mut a, nk_module, file, 0, end);
+  set a.nodes[m as u64].text = name;
+  let state: ParseState = ParseState { pos: 0, last_end: 0, file: file };
+  let items: Vec[u32] = vec.with_cap(16);
+  call parse_items(mut state, toks, mut a, mut d, mut items);
+  call ast.attach(mut a, m, items);
+  ret m;
 }
