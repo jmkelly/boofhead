@@ -147,11 +147,15 @@ They are M6, M7, and M3 work in `ROADMAP.md`.
 ```
 python3 -m unittest discover -s compiler/tests -v
 python3 tools/corpus.py
+python3 tools/strict.py
 python3 tools/speclint.py
 python3 tools/gate2.py
 ```
 
 The unit suite covers the lexer, parser, formatter, checker, C runtime, codegen, and
-the corpus runner. The corpus runner compares diagnostics by code, file, start, and
+the corpus runner. `tools/strict.py` rebuilds every example and every accepting corpus
+case with `-Wall -Wextra -Werror` and `-fsanitize=address,undefined` and replays the
+recorded output, which is what keeps the emitted C warning clean. The corpus runner
+compares diagnostics by code, file, start, and
 end, and compares stdout and exit code exactly. `tools/gate2.py` writes
 `gates/G2.txt`.

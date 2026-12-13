@@ -265,6 +265,49 @@ message names the import or the call, so the diagnostic is still readable.
 acceptance corpus case must produce no diagnostics at all, warnings included
 (`tools/corpus.py:146`).
 
+### 2.16 A case carries more than its source and its stdout
+
+`stdin`, `stderr`, `env.json`, and `cflags` were added to the case directory in M2.
+Each file is optional, so every case recorded before M2 keeps its meaning and no
+expectation changed.
+
+- `stdin` is fed to the program and defaults to end of file. The runner used to
+  inherit the parent's stdin, so a program that read it could block on a terminal.
+- `stderr` is compared byte for byte when the file exists. It is what makes
+  `io.eprint` and the trap messages observable.
+- `env.json` adds variables to the run environment. `os.env` is otherwise a host
+dependency, and a conformance case must not depend on the host.
+- `cflags` adds C flags for `tools/strict.py`. It exists for one case, the stack
+  exhaustion case, whose behaviour is an infinite recursion that `-Winfinite-recursion`
+  rejects by design. A warning suppression is per case and named in the case, not a
+  blanket flag on the gate.
+
+The runner still inherits the host environment because `cairn run` invokes `cc` and
+needs `PATH`. Only the variables a case names in `env.json` are guaranteed.
+
+### 2.17 Emitted C is warning clean under strict flags
+
+`tools/strict.py` builds every example and every accepting corpus case with
+`-Wall -Wextra -Werror` and `-fsanitize=address,undefined`, then runs it and compares
+the same recorded stdout, stderr, and exit code the corpus uses. It found two defects in
+the emitted C that no example had reached.
+
+- A binding the program never reads left an unused C local. A program with an unused
+  `let`, which is only `W0001` and legal, did not build under `-Werror`. Codegen now
+  emits `(void)vN;` after each let and each pattern binding
+  (`compiler/cairn/codegen.py`, `emit_let` and `emit_pattern`).
+- A struct temp filled field by field was read before every byte was written, and an
+  empty struct literal has no bytes to write. `temp` now zeroes a temp it declares
+  without an initializer (`compiler/cairn/codegen.py`, `temp`). The alternative, a zero
+  C initializer, is invalid for an empty struct under `-Wexcess-initializers`.
+
+Both are codegen only. No checker rule, depth rule, or view rule changed. The one flag
+suppression is recorded per case in `cflags` (Section 2.16).
+
+Leak detection is off in the strict run. A region is an arena that frees at exit, so a
+program that never leaves its outer region leaks by design. Address and undefined
+behaviour checking is what the sanitizer build is for.
+
 ## 3. What a consumer can rely on
 
 - The CLI and exit codes in `compiler/CONTRACT.md`: 0 success, 1 diagnostics,

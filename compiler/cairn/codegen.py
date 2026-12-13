@@ -395,6 +395,10 @@ class Gen:
         self.tmpn += 1
         if value is None:
             self.w(f"{ct} {name};")
+            # A temp filled field by field, or one whose fields are empty, is read
+            # before every byte is written. Zeroing it keeps the emitted C free of
+            # -Wuninitialized, which an empty struct literal otherwise trips.
+            self.w(f"memset(&{name}, 0, sizeof {name});")
         else:
             self.w(f"{ct} {name} = {value};")
         return name
@@ -1236,6 +1240,9 @@ class Gen:
         ct = self.ctype(binding.type)
         text = self.emit(stmt.init)
         self.w(f"{ct} v{binding.uid} = {text};")
+        # A binding the program never reads leaves an unused C local, which is the
+        # one warning the emitted C cannot otherwise avoid.
+        self.w(f"(void)v{binding.uid};")
 
     def emit_set(self, stmt: ast.Set) -> None:
         node = self.unparen(stmt.place)
@@ -1414,6 +1421,7 @@ class Gen:
             if binding is None:
                 return
             self.w(f"{self.ctype(binding.type)} v{binding.uid} = {source};")
+            self.w(f"(void)v{binding.uid};")
             return
         if isinstance(pat, ast.PVariant):
             tag = self.variant_tag(stype, pat.name)
