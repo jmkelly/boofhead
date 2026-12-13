@@ -97,6 +97,10 @@ live in those documents, and the corpus is the evidence.
   registers can carry any Cairn integer and comparisons only choose `setl` or `setb`.
   A value narrower than 64 bits is re-normalised after every runtime helper call, since
   the C ABI only guarantees the low half of an `int32_t` return.
+- **The asm frame reserves 512 bytes for temporaries.** Locals grow down from `%rbp`
+  and the spill area sits below them, so a function that wants more than 32 locals is
+  refused rather than silently overlapping. The compiler's largest functions have to be
+  measured against that bound before it can compile itself.
 - **The binary is not reproducible, the C is.** The C compiler embeds the path of the
   file it compiles, so the same C at two paths gives two binaries. `cairn-c` names its
   temporary C by the hash of the text, so every stage after the bootstrap compiles the
