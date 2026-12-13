@@ -37,11 +37,11 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "corpus"
 EXAMPLES_DIR = ROOT / "examples"
 
-sys.path.insert(0, str(ROOT / "compiler"))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from cairn.driver import emit_c  # noqa: E402
 from gate2 import EXAMPLES  # noqa: E402
+
+COMPILER = ROOT / "cairn"
 
 FLAGS = [
     "-std=gnu11",
@@ -120,14 +120,30 @@ def targets() -> list[Target]:
     return found
 
 
-def check_one(target: Target, cc: str, workdir: Path) -> list[str]:
+def emit_c(compiler: Path, root: Path, workdir: Path) -> str:
+    """The C the compiler emits for `root`, through its own CAIRN_KEEP_C protocol."""
+    done = subprocess.run(
+        [str(compiler), "build", str(root), "-o", str(workdir / "unused")],
+        cwd=str(ROOT),
+        env={**os.environ, "CAIRN_KEEP_C": "1", "CC": "true"},
+        capture_output=True,
+        text=True,
+    )
+    printed = done.stdout.split()
+    if done.returncode != 0 or len(printed) != 1:
+        raise RuntimeError(
+            f"exit {done.returncode}: {done.stderr.strip() or done.stdout.strip()}"
+        )
+    path = Path(printed[0])
+    return (path if path.is_absolute() else ROOT / path).read_text(encoding="utf-8")
+
+
+def check_one(target: Target, cc: str, workdir: Path, compiler: Path) -> list[str]:
     problems: list[str] = []
     try:
-        text, _program = emit_c(str(target.root))
-    except SystemExit:
-        return [f"{target.name}: check failed"]
+        text = emit_c(compiler, target.root, workdir)
     except Exception as exc:  # a crash is a failed target, not a failed run
-        return [f"{target.name}: emit raised {type(exc).__name__}: {exc}"]
+        return [f"{target.name}: emit failed: {exc}"]
 
     stem = target.name.replace("/", "_")
     c_path = workdir / f"{stem}.c"
@@ -180,10 +196,16 @@ def main(argv: list[str]) -> int:
                         help="C compiler, default $CC or clang")
     parser.add_argument("-j", "--jobs", type=int, default=0,
                         help="parallel targets, default min(8, cpu count)")
+    parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
+                        help="Cairn compiler, default ./cairn")
     opts = parser.parse_args(argv)
 
     if shutil.which(opts.cc) is None:
         print(f"strict: no C compiler {opts.cc}", file=sys.stderr)
+        return 2
+    compiler = Path(opts.compiler)
+    if not compiler.exists():
+        print(f"strict: no Cairn compiler {compiler}", file=sys.stderr)
         return 2
     chosen = [t for t in targets() if opts.filter in t.name]
     if not chosen:
@@ -196,7 +218,9 @@ def main(argv: list[str]) -> int:
     failures = 0
     try:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            results = pool.map(lambda t: (t, check_one(t, opts.cc, workdir)), chosen)
+            results = pool.map(
+                lambda t: (t, check_one(t, opts.cc, workdir, compiler)), chosen
+            )
             for target, problems in results:
                 if problems:
                     failures += 1
@@ -211,7 +235,8 @@ def main(argv: list[str]) -> int:
     elapsed = time.monotonic() - started
     print(
         f"strict: {len(chosen)} targets, {len(chosen) - failures} clean, "
-        f"{failures} failed in {elapsed:.2f}s (j={jobs}, cc={opts.cc})"
+        f"{failures} failed in {elapsed:.2f}s (j={jobs}, cc={opts.cc}, "
+        f"compiler={compiler.name})"
     )
     return 1 if failures else 0
 
