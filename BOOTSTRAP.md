@@ -5,9 +5,9 @@ Everything after that point is iteration in the target language, which is the fa
 way to find out whether the language is good.
 
 Status. S0 is implemented in `compiler/`, written in Python rather than Rust. S1 corpus
-parity is in progress with 78 cases. S2 through S7 are not started. This document fixes
-the order of work, the subset, the budgets, and the gates. It is subordinate to
-`SPEC.md` and does not change the language.
+parity is in progress. S2 through S7 are not started. This document fixes the order of
+work, the subset, the budgets, and the gates. It is subordinate to `SPEC.md` and does
+not change the language.
 
 ---
 
@@ -55,36 +55,28 @@ bootstrap is throwaway, so its idioms do not leak into Cairn.
 
 ## 3. Stages
 
+S0 through S7 are M1 through M8 in `ROADMAP.md`. That document owns every gate and its
+acceptance test. This section gives the work each stage builds, and the budget table S4
+must meet.
+
 **S0. Host compiler.** Lex, parse, check, emit C, invoke the system C compiler to
 link. Implements the subset in Section 4. Assumed size under 15k lines, target not
-measurement. Implemented in `compiler/` at 8.8k lines of Python. Gate G2 is recorded in
-`gates/G2.txt`.
-
-Gate G2. The corpus's syntax and semantic cases pass, and the eight example programs
-build and produce their recorded output.
+measurement. Implemented in `compiler/` at 8.8k lines of Python.
 
 **S1. Corpus parity.** Every case has a recorded expectation for stdout, stderr, exit
 code, and diagnostic JSON. The host compiler matches all of them.
 
-Gate G3. Zero differences across the corpus, and the corpus covers every construct in
-the subset.
-
 **S2. The Cairn compiler.** `cairn-c`, written in Cairn, for the subset, built with
 S0. Same corpus, same output.
 
-Gate G4. `cairn-c` passes every corpus case the host compiler passes, and the two
-compilers produce byte identical output for the example set.
-
 **S3. Fixpoint.** The host compiler builds `cairn-c` as stage 1. Stage 1 builds itself
 as stage 2. Stage 2 builds itself as stage 3. Stage 2 and stage 3 are byte identical.
-
-Gate G5. Byte identical stage 2 and stage 3, then S0 is deleted from the repository.
-From this point, every language change is a change to a program the language compiled.
+When the gate passes, S0 is deleted from the repository. From this point, every
+language change is a change to a program the language compiled.
 
 **S4. Loop budget.** The measurement that justifies the whole exercise. On the
-compiler's own source, the loop from edit to corpus result.
-
-Gate G6. Targets, all measured on one machine and recorded with spread.
+compiler's own source, the loop from edit to corpus result. Gate G6 applies this table
+and names a limiter for every miss.
 
 | Measure | Target |
 | --- | --- |
@@ -96,14 +88,8 @@ Gate G6. Targets, all measured on one machine and recorded with spread.
 **S5. Native backend.** Cranelift, one function at a time, behind `--emit=native`, with
 the C emitter retained as the ceiling and the portability path.
 
-Gate G7. Corpus parity between the two backends, and the benchmark table against the
-same programs compiled by `clang -O2` from the emitted C.
-
 **S6. Full language.** Floats, the complete library surface, JSON diagnostics, the
 incremental cache, and reproducible binaries.
-
-Gate G8. Every section of `SPEC.md` implemented, every diagnostic code reachable, two
-builds byte identical.
 
 **S7. Authoring evaluation.** The gate that can still kill the design. See
 `ROADMAP.md` G9.

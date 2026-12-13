@@ -1,8 +1,8 @@
 # Cairn Roadmap
 
 Status today: **M1 done, M2 in progress.** `compiler/` is the M1 host compiler for the
-Cairn-0 subset. All eight examples and 78 corpus cases pass. `gates/G2.txt` is the
-recorded gate. M0 was signed off by the request that started M1.
+Cairn-0 subset. The eight examples and the whole corpus pass, and `gates/G2.txt` is
+the recorded gate. M0 was signed off by the request that started M1.
 
 Each milestone ends in a gate with a number. A gate is a script or a recorded run, not
 an opinion. A milestone is not done until its gate output is checked in under `gates/`.
@@ -65,8 +65,8 @@ example programs build and produce their recorded stdout and exit code. Recorded
 
 ## M2. Corpus parity
 
-Status: in progress. 78 cases with recorded expectations pass. Coverage per construct
-is not yet reported.
+Status: in progress. Every case has a recorded expectation and passes. Coverage per
+construct is reported in `gates/coverage.txt`.
 
 - Recorded expectations for every case. stdout, stderr, exit code, and diagnostics as
   `.jsonl`.

@@ -48,17 +48,8 @@ What follows for the documents in this repo.
 
 ## Delegation models
 
-The `opencode-go` API workspace denies most models with a `403 permission_error`. Choose
-from these three, in order.
-
-| Model | `create_agent` provider | `thinkingOptionId` |
-| --- | --- | --- |
-| DeepSeek V4.1 Flash | `pi/opencode-go/deepseek-v4.1-flash` | `low`, `high`, `max` |
-| Hy4 flash | `pi/opencode-go/hy4-flash` | `off`, `high` |
-| SubQ Savant 1.4 Free | `pi/opencode-go/subq-savant-1.4-free` | `low`, `high`, `max` |
-
-`hy4-flash` accepts `off` and `high` only. The full allow list, the denied list, and the
-re-probe script live in `MODEL-ACCESS.md`.
+Choose from the three preferred models in `MODEL-ACCESS.md`, in the order it lists. It
+also names the allow list, the denied list, and the re-probe script.
 
 ## Handoff
 
