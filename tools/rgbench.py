@@ -11,6 +11,7 @@ Output is compared byte for byte before anything is timed.
     python3 tools/rgbench.py
     python3 tools/rgbench.py --pattern uint32_t --runs 7
     python3 tools/rgbench.py --record
+    python3 tools/rgbench.py --compiler build/dev   # time a compiler that is not ./cairn
 
 `--record` writes the report to gates/rg.txt.
 """
@@ -51,9 +52,9 @@ def fail(msg):
     sys.exit(1)
 
 
-def build(name, extra):
+def build(compiler, name, extra):
     out = BUILD / name
-    argv = [str(ROOT / "cairn"), "build", str(ROOT / "bench/rg/rg.crn"), *extra,
+    argv = [str(compiler), "build", str(ROOT / "bench/rg/rg.crn"), *extra,
             "-o", str(out)]
     start = time.perf_counter()
     done = run(argv)
@@ -217,7 +218,10 @@ def main():
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--quick", action="store_true", help="one run, no attribution")
+    parser.add_argument("--compiler", default=str(ROOT / "cairn"),
+                        help="the compiler to build rg.crn with, default ./cairn")
     args = parser.parse_args()
+    compiler = Path(args.compiler).resolve()
 
     big_stack()
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -238,7 +242,7 @@ def main():
         if args.skip_build and (BUILD / name).exists():
             tools.append((BUILD / name, 0.0))
         else:
-            tools.append(build(name, extra))
+            tools.append(build(compiler, name, extra))
     report.say(f"builds   cairn build {tools[0][1] * 1000:.0f} ms, "
                f"--emit=asm {tools[1][1] * 1000:.0f} ms")
     tools = [t[0] for t in tools]

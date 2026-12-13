@@ -1,0 +1,65 @@
+// Generate 16 MiB of deterministic bytes, scan every byte and classify it, then
+// drive str.find over the same bytes until it stops matching. Generation,
+// scanning and searching all run in the program region.
+use io;
+use buf;
+use str;
+
+const bytes: u64 = 16777216;
+
+const needle: str = "needle";
+
+fn main() -> i32 {
+  let b: Buf = buf.init();
+  let x: u64 = 88172645463325252;
+  let i: u64 = 0;
+  while i < bytes {
+    set x = x ^ (x << 13);
+    set x = x ^ (x >> 7);
+    set x = x ^ (x << 17);
+    let v: u8 = (x % (64 as u64)) as u8;
+    let c: u8 = 97 + v % 26;
+    if v == 0 {
+      set c = 32;
+    }
+    if i % 61 == 0 {
+      set c = 10;
+    }
+    if i % 4096 < 6 {
+      set c = needle[i % 4096];
+    }
+    call buf.push(mut b, c);
+    set i = i + 1;
+  }
+  let s: str = buf.str(b);
+  let total: u64 = 0;
+  let letters: u64 = 0;
+  let spaces: u64 = 0;
+  let lines: u64 = 0;
+  set i = 0;
+  while i < s.len {
+    let c: u8 = s[i];
+    set total = total + c as u64;
+    if c >= 97 and c <= 122 {
+      set letters = letters + 1;
+    }
+    if c == 32 {
+      set spaces = spaces + 1;
+    }
+    if c == 10 {
+      set lines = lines + 1;
+    }
+    set i = i + 1;
+  }
+  let hits: u64 = 0;
+  let at: u64 = 0;
+  let more: bool = true;
+  while more {
+    match str.find(str.sub(s, at, s.len), needle) {
+      Some(p) => { set hits = hits + 1; set at = at + p + 1; },
+      None => { set more = false; }
+    }
+  }
+  call io.print("string_scan bytes=", bytes, " total=", total, " letters=", letters, " spaces=", spaces, " lines=", lines, " hits=", hits, "\n");
+  ret 0;
+}

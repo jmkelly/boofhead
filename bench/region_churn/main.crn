@@ -1,0 +1,43 @@
+// Grow one Vec to a few million elements inside a region, sum it, exit the
+// region, repeat. The whole run allocates tens of times the peak RSS because
+// region exit returns every chunk at once.
+use io;
+use vec;
+
+const rounds: u64 = 20;
+
+const n: u64 = 2000000;
+
+fn fill(k: u64) -> Vec[i64] {
+  let v: Vec[i64] = vec.with_cap(1024);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, (i as i64) * 3 + k as i64);
+    set i = i + 1;
+  }
+  ret v;
+}
+
+fn sum(v: []i64) -> i64 {
+  let total: i64 = 0;
+  let i: u64 = 0;
+  while i < v.len {
+    set total = total + v[i];
+    set i = i + 1;
+  }
+  ret total;
+}
+
+fn main() -> i32 {
+  let total: i64 = 0;
+  let r: u64 = 0;
+  while r < rounds {
+    region {
+      let v: Vec[i64] = fill(r);
+      set total = total + sum(v);
+    }
+    set r = r + 1;
+  }
+  call io.print("region_churn total=", total, " rounds=", rounds, " n=", n, "\n");
+  ret 0;
+}

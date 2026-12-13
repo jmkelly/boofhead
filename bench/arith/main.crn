@@ -1,0 +1,28 @@
+// A tight loop whose every operation is a checked integer operation: add,
+// multiply, remainder and divide. Cairn traps on overflow and on a zero
+// divisor, so each of those is a branch the C twin does not have.
+use io;
+
+const outer: u64 = 40000000;
+
+const inner: u64 = 2000000;
+
+fn main() -> i32 {
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < outer {
+    let a: i64 = i as i64;
+    set acc = acc + (a * 7) % 101;
+    set acc = acc + (a * 13) % 89;
+    set i = i + 1;
+  }
+  let div: i64 = 0;
+  let j: u64 = 0;
+  while j < inner {
+    let b: i64 = j as i64 + 1;
+    set div = div + (1000000000 / b) % 7;
+    set j = j + 1;
+  }
+  call io.print("arith acc=", acc, " div=", div, " outer=", outer, "\n");
+  ret 0;
+}

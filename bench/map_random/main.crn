@@ -1,0 +1,42 @@
+// Insert 100k distinct keys into a Map in pseudo-random order, then sweep
+// lookups over the same keys. Random order is the case that a sorted array with
+// one contiguous run of nodes cannot serve: every insert lands in the middle and
+// moves the whole tail. The runtime sorts each insert into 64-entry blocks, so it
+// moves at most one block. This row exists to keep that property measured.
+use io;
+use map;
+
+const n: u64 = 100000;
+const sweeps: u64 = 12;
+
+fn next(x: u64) -> u64 {
+  ret (x *% 6364136223846793005 +% 1442695040888963407) >> 33;
+}
+
+fn main() -> i32 {
+  let m: Map[u64, i64] = map.init();
+  let x: u64 = 12345;
+  let i: u64 = 0;
+  while i < n {
+    set x = next(x);
+    call map.set(mut m, x, (i as i64) * 3 - 7);
+    set i = i + 1;
+  }
+  let acc: i64 = 0;
+  let s: u64 = 0;
+  while s < sweeps {
+    let j: u64 = 0;
+    set x = 999983;
+    while j < n {
+      set x = next(x);
+      match map.get(m, x) {
+        Some(v) => { set acc = acc +% v; },
+        None => { set acc = acc -% 1; },
+      }
+      set j = j + 1;
+    }
+    set s = s + 1;
+  }
+  call io.print(m.len, " ", acc, "\n");
+  ret 0;
+}

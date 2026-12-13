@@ -1,0 +1,39 @@
+// Insert 100k distinct keys into a Map in key order, then sweep lookups in a
+// pseudo-random order. The Map is the specified ordered map, so insertion is a
+// binary search plus a shift and lookup is a binary search.
+use io;
+use map;
+
+const n: u64 = 100000;
+
+const sweeps: u64 = 12;
+
+fn next(x: u64) -> u64 {
+  ret (x *% 6364136223846793005 +% 1442695040888963407) >> 33;
+}
+
+fn main() -> i32 {
+  let m: Map[u64, i64] = map.init();
+  let i: u64 = 0;
+  while i < n {
+    call map.set(mut m, i, (i as i64) * 3 - 7);
+    set i = i + 1;
+  }
+  let acc: i64 = 0;
+  let s: u64 = 0;
+  while s < sweeps {
+    let j: u64 = 0;
+    let x: u64 = 12345;
+    while j < n {
+      set x = next(x);
+      match map.get(m, x % n) {
+        Some(v) => { set acc = acc + v; },
+        None => { set acc = acc - 1; }
+      }
+      set j = j + 1;
+    }
+    set s = s + 1;
+  }
+  call io.print("map_ops len=", m.len, " acc=", acc, " n=", n, " sweeps=", sweeps, "\n");
+  ret 0;
+}

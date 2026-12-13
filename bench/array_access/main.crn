@@ -1,0 +1,42 @@
+// Walk a large array of structs, reading two fields, forward and at stride 13.
+// The array is 46 MiB, larger than this machine's L3, so the sequential pass is
+// memory bound and the stride pass is not.
+use io;
+use vec;
+
+struct P {
+  x: i64,
+  y: i64
+}
+
+const n: u64 = 3000000;
+
+const passes: u64 = 32;
+
+fn main() -> i32 {
+  let v: Vec[P] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, P { x: i as i64, y: ((i *% (2654435761 as u64)) % (1000003 as u64)) as i64 });
+    set i = i + 1;
+  }
+  let acc: i64 = 0;
+  let p: u64 = 0;
+  while p < passes {
+    let k: u64 = 0;
+    if p % 2 == 0 {
+      while k < n {
+        set acc = acc + v[k].x;
+        set k = k + 1;
+      }
+    } else {
+      while k < n {
+        set acc = acc + v[k].y;
+        set k = k + 13;
+      }
+    }
+    set p = p + 1;
+  }
+  call io.print("array_access acc=", acc, " n=", n, " passes=", passes, "\n");
+  ret 0;
+}

@@ -1,0 +1,46 @@
+bench record
+command: python3 tools/bench.py --record
+bench: 7 pairs, 5 runs each, median, 1 warm-up, sides alternating
+flags: cairn ./cairn build --emit=c; cc -std=gnu11 -O2 -fno-strict-aliasing -lm
+cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+nproc: 24
+kernel: 7.3.6-17-omarchy
+cc: cc (GCC) 16.2.1 20260810
+load at start: 12.35 5.09 3.54
+rss: peak ru_maxrss via bench/measure.c, one process per run
+outputs: 7 of 7 pairs matched byte for byte
+rss floor: 1.4 MiB, /bin/true through the same launcher
+
+name             cairn ms     c ms   ratio  cairn RSS MiB  c RSS MiB  RSS ratio
+arith              155.0    125.6    1.23            1.9        2.1       0.94
+array_access       154.5    112.7    1.37           47.7       47.6       1.00
+map_ops            273.3    188.1    1.45            8.3        9.2       0.91
+map_random         270.1    230.3    1.17            5.2        5.4       0.97
+region_churn       386.5    359.6    1.07           33.1       33.1       1.00
+small_regions      157.9    128.5    1.23            1.9        2.1       0.93
+string_scan        133.9    120.0    1.12           49.9       50.0       1.00
+ratio is cairn ms / c ms; RSS ratio is cairn / c. Above 1 means Cairn costs more.
+
+compiler workload
+workload                                  median ms   RSS MiB  input lines  input KiB
+compiler: cairn check selfhost/main.crn      156.0      89.3        21449        692
+compiler: cc -fsyntax-only generated C       751.2      64.0        63684       2469
+cairn reads Cairn sources and stops before code generation; cc parses the C cairn-c emits for the same program.
+check control: broken source rejected, error[E0001] /home/james/Work/cairn/build/bench/broken.crn:2:16: expected an expression, got `;`
+
+arith: output arith acc=3759999724 div=6006764 outer=40000000
+array_access: output array_access acc=73846153148624 n=3000000 passes=32
+map_ops: output map_ops len=100000 acc=180112684920 n=100000 sweeps=12
+map_random: output 73828 130750357416
+region_churn: output region_churn total=120000320000000 rounds=20 n=2000000
+small_regions: output small_regions acc=2000017000000 iters=2000000
+string_scan: output string_scan bytes=16777216 total=1771267901 letters=16245515 spaces=257067 lines=274634 hits=4096
+arith: 5 runs, cairn 149.5 / 155.0 / 162.7 ms (spread 8.5%), c 123.5 / 125.6 / 128.7 ms (spread 4.1%), RSS cairn 1.8 / 1.9 / 2.0 MiB, c 2.0 / 2.1 / 2.2 MiB
+array_access: 5 runs, cairn 153.6 / 154.5 / 160.2 ms (spread 4.3%), c 111.5 / 112.7 / 119.4 ms (spread 7.0%), RSS cairn 47.7 / 47.7 / 47.8 MiB, c 47.6 / 47.6 / 47.6 MiB
+map_ops: 5 runs, cairn 271.9 / 273.3 / 280.2 ms (spread 3.0%), c 184.0 / 188.1 / 194.3 ms (spread 5.5%), RSS cairn 8.2 / 8.3 / 8.4 MiB, c 9.1 / 9.2 / 9.3 MiB
+map_random: 5 runs, cairn 267.6 / 270.1 / 276.0 ms (spread 3.1%), c 227.5 / 230.3 / 234.8 ms (spread 3.2%), RSS cairn 5.2 / 5.2 / 5.3 MiB, c 5.4 / 5.4 / 5.6 MiB
+region_churn: 5 runs, cairn 384.9 / 386.5 / 399.2 ms (spread 3.7%), c 354.2 / 359.6 / 370.9 ms (spread 4.7%), RSS cairn 33.1 / 33.1 / 33.2 MiB, c 32.9 / 33.1 / 33.2 MiB
+small_regions: 5 runs, cairn 155.3 / 157.9 / 159.6 ms (spread 2.7%), c 125.6 / 128.5 / 131.1 ms (spread 4.3%), RSS cairn 1.9 / 1.9 / 2.0 MiB, c 2.0 / 2.1 / 2.2 MiB
+string_scan: 5 runs, cairn 132.8 / 133.9 / 135.9 ms (spread 2.3%), c 116.6 / 120.0 / 121.4 ms (spread 3.9%), RSS cairn 49.8 / 49.9 / 50.0 MiB, c 50.0 / 50.0 / 50.2 MiB
+compiler: cairn check selfhost/main.crn: 5 runs, 155.1 / 156.0 / 160.0 ms (spread 3.1%), RSS 89.1 / 89.3 / 89.5 MiB, 21449 lines and 709165 bytes in 16 files
+compiler: cc -fsyntax-only generated C: 5 runs, 745.2 / 751.2 / 756.4 ms (spread 1.5%), RSS 63.9 / 64.0 / 64.1 MiB, 63684 lines and 2529247 bytes in 1 file
