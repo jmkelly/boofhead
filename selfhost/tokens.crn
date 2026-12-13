@@ -1,0 +1,130 @@
+use str;
+
+// Token kinds and the lexical tables. SPEC.md Sections 2.4 and 3 own the sets.
+
+const tk_ident: u32 = 1;
+const tk_uident: u32 = 2;
+const tk_int: u32 = 3;
+const tk_float: u32 = 4;
+const tk_str: u32 = 5;
+const tk_byte: u32 = 6;
+const tk_keyword: u32 = 7;
+const tk_punct: u32 = 8;
+const tk_eof: u32 = 9;
+const tk_bad: u32 = 10;
+
+struct Tok {
+  kind: u32,
+  file: u32,
+  start: u64,
+  end: u64,
+  text: str,
+  ival: u64,
+  bad: bool
+}
+
+fn is_kw(t: Tok, word: str) -> bool {
+  ret t.kind == tk_keyword and str.eq(t.text, word);
+}
+
+fn is_punct(t: Tok, text: str) -> bool {
+  ret t.kind == tk_punct and str.eq(t.text, text);
+}
+
+fn is_keyword(text: str) -> bool {
+  if str.eq(text, "and") { ret true; }
+  if str.eq(text, "as") { ret true; }
+  if str.eq(text, "break") { ret true; }
+  if str.eq(text, "call") { ret true; }
+  if str.eq(text, "const") { ret true; }
+  if str.eq(text, "cont") { ret true; }
+  if str.eq(text, "else") { ret true; }
+  if str.eq(text, "enum") { ret true; }
+  if str.eq(text, "false") { ret true; }
+  if str.eq(text, "fn") { ret true; }
+  if str.eq(text, "for") { ret true; }
+  if str.eq(text, "if") { ret true; }
+  if str.eq(text, "in") { ret true; }
+  if str.eq(text, "let") { ret true; }
+  if str.eq(text, "match") { ret true; }
+  if str.eq(text, "mut") { ret true; }
+  if str.eq(text, "not") { ret true; }
+  if str.eq(text, "or") { ret true; }
+  if str.eq(text, "region") { ret true; }
+  if str.eq(text, "ret") { ret true; }
+  if str.eq(text, "set") { ret true; }
+  if str.eq(text, "struct") { ret true; }
+  if str.eq(text, "true") { ret true; }
+  if str.eq(text, "use") { ret true; }
+  if str.eq(text, "view") { ret true; }
+  if str.eq(text, "while") { ret true; }
+  ret false;
+}
+
+// SPEC.md 16.3. These are not identifiers, and the lexer rejects them E0001
+// rather than falling through.
+fn is_reserved(text: str) -> bool {
+  if str.eq(text, "async") { ret true; }
+  if str.eq(text, "await") { ret true; }
+  if str.eq(text, "unsafe") { ret true; }
+  if str.eq(text, "impl") { ret true; }
+  if str.eq(text, "trait") { ret true; }
+  if str.eq(text, "dyn") { ret true; }
+  if str.eq(text, "pub") { ret true; }
+  if str.eq(text, "mod") { ret true; }
+  if str.eq(text, "type") { ret true; }
+  if str.eq(text, "loop") { ret true; }
+  if str.eq(text, "do") { ret true; }
+  if str.eq(text, "goto") { ret true; }
+  if str.eq(text, "yield") { ret true; }
+  if str.eq(text, "defer") { ret true; }
+  if str.eq(text, "try") { ret true; }
+  if str.eq(text, "catch") { ret true; }
+  if str.eq(text, "throw") { ret true; }
+  if str.eq(text, "new") { ret true; }
+  if str.eq(text, "self") { ret true; }
+  if str.eq(text, "Self") { ret true; }
+  if str.eq(text, "static") { ret true; }
+  if str.eq(text, "extern") { ret true; }
+  if str.eq(text, "macro") { ret true; }
+  if str.eq(text, "gen") { ret true; }
+  if str.eq(text, "var") { ret true; }
+  ret false;
+}
+
+fn pair(data: str, at: u64) -> u32 {
+  ret ((data[at] as u32) << 8) | (data[at + 1] as u32);
+}
+
+// Length of the punctuation token at `at`, or 0 when no punctuation starts
+// there. Two byte tokens are tested first, which is the maximal munch rule.
+fn punct_len(data: str, at: u64) -> u64 {
+  if at + 1 < data.len {
+    let p: u32 = pair(data, at);
+    if p == 0x2d3e { ret 2; }  // ->
+    if p == 0x2e2e { ret 2; }  // ..
+    if p == 0x3d3d { ret 2; }  // ==
+    if p == 0x213d { ret 2; }  // !=
+    if p == 0x3c3d { ret 2; }  // <=
+    if p == 0x3e3d { ret 2; }  // >=
+    if p == 0x3c3c { ret 2; }  // <<
+    if p == 0x3e3e { ret 2; }  // >>
+    if p == 0x2b25 { ret 2; }  // +%
+    if p == 0x2d25 { ret 2; }  // -%
+    if p == 0x2a25 { ret 2; }  // *%
+  }
+  let b: u8 = data[at];
+  if b == 40 or b == 41 or b == 123 or b == 125 or b == 91 or b == 93 {
+    ret 1;
+  }
+  if b == 44 or b == 59 or b == 58 or b == 46 or b == 61 {
+    ret 1;
+  }
+  if b == 43 or b == 45 or b == 42 or b == 47 or b == 37 {
+    ret 1;
+  }
+  if b == 60 or b == 62 or b == 38 or b == 124 or b == 94 or b == 126 {
+    ret 1;
+  }
+  ret 0;
+}

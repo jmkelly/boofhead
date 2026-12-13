@@ -1,0 +1,13 @@
+use diag;
+use tokens;
+use vec;
+
+// Source bytes to tokens. Appends every token including EOF. Replaced by the
+// lexer beat; the signature is fixed for the parser and driver.
+fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok]) -> unit {
+  call vec.push(mut out, Tok {
+    kind: tk_eof, file: file, start: data.len, end: data.len,
+    text: "", ival: 0, bad: false,
+  });
+  ret ();
+}

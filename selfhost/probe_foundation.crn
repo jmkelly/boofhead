@@ -1,0 +1,32 @@
+use ast;
+use diag;
+use io;
+use vec;
+
+// Foundation probe. Proves the arena, token table, and diagnostic formats
+// build and behave before the parser exists.
+
+fn main() -> i32 {
+  let a: Ast = ast.ast_init();
+  let id: u32 = ast.mk(mut a, nk_int, 0, 4, 7);
+  set a.nodes[id as u64].n = 42;
+  let kids: Vec[u32] = vec.with_cap(2);
+  call vec.push(mut kids, ast.mk(mut a, nk_name, 0, 8, 9));
+  call ast.attach(mut a, id, kids);
+  let n: Node = ast.node(a, id);
+  call io.print("node ", n.kind, " value ", n.n, " kids ", ast.kid_count(a, id), "\n");
+  let k: u32 = ast.kid(a, id, 0);
+  call io.print("kid ", ast.node(a, k).start, "\n");
+
+  let d: Diags = diag.diag_init();
+  let f: u32 = diag.add_source(mut d, "t.crn", "abc\ndef\n");
+  let item: u32 = 0;
+  call diag.error(mut d, "E0101", f, 4, 7, "bad `x`");
+  call diag.add_note(mut d, "a note");
+  call io.print("errors ", diag.error_count(d), " line ", diag.line_col(d, f, 4).line, "\n");
+  call io.eprint(diag.text(d), "\n");
+  call io.print(diag.jsonl(d), "\n");
+  set item = item + 0;
+  call io.print("lines ", d.sources[f as u64].ls_len, "\n");
+  ret 0;
+}

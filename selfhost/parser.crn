@@ -1,0 +1,9 @@
+use ast;
+use diag;
+use tokens;
+
+// Tokens to one module node. Replaced by the parser beat; the signature is
+// fixed for the driver.
+fn parse_module(a: mut Ast, toks: []Tok, file: u32, name: str, d: mut Diags) -> u32 {
+  ret 0;
+}

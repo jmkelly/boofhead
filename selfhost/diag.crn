@@ -1,0 +1,370 @@
+use buf;
+use sort;
+use str;
+use vec;
+
+// Sources, spans, and the two diagnostic formats. SPEC.md Section 15 owns the
+// formats and Section 15.3 the codes.
+
+struct Pos {
+  line: u64,
+  col: u64
+}
+
+struct FileRef {
+  path: str,
+  data: str,
+  ls_start: u32,
+  ls_len: u32
+}
+
+struct DiagRec {
+  code: str,
+  file: u32,
+  start: u64,
+  end: u64,
+  message: str,
+  notes_start: u32,
+  notes_len: u32,
+  fix: str
+}
+
+struct Diags {
+  sources: Vec[FileRef],
+  lines: Vec[u64],
+  items: Vec[DiagRec],
+  notes: Vec[str]
+}
+
+fn diag_init() -> Diags {
+  let sources: Vec[FileRef] = vec.with_cap(8);
+  let lines: Vec[u64] = vec.with_cap(512);
+  let items: Vec[DiagRec] = vec.with_cap(16);
+  let notes: Vec[str] = vec.with_cap(4);
+  ret Diags { sources: sources, lines: lines, items: items, notes: notes };
+}
+
+fn is_error_code(code: str) -> bool {
+  ret code.len > 0 and code[0] != 87;
+}
+
+fn source_index(d: view Diags, path: str) -> u32 {
+  let i: u64 = 0;
+  while i < d.sources.len {
+    if str.eq(d.sources[i].path, path) {
+      ret i as u32;
+    }
+    set i = i + 1;
+  }
+  ret 0;
+}
+
+fn add_source(d: mut Diags, path: str, data: str) -> u32 {
+  let i: u64 = 0;
+  while i < d.sources.len {
+    if str.eq(d.sources[i].path, path) {
+      ret i as u32;
+    }
+    set i = i + 1;
+  }
+  let start: u32 = d.lines.len as u32;
+  call vec.push(mut d.lines, 0);
+  let at: u64 = 0;
+  while at < data.len {
+    if data[at] == 10 {
+      call vec.push(mut d.lines, at + 1);
+    }
+    set at = at + 1;
+  }
+  let count: u32 = d.lines.len as u32 - start;
+  call vec.push(mut d.sources, FileRef {
+    path: path, data: data, ls_start: start, ls_len: count,
+  });
+  ret d.sources.len as u32 - 1;
+}
+
+fn add(d: mut Diags, code: str, file: u32, start: u64, end: u64, message: str) -> unit {
+  call vec.push(mut d.items, DiagRec {
+    code: code, file: file, start: start, end: end, message: message,
+    notes_start: 0, notes_len: 0, fix: "",
+  });
+  ret ();
+}
+
+fn error(d: mut Diags, code: str, file: u32, start: u64, end: u64, message: str) -> unit {
+  call add(mut d, code, file, start, end, message);
+  ret ();
+}
+
+fn warning(d: mut Diags, code: str, file: u32, start: u64, end: u64, message: str) -> unit {
+  call add(mut d, code, file, start, end, message);
+  ret ();
+}
+
+fn add_note(d: mut Diags, text: str) -> unit {
+  if d.items.len == 0 {
+    ret ();
+  }
+  let at: u64 = d.items.len - 1;
+  if d.items[at].notes_len == 0 {
+    set d.items[at].notes_start = d.notes.len as u32;
+  }
+  call vec.push(mut d.notes, text);
+  set d.items[at].notes_len = d.items[at].notes_len + 1;
+  ret ();
+}
+
+fn set_fix(d: mut Diags, text: str) -> unit {
+  if d.items.len == 0 {
+    ret ();
+  }
+  set d.items[d.items.len - 1].fix = text;
+  ret ();
+}
+
+fn error_count(d: view Diags) -> u64 {
+  let out: u64 = 0;
+  let i: u64 = 0;
+  while i < d.items.len {
+    if is_error_code(d.items[i].code) {
+      set out = out + 1;
+    }
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn diag_cmp(a: DiagRec, b: DiagRec) -> i32 {
+  if a.file != b.file {
+    if a.file < b.file {
+      ret -1;
+    }
+    ret 1;
+  }
+  if a.start != b.start {
+    if a.start < b.start {
+      ret -1;
+    }
+    ret 1;
+  }
+  ret str.cmp(a.code, b.code);
+}
+
+fn sorted_items(d: view Diags) -> Vec[DiagRec] {
+  let out: Vec[DiagRec] = vec.with_cap(d.items.len);
+  let i: u64 = 0;
+  while i < d.items.len {
+    call vec.push(mut out, d.items[i]);
+    set i = i + 1;
+  }
+  call sort.by(mut out, diag_cmp);
+  ret out;
+}
+
+fn line_col(d: view Diags, file: u32, offset: u64) -> Pos {
+  let src: FileRef = d.sources[file as u64];
+  let lo: u64 = 0;
+  let hi: u64 = src.ls_len as u64;
+  if hi == 0 {
+    ret Pos { line: 1, col: 1 };
+  }
+  set hi = hi - 1;
+  while lo < hi {
+    let mid: u64 = (lo + hi + 1) / 2;
+    if d.lines[src.ls_start as u64 + mid] <= offset {
+      set lo = mid;
+    } else {
+      set hi = mid - 1;
+    }
+  }
+  ret Pos {
+    line: lo + 1,
+    col: offset - d.lines[src.ls_start as u64 + lo] + 1,
+  };
+}
+
+fn line_text(d: view Diags, file: u32, line: u64) -> str {
+  let src: FileRef = d.sources[file as u64];
+  if line == 0 or line > src.ls_len as u64 {
+    ret "";
+  }
+  let start: u64 = d.lines[src.ls_start as u64 + line - 1];
+  let end: u64 = start;
+  while end < src.data.len {
+    if src.data[end] == 10 {
+      ret str.sub(src.data, start, end);
+    }
+    set end = end + 1;
+  }
+  ret str.sub(src.data, start, end);
+}
+
+fn severity(code: str) -> str {
+  if is_error_code(code) {
+    ret "error";
+  }
+  ret "warning";
+}
+
+fn text(d: view Diags) -> str {
+  let out: Buf = buf.init();
+  let items: Vec[DiagRec] = sorted_items(d);
+  let i: u64 = 0;
+  while i < items.len {
+    let item: DiagRec = items[i];
+    let pos: Pos = line_col(d, item.file, item.start);
+    let src: FileRef = d.sources[item.file as u64];
+    call buf.push_str(mut out, severity(item.code));
+    call buf.push_str(mut out, "[");
+    call buf.push_str(mut out, item.code);
+    call buf.push_str(mut out, "] ");
+    call buf.push_str(mut out, src.path);
+    call buf.push_str(mut out, ":");
+    call buf.push_u64(mut out, pos.line);
+    call buf.push_str(mut out, ":");
+    call buf.push_u64(mut out, pos.col);
+    call buf.push_str(mut out, ": ");
+    call buf.push_str(mut out, item.message);
+    call buf.push_str(mut out, "\n");
+    let n: u64 = 0;
+    while n < item.notes_len as u64 {
+      call buf.push_str(mut out, "  ");
+      call buf.push_str(mut out, d.notes[item.notes_start as u64 + n]);
+      call buf.push_str(mut out, "\n");
+      set n = n + 1;
+    }
+    if item.fix.len > 0 {
+      call buf.push_str(mut out, "  fix: ");
+      call buf.push_str(mut out, item.fix);
+      call buf.push_str(mut out, "\n");
+    }
+    if pos.line >= 1 and pos.line <= src.ls_len as u64 {
+      let line: str = line_text(d, item.file, pos.line);
+      call buf.push_str(mut out, "  ");
+      call buf.push_u64(mut out, pos.line);
+      call buf.push_str(mut out, " | ");
+      call buf.push_str(mut out, line);
+      call buf.push_str(mut out, "\n");
+      let width: u64 = 1;
+      if item.end > item.start {
+        set width = item.end - item.start;
+      }
+      let room: u64 = 1;
+      if line.len + 1 >= pos.col {
+        set room = line.len - pos.col + 2;
+      }
+      if room < 1 {
+        set room = 1;
+      }
+      if width > room {
+        set width = room;
+      }
+      call buf.push_str(mut out, "  ");
+      let k: u64 = 0;
+      while k < pos.line as u64 {
+        call buf.push_str(mut out, " ");
+        set k = k + 1;
+      }
+      call buf.push_str(mut out, " | ");
+      let c: u64 = 1;
+      while c < pos.col {
+        call buf.push_str(mut out, " ");
+        set c = c + 1;
+      }
+      let marks: u64 = 0;
+      while marks < width {
+        call buf.push_str(mut out, "^");
+        set marks = marks + 1;
+      }
+      call buf.push_str(mut out, "\n");
+    }
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}
+
+fn hex_byte(v: u8) -> str {
+  let digits: str = "0123456789abcdef";
+  let b: Buf = buf.init();
+  call buf.push(mut b, digits[(v as u64) / 16]);
+  call buf.push(mut b, digits[(v as u64) % 16]);
+  ret buf.str(b);
+}
+
+fn json_str(out: mut Buf, s: str) -> unit {
+  call buf.push_str(mut out, "\"");
+  let i: u64 = 0;
+  while i < s.len {
+    let b: u8 = s[i];
+    if b == 34 {
+      call buf.push_str(mut out, "\\\"");
+    } else if b == 92 {
+      call buf.push_str(mut out, "\\\\");
+    } else if b == 8 {
+      call buf.push_str(mut out, "\\b");
+    } else if b == 12 {
+      call buf.push_str(mut out, "\\f");
+    } else if b == 10 {
+      call buf.push_str(mut out, "\\n");
+    } else if b == 13 {
+      call buf.push_str(mut out, "\\r");
+    } else if b == 9 {
+      call buf.push_str(mut out, "\\t");
+    } else if b < 32 {
+      call buf.push_str(mut out, "\\u00");
+      call buf.push_str(mut out, hex_byte(b));
+    } else {
+      call buf.push(mut out, b);
+    }
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, "\"");
+  ret ();
+}
+
+fn jsonl(d: view Diags) -> str {
+  let out: Buf = buf.init();
+  let items: Vec[DiagRec] = sorted_items(d);
+  let i: u64 = 0;
+  while i < items.len {
+    let item: DiagRec = items[i];
+    let pos: Pos = line_col(d, item.file, item.start);
+    let src: FileRef = d.sources[item.file as u64];
+    if i > 0 {
+      call buf.push_str(mut out, "\n");
+    }
+    call buf.push_str(mut out, "{\"code\":");
+    call json_str(mut out, item.code);
+    call buf.push_str(mut out, ",\"severity\":");
+    call json_str(mut out, severity(item.code));
+    call buf.push_str(mut out, ",\"file\":");
+    call json_str(mut out, src.path);
+    call buf.push_str(mut out, ",\"line\":");
+    call buf.push_u64(mut out, pos.line);
+    call buf.push_str(mut out, ",\"col\":");
+    call buf.push_u64(mut out, pos.col);
+    call buf.push_str(mut out, ",\"start\":");
+    call buf.push_u64(mut out, item.start);
+    call buf.push_str(mut out, ",\"end\":");
+    call buf.push_u64(mut out, item.end);
+    call buf.push_str(mut out, ",\"message\":");
+    call json_str(mut out, item.message);
+    call buf.push_str(mut out, ",\"notes\":[");
+    let n: u64 = 0;
+    while n < item.notes_len as u64 {
+      if n > 0 {
+        call buf.push_str(mut out, ",");
+      }
+      call json_str(mut out, d.notes[item.notes_start as u64 + n]);
+      set n = n + 1;
+    }
+    call buf.push_str(mut out, "]");
+    if item.fix.len > 0 {
+      call buf.push_str(mut out, ",\"fix\":");
+      call json_str(mut out, item.fix);
+    }
+    call buf.push_str(mut out, "}");
+    set i = i + 1;
+  }
+  ret buf.str(out);
+}

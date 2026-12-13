@@ -1,0 +1,249 @@
+use vec;
+
+// Node kinds. Every node is a flat copy-shaped record in the `nodes` arena.
+// The comment on a kind names the fields it uses. a, b, c, d are ids where 0
+// means absent; n is a literal value or length; text and text2 are names or
+// literal text; flags holds an argument or parameter mode in the low bits.
+
+const nk_module: u32 = 1;
+const nk_use: u32 = 2;
+const nk_const: u32 = 3;
+const nk_struct: u32 = 4;
+const nk_enum: u32 = 5;
+const nk_fn: u32 = 6;
+const nk_field: u32 = 7;
+const nk_variant: u32 = 8;
+const nk_param: u32 = 9;
+
+const nk_tname: u32 = 10;
+const nk_tgeneric: u32 = 11;
+const nk_tslice: u32 = 12;
+const nk_tarray: u32 = 13;
+const nk_tfn: u32 = 14;
+
+const nk_int: u32 = 20;
+const nk_float: u32 = 21;
+const nk_str: u32 = 22;
+const nk_byte: u32 = 23;
+const nk_bool: u32 = 24;
+const nk_unit: u32 = 25;
+const nk_name: u32 = 26;
+const nk_field_expr: u32 = 27;
+const nk_index: u32 = 28;
+const nk_call: u32 = 29;
+const nk_struct_lit: u32 = 30;
+const nk_field_init: u32 = 31;
+const nk_variant_lit: u32 = 32;
+const nk_array: u32 = 33;
+const nk_unary: u32 = 34;
+const nk_binary: u32 = 35;
+const nk_cast: u32 = 36;
+const nk_paren: u32 = 37;
+
+const nk_pwild: u32 = 40;
+const nk_pint: u32 = 41;
+const nk_pstr: u32 = 42;
+const nk_pbool: u32 = 43;
+const nk_pbind: u32 = 44;
+const nk_pvariant: u32 = 45;
+
+const nk_block: u32 = 50;
+const nk_let: u32 = 51;
+const nk_set: u32 = 52;
+const nk_if: u32 = 53;
+const nk_while: u32 = 54;
+const nk_for: u32 = 55;
+const nk_for_range: u32 = 56;
+const nk_for_iter: u32 = 57;
+const nk_match: u32 = 58;
+const nk_arm: u32 = 59;
+const nk_ret: u32 = 60;
+const nk_break: u32 = 61;
+const nk_cont: u32 = 62;
+const nk_call_stmt: u32 = 63;
+const nk_region: u32 = 64;
+
+// Argument and parameter modes, stored in flags.
+const mode_none: u32 = 0;
+const mode_view: u32 = 1;
+const mode_mut: u32 = 2;
+const mode_mask: u32 = 3;
+
+// Bit 2 of flags marks an array repeat literal, `[value; count]`.
+const flag_repeat: u32 = 4;
+
+// Node fields by kind.
+//
+//   nk_module     list = items in declaration order
+//   nk_use        text = dotted path, text2 = leaf
+//   nk_const      text = name, a = type node, b = value expr
+//   nk_struct     text = name, list = nk_field nodes
+//   nk_enum       text = name, list = nk_variant nodes
+//   nk_variant    text = name, list = parameter type nodes
+//   nk_field      text = name, a = type node
+//   nk_fn         text = name, list = nk_param nodes, a = ret, b = body
+//   nk_param      text = name, a = type node, flags = mode
+//
+//   nk_tname      text = name
+//   nk_tgeneric   text = name, list = argument type nodes
+//   nk_tslice     a = element type
+//   nk_tarray     a = element type, n = length, text2 = constant name or ""
+//   nk_tfn        list = parameter types, a = return type
+//
+//   nk_int        text = raw text, n = value
+//   nk_float      text = raw text
+//   nk_str        text = decoded bytes, text2 = raw source text
+//   nk_byte       n = value
+//   nk_bool       n = 0 or 1
+//   nk_unit       no fields
+//   nk_name       text = name
+//   nk_field_expr a = base, text = field name
+//   nk_index      a = base, b = index expr
+//   nk_call       text = module or "", text2 = name, list = args
+//   nk_struct_lit text = name, list = nk_field_init nodes
+//   nk_field_init text = name or "" for shorthand, a = value expr
+//   nk_variant_lit text = name, list = args
+//   nk_array      list = elements; with flag_repeat, a = value, b = count
+//   nk_unary      text = op, a = operand
+//   nk_binary     text = op, a = left, b = right
+//   nk_cast       a = value, b = type node
+//   nk_paren      a = inner expr
+//
+//   nk_pwild      no fields
+//   nk_pint       n = value
+//   nk_pstr       text = bytes
+//   nk_pbool      n = 0 or 1
+//   nk_pbind      text = name
+//   nk_pvariant   text = name, list = subpatterns
+//
+//   nk_block      list = statements
+//   nk_let        text = name, a = type node, b = init expr
+//   nk_set        a = place, b = value
+//   nk_if         a = cond, b = then block, c = else block or nk_if
+//   nk_while      a = cond, b = body
+//   nk_for        text = name, a = nk_for_range or nk_for_iter, b = body
+//   nk_for_range  a = start, b = end
+//   nk_for_iter   a = place
+//   nk_match      a = subject, list = nk_arm nodes
+//   nk_arm        a = pattern, b = body
+//   nk_ret        a = value
+//   nk_break      no fields
+//   nk_cont       no fields
+//   nk_call_stmt  a = nk_call
+//   nk_region     a = body
+
+struct Node {
+  kind: u32,
+  file: u32,
+  start: u64,
+  end: u64,
+  a: u32,
+  b: u32,
+  c: u32,
+  d: u32,
+  flags: u32,
+  n: u64,
+  text: str,
+  text2: str,
+  list_start: u32,
+  list_len: u32
+}
+
+struct Ast {
+  nodes: Vec[Node],
+  ids: Vec[u32]
+}
+
+fn ast_init() -> Ast {
+  let nodes: Vec[Node] = vec.with_cap(256);
+  call vec.push(mut nodes, Node {
+    kind: 0, file: 0, start: 0, end: 0, a: 0, b: 0, c: 0, d: 0,
+    flags: 0, n: 0, text: "", text2: "", list_start: 0, list_len: 0,
+  });
+  let ids: Vec[u32] = vec.with_cap(256);
+  ret Ast { nodes: nodes, ids: ids };
+}
+
+fn mk(a: mut Ast, kind: u32, file: u32, start: u64, end: u64) -> u32 {
+  call vec.push(mut a.nodes, Node {
+    kind: kind, file: file, start: start, end: end, a: 0, b: 0, c: 0, d: 0,
+    flags: 0, n: 0, text: "", text2: "", list_start: 0, list_len: 0,
+  });
+  ret a.nodes.len as u32 - 1;
+}
+
+// Append a child list to the flat id arena and point the node at it.
+fn attach(a: mut Ast, node: u32, kids: []u32) -> unit {
+  let start: u32 = a.ids.len as u32;
+  let i: u64 = 0;
+  while i < kids.len {
+    call vec.push(mut a.ids, kids[i]);
+    set i = i + 1;
+  }
+  set a.nodes[node as u64].list_start = start;
+  set a.nodes[node as u64].list_len = kids.len as u32;
+  ret ();
+}
+
+fn node(a: view Ast, id: u32) -> Node {
+  ret a.nodes[id as u64];
+}
+
+fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {
+  let n: Node = a.nodes[node_id as u64];
+  ret a.ids[n.list_start as u64 + i];
+}
+
+fn kid_count(a: view Ast, node_id: u32) -> u64 {
+  let n: Node = a.nodes[node_id as u64];
+  ret n.list_len as u64;
+}
+
+fn kind_name(kind: u32) -> str {
+  if kind == nk_module { ret "module"; }
+  if kind == nk_int { ret "int"; }
+  if kind == nk_str { ret "str"; }
+  if kind == nk_name { ret "name"; }
+  if kind == nk_call { ret "call"; }
+  if kind == nk_block { ret "block"; }
+  ret "node";
+}
+
+fn is_place_kind(kind: u32) -> bool {
+  ret kind == nk_name or kind == nk_field_expr or kind == nk_index;
+}
+
+fn unparen(a: view Ast, id: u32) -> u32 {
+  let at: u32 = id;
+  while true {
+    let n: Node = a.nodes[at as u64];
+    if n.kind != nk_paren {
+      ret at;
+    }
+    set at = n.a;
+  }
+  ret at;
+}
+
+fn is_place(a: view Ast, id: u32) -> bool {
+  let n: Node = a.nodes[id as u64];
+  if n.kind == nk_paren {
+    ret is_place(a, n.a);
+  }
+  ret is_place_kind(n.kind);
+}
+
+// The leftmost identifier of a place, or "" when the expr is not a place.
+fn place_root(a: view Ast, id: u32) -> str {
+  let n: Node = a.nodes[id as u64];
+  if n.kind == nk_name {
+    ret n.text;
+  }
+  if n.kind == nk_field_expr or n.kind == nk_index {
+    ret place_root(a, n.a);
+  }
+  if n.kind == nk_paren {
+    ret place_root(a, n.a);
+  }
+  ret "";
+}
