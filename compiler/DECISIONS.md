@@ -265,6 +265,24 @@ message names the import or the call, so the diagnostic is still readable.
 acceptance corpus case must produce no diagnostics at all, warnings included
 (`tools/corpus.py:146`).
 
+### 2.16 The `test` family
+
+`SPEC.md:10.2` names the six functions and nothing more, so the signatures are the
+narrowest that fit the trap text. `test.assert` takes `(bool, str)` because the trap
+must print a message. `test.eq_bytes` takes two `[]u8`, matching `mem.eq_bytes`.
+`test.fail` takes the same single `str` as `os.trap`.
+
+`SPEC.md:938` says `test.fail(msg)` is `os.trap(msg)` plus the test prefix. The prefix
+is the cause slot, so the runtime prints `trap: T0004 test failed at file:l:c msg`
+while `os.trap` prints `trap: T0004 explicit trap at file:l:c msg`
+(`compiler/cairn/runtime.py:1227`). The message argument is unchanged. The corpus
+pins the exit code and stdout, never the stderr text, because the harness on this
+branch has no stderr channel.
+
+The comparison helpers trap with file, line, and both values (`SPEC.md:1071`).
+`test.eq_bytes` reports the two lengths rather than the bytes, since the bytes may be
+long and are not printable.
+
 ## 3. What a consumer can rely on
 
 - The CLI and exit codes in `compiler/CONTRACT.md`: 0 success, 1 diagnostics,

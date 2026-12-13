@@ -1,0 +1,9 @@
+use io;
+use test;
+
+fn main() -> i32 {
+  call io.print("before fail\n");
+  call test.fail("deliberate failure");
+  call io.print("unreachable\n");
+  ret 0;
+}

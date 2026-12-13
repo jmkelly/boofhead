@@ -1,0 +1,18 @@
+use io;
+use test;
+use vec;
+
+fn main() -> i32 {
+  let a: Vec[u8] = vec.with_cap(3);
+  call vec.push(mut a, 104);
+  call vec.push(mut a, 105);
+  let b: Vec[u8] = vec.with_cap(3);
+  call vec.push(mut b, 104);
+  call vec.push(mut b, 105);
+  call test.eq_bytes(a, b);
+  call io.print("equal bytes passed\n");
+  call vec.push(mut b, 33);
+  call test.eq_bytes(a, b);
+  call io.print("unreachable\n");
+  ret 0;
+}

@@ -1,0 +1,12 @@
+use io;
+use test;
+
+fn main() -> i32 {
+  let high: u64 = 18446744073709551615;
+  call test.eq_u64(high, 18446744073709551615);
+  call test.eq_u64(0, 0);
+  call io.print("equal u64 passed\n");
+  call test.eq_u64(high, high - 1);
+  call io.print("unreachable\n");
+  ret 0;
+}

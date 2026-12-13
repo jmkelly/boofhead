@@ -1,15 +1,17 @@
 Cairn-0 construct coverage
 corpus: corpus
-cases: 84 (41 accepting, 43 rejection), files parsed: 88, files with front end errors: 9
+cases: 90 (47 accepting, 43 rejection), files parsed: 94, files with front end errors: 9
 parser and metadata problems: 0
 
 group: statements  17 constructs, 17 covered, 0 uncovered
-  [x] stmt.let                   62  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+  [x] stmt.let                   67  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
-                                     runtime/vec_ops, semantic/arrays, semantic/b0001_float,
-                                     semantic/b0005_sort, semantic/bool_unit, semantic/casts,
-                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0001_float, semantic/b0005_sort,
+                                     semantic/bool_unit, semantic/casts, semantic/consts,
+                                     semantic/enums, semantic/err_affine_copy,
                                      semantic/err_alias_mut, semantic/err_alias_view,
                                      semantic/err_array_length, semantic/err_bad_cast,
                                      semantic/err_case_rule, semantic/err_deep_store,
@@ -56,10 +58,12 @@ group: statements  17 constructs, 17 covered, 0 uncovered
   [x] stmt.match_scalar           1  semantic/match_bool_int
   [x] stmt.region                 4  runtime/regions, semantic/err_deep_store,
                                      semantic/err_region_escape, syntax/statements
-  [x] stmt.ret                   84  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] stmt.ret                   90  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0001_float,
                                      semantic/b0002_math, semantic/b0002_rand, semantic/b0002_time,
                                      semantic/b0003_native, semantic/b0003_opt, semantic/b0005_sort,
@@ -96,10 +100,12 @@ group: statements  17 constructs, 17 covered, 0 uncovered
                                      semantic/modules, semantic/views
   [x] stmt.break                  1  syntax/statements
   [x] stmt.cont                   1  syntax/statements
-  [x] stmt.call                  65  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] stmt.call                  71  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
                                      semantic/casts, semantic/consts, semantic/enums,
@@ -123,10 +129,12 @@ group: statements  17 constructs, 17 covered, 0 uncovered
                                      traps/shift, traps/stack
 
 group: expressions  27 constructs, 27 covered, 0 uncovered
-  [x] expr.int_lit               84  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] expr.int_lit               90  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0001_float,
                                      semantic/b0002_math, semantic/b0002_rand, semantic/b0002_time,
                                      semantic/b0003_native, semantic/b0003_opt, semantic/b0005_sort,
@@ -157,10 +165,12 @@ group: expressions  27 constructs, 27 covered, 0 uncovered
                                      syntax/statements, traps/bounds, traps/bounds_str,
                                      traps/divzero, traps/explicit, traps/overflow, traps/shift,
                                      traps/stack
-  [x] expr.str_lit               56  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] expr.str_lit               62  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/bool_unit, semantic/casts,
                                      semantic/consts, semantic/enums, semantic/err_array_length,
@@ -185,24 +195,25 @@ group: expressions  27 constructs, 27 covered, 0 uncovered
                                      semantic/err_deep_store, semantic/err_import_cycle,
                                      semantic/err_readonly_place, semantic/err_slice_let,
                                      semantic/err_unit_value, semantic/modules, semantic/views
-  [x] expr.name                  64  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
+  [x] expr.name                  69  runtime/args, runtime/buf_str, runtime/file_io, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
-                                     runtime/vec_ops, semantic/arrays, semantic/b0005_sort,
-                                     semantic/bool_unit, semantic/casts, semantic/consts,
-                                     semantic/enums, semantic/err_affine_copy,
-                                     semantic/err_alias_mut, semantic/err_alias_view,
-                                     semantic/err_array_length, semantic/err_bad_cast,
-                                     semantic/err_deep_store, semantic/err_duplicate_let,
-                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
-                                     semantic/err_match_cover, semantic/err_match_subject,
-                                     semantic/err_match_unreachable, semantic/err_missing_annotation,
-                                     semantic/err_module_no_use, semantic/err_move_field,
-                                     semantic/err_moved, semantic/err_readonly_place,
-                                     semantic/err_region_escape, semantic/err_slice_let,
-                                     semantic/err_type_mismatch, semantic/err_unit_value,
-                                     semantic/err_view_return, semantic/fnptr,
-                                     semantic/library_types, semantic/match_bool_int,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0005_sort, semantic/bool_unit,
+                                     semantic/casts, semantic/consts, semantic/enums,
+                                     semantic/err_affine_copy, semantic/err_alias_mut,
+                                     semantic/err_alias_view, semantic/err_array_length,
+                                     semantic/err_bad_cast, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_fn_arity,
+                                     semantic/err_implicit_numeric, semantic/err_match_cover,
+                                     semantic/err_match_subject, semantic/err_match_unreachable,
+                                     semantic/err_missing_annotation, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_readonly_place, semantic/err_region_escape,
+                                     semantic/err_slice_let, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_view_return,
+                                     semantic/fnptr, semantic/library_types, semantic/match_bool_int,
                                      semantic/modules, semantic/moves, semantic/nested_modules,
                                      semantic/opt_res, semantic/structs, semantic/view_slice,
                                      semantic/views, semantic/widths, syntax/byte_lit,
@@ -232,10 +243,12 @@ group: expressions  27 constructs, 27 covered, 0 uncovered
                                      runtime/vec_ops, semantic/arrays, semantic/err_affine_copy,
                                      semantic/err_array_length, semantic/view_slice, semantic/views,
                                      syntax/byte_lit, syntax/lists, traps/bounds, traps/bounds_str
-  [x] expr.call                  66  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] expr.call                  72  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
                                      semantic/casts, semantic/consts, semantic/enums,
@@ -257,10 +270,12 @@ group: expressions  27 constructs, 27 covered, 0 uncovered
                                      syntax/lists, syntax/precedence, syntax/statements,
                                      traps/bounds, traps/bounds_str, traps/divzero, traps/explicit,
                                      traps/overflow, traps/shift, traps/stack
-  [x] expr.call_qualified        64  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] expr.call_qualified        70  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
                                      semantic/casts, semantic/consts, semantic/enums,
@@ -306,10 +321,12 @@ group: expressions  27 constructs, 27 covered, 0 uncovered
   [x] expr.mul_wrap               1  syntax/precedence
 
 group: precedence  13 constructs, 13 covered, 0 uncovered
-  [x] prec.postfix               66  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] prec.postfix               72  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
                                      semantic/casts, semantic/consts, semantic/enums,
@@ -331,16 +348,17 @@ group: precedence  13 constructs, 13 covered, 0 uncovered
                                      syntax/lists, syntax/precedence, syntax/statements,
                                      traps/bounds, traps/bounds_str, traps/divzero, traps/explicit,
                                      traps/overflow, traps/shift, traps/stack
-  [x] prec.unary                  7  runtime/buf_str, runtime/map_ops, runtime/sort_by,
-                                     semantic/casts, semantic/structs, semantic/widths,
-                                     syntax/precedence
+  [x] prec.unary                  8  runtime/buf_str, runtime/map_ops, runtime/sort_by,
+                                     runtime/test_eq_i64, semantic/casts, semantic/structs,
+                                     semantic/widths, syntax/precedence
   [x] prec.cast                   5  semantic/casts, semantic/err_bad_cast, semantic/view_slice,
                                      syntax/precedence, syntax/statements
   [x] prec.mul                   11  semantic/arrays, semantic/consts, semantic/enums,
                                      semantic/fnptr, semantic/modules, semantic/opt_res,
                                      semantic/view_slice, semantic/widths, syntax/precedence,
                                      syntax/statements, traps/divzero
-  [x] prec.add                   18  runtime/args, runtime/file_io, runtime/regions, semantic/arrays,
+  [x] prec.add                   20  runtime/args, runtime/file_io, runtime/regions,
+                                     runtime/test_eq_i64, runtime/test_eq_u64, semantic/arrays,
                                      semantic/consts, semantic/fnptr, semantic/modules,
                                      semantic/nested_modules, semantic/view_slice, semantic/views,
                                      semantic/widths, syntax/byte_lit, syntax/else_if, syntax/lists,
@@ -350,11 +368,11 @@ group: precedence  13 constructs, 13 covered, 0 uncovered
   [x] prec.bitand                 1  syntax/precedence
   [x] prec.bitxor                 1  syntax/precedence
   [x] prec.bitor                  1  syntax/precedence
-  [x] prec.cmp                   15  runtime/regions, runtime/sort_by, runtime/str_hash,
-                                     runtime/str_lib, runtime/vec_ops, semantic/arrays,
-                                     semantic/bool_unit, semantic/library_types, semantic/opt_res,
-                                     semantic/widths, syntax/byte_lit, syntax/else_if,
-                                     syntax/err_nonassoc_compare, syntax/precedence,
+  [x] prec.cmp                   16  runtime/regions, runtime/sort_by, runtime/str_hash,
+                                     runtime/str_lib, runtime/test_assert, runtime/vec_ops,
+                                     semantic/arrays, semantic/bool_unit, semantic/library_types,
+                                     semantic/opt_res, semantic/widths, syntax/byte_lit,
+                                     syntax/else_if, syntax/err_nonassoc_compare, syntax/precedence,
                                      syntax/statements
   [x] prec.not                    2  semantic/bool_unit, syntax/precedence
   [x] prec.and                    3  semantic/bool_unit, syntax/byte_lit, syntax/precedence
@@ -363,10 +381,12 @@ group: precedence  13 constructs, 13 covered, 0 uncovered
 group: types  26 constructs, 26 covered, 0 uncovered
   [x] type.i8                     3  semantic/casts, semantic/widths, syntax/precedence
   [x] type.i16                    1  semantic/widths
-  [x] type.i32                   84  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] type.i32                   90  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0001_float,
                                      semantic/b0002_math, semantic/b0002_rand, semantic/b0002_time,
                                      semantic/b0003_native, semantic/b0003_opt, semantic/b0005_sort,
@@ -397,59 +417,63 @@ group: types  26 constructs, 26 covered, 0 uncovered
                                      syntax/statements, traps/bounds, traps/bounds_str,
                                      traps/divzero, traps/explicit, traps/overflow, traps/shift,
                                      traps/stack
-  [x] type.i64                   47  runtime/map_ops, runtime/mem_ops, runtime/sort_by,
-                                     runtime/vec_ops, semantic/arrays, semantic/b0005_sort,
-                                     semantic/casts, semantic/consts, semantic/enums,
-                                     semantic/err_affine_copy, semantic/err_alias_mut,
-                                     semantic/err_alias_view, semantic/err_array_length,
-                                     semantic/err_bad_cast, semantic/err_case_rule,
-                                     semantic/err_deep_store, semantic/err_duplicate_let,
-                                     semantic/err_fn_arity, semantic/err_implicit_numeric,
-                                     semantic/err_module_no_use, semantic/err_move_field,
-                                     semantic/err_moved, semantic/err_readonly_place,
-                                     semantic/err_region_escape, semantic/err_slice_let,
-                                     semantic/err_type_mismatch, semantic/err_unit_value,
-                                     semantic/err_view_return, semantic/fnptr, semantic/modules,
-                                     semantic/moves, semantic/nested_modules, semantic/opt_res,
-                                     semantic/structs, semantic/view_slice, semantic/views,
-                                     semantic/widths, syntax/else_if, syntax/err_missing_semicolon,
+  [x] type.i64                   49  runtime/map_ops, runtime/mem_ops, runtime/sort_by,
+                                     runtime/test_assert, runtime/test_eq_i64, runtime/vec_ops,
+                                     semantic/arrays, semantic/b0005_sort, semantic/casts,
+                                     semantic/consts, semantic/enums, semantic/err_affine_copy,
+                                     semantic/err_alias_mut, semantic/err_alias_view,
+                                     semantic/err_array_length, semantic/err_bad_cast,
+                                     semantic/err_case_rule, semantic/err_deep_store,
+                                     semantic/err_duplicate_let, semantic/err_fn_arity,
+                                     semantic/err_implicit_numeric, semantic/err_module_no_use,
+                                     semantic/err_move_field, semantic/err_moved,
+                                     semantic/err_readonly_place, semantic/err_region_escape,
+                                     semantic/err_slice_let, semantic/err_type_mismatch,
+                                     semantic/err_unit_value, semantic/err_view_return,
+                                     semantic/fnptr, semantic/modules, semantic/moves,
+                                     semantic/nested_modules, semantic/opt_res, semantic/structs,
+                                     semantic/view_slice, semantic/views, semantic/widths,
+                                     syntax/else_if, syntax/err_missing_semicolon,
                                      syntax/err_nonassoc_compare, syntax/err_struct_condition,
                                      syntax/lists, syntax/precedence, syntax/statements,
                                      traps/bounds, traps/divzero, traps/stack
-  [x] type.u8                    15  runtime/mem_ops, runtime/str_hash, runtime/str_lib,
-                                     semantic/arrays, semantic/casts, semantic/match_bool_int,
-                                     semantic/view_slice, semantic/widths, syntax/byte_lit,
-                                     syntax/else_if, syntax/err_byte_lit_range,
+  [x] type.u8                    16  runtime/mem_ops, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_eq_bytes, semantic/arrays, semantic/casts,
+                                     semantic/match_bool_int, semantic/view_slice, semantic/widths,
+                                     syntax/byte_lit, syntax/else_if, syntax/err_byte_lit_range,
                                      syntax/err_literal_range, syntax/precedence, traps/overflow,
                                      traps/shift
   [x] type.u16                    3  semantic/casts, semantic/widths, syntax/precedence
   [x] type.u32                    1  semantic/widths
-  [x] type.u64                   11  runtime/map_ops, runtime/regions, semantic/arrays,
-                                     semantic/b0005_sort, semantic/consts, semantic/moves,
-                                     semantic/view_slice, semantic/widths, syntax/else_if,
-                                     syntax/statements, traps/stack
-  [x] type.bool                   5  semantic/bool_unit, semantic/casts, semantic/match_bool_int,
-                                     syntax/byte_lit, syntax/err_nonassoc_compare
+  [x] type.u64                   12  runtime/map_ops, runtime/regions, runtime/test_eq_u64,
+                                     semantic/arrays, semantic/b0005_sort, semantic/consts,
+                                     semantic/moves, semantic/view_slice, semantic/widths,
+                                     syntax/else_if, syntax/statements, traps/stack
+  [x] type.bool                   6  runtime/test_assert, semantic/bool_unit, semantic/casts,
+                                     semantic/match_bool_int, syntax/byte_lit,
+                                     syntax/err_nonassoc_compare
   [x] type.unit                  10  semantic/bool_unit, semantic/err_alias_view,
                                      semantic/err_deep_store, semantic/err_import_cycle,
                                      semantic/err_missing_annotation, semantic/err_readonly_place,
                                      semantic/err_slice_let, semantic/err_unit_value,
                                      semantic/modules, semantic/views
-  [x] type.str                   17  runtime/args, runtime/file_io, runtime/map_ops, runtime/nondet,
+  [x] type.str                   18  runtime/args, runtime/file_io, runtime/map_ops, runtime/nondet,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
-                                     semantic/b0005_sort, semantic/consts, semantic/err_bad_cast,
-                                     semantic/err_match_subject, semantic/library_types,
-                                     semantic/match_bool_int, semantic/opt_res, semantic/view_slice,
-                                     syntax/else_if, traps/bounds_str
-  [x] type.vec                   24  runtime/args, runtime/map_ops, runtime/mem_ops, runtime/nondet,
+                                     runtime/test_eq_str, semantic/b0005_sort, semantic/consts,
+                                     semantic/err_bad_cast, semantic/err_match_subject,
+                                     semantic/library_types, semantic/match_bool_int,
+                                     semantic/opt_res, semantic/view_slice, syntax/else_if,
+                                     traps/bounds_str
+  [x] type.vec                   25  runtime/args, runtime/map_ops, runtime/mem_ops, runtime/nondet,
                                      runtime/regions, runtime/sort_by, runtime/str_hash,
-                                     runtime/str_lib, runtime/vec_ops, semantic/b0005_sort,
-                                     semantic/err_affine_copy, semantic/err_alias_view,
-                                     semantic/err_deep_store, semantic/err_module_no_use,
-                                     semantic/err_move_field, semantic/err_moved,
-                                     semantic/err_region_escape, semantic/err_slice_let,
-                                     semantic/moves, semantic/view_slice, semantic/views,
-                                     syntax/byte_lit, syntax/statements, traps/bounds
+                                     runtime/str_lib, runtime/test_eq_bytes, runtime/vec_ops,
+                                     semantic/b0005_sort, semantic/err_affine_copy,
+                                     semantic/err_alias_view, semantic/err_deep_store,
+                                     semantic/err_module_no_use, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_region_escape,
+                                     semantic/err_slice_let, semantic/moves, semantic/view_slice,
+                                     semantic/views, syntax/byte_lit, syntax/statements,
+                                     traps/bounds
   [x] type.buf                    5  runtime/buf_str, semantic/library_types, semantic/view_slice,
                                      syntax/byte_lit, syntax/statements
   [x] type.map                    1  runtime/map_ops
@@ -472,10 +496,12 @@ group: types  26 constructs, 26 covered, 0 uncovered
   [x] type.parseerr               1  semantic/opt_res
 
 group: declarations  14 constructs, 14 covered, 0 uncovered
-  [x] decl.use                   67  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] decl.use                   73  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0002_math,
                                      semantic/b0002_rand, semantic/b0002_time, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/b0005_sort, semantic/bool_unit,
@@ -509,10 +535,12 @@ group: declarations  14 constructs, 14 covered, 0 uncovered
   [x] decl.enum_variant_unit      4  semantic/enums, semantic/err_match_cover,
                                      semantic/err_match_unreachable, syntax/statements
   [x] decl.enum_variant_payload   2  semantic/enums, syntax/statements
-  [x] decl.fn                    84  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] decl.fn                    90  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0001_float,
                                      semantic/b0002_math, semantic/b0002_rand, semantic/b0002_time,
                                      semantic/b0003_native, semantic/b0003_opt, semantic/b0005_sort,
@@ -558,20 +586,21 @@ group: declarations  14 constructs, 14 covered, 0 uncovered
                                      semantic/views
   [x] param.view_slice            1  semantic/view_slice
 
-group: builtins  57 constructs, 46 covered, 11 uncovered
+group: builtins  57 constructs, 52 covered, 5 uncovered
   [x] builtin.vec.init            4  runtime/vec_ops, semantic/b0005_sort, semantic/err_affine_copy,
                                      semantic/err_module_no_use
-  [x] builtin.vec.with_cap       17  runtime/mem_ops, runtime/regions, runtime/sort_by,
-                                     runtime/str_hash, runtime/str_lib, runtime/vec_ops,
-                                     semantic/err_alias_view, semantic/err_deep_store,
-                                     semantic/err_move_field, semantic/err_moved,
-                                     semantic/err_region_escape, semantic/moves, semantic/view_slice,
+  [x] builtin.vec.with_cap       18  runtime/mem_ops, runtime/regions, runtime/sort_by,
+                                     runtime/str_hash, runtime/str_lib, runtime/test_eq_bytes,
+                                     runtime/vec_ops, semantic/err_alias_view,
+                                     semantic/err_deep_store, semantic/err_move_field,
+                                     semantic/err_moved, semantic/err_region_escape, semantic/moves,
+                                     semantic/view_slice, semantic/views, syntax/byte_lit,
+                                     syntax/statements, traps/bounds
+  [x] builtin.vec.push           13  runtime/mem_ops, runtime/regions, runtime/sort_by,
+                                     runtime/str_hash, runtime/str_lib, runtime/test_eq_bytes,
+                                     runtime/vec_ops, semantic/moves, semantic/view_slice,
                                      semantic/views, syntax/byte_lit, syntax/statements,
                                      traps/bounds
-  [x] builtin.vec.push           12  runtime/mem_ops, runtime/regions, runtime/sort_by,
-                                     runtime/str_hash, runtime/str_lib, runtime/vec_ops,
-                                     semantic/moves, semantic/view_slice, semantic/views,
-                                     syntax/byte_lit, syntax/statements, traps/bounds
   [x] builtin.vec.pop             1  runtime/vec_ops
   [x] builtin.vec.clear           4  runtime/vec_ops, semantic/err_affine_copy,
                                      semantic/err_deep_store, semantic/err_move_field
@@ -605,10 +634,12 @@ group: builtins  57 constructs, 46 covered, 11 uncovered
   [x] builtin.str.parse_u64       1  runtime/str_lib
   [x] builtin.str.hash            1  runtime/str_hash
   [x] builtin.str.utf8_valid      1  runtime/str_lib
-  [x] builtin.io.print           56  runtime/args, runtime/buf_str, runtime/exit_code,
+  [x] builtin.io.print           62  runtime/args, runtime/buf_str, runtime/exit_code,
                                      runtime/file_io, runtime/hello, runtime/map_ops,
                                      runtime/mem_ops, runtime/nondet, runtime/regions,
                                      runtime/sort_by, runtime/str_hash, runtime/str_lib,
+                                     runtime/test_assert, runtime/test_eq_bytes, runtime/test_eq_i64,
+                                     runtime/test_eq_str, runtime/test_eq_u64, runtime/test_fail,
                                      runtime/vec_ops, semantic/arrays, semantic/b0003_native,
                                      semantic/b0003_opt, semantic/bool_unit, semantic/casts,
                                      semantic/consts, semantic/enums, semantic/err_array_length,
@@ -641,18 +672,18 @@ group: builtins  57 constructs, 46 covered, 11 uncovered
   [x] builtin.mem.fill            1  runtime/mem_ops
   [x] builtin.mem.eq_bytes        1  runtime/mem_ops
   [x] builtin.sort.by             1  runtime/sort_by
-  [ ] builtin.test.assert         0  -
-  [ ] builtin.test.eq_i64         0  -
-  [ ] builtin.test.eq_u64         0  -
-  [ ] builtin.test.eq_str         0  -
-  [ ] builtin.test.eq_bytes       0  -
-  [ ] builtin.test.fail           0  -
+  [x] builtin.test.assert         1  runtime/test_assert
+  [x] builtin.test.eq_i64         1  runtime/test_eq_i64
+  [x] builtin.test.eq_u64         1  runtime/test_eq_u64
+  [x] builtin.test.eq_str         1  runtime/test_eq_str
+  [x] builtin.test.eq_bytes       1  runtime/test_eq_bytes
+  [x] builtin.test.fail           1  runtime/test_fail
 
 group: traps  7 constructs, 6 covered, 1 uncovered
   [x] trap.T0001                  2  traps/bounds, traps/bounds_str
-  [x] trap.T0002                  1  traps/overflow
+  [x] trap.T0002                  3  runtime/test_eq_i64, runtime/test_eq_u64, traps/overflow
   [x] trap.T0003                  1  traps/divzero
-  [x] trap.T0004                  1  traps/explicit
+  [x] trap.T0004                  2  runtime/test_fail, traps/explicit
   [x] trap.T0005                  1  traps/stack
   [x] trap.T0006                  1  traps/shift
   [ ] trap.T0007                  0  -  (not required)
@@ -688,19 +719,13 @@ group: diagnostics  13 constructs, 11 covered, 2 uncovered
   [ ] diag.B0004                  0  -  (not required)
   [x] diag.B0005                  1  semantic/b0005_sort  reject-only
 
-total: 174 constructs, 160 covered, 14 uncovered
-required: 172 constructs, 12 uncovered
+total: 174 constructs, 166 covered, 8 uncovered
+required: 172 constructs, 6 uncovered
 
-gaps: 12 required constructs with no case
+gaps: 6 required constructs with no case
   builtin.io.eprint          builtins  io.eprint
   builtin.io.write_all       builtins  io.write_all
   builtin.io.stdin_bytes     builtins  io.stdin_bytes
   builtin.os.env             builtins  os.env
   builtin.os.spawn           builtins  os.spawn
-  builtin.test.assert        builtins  test.assert
-  builtin.test.eq_i64        builtins  test.eq_i64
-  builtin.test.eq_u64        builtins  test.eq_u64
-  builtin.test.eq_str        builtins  test.eq_str
-  builtin.test.eq_bytes      builtins  test.eq_bytes
-  builtin.test.fail          builtins  test.fail
   diag.warning               diagnostics  W000x warning family
