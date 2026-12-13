@@ -331,7 +331,7 @@ class RealCorpusShape(unittest.TestCase):
                 name = path.relative_to(case).as_posix()
                 known = name in ("main.crn", "expect.jsonl", "stdout", "stderr",
                                  "stdin", "env.json", "exit", "args.json",
-                                 "deny_nondet", "build_flags")
+                                 "deny_nondet", "build_flags", "cflags")
                 self.assertTrue(known or name.startswith("lib/"), f"{case}: stray {name}")
             if (case / "exit").exists():
                 int((case / "exit").read_text().strip())

@@ -490,6 +490,7 @@ One directory per case under `corpus/`, either directly or grouped one level und
 <case>/env.json       optional object of variables added to the run environment
 <case>/exit             optional expected exit code, default 0
 <case>/args.json        optional array of program arguments
+<case>/cflags          optional extra C flags for `tools/strict.py`
 <case>/deny_nondet      optional marker for `cairn test --deny=nondet`
 ```
 
@@ -498,7 +499,12 @@ change. It requires the exact stdout and exit code on a run, and the exact stder
 a `stderr` file exists. Program stdin is the `stdin` file or empty, never the
 terminal, so a case that reads it cannot hang. `env.json` exists so a case that reads
 the environment does not depend on the host; the run still inherits the host
-environment, because `cairn run` builds with `cc` and needs `PATH`. A case with an
+environment, because `cairn run` builds with `cc` and needs `PATH`. `cflags` exists for
+the one case whose behaviour is a warning the strict build must otherwise reject,
+which is `-Wno-infinite-recursion` on the stack exhaustion case. `tools/strict.py`
+builds every example and every accepting case with `-Wall -Wextra -Werror` and
+`-fsanitize=address,undefined`, runs the binary, and compares the same recorded
+stdout, stderr, and exit code the corpus uses. A case with an
 `expect.jsonl` must fail `cairn check` and must not be run. A case without one must
 check clean and run. The runner resolves `file` in `expect.jsonl` relative to the
 case directory, accepting the same display path the compiler prints.
