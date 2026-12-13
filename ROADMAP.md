@@ -112,8 +112,8 @@ provably in range in a block, and a benchmark table against `clang -O2` whose me
 within 20 percent per benchmark with the limiter named. The stack depth check stays
 T0005 at function entry. Beyond that, not scheduled, and each candidate needs a gate that
 measures its cost. Generics with explicit instantiation if M3 and G9 show duplication
-dominates. Networking, synchronous
-only. `par` with deterministic reduction over immutable inputs. `--emit=wasm`.
+dominates. Networking, synchronous only. `--emit=wasm`. `CONCURRENCY.md` owns the
+concurrency sequence, and nothing it proposes is scheduled until its gate exists.
 
 ## Cairn-0 subset
 

@@ -41,7 +41,7 @@ Each was rejected for a compile time or reasoning cost a model cannot afford.
 | Region inference (Tofte-Talpin) | a constraint solve, and errors that name constraints |
 | Linear types with must-consume | a large annotation and error surface for resources |
 | Zig compile time evaluation | compile time becomes a function of user code |
-| Threads or async | nondeterministic interleaving makes a failure unreproducible |
+| Threads and async | the interleaving of shared mutable state makes a failure unreproducible, and `CONCURRENCY.md` proposes only the isolated subset that shares nothing mutable |
 | LLVM as the only backend | the dominant share of a cold build for the last 15 percent |
 | A package manager or build system | the compiler reads state the author did not write |
 | Macros or format strings | the text read is not the text that compiles, plus a second parser |
@@ -68,7 +68,9 @@ Not a proof. Each claim, and where it is checked.
 - **No undefined behaviour.** No pointer arithmetic, no uninitialised value, no
   `unsafe`, no FFI, and no wrapping unless requested. Every runtime fault is a fixed
   trap.
-- **No data races.** There is one thread.
+- **No data races.** Version 1 has one thread. A task boundary in the proposed subset
+  admits only moved, copied, and immutable values, so no location reachable from two
+  tasks is mutable.
 
 The one implementation dependency is stack exhaustion. The runtime checks it and traps
 T0005 rather than dying from a signal.
