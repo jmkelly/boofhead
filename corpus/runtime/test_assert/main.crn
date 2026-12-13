@@ -1,0 +1,14 @@
+use io;
+use test;
+
+fn main() -> i32 {
+  let one: i64 = 1;
+  let two: i64 = 2;
+  let ok: bool = one < two;
+  let bad: bool = one > two;
+  call test.assert(ok, "one is less than two");
+  call io.print("true assertion passed\n");
+  call test.assert(bad, "one is greater than two");
+  call io.print("unreachable\n");
+  ret 0;
+}
