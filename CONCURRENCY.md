@@ -4,6 +4,13 @@ Status: study, not normative. `SPEC.md` wins where the two disagree. This file p
 one keyword, two builtin type names, two library modules, and a gate for each
 load-bearing claim. Nothing here is scheduled until its gate exists.
 
+Reworked after v1 landed. The costs in Section 9 are the ones in `gates/par.txt`, the
+compile-time baseline in Section 10 is the current G6, and the design now assumes what
+v1 delivered: floats in every value position, `E0209` for `--deny=nondet`, a build cache
+keyed by generated text, and a native backend that must cover every construct or refuse
+it by name. Section 14 lists the exact edits this design makes to documents that are
+already normative.
+
 ## 1. The question
 
 Two requirements, one constraint.
@@ -75,7 +82,9 @@ So Cairn keeps determinism as the default and makes the other thing visible.
 
 A program that stays at L0 produces the same bytes on one worker and on twenty four.
 A program that reaches L1 is still race free, and its variation is confined to calls a
-reader can grep for.
+reader can grep for. The check is `--deny=nondet`, which rejects `os`, `time`, and `rand`
+with `E0209` and a zero span on the root, naming the module or the call. When M12 lands,
+`io` joins that list, and the grep becomes a compiler diagnostic.
 
 ## 4. Isolation, by construction
 
@@ -133,15 +142,21 @@ Three diagnostics are all the boundary needs, and none of them is about sharing.
 E0604 is a kernel that is not `pure`, E0605 is an indirect call in a `pure` body, and
 E0606 is `mem.freeze` on an affine element. A `mut` argument at a task boundary is
 E0101, an escape is E0301 or E0302, and a second join is E0410, which the existing rules
-already produce. Those three behaviours were checked against `cairn-c` on 2026-12-13, so
+already produce. Those three behaviours were checked against `cairn-c` on the v1 tree, so
 the claim is that a boundary needs no new kind of check, not that it needs no new code.
+The native backend must cover all four constructs before M10 closes, because G7's rule
+is that an uncovered construct exits 3 with a named reason: a backend that half
+implements tasks refuses the rest and cannot pass the gate.
 
 Chunk `j` covers `[lo + j*grain, min(lo + (j+1)*grain, hi))`. That partition is a
 function of the source text alone, so the result vector has the same length and the same
 contents for any worker count. The reduction is the caller's own sequential loop, which
 is why no associativity claim is needed and no reduction order is invented. A float
 reduction is therefore reproducible in the specified order, and a parallel one that needs
-bitwise reproducibility has the same shape plus a fixed summation ([ReproBLAS](http://bebop.cs.berkeley.edu/reproblas/)).
+bitwise reproducibility has the same shape plus a fixed summation
+([ReproBLAS](http://bebop.cs.berkeley.edu/reproblas/)). `f64` and `f32` are copy-shaped,
+so `Frozen[Vec[f64]]` is expressible and the kernel reads the same bits the sequential
+loop would.
 
 ```cairn
 use par;
@@ -250,9 +265,10 @@ import.
 A trap does not vary. The lowest index rule picks one, so a failing task tree reports
 the same code at the same span on every core count.
 
-`--deny=nondet` already rejects a program that imports `os`, `time`, or `rand`. Adding
-`io` to that list is the one flag change this design needs, and it turns the L0 subset
-into a compiler check rather than a convention.
+`--deny=nondet` rejects a program that imports `os`, `time`, or `rand` with `E0209`,
+naming the module or the call at a zero span on the root. Adding `io` to that list is
+the one flag change this design needs, and it turns the L0 subset into a compiler check
+rather than a convention.
 
 ## 8. The runtime
 
@@ -267,20 +283,29 @@ exit. A `Frozen` value and every task stack point into that arena, and the join 
 before the free.
 
 Both handoffs are the only ordering edges in the language, so the runtime makes each a
-release and an acquire. A value handed to a task carries every write made before the
-handoff, and a joined result carries every write the task made. No weaker ordering is
-expressible, so the language needs no memory model section beyond that sentence.
+release and an acquire. On x86-64 that is a plain store and a plain load, because the
+target already orders them; a weaker target would need the fence. A value handed to a
+task carries every write made before the handoff, and a joined result carries every write
+the task made. No weaker ordering is expressible, so the language needs no memory model
+section beyond that paragraph.
 
-The stack guard is the one code generation change. It compares against the current task
-limit rather than one process limit, which is a load from a thread-local slot updated on
-every switch. The measured switch cost is in the table below.
+The stack guard is the one code generation change, in both backends. It compares against
+the current task limit rather than one process limit, which is a load from a thread-local
+slot updated on every switch. The measured switch cost is in the table below.
+
+Worker count is a runtime setting, never a build setting. One binary runs at any count,
+so the artifact cache, keyed by the generated text and the driver, is unchanged by it,
+and a gate re-runs the same cached binary at one worker and at eight. That is what makes
+G10 and G14 cheap enough to run on every change. `CAIRN_WORKERS` therefore joins
+`CAIRN_CACHE` and `SOURCE_DATE_EPOCH` in the environment row of `SPEC.md` Section 12,
+and the row keeps its force only if the count cannot change output.
 
 ## 9. Measured costs
 
-Measured on 2026-12-13 on a shared 24-thread Xeon E5-2697 v2 at load average 2.9,
-pinned to eight distinct physical cores, by `python3 tools/parcost.py --record`, whose
-output is `gates/par.txt`. Median of nine runs, or best of nine for the throughput
-rows. A busy box inflates every row that involves a wake, so read them as upper bounds.
+Measured on 2026-12-13 on a shared 24-thread Xeon E5-2697 v2, pinned to eight CPUs, at
+load average 2.5 rising to 2.9, by `python3 tools/parcost.py --record`, whose output is
+`gates/par.txt`. Median of nine runs, or best of nine for the throughput rows. A busy box
+inflates every row that involves a wake, so read them as upper bounds.
 
 | Measure | Value | Limiter |
 | --- | --- | --- |
@@ -288,13 +313,17 @@ rows. A busy box inflates every row that involves a wake, so read them as upper 
 | parallel region, workers asleep | 8.9 us | futex wake and scheduling latency |
 | dispatch, per chunk, awake | 39 ns | one atomic claim |
 | Rayon `join`, for comparison | 15 ns | literature |
-| task switch, hand written | 11 ns | six registers and `rsp` |
-| `swapcontext`, one switch | 0.43 us | two signal mask syscalls |
+| task switch, hand written | 21 ns | six registers and `rsp` |
+| `swapcontext`, one switch | 0.86 us | two signal mask syscalls |
 | region allocation, shared bump | 10.6 ns alone, 24 ns at eight threads | one contended atomic add |
 | region allocation, 64 KiB slab | 2.7 ns per thread | no atomic |
 | compute kernel, 8 chunks | 6.9x | 86 percent of eight cores |
 | memory bound sum, 8 chunks | 4.9x | 13 GiB/s on one core |
 | eight writers on one cache line | 2.0x slower | false sharing |
+
+Two rows were re-measured for this revision. The earlier 11 ns and 0.43 us for the two
+switch costs did not appear in any recorded run, and the table now quotes
+`gates/par.txt`, which a reader can re-derive with `python3 tools/parcost.py --record`.
 
 Three of these set rules. The region cost says a `par` call needs about a millisecond
 of work to keep the wake under one percent. The dispatch cost says a chunk below about
@@ -308,7 +337,10 @@ Nothing here adds a pass. `pure` is one bit per function, read at each call in a
 that is already being checked. `Frozen` and `Task` add one line each to the type table,
 and `par` and `task` add builtin signatures resolved the way `vec.push` is. The phases
 in `SPEC.md` Section 13.1 are unchanged, so the self-compile stays a function of source
-size. G13 re-records G6 to prove it rather than assert it.
+size. The v1 baseline is 0.95s for the native self-compile, 0.15s for the front end,
+1.20s for the loop, and 19,741 lines against a 25k budget, all four budgets met. G13
+re-records G6 after each milestone and fails on a regression rather than asserting there
+is none.
 
 ## 11. What this costs
 
@@ -324,17 +356,39 @@ size. G13 re-records G6 to prove it rather than assert it.
 
 ## 12. Gates and sequence
 
+Each gate is a script or a recorded run that lands with the milestone it judges, never
+after it. G10 to G13 are the design's own. G14 to G19 close the gaps that v1's two
+backends, its artifact cache, and its trap contract opened, because a design written
+before v1 does not get to assume them. G20 is the gate that decides whether the whole
+design earns its place.
+
 | Gate | Claim | Method |
 | --- | --- | --- |
-| G10 | `par` is deterministic | run every parallel corpus case at 1, 2, 3, 5, and 8 workers and compare stdout, exit, and trap bytes |
+| G10 | `par` is deterministic | every parallel corpus case at 1, 2, 3, 5, and 8 workers, comparing stdout, exit, and trap bytes |
 | G11 | isolation is total | a rejected-program corpus with one case per `E06xx` code, and no case that compiles and shares a mutable location |
-| G12 | the overhead is payable | `bench/par` against `clang -O2` OpenMP on eight kernels, median within 20 percent, limiter named |
-| G13 | the loop budget holds | re-record G6 after `pure`, `Frozen`, and the indexable type land |
+| G12 | the overhead is payable | eight Cairn kernels in `bench/par`, each beside a `clang -O2` OpenMP twin of the same algorithm, median within 20 percent, limiter named |
+| G13 | the loop budget holds | re-record G6 after each milestone; a regression fails rather than being reported |
+| G14 | the sequential path is untouched | the whole v1 corpus, the nine examples, and G6 at one worker, compared byte for byte against the v1 records |
+| G15 | the native backend covers it | `tools/g7.py --require-all` over the parallel corpus, and every uncovered construct exits 3 with a named reason |
+| G16 | the stack guard is per task | one case per worker count where a task recurses past its limit: T0005, the same span and stderr bytes, exit 101, no torn output |
+| G17 | `Frozen` has no write path | a rejected-program corpus for index, field, `mut` argument, view, `mem.fill`, `mem.copy`, and a `Vec` inside; none compiles |
+| G18 | chunk bounds are a source function | unaligned ranges, a grain larger than the range, an empty range, an odd grain, and a zero grain rejected; each result equals a sequential reference at every worker count |
+| G19 | the handoff orders memory | 10,000 joined handoffs where a task writes moved storage and the parent reads it after the join, at every worker count; `x86-64` TSO is recorded as the reason plain stores suffice, and a weaker target needs the fence |
+| G20 | authoring cost does not regress | twelve L0 `par` tasks under the M8 protocol, three trials, race freedom as a pass condition, accepted if the first-attempt rate is within ten points of the sequential rate |
 
-Sequence. M10 is `pure`, `Frozen`, and `par`, which is multicore with no task machinery.
-M11 is `task.spawn` and `join_all`, which adds async without a keyword. M12 is the
-runtime's suspending `io`. Channels, `select`, and cancellation stay unscheduled until a
-gate shows a program the current surface cannot express.
+G14 is the one that reads as a formality and is not. The runtime, the per-task stack
+guard, and the two-backend emitter all touch code that every program already runs, so
+the v1 corpus at one worker is the only evidence that a sequential program pays nothing
+for a feature it does not use. G19 carries the same spirit: on this target the handoff
+is a plain store and the join a plain load, which is correct because `x86-64` orders
+stores before loads, and a gate that pins that reasoning is worth more than a fence
+added to feel safe.
+
+Sequence. M10 is `pure`, `Frozen`, and `par`, which is multicore with no task machinery;
+G10, G11, G13, G14, G15, G17, and G18 are its gates. M11 is `task.spawn` and `join_all`,
+which adds async without a keyword; G16 and G19 join it. M12 is the runtime's suspending
+`io`, and G12 and G20 close the milestone. Channels, `select`, and cancellation stay
+unscheduled until a gate shows a program the current surface cannot express.
 
 ## 13. Rejected and deferred
 
@@ -351,3 +405,24 @@ gate shows a program the current surface cannot express.
 | Session-typed channels | a protocol type per endpoint and a deadlock prover, for an order the task tree already fixes |
 | Parallel floating point reduction | reassociation changes the bits, and the specified order is the sequential loop |
 | A dynamic race detector | a race that runs is a race that shipped |
+
+## 14. What this changes in the normative documents
+
+Nothing below is applied while this file is a study. Each row names the edit that lands
+with the milestone that needs it, in the same change as the code.
+
+| Document | Edit |
+| --- | --- |
+| `SPEC.md` 2.4 | `pure` joins the keyword set, twenty six to twenty seven; `tools/speclint.py` and the grammar table move with it |
+| `SPEC.md` 4 | `Frozen[T]` and `Task[T]` join the builtin type names, and `Task` counts as pointer carrying for depth |
+| `SPEC.md` 10.2 | the library table gains `par.map`, `par.update`, `par.chunks`, `task.spawn`, `task.join`, `task.join_all`, and `mem.freeze` |
+| `SPEC.md` 11 | the T0005 row names the task's stack limit rather than the process's |
+| `SPEC.md` 12 | the threads-absent row becomes the L0 and L1 rule, and the environment row gains `CAIRN_WORKERS` with the note that the count cannot change output |
+| `SPEC.md` 15 | `E0604`, `E0605`, and `E0606` join the code table |
+| `ROADMAP.md` | M10 to M12 and G10 to G20 join the milestone list when M9 closes |
+
+Two of those rows deserve the reader's suspicion. The keyword count is a number the
+compiler's own table, `cairn grammar`, `SPEC.md`, `README.md`, and `tools/speclint.py`
+all quote, so `pure` is not a free keyword however small it looks.
+And a gate that varies the worker count is honest only if the environment row says the
+count cannot change output, which is the same claim G10 tests from the other side.

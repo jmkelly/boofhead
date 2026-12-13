@@ -22,7 +22,7 @@ DOCS = [
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 150, "milestones, gates, Cairn-0 subset"),
     ("SPEC.md", 1300, "normative language specification"),
-    ("CONCURRENCY.md", 365, "concurrency and async study, gates G10 to G13"),
+    ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 130, "live implementation choices"),
