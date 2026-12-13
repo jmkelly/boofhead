@@ -1,0 +1,149 @@
+use buf;
+use diag;
+use io;
+use lexer;
+use os;
+use str;
+use tokens;
+use vec;
+
+// Lexer evidence. Prints one line per token as `<kind> <start> <end> <text>` for
+// every file named on the command line, then the file's diagnostics and its
+// error count. Text is escaped byte by byte so one token is one line, and a
+// file that is not valid UTF-8 still compares byte for byte with the host.
+
+fn kind_name(kind: u32) -> str {
+  if kind == tk_ident {
+    ret "ident";
+  }
+  if kind == tk_uident {
+    ret "uident";
+  }
+  if kind == tk_int {
+    ret "int";
+  }
+  if kind == tk_float {
+    ret "float";
+  }
+  if kind == tk_str {
+    ret "str";
+  }
+  if kind == tk_byte {
+    ret "byte";
+  }
+  if kind == tk_keyword {
+    ret "kw";
+  }
+  if kind == tk_punct {
+    ret "punct";
+  }
+  if kind == tk_bad {
+    ret "bad";
+  }
+  if kind == tk_eof {
+    ret "eof";
+  }
+  ret "?";
+}
+
+fn hex_pair(out: mut Buf, b: u8) -> unit {
+  let digits: str = "0123456789abcdef";
+  call buf.push(mut out, digits[(b as u64) / 16]);
+  call buf.push(mut out, digits[(b as u64) % 16]);
+  ret ();
+}
+
+fn esc(out: mut Buf, text: str) -> unit {
+  let i: u64 = 0;
+  while i < text.len {
+    let b: u8 = text[i];
+    if b == 0x0a {
+      call buf.push_str(mut out, "\\n");
+    } else if b == 0x09 {
+      call buf.push_str(mut out, "\\t");
+    } else if b == 0x0d {
+      call buf.push_str(mut out, "\\r");
+    } else if b == 0x5c {
+      call buf.push_str(mut out, "\\\\");
+    } else if b == 0x22 {
+      call buf.push_str(mut out, "\\\"");
+    } else if b < 0x20 or b >= 0x7f {
+      call buf.push_str(mut out, "\\x");
+      call hex_pair(mut out, b);
+    } else {
+      call buf.push(mut out, b);
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn probe(text: str, path: str, out: mut Buf) -> unit {
+  let d: Diags = diag.diag_init();
+  let toks: Vec[Tok] = vec.with_cap(256);
+  let file: u32 = diag.add_source(mut d, path, text);
+  call lexer.lex(text, file, mut d, mut toks);
+
+  call buf.push_str(mut out, "== ");
+  call buf.push_str(mut out, path);
+  call buf.push_str(mut out, "\n");
+  let i: u64 = 0;
+  while i < toks.len {
+    let t: Tok = toks[i];
+    call buf.push_str(mut out, kind_name(t.kind));
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, t.start);
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, t.end);
+    call buf.push_str(mut out, " ");
+    call esc(mut out, t.text);
+    call buf.push_str(mut out, "\n");
+    set i = i + 1;
+  }
+  let items: Vec[DiagRec] = diag.sorted_items(d);
+  let k: u64 = 0;
+  while k < items.len {
+    let item: DiagRec = items[k];
+    call buf.push_str(mut out, "err ");
+    call buf.push_str(mut out, item.code);
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, item.start);
+    call buf.push_str(mut out, " ");
+    call buf.push_u64(mut out, item.end);
+    call buf.push_str(mut out, "\n");
+    set k = k + 1;
+  }
+  call buf.push_str(mut out, "errors ");
+  call buf.push_u64(mut out, diag.error_count(d));
+  call buf.push_str(mut out, "\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < args.len {
+    let path: str = args[i];
+    match io.open(path, Read) {
+      Ok(f) => {
+        match io.read_all(f) {
+          Ok(bytes) => {
+            call io.close(f);
+            call probe(str.from_bytes(bytes), path, mut out);
+          },
+          Err(err) => {
+            call io.close(f);
+            call io.eprint("read error ", err.kind, " ", path, "\n");
+          }
+        }
+      },
+      Err(err) => {
+        call io.eprint("open error ", err.kind, " ", path, "\n");
+      }
+    }
+    set i = i + 1;
+  }
+  call io.print(buf.str(out));
+  ret 0;
+}

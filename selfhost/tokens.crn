@@ -1,6 +1,9 @@
 use str;
 
 // Token kinds and the lexical tables. SPEC.md Sections 2.4 and 3 own the sets.
+//
+// `text` is always the raw source text of the span. `value` is the decoded bytes
+// for a string literal and empty otherwise, mirroring the host Token.value.
 
 const tk_ident: u32 = 1;
 const tk_uident: u32 = 2;
@@ -19,6 +22,7 @@ struct Tok {
   start: u64,
   end: u64,
   text: str,
+  value: str,
   ival: u64,
   bad: bool
 }
@@ -102,6 +106,7 @@ fn punct_len(data: str, at: u64) -> u64 {
   if at + 1 < data.len {
     let p: u32 = pair(data, at);
     if p == 0x2d3e { ret 2; }  // ->
+    if p == 0x3d3e { ret 2; }  // =>
     if p == 0x2e2e { ret 2; }  // ..
     if p == 0x3d3d { ret 2; }  // ==
     if p == 0x213d { ret 2; }  // !=
