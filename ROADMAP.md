@@ -92,15 +92,14 @@ and two builds of one program are byte identical under both backends.
 Forty tasks with hidden tests, in Boofhead and Rust, same model, prompt, and five-repair
 budget, three trials. Gate G9.
 
-Done. `eval/` holds the 40 tasks with 120 public and 316 hidden cases; `tools/g9.py`
-runs both arms in a bwrap sandbox that mounts no repository. `gates/G9.txt` is the first
-record, and it does not survive the reading `HANDOFF.md` gives it: most of its Boofhead
-attempts were killed by the harness's own cap rather than by the language, so its cost
-figure charges the language for attempts that were never scored.
+Done. `eval/` holds the 40 tasks with 120 public and 316 hidden cases, and `tools/g9.py`
+runs both arms in a sandbox that mounts no repository. `eval/manual.md` is the input the
+first record was missing, that record having measured the harness's 180s cap, and the cap
+is 600s.
 
-`eval/manual.md` is the input the arm was missing, and `gates/G9-PRIMED.txt` repairs it on
-the ten tasks that timed out most. Acceptance now wants the full corpus at three trials
-and a cap neither arm can reach.
+`gates/G9.txt` is the acceptance record. Nothing reached the 600s cap, the slowest at
+177s. The arms solved 118 and 119 of 120 first attempts with no timeout, and a solved task
+costs 3.74x the tokens and 3.65x the wall of Rust's; the 10-task pilot was 3.46x.
 
 ### M9. Optimiser and version 2 candidates
 

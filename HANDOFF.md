@@ -62,18 +62,17 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 ## Open work
 
-**M8. Authoring evaluation.** The first record measures the wall, not the language: 170
-of 289 Boofhead attempts were killed at 180s and scored zero, which is 106 of the 120 first
-attempts and 67 percent of the arm's tokens. Excluding killed attempts the cost is 43,116
-tokens per solved task, 9.5x Rust. Every attempt that finished inside the wall built and
-solved.
+**M8. Authoring evaluation.** Accepted. `gates/G9.txt` records a full run at three trials
+under a 600s cap. No attempt ran past 177s, so the wall no longer decides a score. The
+Boofhead arm solved 118 of 120 first attempts and Rust 119, with no timeouts, compile
+errors, or traps. Per solved task Boofhead spends 17,034 tokens and 62s against Rust's
+4,556 and 17s, 3.74x and 3.65x. The three failures are the model's, wrong output on a
+hidden case.
 
-The absent input was the manual. `eval/manual.md` now ships to the Boofhead arm, and
-`gates/G9-PRIMED.txt` is the pilot on the ten most timed-out tasks: 10 of 10 solved on the
-first attempt, no timeouts, 17,384 tokens and 49s against Rust's 5,020 and 15s, or 3.46x.
-Rust reproducing its recorded 4,533 and 14s rules out drift. 25-anagram finished at 179.8s
-of the 180s cap, so the margin on the hardest task is thin. Acceptance needs 40 tasks at
-three trials with the cap out of reach.
+The first record measured the wall rather than the language: 170 of 289 Boofhead attempts
+were killed at 180s and scored zero, 67 percent of that arm's tokens. The cap is 600s now,
+and `eval/manual.md` ships to the Boofhead arm. The pilot on the ten most timed-out tasks
+was 10 of 10 at 3.46x, so the manual is the whole difference.
 
 **M9. The 20 percent table.** `gates/bench-native.txt` is 1.36x to 4.41x against clang
 -O2, and ROADMAP M9 names the limiter per row. The next lever is a range and induction
@@ -94,7 +93,7 @@ before its gate.
 
 ## State
 
-M0 to M9 are implemented, with M8 and M9 short of their acceptance tests. The host is gone, so
+M0 to M9 are implemented. M8 has its acceptance record; M9 is short of the 20 percent table. The host is gone, so
 `boofhead-c` is the only compiler.
 
 - The corpus has 117 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
