@@ -1,0 +1,51 @@
+use io;
+use task;
+use vec;
+
+const handoffs: u64 = 10000;
+
+const width: u64 = 8;
+
+// G19's handoff. The task writes an affine Vec in its own region and returns it,
+// moving that storage into the result slot the parent reads after task.join.
+// On x86-64 TSO the handoff's stores order before the join's loads, so plain
+// stores and loads suffice. A weaker target (aarch64) needs the release fence
+// where the task's writes are published in boofhead_task_exec/spawn and the
+// acquire fence in boofhead_task_join_one before it reads st->result and adopts
+// st->region. pthread_create and pthread_join supply those edges here.
+fn fill(seed: i64) -> Vec[i64] {
+  let v: Vec[i64] = vec.with_cap(width);
+  let i: u64 = 0;
+  while i < width {
+    call vec.push(mut v, seed * (width as i64) + i as i64);
+    set i = i + 1;
+  }
+  ret v;
+}
+
+fn main() -> i32 {
+  let count: u64 = 0;
+  let checksum: i64 = 0;
+  let mismatches: u64 = 0;
+  let n: i64 = 0;
+  while n < handoffs as i64 {
+    let t: Task[Vec[i64]] = task.spawn(fill, n);
+    let got: Vec[i64] = task.join(t);
+    if got.len != width {
+      set mismatches = mismatches + 1;
+    }
+    let j: u64 = 0;
+    while j < got.len {
+      let want: i64 = n * (width as i64) + j as i64;
+      if got[j] != want {
+        set mismatches = mismatches + 1;
+      }
+      set checksum = checksum + got[j];
+      set j = j + 1;
+    }
+    set count = count + 1;
+    set n = n + 1;
+  }
+  call io.print("handoffs=", count, " checksum=", checksum, " mismatches=", mismatches, "\n");
+  ret 0;
+}
