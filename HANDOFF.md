@@ -75,9 +75,11 @@ and `eval/manual.md` ships to the Boofhead arm. The pilot on the ten most timed-
 was 10 of 10 at 3.46x, so the manual is the whole difference.
 
 **M9. The 20 percent table.** `gates/bench-native.txt` is 1.36x to 4.41x against clang
--O2, and ROADMAP M9 names the limiter per row. The next lever is a range and induction
-analysis, not more register work. The build path's remaining memory is 83 MiB of `Buf`
-doubling in the asm text buffers; a chunked `Buf` changes `buf.str`.
+-O2, and ROADMAP M9 names the limiter per row. The named lever, value ranges at opt 2, is
+in flight. The build path's peak is the compiler, 236 MiB against 61 for `check`, and it
+tracks emitted bytes near 30 to 1, which points at per-line string building and not at
+the final `Buf`: its doubling and the `buf.str` copy are under 15 MiB together, so a
+chunked `Buf` is not the lever. `tools/rss.py` attributes a build's peak.
 
 **SIMD.** `SIMD.md` scopes it: one `str.find` helper is 30x the scalar search and 4.7x on
 rg; a language surface is rejected. S1 is unscheduled and re-records the bootstrap.
