@@ -12,6 +12,7 @@ Work in **Kelso mode** for the whole session. Read
 - `HANDOFF.md` is the brief: measured state, commands, loop traps, and rules. The
   backlog is beads: `bd ready` and `bd graph --all --open`.
 - `README.md` is the overview for a newcomer.
+- `CHANGELOG.md` is the version history and release record.
 - `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the eval subset.
 - `DESIGN.md` is why the language is shaped this way.
 - `ROADMAP.md` is the milestones, the Boofhead-0 subset, and the gates.
