@@ -3,6 +3,10 @@
 # bootstrap/boofhead-c.c: build it once with the system C compiler, then run it.
 # tools/g5.py owns the fixpoint checks this bootstrap has to satisfy, and
 # tools/bootstrap.py --check keeps the committed C in step with selfhost/.
+#
+# `--workers=N` is a runtime setting, never a build setting: it becomes
+# BOOFHEAD_WORKERS for the program the driver starts and never reaches the
+# compiler, so it cannot change the generated text or the cache key (SPEC.md 12).
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 bin="$root/build/boofhead-c"
@@ -13,4 +17,28 @@ if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
   # shellcheck disable=SC2086  # CC may carry flags, as it does for boofhead build
   $cc_path -std=gnu11 -O2 -fno-strict-aliasing -lm -o "$bin" "$src"
 fi
+count=$#
+seen_end=""
+while [ "$count" -gt 0 ]; do
+  arg=$1
+  shift
+  count=$((count - 1))
+  case "$arg" in
+    --)
+      seen_end=1
+      set -- "$@" "$arg"
+      ;;
+    --workers=*)
+      if [ -z "$seen_end" ]; then
+        BOOFHEAD_WORKERS=${arg#--workers=}
+        export BOOFHEAD_WORKERS
+      else
+        set -- "$@" "$arg"
+      fi
+      ;;
+    *)
+      set -- "$@" "$arg"
+      ;;
+  esac
+done
 exec "$bin" "$@"

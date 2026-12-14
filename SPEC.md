@@ -826,8 +826,40 @@ rand  pcg32, next
 sort  by, u64, i64, str
 math  abs, min, max, sqrt, floor, ceil, trunc, fmod, sin, cos, tan, ln, exp
 mem   swap, copy, fill, eq_bytes, freeze
+par   map, update, chunks
 test  assert, eq_i64, eq_u64, eq_str, eq_bytes, fail
 ```
+
+The three `par` calls run a `pure` kernel over a fixed partition of a range. Each one
+takes a per-call context, which is passed back to the kernel as its first argument,
+and the kernel argument is the last.
+
+```
+par.map(ctx, src, grain, k)       -> Vec[U]   k: fn(C, u64, T) -> U
+par.update(ctx, mut v, grain, k)  -> unit     k: fn(C, u64, T) -> T
+par.chunks(ctx, lo, hi, grain, k) -> Vec[U]   k: fn(C, u64, u64) -> U
+```
+
+`C`, `T`, and `U` come from the kernel's own declared type, so no annotation is needed
+for the result. The language has no `pure` marker on a function-pointer type, so the
+rule is local to the call site: `k` MUST be a direct reference to a function declared
+`pure` whose parameters are copies, or the call is `E0604`. A kernel held in a variable
+is `E0604`, a kernel whose result is affine is `E0412`, and a kernel whose result
+carries a pointer is `E0607`. A `pure` body cannot call `par`, so a kernel can never
+start or nest one.
+
+The work partition is fixed by the source. Chunk `j` is the range
+`[lo + j*grain, min(lo + (j+1)*grain, hi))`, and the count is `ceil((hi - lo) / grain)`
+from source values on the calling thread before any worker starts. Chunk `j` writes result slot `j` and nothing else, or for
+`par.update` only its own element range, so two kernels never share a slot or an
+element. Results are in chunk order whatever order they finish in, and the join is a
+barrier before the vector is returned. `grain` zero is a division trap at the call
+site. A trap in any chunk records that chunk's line, the run finishes every chunk, and
+the lowest recorded chunk index is reported with its line and exit status 101, so a
+failing program fails identically at every worker count. Traps inside a chunk report
+their message line without a frame chain, because only the calling thread's chain
+describes the program.
+
 
 A builtin module is imported like any other: `use sort;`.
 
@@ -1009,13 +1041,20 @@ mechanism.
 | Stack exhaustion | Trap, not a signal |
 | Diagnostics | Sorted by file, then offset, then code |
 | Compiler output | No timestamps, no random padding, no hash order in emitted artifacts |
-| Environment | Ignored except `BOOFHEAD_CACHE` and `SOURCE_DATE_EPOCH` |
+| Environment | Ignored except `BOOFHEAD_CACHE`, `SOURCE_DATE_EPOCH`, and `BOOFHEAD_WORKERS` |
+| Par chunk partition | `[lo + j*grain, min(lo + (j+1)*grain, hi))`, from source values before any worker starts |
+| Par results | Slot `j` written by chunk `j` only, read back in chunk order after a join barrier |
+| Worker count | `BOOFHEAD_WORKERS` or the CPU affinity count, clamped to 1 to 256; it never changes results, traps, or the generated text |
 | Locale | Does not exist |
 
-Threads are absent, so no scheduling nondeterminism exists. Wall clock, monotonic
-clock, process arguments, environment, stdin, and child processes are the only
-nondeterministic inputs. They are confined to `os`, `time`, `io.stdin_bytes`, and
-`os.spawn`, and `boofhead test --deny=nondet` rejects any program that imports them.
+Threads exist but are not observable. The worker count comes from the environment or
+the CPU affinity mask and is never settable from a program, the partition of work is
+fixed by the source, and result slots are private to their chunk, so neither the
+output nor a trap line depends on the schedule. `W=1` runs every chunk inline on the
+calling thread and is the reference. Wall clock, monotonic clock, process arguments,
+environment, stdin, and child processes are the only nondeterministic inputs. They are
+confined to `os`, `time`, `io.stdin_bytes`, and `os.spawn`, and `boofhead test
+--deny=nondet` rejects any program that imports them.
 
 The executable is reproducible. Two builds of the same sources with the same compiler
 version and the same flags produce byte identical output. This is a target with a gate
@@ -1327,7 +1366,7 @@ change the grouping.
 | E0402 | `mut` and a view of one root in one call |
 | E0410 | use of a moved value |
 | E0411 | move out of a field or element |
-| E0412 | copy or iteration of an affine value |
+| E0412 | copy or iteration of an affine value, or an affine `par` kernel result |
 
 ### Control flow
 
@@ -1344,6 +1383,7 @@ change the grouping.
 | E0604 | call to a function that is not `pure`, inside a `pure` function |
 | E0605 | call through a function value inside a `pure` function |
 | E0606 | `mem.freeze` on an element type that is not copy-shaped |
+| E0607 | a `par` kernel result carries a pointer |
 
 ### Warnings
 

@@ -641,6 +641,7 @@ fn cc_argv(cc: str, cpath: str, out: str) -> Vec[str] {
   call vec.push(mut argv, "-O2");
   call vec.push(mut argv, "-fno-strict-aliasing");
   call vec.push(mut argv, "-lm");
+  call vec.push(mut argv, "-pthread");
   call vec.push(mut argv, "-o");
   call vec.push(mut argv, out);
   call vec.push(mut argv, cpath);
@@ -969,6 +970,7 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   let assemble: Vec[str] = vec.with_cap(8);
   call vec.push(mut assemble, cc);
   call vec.push(mut assemble, "-c");
+  call vec.push(mut assemble, "-pthread");
   call vec.push(mut assemble, "-o");
   call vec.push(mut assemble, own);
   call vec.push(mut assemble, spath);
@@ -991,6 +993,7 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   call vec.push(mut argv, own);
   call vec.push(mut argv, opath);
   call vec.push(mut argv, "-lm");
+  call vec.push(mut argv, "-pthread");
   match os.spawn(argv) {
     Ok(status) => {
       if status != 0 {
