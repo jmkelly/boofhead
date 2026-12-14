@@ -1032,7 +1032,7 @@ mechanism.
 | Struct and enum layout | Declaration order, no packing (4.6) |
 | Integer overflow | Traps in every build mode, never wraps silently (6.2) |
 | Float results | Strict IEEE-754, no fast math, no reassociation, no contraction across statements |
-| Transcendentals | One implementation shipped with the compiler, identical on every target |
+| Transcendentals | The target C library's libm through `-lm`, one implementation per target; cross-target equality is measured by X2, not guaranteed |
 | Map iteration | Key order (10.4) |
 | Child processes | `os.spawn` only, excluded by `--deny=nondet` |
 | Hash | FNV-1a 64, specified, no random seed (`str.hash`) |
