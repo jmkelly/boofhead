@@ -58,6 +58,28 @@ struct Band {
   hi: i64
 }
 
+// A residue chain `(c * K) % M` carried by a counting loop. `node` is the `%`
+// node it replaces, `off` the slot the value lives in, which is that node's own
+// temp slot, `alias` the local the counter is read through when there is one,
+// `k` the multiplier, `m` the modulus, and `step` the `K % M` one write to the
+// counter adds. The slot always holds a value below `m`, which is what makes a
+// single conditional subtract enough to reduce it.
+struct Resid {
+  node: u64,
+  uid: u64,
+  alias: u64,
+  off: u64,
+  m: u64,
+  k: u64,
+  step: u64
+}
+
+// The binding a loop condition compares against a constant, and its type.
+struct Counter {
+  uid: u64,
+  ty: u32
+}
+
 struct Asm {
   p: Program,
   srcs: Vec[FileRef],
@@ -85,6 +107,7 @@ struct Asm {
   ranges: Vec[Fact],
   range_epoch: u64,
   bounds: Vec[Bound],
+  resids: Vec[Resid],
   fact_floors: Vec[u64],
   bound_floors: Vec[u64],
   versions: Map[u64, u64],
@@ -151,6 +174,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     ranges: vec.with_cap(4),
     range_epoch: 0,
     bounds: vec.with_cap(8),
+    resids: vec.with_cap(4),
     fact_floors: vec.with_cap(4),
     bound_floors: vec.with_cap(4),
     versions: map.with_cap(64),
@@ -2401,6 +2425,438 @@ fn cond_bands(a: mut Asm, cond: u32, on_true: bool, epoch: u64, mark: mut u64) -
   ret ();
 }
 
+// ------------------------------------------------------------ loop residues
+
+// A residue chain `(c * K) % M` over a loop counter is itself an induction
+// variable: `r` starts at `(c * K) % M` and every write of `c = c + 1` adds
+// `K % M`, reduced back under `M` when it passes. The multiply's left side is
+// the counter, `c as i64`, or a local initialised from that cast, so none of
+// them breaks the chain. `r` lives in the `%` node's own result slot, so the
+// expression around it reads the value without knowing it changed.
+//
+// The clauses below are the correctness argument, because the code this replaces
+// traps and the code this emits does not. Each one must keep holding.
+//
+//  - The counter advances by one: every `set` to it in the body is
+//    `c = c + 1`, and no call in the loop can write it through a `mut` argument.
+//  - No write to the counter sits under a nested loop, which would step it more
+//    than once per body, and no use sits under a nested loop, where the residue
+//    would not be hoisted to the right one.
+//  - The local the counter is read through is written nowhere in the body, so
+//    it still holds the cast's value at every use.
+//  - `0 < K` and `0 < M <= 1 << 20`, so `K % M < M` and one subtract reduces.
+//  - `0 <= lo` and `hi + steps <= INT64_MAX / K`, so the `c * K` this removes
+//    cannot overflow anywhere in the body, and `% M` never divides by zero. One
+//    clause short and the program stops trapping where it used to.
+//  - The counter's type and the chain's type are both 64-bit integers, so the
+//    cast is the counter's own bit pattern and the residue is the value the
+//    original expression computed.
+
+// The binding a loop condition tests against a constant, or None. The selection
+// mirrors `cond_bands`, because the band this pass reads is the one `cond_bands`
+// pushes on the true edge.
+fn cond_counter(a: view Asm, cond: u32) -> Opt[Counter] {
+  let at: u32 = ast.unparen(a.p.ast, cond);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind != nk_binary or not is_cmp(n.text) {
+    ret None;
+  }
+  let lt: u32 = store_ty(a, expr_ty(a, n.a));
+  let rt: u32 = store_ty(a, expr_ty(a, n.b));
+  if lt != rt or not types.is_integer(a.p.types, lt) {
+    ret None;
+  }
+  let uid: u64 = 0;
+  let name_id: u32 = 0;
+  if is_binding_name(a, n.a) and not is_binding_name(a, n.b) {
+    set name_id = n.a;
+  } else if is_binding_name(a, n.b) and not is_binding_name(a, n.a) {
+    set name_id = n.b;
+  }
+  if name_id != 0 {
+    set uid = binding_uid(a, name_id);
+  }
+  if uid == 0 {
+    ret None;
+  }
+  // A `mut` parameter's slot holds the caller's address, not the value, so the
+  // residue this pass seeds from it would be seeded from an address.
+  if program.binding_of(a.p, name_id as u64).decl != decl_let {
+    ret None;
+  }
+  ret Some(Counter { uid: uid, ty: lt });
+}
+
+// True when this subtree holds a call. A call can write any local it is handed
+// mutably, so a loop that has one cannot have its counter modelled here.
+fn has_call(a: view Asm, id: u32) -> bool {
+  if id == 0 {
+    ret false;
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_call or n.kind == nk_call_stmt {
+    ret true;
+  }
+  if has_call(a, n.a) or has_call(a, n.b) or has_call(a, n.c) {
+    ret true;
+  }
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    if has_call(a, ast.kid(a.p.ast, id, i)) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// The initialiser of the `let` that declares `uid` in this subtree, or 0.
+fn find_let(a: view Asm, id: u32, uid: u64) -> u32 {
+  if id == 0 or uid == 0 {
+    ret 0;
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_let {
+    if program.has_let_binding(a.p, id as u64)
+      and program.let_binding_of(a.p, id as u64).uid == uid {
+      ret n.b;
+    }
+    ret 0;
+  }
+  let got: u32 = find_let(a, n.a, uid);
+  if got != 0 { ret got; }
+  set got = find_let(a, n.b, uid);
+  if got != 0 { ret got; }
+  set got = find_let(a, n.c, uid);
+  if got != 0 { ret got; }
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    set got = find_let(a, ast.kid(a.p.ast, id, i), uid);
+    if got != 0 { ret got; }
+    set i = i + 1;
+  }
+  ret 0;
+}
+
+// `c as i64` with `c` the counter, both sides 64 bits: inside the range the
+// clauses prove, that cast is the counter's own value.
+fn cast_chain(a: view Asm, cast: u32, uid: u64, ct: u32) -> bool {
+  let at: u32 = ast.unparen(a.p.ast, cast);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind != nk_cast {
+    ret false;
+  }
+  let inner: u32 = ast.unparen(a.p.ast, n.a);
+  if ast.node(a.p.ast, inner).kind != nk_name or binding_uid(a, inner) != uid {
+    ret false;
+  }
+  let t: u32 = store_ty(a, expr_ty(a, at));
+  ret types.int_bits(a.p.types, ct) == 64 and types.int_bits(a.p.types, t) == 64;
+}
+
+// Whether one operand of the multiply is the counter, a cast of it, or a local
+// initialised from one. `alias` names that local, so the caller can refuse a
+// body that writes it.
+fn chain_ok(a: view Asm, id: u32, uid: u64, ct: u32, body: u32, alias: mut u64) -> bool {
+  let at: u32 = ast.unparen(a.p.ast, id);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind == nk_cast {
+    ret cast_chain(a, at, uid, ct);
+  }
+  if n.kind != nk_name {
+    ret false;
+  }
+  let nu: u64 = binding_uid(a, at);
+  if nu == uid {
+    ret true;
+  }
+  if nu == 0 {
+    ret false;
+  }
+  let init: u32 = find_let(a, body, nu);
+  if init == 0 or not cast_chain(a, init, uid, ct) {
+    ret false;
+  }
+  set alias = nu;
+  ret true;
+}
+
+// The residue a `%` node computes, when the constants make it one.
+fn residue_of(a: mut Asm, id: u32, uid: u64, ct: u32, body: u32) -> Opt[Resid] {
+  let at: u32 = ast.unparen(a.p.ast, id);
+  let n: Node = ast.node(a.p.ast, at);
+  if n.kind != nk_binary or not str.eq(n.text, "%") {
+    ret None;
+  }
+  let t: u32 = store_ty(a, expr_ty(a, at));
+  if types.int_bits(a.p.types, t) != 64 {
+    ret None;
+  }
+  if store_ty(a, expr_ty(a, n.a)) != t or store_ty(a, expr_ty(a, n.b)) != t {
+    ret None;
+  }
+  let m: i64 = 0;
+  match const_i64(a, n.b, t) {
+    Some(v) => { set m = v; },
+    None => { ret None; }
+  }
+  if m < 1 or (m as u64) > 1048576 {
+    ret None;
+  }
+  let la: u32 = ast.unparen(a.p.ast, n.a);
+  let ln: Node = ast.node(a.p.ast, la);
+  if ln.kind != nk_binary or not str.eq(ln.text, "*") {
+    ret None;
+  }
+  if store_ty(a, expr_ty(a, ln.a)) != t or store_ty(a, expr_ty(a, ln.b)) != t {
+    ret None;
+  }
+  let alias: u64 = 0;
+  let kside: u32 = 0;
+  if chain_ok(a, ln.a, uid, ct, body, mut alias) {
+    set kside = ln.b;
+  } else if chain_ok(a, ln.b, uid, ct, body, mut alias) {
+    set kside = ln.a;
+  } else {
+    ret None;
+  }
+  let k: i64 = 0;
+  match const_i64(a, kside, t) {
+    Some(v) => { set k = v; },
+    None => { ret None; }
+  }
+  if k < 1 {
+    ret None;
+  }
+  let step: u64 = (k as u64) % (m as u64);
+  ret Some(Resid {
+    node: at as u64, uid: uid, alias: alias, off: slot_of_temp(mut a, at, t),
+    m: m as u64, k: k as u64, step: step,
+  });
+}
+
+// `set c = c + 1`, the only write the residue can track.
+fn add_one(a: view Asm, id: u32, uid: u64) -> bool {
+  let n: Node = ast.node(a.p.ast, id);
+  let v: u32 = ast.unparen(a.p.ast, n.b);
+  let vn: Node = ast.node(a.p.ast, v);
+  if vn.kind != nk_binary or not str.eq(vn.text, "+") {
+    ret false;
+  }
+  let la: u32 = ast.unparen(a.p.ast, vn.a);
+  if ast.node(a.p.ast, la).kind == nk_name and binding_uid(a, la) == uid {
+    match literal_of(a, vn.b) {
+      Some(k) => { ret k == 1; },
+      None => {}
+    }
+    ret false;
+  }
+  let lb: u32 = ast.unparen(a.p.ast, vn.b);
+  if ast.node(a.p.ast, lb).kind == nk_name and binding_uid(a, lb) == uid {
+    match literal_of(a, vn.a) {
+      Some(k) => { ret k == 1; },
+      None => {}
+    }
+  }
+  ret false;
+}
+
+fn written(writes: view Vec[u64], uid: u64) -> bool {
+  let i: u64 = 0;
+  while i < writes.len {
+    if writes[i] == uid {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// One walk of a loop body: collect the `%` nodes a residue could replace, count
+// the counter's writes, and refuse the loop when one of them is not `c = c + 1`
+// or sits under a nested loop. `nested` is set below an inner loop, where a
+// candidate is out of reach and a counter write steps it more than once.
+fn scan_residues(a: view Asm, id: u32, uid: u64, nested: bool, cands: mut Vec[u64], writes: mut Vec[u64], bad: mut u64, steps: mut u64) -> unit {
+  if id == 0 or bad != 0 {
+    ret ();
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_set {
+    let at: u32 = ast.unparen(a.p.ast, n.a);
+    if ast.node(a.p.ast, at).kind == nk_name {
+      let w: u64 = binding_uid(a, at);
+      if w != 0 {
+        call vec.push(mut writes, w);
+        if w == uid {
+          if nested or not add_one(a, id, uid) {
+            set bad = 1;
+            ret ();
+          }
+          set steps = steps + 1;
+        }
+      }
+    }
+  }
+  if not nested and n.kind == nk_binary and str.eq(n.text, "%") {
+    call vec.push(mut cands, id as u64);
+  }
+  let inner: bool = nested;
+  if n.kind == nk_while or n.kind == nk_for {
+    set inner = true;
+  }
+  call scan_residues(a, n.a, uid, inner, mut cands, mut writes, mut bad, mut steps);
+  call scan_residues(a, n.b, uid, inner, mut cands, mut writes, mut bad, mut steps);
+  call scan_residues(a, n.c, uid, inner, mut cands, mut writes, mut bad, mut steps);
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    call scan_residues(a, ast.kid(a.p.ast, id, i), uid, inner, mut cands, mut writes, mut bad, mut steps);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn load_counter(a: mut Asm, off: u64, t: u32) -> unit {
+  if a.opt >= 2 and c_has(a, off) {
+    call c_load(mut a, off);
+    ret ();
+  }
+  call load_slot_scalar(mut a, off, t);
+  ret ();
+}
+
+// `(c * K) % M` at the counter's current value, once before the loop. Reducing
+// `c` modulo `M` first bounds the product, so neither division can overflow
+// whatever `c` holds at this point, and the loop may never run at all.
+fn emit_residue_init(a: mut Asm, r: Resid, coff: u64, cty: u32) -> unit {
+  call load_counter(mut a, coff, cty);
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(r.m), ", %rcx"));
+  call ins(mut a, "xorl", "%edx, %edx");
+  call ins(mut a, "divq", "%rcx");
+  call ins(mut a, "movq", "%rdx, %rax");
+  if r.step != 1 {
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(r.step), ", %rcx"));
+    call ins(mut a, "imulq", "%rcx, %rax");
+    call ins(mut a, "xorl", "%edx, %edx");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(r.m), ", %rcx"));
+    call ins(mut a, "divq", "%rcx");
+    call ins(mut a, "movq", "%rdx, %rax");
+  }
+  call store_slot_q(mut a, r.off, 0, "%rax");
+  ret ();
+}
+
+// One write to the counter, so one step. The slot is never in the register
+// cache, so the add and the subtract go straight to memory, and both ends of the
+// branch carry the same map, which is why the label is not a cache boundary.
+fn advance_residues(a: mut Asm, uid: u64) -> unit {
+  let i: u64 = 0;
+  while i < a.resids.len {
+    let r: Resid = a.resids[i];
+    if r.uid == uid and r.step > 0 {
+      call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat3(", ", mem(r.off), "")));
+      call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      let ok: str = next_label(mut a, "rs");
+      call jcold(mut a, "jb", ok);
+      call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      call keep_label(mut a, ok);
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// True when this `%` node is a hoisted residue, whose value is already in the
+// slot the expression wants. `off` is the caller's slot, which is the residue's
+// own on every path that emits a binary node directly.
+fn residue_use(a: mut Asm, id: u32, t: u32, off: u64) -> bool {
+  if a.resids.len == 0 {
+    ret false;
+  }
+  let i: u64 = 0;
+  while i < a.resids.len {
+    let r: Resid = a.resids[i];
+    if r.node == id as u64 {
+      if off != r.off {
+        call load_slot_q(mut a, r.off, 0, "%rax");
+        call put(mut a, off, t);
+      }
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// The whole pass for one `while`: the counter, its entry band, the body's
+// candidates, and the clauses above. It pushes this loop's residues so the body
+// reads and advances them, and the caller pops them when the body ends. Nothing
+// is emitted unless every clause holds.
+fn loop_residues(a: mut Asm, cond: u32, body: u32, epoch: u64) -> unit {
+  match cond_counter(a, cond) {
+    Some(c) => {
+      if has_call(a, cond) or has_call(a, body) {
+        ret ();
+      }
+      // Ask `cond_bands` for the band the loop head will get, then drop it: the
+      // head pushes the same one again once the compare is emitted.
+      let probe: u64 = 0;
+      call cond_bands(mut a, cond, true, epoch, mut probe);
+      let band: Opt[Band] = lookup_band(a, c.uid);
+      call drop_bounds(mut a, probe);
+      match band {
+        Some(bd) => {
+          if bd.lo < 0 {
+            ret ();
+          }
+          let mark: u64 = a.resids.len;
+          let cands: Vec[u64] = vec.with_cap(4);
+          let writes: Vec[u64] = vec.with_cap(4);
+          let bad: u64 = 0;
+          let steps: u64 = 0;
+          call scan_residues(a, body, c.uid, false, mut cands, mut writes, mut bad, mut steps);
+          let i: u64 = 0;
+          while i < cands.len and bad == 0 {
+            match residue_of(mut a, cands[i] as u32, c.uid, c.ty, body) {
+              Some(r) => {
+                let lim: u64 = 9223372036854775807 / r.k;
+                if steps > lim {
+                  set bad = 1;
+                } else if (bd.hi as u64) > lim - steps {
+                  set bad = 1;
+                } else if r.alias != 0 and written(writes, r.alias) {
+                  set bad = 1;
+                } else {
+                  call vec.push(mut a.resids, r);
+                }
+              },
+              None => {}
+            }
+            set i = i + 1;
+          }
+          if bad != 0 {
+            while a.resids.len > mark {
+              let _r: Opt[Resid] = vec.pop(mut a.resids);
+            }
+            ret ();
+          }
+          let coff: u64 = slot_of_uid(mut a, c.uid, c.ty);
+          set i = mark;
+          while i < a.resids.len {
+            call emit_residue_init(mut a, a.resids[i], coff, c.ty);
+            set i = i + 1;
+          }
+        },
+        None => {}
+      }
+    },
+    None => {}
+  }
+  ret ();
+}
+
 fn addr_index(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let bt: u32 = store_ty(a, expr_ty(a, n.a));
@@ -4031,6 +4487,9 @@ fn gen_into(a: mut Asm, id: u32, off: u64) -> unit {
     ret ();
   }
   if n.kind == nk_binary {
+    if residue_use(mut a, id, t, off) {
+      ret ();
+    }
     call gen_binary(mut a, n, t, off);
     ret ();
   }
@@ -5437,6 +5896,7 @@ fn stmt_set(a: mut Asm, id: u32) -> unit {
     let b: Bind = program.binding_of(a.p, at as u64);
     if b.decl == decl_let {
       call bump_version(mut a, b.uid);
+      call advance_residues(mut a, b.uid);
       ret ();
     }
   }
@@ -5538,6 +5998,10 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   call vec.push(mut a.loop_bases, a.regions);
   let epoch: u64 = a.range_epoch;
   call push_floors(mut a);
+  let rmark: u64 = a.resids.len;
+  if a.opt >= 2 {
+    call loop_residues(mut a, n.a, n.b, epoch);
+  }
   call raw(mut a, codegen.cat2(start, ":"));
   if not gen_cond(mut a, n.a, done, false) {
     call gen_value(mut a, n.a);
@@ -5551,6 +6015,9 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   call block(mut a, n.b);
   call drop_facts(mut a, mark);
   call drop_bounds(mut a, bmark);
+  while a.resids.len > rmark {
+    let _r: Opt[Resid] = vec.pop(mut a.resids);
+  }
   if pinned {
     call c_settle(mut a);
   }
@@ -5879,6 +6346,7 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   call vec.clear(mut a.loop_bases);
   call vec.clear(mut a.ranges);
   call vec.clear(mut a.bounds);
+  call vec.clear(mut a.resids);
   call vec.clear(mut a.fact_floors);
   call vec.clear(mut a.bound_floors);
   call map.clear(mut a.versions);
