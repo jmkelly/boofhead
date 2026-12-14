@@ -1,0 +1,30 @@
+use io;
+use mem;
+use par;
+use vec;
+
+fn pick(ctx: Frozen[Vec[i64]], i: u64, x: Frozen[Vec[i64]]) -> i64 pure {
+  ret ctx[(i + x[0] as u64) % ctx.len] + x[1];
+}
+
+fn main() -> i32 {
+  let base: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut base, 10);
+  call vec.push(mut base, 20);
+  call vec.push(mut base, 30);
+  let table: Frozen[Vec[i64]] = mem.freeze(base);
+  let rows: Vec[Frozen[Vec[i64]]] = vec.with_cap(4);
+  call vec.push(mut rows, table);
+  call vec.push(mut rows, table);
+  call vec.push(mut rows, table);
+  call vec.push(mut rows, table);
+  let out: Vec[i64] = par.map(table, rows, 2, pick);
+  let total: i64 = 0;
+  let j: u64 = 0;
+  while j < out.len {
+    set total = total + out[j];
+    set j = j + 1;
+  }
+  call io.print(total, "\n");
+  ret 0;
+}
