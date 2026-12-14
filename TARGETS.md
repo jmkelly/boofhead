@@ -121,10 +121,10 @@ paths stay byte for byte as they are. The flag is additive.
   gate. The aarch64 gcc 15.2 build of the emitted C fails `-Werror` on a false
   `-Wstringop-overflow` in `boofhead_u64_decimal` (measured), so the warning or that loop
   is settled before a cross strict gate exists.
-- `SPEC.md` Section 12 says one transcendental implementation ships with the compiler.
-  The mechanism is each target's libm. Thirty values agreed here, and that is a sample,
-  not a guarantee. X2 holds the output; the sentence needs its own implementations or a
-  rewording, and that is a separate decision.
+- `SPEC.md` Section 12 names the target C library's libm through `-lm`: one
+  implementation per target, with X2 as the cross-target check. Thirty sampled values
+  and X2's 148 corpus cases and nine examples agree under qemu, which is evidence and
+  not a promise. The runtime ships no transcendental code of its own.
 
 ## 6. Rejected and deferred
 
@@ -150,16 +150,16 @@ is wanted. A static artifact is the C toolchain's business, not this flag's.
 
 | Document | Edit |
 | --- | --- |
-| `SPEC.md` | Section 14 adds `--target=<arch>-<os>` to `build`; 13.3 says the C emitter's portability path is a paired toolchain with a checked artifact; 12's transcendental row gets the decision in Section 5 |
+| `SPEC.md` | Section 14 adds `--target=<arch>-<os>` to `build`; 13.3 says the C emitter's portability path is a paired toolchain with a checked artifact; 12's transcendental row names the target libm from Section 5 |
 | `compiler/CONTRACT.md` | the command line, the target table, the ELF check, the cache key with the target, and the asm backend's host-only rule |
-| `compiler/DECISIONS.md` | the target is a label on the C path, never a backend selector, and `B0003` covers a target the artifact does not match |
+| `compiler/DECISIONS.md` | the target is a label on the C path, never a backend selector; `B0003` covers a target the artifact does not match; transcendentals are the target libm |
 | `ROADMAP.md` | the X gates, the two gated targets, and the remainder left ungated |
 
-## 8. The open decision
+## 8. The decisions
 
-Does a second target earn a permanent gate. X1 and X2 close a silent wrong answer and
-cost no compiler complexity, so they earn it. X3 is the test that the compiler is real,
-and its cost is one slow recorded run. X4 decides whether the table grows, and its
-answer may be no. The part that does not earn a place is Go's toolchain project. Boofhead
-should match the command shape and the checked artifact, and let the C compiler own the
-machine.
+A second target earns a permanent gate only where it is cheap and measurable. X1 and X2
+close a silent wrong answer and cost no compiler complexity, so they stay. X3 is the
+real compiler test and costs one slow recorded run. X4 decides whether the table grows,
+and its answer may be no. The transcendental rule is the target libm from Section 5. The
+part that does not earn a place is Go's toolchain project. Boofhead should match the
+command shape and the checked artifact, and let the C compiler own the machine.

@@ -1,8 +1,7 @@
 # Boofhead implementation decisions
 
 `SPEC.md` is normative and wins over this file. `compiler/CONTRACT.md` holds the
-interfaces. This file holds the interpretation choices that are still live, so a
-maintainer does not re-litigate them; the corpus is the evidence.
+interfaces. This file holds the live interpretation choices; the corpus is the evidence.
 
 ## Rules with a soundness reason
 
@@ -47,6 +46,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | float compares | the C operator, so `NaN` is unequal to everything and `-0.0 == 0.0` |
 | `math.min` and `max` | `fmin` and `fmax`, so a lone `NaN` loses; `math.abs` traps `T0002` on an integer minimum |
 | `math` of an untyped literal | resolves to `f64`, since the argument type picks the overload |
+| transcendentals | the target C library's libm through `-lm`, one implementation per target rather than one shipped with the compiler; X2 measures agreement on the supported targets only |
 | `str.parse_f64` | a decimal float literal only: `inf`, `nan`, hex, and a leading `+` are kind 1 |
 | generated C and `-Woverflow` | disabled by one pragma, because an out of range float literal is `inf` or `0` |
 | `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort, and `sort.str` compares bytes |
