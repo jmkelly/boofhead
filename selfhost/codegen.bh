@@ -45,7 +45,9 @@ struct IndexFact {
 }
 
 // `stage` holds one function's lines and `marks` the diagnostic line table. Both
-// are snapshots because a view cannot be stored.
+// are snapshots because a view cannot be stored. `scratch` is the reusable line
+// buffer behind `w`, cleared per line so the backing allocation grows once.
+// `piece` is the reusable buffer for small composed names and numbers.
 struct Gen {
   p: Program,
   srcs: Vec[FileRef],
@@ -65,7 +67,9 @@ struct Gen {
   fact_floors: Vec[u64],
   range_epoch: u64,
   versions: Map[u64, u64],
-  write_clock: u64
+  write_clock: u64,
+  scratch: Buf,
+  piece: Buf
 }
 
 // ---------------------------------------------------------------------- text
@@ -171,6 +175,8 @@ fn generate(p: Program, d: view Diags) -> str {
     range_epoch: 0,
     versions: map.with_cap(16),
     write_clock: 0,
+    scratch: buf.init(),
+    piece: buf.init(),
   };
   ret run(mut g);
 }
@@ -883,37 +889,52 @@ fn prototype(g: mut Gen, f: FuncRec) -> str {
   ret buf.str(out);
 }
 
-fn binding_ref(b: Bind) -> str {
+fn binding_ref(g: mut Gen, b: Bind) -> str {
+  call buf.clear(mut g.piece);
   if b.decl == decl_mut_param or b.decl == decl_view_param {
-    ret cat3("(*v", deci(b.uid), ")");
+    call buf.push_str(mut g.piece, "(*v");
+    call buf.push_u64(mut g.piece, b.uid);
+    call buf.push_str(mut g.piece, ")");
+  } else {
+    call buf.push_str(mut g.piece, "v");
+    call buf.push_u64(mut g.piece, b.uid);
   }
-  ret cat2("v", deci(b.uid));
+  ret buf.str(g.piece);
 }
 
-fn ref_binding(r: Ref) -> str {
+fn ref_binding(g: mut Gen, r: Ref) -> str {
+  call buf.clear(mut g.piece);
   if r.decl == decl_mut_param or r.decl == decl_view_param {
-    ret cat3("(*v", deci(r.uid), ")");
+    call buf.push_str(mut g.piece, "(*v");
+    call buf.push_u64(mut g.piece, r.uid);
+    call buf.push_str(mut g.piece, ")");
+  } else {
+    call buf.push_str(mut g.piece, "v");
+    call buf.push_u64(mut g.piece, r.uid);
   }
-  ret cat2("v", deci(r.uid));
+  ret buf.str(g.piece);
 }
 
 // -------------------------------------------------------------------- output
 
 fn w(g: mut Gen, text: str) -> unit {
-  let out: Buf = buf.init();
+  call buf.clear(mut g.scratch);
   let i: u64 = 0;
   while i < g.indent {
-    call buf.push_str(mut out, "  ");
+    call buf.push_str(mut g.scratch, "  ");
     set i = i + 1;
   }
-  call buf.push_str(mut out, text);
-  let line: str = buf.str(out);
+  call buf.push_str(mut g.scratch, text);
+  let line: str = buf.str(g.scratch);
   call vec.push(mut g.stage, line);
   ret ();
 }
 
 fn temp_new(g: mut Gen) -> str {
-  let name: str = cat2("t", deci(g.tmpn));
+  call buf.clear(mut g.piece);
+  call buf.push_str(mut g.piece, "t");
+  call buf.push_u64(mut g.piece, g.tmpn);
+  let name: str = buf.str(g.piece);
   set g.tmpn = g.tmpn + 1;
   ret name;
 }
@@ -1102,7 +1123,7 @@ fn emit_name(g: mut Gen, id: u32) -> str {
   }
   if program.has_binding(g.p, id as u64) {
     let b: Bind = program.binding_of(g.p, id as u64);
-    ret binding_ref(b);
+    ret binding_ref(mut g, b);
   }
   match map.get(g.p.fn_refs, id as u64) {
     Some(index) => {
@@ -1686,7 +1707,7 @@ fn emit_variant_lit(g: mut Gen, id: u32) -> str {
   match map.get(g.p.variant_refs, id as u64) {
     Some(ref) => {
       if ref.kind == ref_binding {
-        ret ref_binding(ref);
+        ret ref_binding(mut g, ref);
       }
       if ref.kind == ref_const {
         let c: ConstRec = program.const_at(g.p, ref.index);
@@ -1792,7 +1813,7 @@ fn emit_call(g: mut Gen, id: u32) -> str {
         let callee: str = "0";
         if program.has_binding(g.p, id as u64) {
           let b: Bind = program.binding_of(g.p, id as u64);
-          set callee = binding_ref(b);
+          set callee = binding_ref(mut g, b);
         }
         let args: str = indirect_args(mut g, id, t.ty);
         ret cat3(callee, "(", cat2(args, ")"));
