@@ -98,20 +98,20 @@ binary search over a sorted block would touch 14 percent of the compiler front e
 ## 4. The blocker on the release path
 
 Every index in emitted C carries a range check that calls `boofhead_bounds`, so the system
-compiler cannot vectorise a loop that walks an array: the trap is a possible call in the
-body. `range_ok` in `selfhost/asm.bh` already proves the common case and drops the check
-at `--opt=2`, and that proof lives only in the native backend, so the release path keeps
-the check.
+compiler cannot vectorise a loop that walks an array, because the trap is a possible call
+in the body. `range_ok` in `selfhost/asm.bh` drops a proven check at `--opt=2`, and
+`boofhead-lms.3` ported that fact, not a second optimiser, into `selfhost/codegen.bh`, with
+a loop condition as the proof and a write, a call, or a loop head as the end of it.
 
-Measured both ways on the same source. `cc -O2 -fopt-info-vec` vectorises
-`bench/string_scan/main.c` at 16 byte vectors with an unroll factor of 16, and reports
-nothing for the emitted Boofhead text of the same program. Deleting the guard by hand from
-the emitted C unlocks six vectorised blocks at `-O2`, and adds nothing to that
-benchmark's wall time, because its generator dominates; the shape where it pays is a
-whole-array loop, which is M9's benchmark table and belongs there.
+The vectorised blocks this section promised did not appear. A walk carries checked adds
+beside the guard, and a wrapping add is a conditional trap in the body, which the
+vectoriser refuses first. `bench/string_scan` loses its one proven guard and keeps its
+count, 0 under `cc` and 14 under `clang`, all from the runtime; its five checked adds
+deleted by hand add one under `clang` and nothing under `cc`. `bench/array_access` keeps
+every guard, because a constant bounds its walks and not a length.
 
-So the largest SIMD win available to a Boofhead author is not a vector instruction. It is
-one line of code generation that already exists a few files away.
+So the largest SIMD win is still code generation, but the guard is not what a walk pays
+for while the arithmetic trap stays in the body. The next lever is arithmetic, not bounds.
 
 ## 5. The candidate helper
 
