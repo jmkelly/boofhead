@@ -1,0 +1,1 @@
+{"code":"E0108","severity":"error","file":"main.crn","line":4,"col":15,"start":42,"end":51,"message":"constant expression traps T0002 overflow (op add_u8)"}

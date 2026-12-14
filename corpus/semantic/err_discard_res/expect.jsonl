@@ -1,0 +1,1 @@
+{"code":"E0109","severity":"error","file":"main.crn","line":4,"col":3,"start":31,"end":58,"message":"a Res[i64, ParseErr] result must be bound or matched"}

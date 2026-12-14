@@ -142,6 +142,13 @@ struct CVal {
   sval: str
 }
 
+// A folded integer constant. `bits` is sign-extended for a signed type and
+// zero-extended for an unsigned one, so a parent reads it with the child's type.
+struct Fold {
+  has: bool,
+  bits: u64
+}
+
 struct FinRec {
   name: str,
   dep_start: u32,
@@ -172,7 +179,8 @@ struct Chk {
   used: Vec[u64],
   depths: Map[u64, u32],
   const_used: Vec[CKey],
-  evaluating: Vec[CKey]
+  evaluating: Vec[CKey],
+  folded: Map[u64, Fold]
 }
 
 fn chk_init(root_dir: str) -> Chk {
@@ -198,6 +206,7 @@ fn chk_init(root_dir: str) -> Chk {
     depths: map.with_cap(64),
     const_used: vec.with_cap(4),
     evaluating: vec.with_cap(4),
+    folded: map.with_cap(64),
   };
 }
 
@@ -794,7 +803,7 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
     Ok(f) => {
       match io.read_all(f) {
         Ok(bytes) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           let data: str = str.from_bytes(bytes);
           let file: u32 = diag.add_source(mut d, path, data);
           let toks: Toks = tokens.toks_init();
@@ -803,7 +812,7 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
           ret parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
         },
         Err(_) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           ret 0;
         }
       }
@@ -2218,6 +2227,333 @@ fn record(st: mut Chk, p: mut Program, id: u32, t: u32, depth: u32) -> u32 {
   ret t;
 }
 
+
+// ------------------------------------------------------- constant folding
+// An expression whose operands are all literals or `const` values is evaluated
+// here, and a trap it would take is a build error instead. The fold is a
+// diagnostic only: codegen still emits the runtime check and the runtime still
+// traps, so a value that stops being constant restores the old behavior.
+
+fn no_fold() -> Fold {
+  ret Fold { has: false, bits: 0 };
+}
+
+fn fold_put(st: mut Chk, id: u32, f: Fold) -> unit {
+  if f.has {
+    call map.set(mut st.folded, id as u64, f);
+  }
+  ret ();
+}
+
+fn fold_get(st: view Chk, p: view Program, id: u32) -> Fold {
+  let at: u32 = ast.unparen(p.ast, id);
+  match map.get(st.folded, at as u64) {
+    Some(f) => { ret f; },
+    None => {}
+  }
+  ret no_fold();
+}
+
+// Truncate to the width, then sign-extend, which is the form a parent reads.
+fn fold_signed(v: u64, bits: u64) -> u64 {
+  let m: u64 = uint_max(bits);
+  let x: u64 = v & m;
+  if bits < 64 and (x & (1 << (bits - 1))) != 0 {
+    ret x | ~m;
+  }
+  ret x;
+}
+
+fn fold_unsigned(v: u64, bits: u64) -> u64 {
+  ret v & uint_max(bits);
+}
+
+fn fold_norm(v: u64, bits: u64, signed: bool) -> u64 {
+  if signed {
+    ret fold_signed(v, bits);
+  }
+  ret fold_unsigned(v, bits);
+}
+
+fn fold_smin(bits: u64) -> i64 {
+  if bits >= 64 {
+    ret (0x8000000000000000 as u64) as i64;
+  }
+  let mag: u64 = (1 as u64) << (bits - 1);
+  ret 0 - (mag as i64);
+}
+
+fn fold_trap(d: mut Diags, s: Sp, code: str, cause: str, tail: str) -> unit {
+  call err_at(mut d, "E0108", s, cat4("constant expression traps ", code,
+    cat(" ", cause), cat(" ", tail)));
+  ret ();
+}
+
+fn fold_binary(
+  st: mut Chk, p: mut Program, d: mut Diags, n: Node, id: u32, t: u32
+) -> unit {
+  if not types.is_integer(p.types, t) {
+    ret ();
+  }
+  let op: str = n.text;
+  if str.eq(op, "==") or str.eq(op, "!=") or str.eq(op, "<") or str.eq(op, "<=")
+    or str.eq(op, ">") or str.eq(op, ">=") or str.eq(op, "and")
+    or str.eq(op, "or")
+  {
+    ret ();
+  }
+  let lf: Fold = fold_get(st, p, n.a);
+  let rf: Fold = fold_get(st, p, n.b);
+  if not (lf.has and rf.has) {
+    ret ();
+  }
+  let bits: u64 = types.int_bits(p.types, t) as u64;
+  let signed: bool = types.is_signed(p.types, t);
+  let name: str = types.name_of(p.types, t);
+  let max_s: i64 = pos_max(bits) as i64;
+  let min_s: i64 = fold_smin(bits);
+  let max_u: u64 = uint_max(bits);
+  if str.eq(op, "+") {
+    if signed {
+      let a: i64 = lf.bits as i64;
+      let b: i64 = rf.bits as i64;
+      if (b > 0 and a > max_s - b) or (b < 0 and a < min_s - b) {
+        call fold_trap(mut d, sp(n), "T0002", "overflow",
+          cat3("(op add_", name, ")"));
+        ret ();
+      }
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_signed((a + b) as u64, bits) });
+      ret ();
+    }
+    let a: u64 = lf.bits;
+    let b: u64 = rf.bits;
+    if a > max_u - b {
+      call fold_trap(mut d, sp(n), "T0002", "overflow",
+        cat3("(op add_", name, ")"));
+      ret ();
+    }
+    call fold_put(mut st, id, Fold { has: true,
+      bits: fold_unsigned(a + b, bits) });
+    ret ();
+  }
+  if str.eq(op, "-") {
+    if signed {
+      let a: i64 = lf.bits as i64;
+      let b: i64 = rf.bits as i64;
+      if (b < 0 and a > max_s + b) or (b > 0 and a < min_s + b) {
+        call fold_trap(mut d, sp(n), "T0002", "overflow",
+          cat3("(op sub_", name, ")"));
+        ret ();
+      }
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_signed((a - b) as u64, bits) });
+      ret ();
+    }
+    let a: u64 = lf.bits;
+    let b: u64 = rf.bits;
+    if b > a {
+      call fold_trap(mut d, sp(n), "T0002", "overflow",
+        cat3("(op sub_", name, ")"));
+      ret ();
+    }
+    call fold_put(mut st, id, Fold { has: true,
+      bits: fold_unsigned(a - b, bits) });
+    ret ();
+  }
+  if str.eq(op, "*") {
+    if signed {
+      let a: i64 = lf.bits as i64;
+      let b: i64 = rf.bits as i64;
+      let bad: bool = (a > 0 and b > 0 and a > max_s / b)
+        or (a < 0 and b < 0 and b < max_s / a)
+        or (a > 0 and b < 0 and b < min_s / a)
+        or (a < 0 and b > 0 and a < min_s / b);
+      if bad {
+        call fold_trap(mut d, sp(n), "T0002", "overflow",
+          cat3("(op mul_", name, ")"));
+        ret ();
+      }
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_signed((a * b) as u64, bits) });
+      ret ();
+    }
+    let a: u64 = lf.bits;
+    let b: u64 = rf.bits;
+    if a != 0 and b > max_u / a {
+      call fold_trap(mut d, sp(n), "T0002", "overflow",
+        cat3("(op mul_", name, ")"));
+      ret ();
+    }
+    call fold_put(mut st, id, Fold { has: true,
+      bits: fold_unsigned(a * b, bits) });
+    ret ();
+  }
+  if str.eq(op, "/") or str.eq(op, "%") {
+    let zero: bool = rf.bits == 0;
+    let over: bool = false;
+    if signed {
+      set over = lf.bits == (min_s as u64) and rf.bits == 0xffffffffffffffff;
+    }
+    if zero or over {
+      let an: str = "div";
+      if str.eq(op, "%") {
+        set an = "rem";
+      }
+      call fold_trap(mut d, sp(n), "T0003", "division by zero",
+        cat4("(op ", an, cat("_", name), ")"));
+      ret ();
+    }
+    if signed {
+      let a: i64 = lf.bits as i64;
+      let b: i64 = rf.bits as i64;
+      let r: i64 = a / b;
+      if str.eq(op, "%") {
+        set r = a % b;
+      }
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_signed(r as u64, bits) });
+      ret ();
+    }
+    let a: u64 = lf.bits;
+    let b: u64 = rf.bits;
+    let r: u64 = a / b;
+    if str.eq(op, "%") {
+      set r = a % b;
+    }
+    call fold_put(mut st, id, Fold { has: true, bits: fold_unsigned(r, bits) });
+    ret ();
+  }
+  if str.eq(op, "<<") or str.eq(op, ">>") {
+    let amount: u64 = rf.bits;
+    if amount >= bits {
+      call fold_trap(mut d, sp(n), "T0006", "shift amount too large",
+        cat4("(amount ", num(amount), ", width ", cat(num(bits), ")")));
+      ret ();
+    }
+    if str.eq(op, "<<") {
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_norm(lf.bits << amount, bits, signed) });
+      ret ();
+    }
+    let r: u64 = lf.bits >> amount;
+    if signed {
+      set r = ((lf.bits as i64) >> (amount as i64)) as u64;
+    }
+    call fold_put(mut st, id, Fold { has: true, bits: fold_norm(r, bits, signed) });
+    ret ();
+  }
+  if str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^") {
+    let r: u64 = lf.bits & rf.bits;
+    if str.eq(op, "|") {
+      set r = lf.bits | rf.bits;
+    }
+    if str.eq(op, "^") {
+      set r = lf.bits ^ rf.bits;
+    }
+    call fold_put(mut st, id, Fold { has: true, bits: fold_norm(r, bits, signed) });
+    ret ();
+  }
+  ret ();
+}
+
+fn fold_unary(
+  st: mut Chk, p: mut Program, d: mut Diags, n: Node, id: u32, t: u32
+) -> unit {
+  if not types.is_integer(p.types, t) {
+    ret ();
+  }
+  let op: str = n.text;
+  if not (str.eq(op, "-") or str.eq(op, "~")) {
+    ret ();
+  }
+  let f: Fold = fold_get(st, p, n.a);
+  if not f.has {
+    ret ();
+  }
+  let bits: u64 = types.int_bits(p.types, t) as u64;
+  let signed: bool = types.is_signed(p.types, t);
+  let name: str = types.name_of(p.types, t);
+  if str.eq(op, "-") {
+    if not signed {
+      ret ();
+    }
+    if f.bits == (fold_smin(bits) as u64) {
+      call fold_trap(mut d, sp(n), "T0002", "overflow",
+        cat3("(op neg_", name, ")"));
+      ret ();
+    }
+    call fold_put(mut st, id, Fold { has: true,
+      bits: fold_signed(0 -% f.bits, bits) });
+    ret ();
+  }
+  call fold_put(mut st, id, Fold { has: true,
+    bits: fold_norm(~f.bits, bits, signed) });
+  ret ();
+}
+
+fn fold_cast(st: mut Chk, p: mut Program, n: Node, id: u32, target: u32) -> unit {
+  if not types.is_integer(p.types, target) {
+    ret ();
+  }
+  let f: Fold = fold_get(st, p, n.a);
+  if not f.has {
+    ret ();
+  }
+  let bits: u64 = types.int_bits(p.types, target) as u64;
+  let signed: bool = types.is_signed(p.types, target);
+  call fold_put(mut st, id, Fold { has: true,
+    bits: fold_norm(f.bits, bits, signed) });
+  ret ();
+}
+
+fn fold_const_name(st: mut Chk, p: view Program, id: u32, rec: ConstRec) -> unit {
+  if not rec.has_value {
+    ret ();
+  }
+  if not types.is_integer(p.types, rec.ty) {
+    ret ();
+  }
+  let bits: u64 = types.int_bits(p.types, rec.ty) as u64;
+  let signed: bool = types.is_signed(p.types, rec.ty);
+  let v: u64 = rec.ival;
+  if rec.negative {
+    set v = 0 -% v;
+  }
+  call fold_put(mut st, id, Fold { has: true,
+    bits: fold_norm(v, bits, signed) });
+  ret ();
+}
+
+fn fold_index(
+  st: mut Chk, p: mut Program, d: mut Diags, n: Node, base: u32
+) -> unit {
+  let f: Fold = fold_get(st, p, n.b);
+  if not f.has {
+    ret ();
+  }
+  let len: u64 = 0;
+  let known: bool = false;
+  if types.is_array(p.types, base) {
+    set len = types.array_len(p.types, base);
+    set known = true;
+  } else if types.is_str(p.types, base) {
+    let bn: Node = ast.node(p.ast, ast.unparen(p.ast, n.a));
+    if bn.kind == nk_str {
+      set len = bn.text.len;
+      set known = true;
+    }
+  }
+  if not known {
+    ret ();
+  }
+  if f.bits >= len {
+    call fold_trap(mut d, sp(n), "T0001", "bounds",
+      cat4("(index ", num(f.bits), ", len ", cat(num(len), ")")));
+  }
+  ret ();
+}
+
 fn place_of(p: view Ast, id: u32) -> u32 {
   let at: u32 = ast.unparen(p, id);
   let n: Node = ast.node(p, at);
@@ -2385,7 +2721,11 @@ fn check_stmt(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
       call err_at(mut d, "E0001", sp(n), "`cont` outside a loop");
     }
   } else if n.kind == nk_call_stmt {
-    let _t: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+    let t: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
+    if types.is_res(p.types, t) or types.is_opt(p.types, t) {
+      call err_at(mut d, "E0109", sp(n), cat4("a ",
+        types.display(p.types, t), " result must be bound or matched", ""));
+    }
   } else if n.kind == nk_region {
     set st.depth = st.depth + 1;
     call check_block(mut st, mut p, mut d, n.a, true);
@@ -3151,10 +3491,19 @@ fn check_expr(
   let n: Node = ast.node(p.ast, id);
   if n.kind == nk_paren {
     let t: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
+    let f: Fold = fold_get(st, p, n.a);
+    call fold_put(mut st, id, f);
     ret record(mut st, mut p, id, t, depth_of(st, n.a));
   }
   if n.kind == nk_int {
-    ret check_int_lit(mut st, mut p, mut d, id, expected);
+    let t: u32 = check_int_lit(mut st, mut p, mut d, id, expected);
+    if expected.has and types.is_integer(p.types, t) and int_fits_lit(p, n, t) {
+      let bits: u64 = types.int_bits(p.types, t) as u64;
+      let signed: bool = types.is_signed(p.types, t);
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_norm(n.n, bits, signed) });
+    }
+    ret t;
   }
   if n.kind == nk_float {
     ret check_float_lit(mut st, mut p, mut d, id, expected);
@@ -3163,6 +3512,7 @@ fn check_expr(
     ret record(mut st, mut p, id, types.str_ty(mut p.types), 0);
   }
   if n.kind == nk_byte {
+    call fold_put(mut st, id, Fold { has: true, bits: n.n });
     ret record(mut st, mut p, id, prim_id(p, "u8"), 0);
   }
   if n.kind == nk_bool {
@@ -3417,7 +3767,9 @@ fn check_name(
     let rec: ConstRec = p.consts[c.index as u64];
     call map.set(mut p.const_refs, id as u64, c.index);
     call mark_const_used(mut st, rec);
-    ret record(mut st, mut p, id, rec.ty, 0);
+    let t: u32 = record(mut st, mut p, id, rec.ty, 0);
+    call fold_const_name(mut st, p, id, rec);
+    ret t;
   }
   let f: CLook = func_index(p, st.cur_module, n.text);
   if f.ok {
@@ -3509,6 +3861,7 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   if contains_pointer(p, elem) {
     set edepth = depth;
   }
+  call fold_index(mut st, mut p, mut d, n, base);
   ret record(mut st, mut p, id, elem, edepth);
 }
 
@@ -4254,6 +4607,10 @@ fn check_unary(
         neg_num(inode.n), " does not fit ",
         types.name_of(p.types, expected.ty)));
     }
+    if inode.n <= neg_max(bits) {
+      call fold_put(mut st, id, Fold { has: true,
+        bits: fold_signed(0 -% inode.n, bits) });
+    }
     ret expected.ty;
   }
   let actual: u32 = check_expr(mut st, mut p, mut d, n.a, expected);
@@ -4269,7 +4626,11 @@ fn check_unary(
     call err_at(mut d, "E0101", sp(n), cat3("unary `-` is not defined on ",
       types.name_of(p.types, actual), ""));
   }
-  ret record(mut st, mut p, id, actual, 0);
+  let out: u32 = record(mut st, mut p, id, actual, 0);
+  if types.is_integer(p.types, actual) {
+    call fold_unary(mut st, mut p, mut d, n, id, actual);
+  }
+  ret out;
 }
 
 // `%` and the bitwise operators are integer only, so float arithmetic is `+ - * /`.
@@ -4359,7 +4720,11 @@ fn check_binary(
       cat(types.display(p.types, lr.a),
         cat(" and ", types.display(p.types, lr.b)))));
   }
-  ret record(mut st, mut p, id, lr.a, 0);
+  let out: u32 = record(mut st, mut p, id, lr.a, 0);
+  if lr.a == lr.b {
+    call fold_binary(mut st, mut p, mut d, n, id, lr.a);
+  }
+  ret out;
 }
 
 fn operands(
@@ -4413,7 +4778,11 @@ fn check_cast(
     call err_at(mut d, "E0103", sp(n), cat4("cannot cast ",
       types.display(p.types, actual), " to ", types.display(p.types, target)));
   }
-  ret record(mut st, mut p, id, target, 0);
+  let out: u32 = record(mut st, mut p, id, target, 0);
+  if ok {
+    call fold_cast(mut st, mut p, n, id, target);
+  }
+  ret out;
 }
 
 // ---------------------------------------------------------------- utilities

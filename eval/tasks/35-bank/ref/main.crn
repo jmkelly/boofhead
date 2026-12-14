@@ -121,7 +121,7 @@ fn main() -> i32 {
         } else if balance(accounts, id) != 0 {
           call io.print("error ", i + 1, " balance\n");
         } else {
-          call map.del(mut accounts, id);
+          let _gone: Opt[i64] = map.del(mut accounts, id);
         }
       } else {
         call io.print("error ", i + 1, " unknown\n");
