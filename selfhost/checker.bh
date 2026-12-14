@@ -4085,7 +4085,7 @@ fn check_builtin(
     if k < sig.nparams as u64 {
       let ptype: u32 = unit_id;
       let pmode: u32 = mode_none;
-      if k < 3 {
+      if k < 4 {
         let param: SigParam = sig.params[k as u64];
         set ptype = param.ty;
         set pmode = param.mode;
@@ -4113,7 +4113,9 @@ fn check_builtin(
   if contains_pointer(p, sig.ret_ty) {
     set depth = st.depth;
   }
-  if str.eq(module, "str") and str.eq(n.text2, "sub") and args > 0 {
+  if str.eq(module, "str") and (str.eq(n.text2, "sub") or str.eq(n.text2, "trim"))
+    and args > 0
+  {
     set depth = depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0)));
   }
   ret record(mut st, mut p, call_id, sig.ret_ty, depth);

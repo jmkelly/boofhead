@@ -1,0 +1,21 @@
+len 22
+space 5
+space 16
+space 16
+space 16
+newline 10
+newline 22
+miss 22
+miss 5
+from 0
+from 4
+edge 21
+edge 5
+empty range 3
+empty range 0
+tail 22
+empty str 0
+empty str 0
+chained 16
+line 1 10
+line 2 11

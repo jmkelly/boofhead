@@ -1771,6 +1771,9 @@ fn builtin_call(g: mut Gen, call_id: u32, t: Target) -> str {
   if str.eq(t.module, "str") {
     ret b_str(mut g, call_id, t);
   }
+  if str.eq(t.module, "byte") {
+    ret b_byte(mut g, call_id, t);
+  }
   if str.eq(t.module, "io") {
     ret b_io(mut g, call_id, t);
   }
@@ -2150,6 +2153,58 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     call buf.push_str(mut out, ")");
     ret buf.str(out);
   }
+  if str.eq(t.name, "trim") {
+    let st: u32 = types.str_ty(mut g.p.types);
+    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
+    ret cat3("boofhead_str_trim(", s, ")");
+  }
+  if str.eq(t.name, "scan") {
+    let st: u32 = types.str_ty(mut g.p.types);
+    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
+    let from_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let from: str = temp_init(mut g, "uint64_t", from_text);
+    let end_text: str = emit(mut g, arg_at(mut g, call_id, 2));
+    let end: str = temp_init(mut g, "uint64_t", end_text);
+    let u8_ty: u32 = prim_id(mut g, "u8");
+    let stop: str = value_arg(mut g, arg_at(mut g, call_id, 3), u8_ty);
+    let cn: Node = ast.node(g.p.ast, call_id);
+    let where: str = loc(mut g, cn.file, cn.start);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "boofhead_str_scan(");
+    call buf.push_str(mut out, s);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, from);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, end);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, stop);
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, where);
+    call buf.push_str(mut out, ")");
+    ret buf.str(out);
+  }
+  if str.eq(t.name, "lines") or str.eq(t.name, "split") {
+    let st: u32 = types.str_ty(mut g.p.types);
+    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
+    let held: str = temp_init(mut g, "boofhead_vec", "((boofhead_vec){0})");
+    let out: Buf = buf.init();
+    if str.eq(t.name, "split") {
+      let sep: str = value_arg(mut g, arg_at(mut g, call_id, 1), st);
+      call buf.push_str(mut out, "boofhead_str_split(");
+      call buf.push_str(mut out, s);
+      call buf.push_str(mut out, ", ");
+      call buf.push_str(mut out, sep);
+    } else {
+      call buf.push_str(mut out, "boofhead_str_lines(");
+      call buf.push_str(mut out, s);
+    }
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, held);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret held;
+  }
   if str.eq(t.name, "from_bytes") {
     let u8_ty: u32 = prim_id(mut g, "u8");
     let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
@@ -2249,6 +2304,38 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     ret cat3("((uint8_t)boofhead_str_utf8_valid(", held, "))");
   }
   ret "((boofhead_unit){0})";
+}
+
+fn b_byte(g: mut Gen, call_id: u32, t: Target) -> str {
+  let u8_ty: u32 = prim_id(mut g, "u8");
+  let arg: str = value_arg(mut g, arg_at(mut g, call_id, 0), u8_ty);
+  if str.eq(t.name, "to_lower") or str.eq(t.name, "to_upper") {
+    ret cat3("boofhead_byte_", t.name, cat3("(", arg, ")"));
+  }
+  if str.eq(t.name, "hex_value") {
+    let opt: u32 = types.opt_ty(mut g.p.types, u8_ty);
+    let ct: str = ctype(mut g, opt);
+    let held: str = temp_empty(mut g, ct);
+    let at: str = temp_empty(mut g, "uint8_t");
+    call w(mut g, cat2(held, ".tag = 0;"));
+    let inner: str = cat2(held, ".u.some.e");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "if (boofhead_byte_hex_value(");
+    call buf.push_str(mut out, arg);
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, at);
+    call buf.push_str(mut out, ")) { ");
+    call buf.push_str(mut out, held);
+    call buf.push_str(mut out, ".tag = 1; ");
+    call buf.push_str(mut out, inner);
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, at);
+    call buf.push_str(mut out, "; }");
+    let line: str = buf.str(out);
+    call w(mut g, line);
+    ret held;
+  }
+  ret cat3("((uint8_t)boofhead_byte_", t.name, cat3("(", arg, "))"));
 }
 
 fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {

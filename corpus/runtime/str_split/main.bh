@@ -1,0 +1,44 @@
+use io;
+use str;
+
+fn dump(tag: str, s: str, sep: str) -> unit {
+  let v: Vec[str] = str.split(s, sep);
+  call io.print(tag, " n=", v.len);
+  let i: u64 = 0;
+  while i < v.len {
+    let piece: str = v[i];
+    call io.print(" <", piece.len, ":", piece, ">");
+    set i = i + 1;
+  }
+  call io.print("\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  call dump("csv", "a,b,c", ",");
+  call dump("holes", "a,,c", ",");
+  call dump("edges", ",a,", ",");
+  call dump("trail", "a,", ",");
+  call dump("miss", "abc", ",");
+  call dump("whole", "", ",");
+  call dump("one", "a", ",");
+  call dump("multi", "x--y--z", "--");
+  call dump("longer", "ab", "abc");
+  call dump("overlap", "aaa", "aa");
+  call dump("overlap2", "aaaa", "aa");
+  call dump("overlap3", "abab", "aba");
+  call dump("word", "on  off", " ");
+  call dump("empties", ",,,", ",");
+  call dump("empty sep", "abc", "");
+  call dump("empty both", "", "");
+  call dump("empty sep one", "a", "");
+  let kv: Vec[str] = str.split("k1=v1;k2=v2;k3=v3", ";");
+  call io.print("pick ", kv.len, " ", kv[0], " ", kv[2], "\n");
+  let i: u64 = 0;
+  while i < kv.len {
+    let pair: Vec[str] = str.split(kv[i], "=");
+    call io.print("pair ", pair.len, " ", pair[0], " ", pair[1], "\n");
+    set i = i + 1;
+  }
+  ret 0;
+}

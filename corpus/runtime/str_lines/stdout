@@ -1,0 +1,17 @@
+empty src=0 n=0
+one src=1 n=1 <1:a>
+trailing src=2 n=1 <1:a>
+two src=3 n=2 <1:a> <1:b>
+blank src=3 n=2 <1:a> <0:>
+blank2 src=4 n=3 <1:a> <0:> <1:b>
+crlf src=6 n=2 <1:a> <1:b>
+cr src=2 n=1 <1:a>
+onlynl src=1 n=1 <0:>
+twonl src=2 n=2 <0:> <0:>
+crlfonly src=4 n=2 <0:> <0:>
+words src=14 n=3 <3:one> <3:two> <5:three>
+crlf mixed src=8 n=3 <1:a> <1:b> <1:c>
+spaces src=10 n=2 <5:  x  > <3:  y>
+pick 2 k1=v1 k2=v2
+total 10
+empty var 0

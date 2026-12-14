@@ -1,0 +1,44 @@
+use io;
+use str;
+
+fn dump(tag: str, s: str) -> unit {
+  let v: Vec[str] = str.lines(s);
+  call io.print(tag, " src=", s.len, " n=", v.len);
+  let i: u64 = 0;
+  while i < v.len {
+    let line: str = v[i];
+    call io.print(" <", line.len, ":", line, ">");
+    set i = i + 1;
+  }
+  call io.print("\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  call dump("empty", "");
+  call dump("one", "a");
+  call dump("trailing", "a\n");
+  call dump("two", "a\nb");
+  call dump("blank", "a\n\n");
+  call dump("blank2", "a\n\nb");
+  call dump("crlf", "a\r\nb\r\n");
+  call dump("cr", "a\r");
+  call dump("onlynl", "\n");
+  call dump("twonl", "\n\n");
+  call dump("crlfonly", "\r\n\r\n");
+  call dump("words", "one\ntwo\nthree\n");
+  call dump("crlf mixed", "a\r\nb\nc\r\n");
+  call dump("spaces", "  x  \n  y\n");
+  let v: Vec[str] = str.lines("k1=v1\r\nk2=v2");
+  call io.print("pick ", v.len, " ", v[0], " ", v[1], "\n");
+  let total: u64 = 0;
+  let i: u64 = 0;
+  while i < v.len {
+    set total = total + v[i].len;
+    set i = i + 1;
+  }
+  call io.print("total ", total, "\n");
+  let empty: str = "";
+  call io.print("empty var ", str.lines(empty).len, "\n");
+  ret 0;
+}
