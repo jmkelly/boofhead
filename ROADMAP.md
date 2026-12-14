@@ -121,8 +121,41 @@ is not the container length. The stack depth check stays T0005 at entry. SIMD's 
 landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
 two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing against
 249 MiB/s for the scalar loop, with rgbench output unchanged. Beyond M9, not
-scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
-the target axis's X1 to X4, and SIMD's S3 to S4, each behind its own gate.
+scheduled: generics, synchronous networking, `--emit=wasm`, the target axis's X1 to X4,
+and SIMD's S3 to S4, each behind its own gate.
+
+### M10. Concurrency
+
+Done. `pure`, `Frozen[T]`, `mem.freeze`, and the three `par` calls run in both
+backends over a pthread pool. `par` output, traps, and chunk bounds are deterministic
+at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
+
+### M11. Tasks
+
+In progress. `Task[T]`, `task.spawn`, `task.join`, `task.join_all`, region exit joins,
+a per-task stack guard, and buffered `io.print` and `io.eprint` have landed. G19 is
+recorded in `gates/G19.txt`; G16 remains to be recorded.
+
+### M12. Suspending I/O
+
+Planned. A blocking `io` call parks its task stack and resumes when ready, with no
+function colour. Gates G12 and G20 close the milestone.
+
+### Concurrency gates
+
+| Gate | Claim and method |
+| --- | --- |
+| G10 | `par` determinism: parallel corpus at worker counts 1, 2, 3, 5, and 8, comparing stdout, stderr, and exit |
+| G11 | Total isolation: one rejected case for each `E06xx` code and no accepted program sharing a mutable location |
+| G12 | Payable parallel overhead: eight kernels measured against `clang -O2` OpenMP twins, median within 20 percent, limiter named |
+| G13 | Loop budget: G6 re-recorded after each milestone, failing on regression |
+| G14 | Sequential path: v1 corpus, nine examples, and one-worker G6 match the v1 records |
+| G15 | Native coverage: `tools/g7.py --require-all` over the parallel corpus, uncovered constructs exiting 3 by name |
+| G16 | Per-task stack guard: recursive task reaches T0005 at each worker count with identical span, bytes, and exit 101, no torn output |
+| G17 | `Frozen` has no write path: index, field, `mut` argument, view, `mem.fill`, `mem.copy`, and nested cases all rejected |
+| G18 | Source-derived chunks: range matrix equals sequential reference at each worker count; zero grain traps T0003 |
+| G19 | Ordered handoff: 10,000 joined handoffs at each worker count; x86-64 TSO reason and weaker-target fence recorded |
+| G20 | Authoring cost: twelve L0 `par` tasks under the M8 protocol over three trials, race freedom required, first-attempt rate within ten points of sequential |
 
 ## Boofhead-0 subset
 
@@ -155,4 +188,4 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M9 are implemented. M8 and M9 miss their acceptance tests; the record says why.
+M0 through M10 are implemented, and M11 is in progress; M8 and M9 miss acceptance, as the record says.
