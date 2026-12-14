@@ -5782,6 +5782,293 @@ fn gen_math(a: mut Asm, id: u32, t: Target, out_off: u64) -> unit {
   ret ();
 }
 
+// ------------------------------------------------------------------- par
+
+// One C ABI thunk per call site. The runtime calls it from a worker thread, so
+// it is SysV on entry: the context pointer, the index or the two bounds, the
+// element pointer, and the out pointer. The kernel is a Boofhead function and
+// keeps this backend's own convention, so the thunk copies each value into its
+// own frame and calls the kernel with a hidden result pointer and one pointer
+// per parameter. Copying by value at the type's own size is what keeps the SysV
+// aggregate classes out of the boundary.
+fn par_thunk_name(id: u32) -> str {
+  ret codegen.cat2("boofhead_par_thunk_", codegen.deci(id as u64));
+}
+
+fn par_kernel_name(a: mut Asm, id: u32, kids: u64) -> str {
+  let arg: u32 = ast.kid(a.p.ast, id, kids - 1);
+  let node: u32 = ast.unparen(a.p.ast, arg);
+  match map.get(a.p.fn_refs, node as u64) {
+    Some(index) => {
+      let f: FuncRec = program.func_at(a.p, index);
+      ret fn_sym(f);
+    },
+    None => {}
+  }
+  ret "";
+}
+
+fn thunk_line(a: mut Asm, op: str, operands: str) -> unit {
+  if operands.len == 0 {
+    call vec.push(mut a.thunk_body, codegen.cat2("  ", op));
+    ret ();
+  }
+  call vec.push(mut a.thunk_body, codegen.cat3("  ", op, codegen.cat3(" ", operands, "")));
+  ret ();
+}
+
+// The next slot below the frame pointer, as a distance. Every slot is eight-byte
+// aligned and a zero-sized type still takes one, so a unit return has an address.
+fn thunk_slot(top: mut u64, size: u64) -> u64 {
+  let s: u64 = size;
+  if s == 0 {
+    set s = 8;
+  }
+  set top = top + (((s + 7) / 8) * 8);
+  ret top;
+}
+
+// The value at the address held in `slot` into the frame at `-off(%rbp)`.
+fn thunk_in(a: mut Asm, slot: u64, off: u64, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call thunk_line(mut a, "movq", codegen.cat3(mem(slot), ", ", "%r10"));
+  if size == 1 {
+    call thunk_line(mut a, "movb", "(%r10), %al");
+    call thunk_line(mut a, "movb", codegen.cat2("%al, ", mem(off)));
+    ret ();
+  }
+  if size == 2 {
+    call thunk_line(mut a, "movw", "(%r10), %ax");
+    call thunk_line(mut a, "movw", codegen.cat2("%ax, ", mem(off)));
+    ret ();
+  }
+  if size == 4 {
+    call thunk_line(mut a, "movl", "(%r10), %eax");
+    call thunk_line(mut a, "movl", codegen.cat2("%eax, ", mem(off)));
+    ret ();
+  }
+  if size == 8 {
+    call thunk_line(mut a, "movq", "(%r10), %rax");
+    call thunk_line(mut a, "movq", codegen.cat2("%rax, ", mem(off)));
+    ret ();
+  }
+  call thunk_line(mut a, "movq", "%r10, %rsi");
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(off), ", ", "%rdi"));
+  call thunk_line(mut a, "movq", codegen.cat3("$", codegen.deci(size), ", %rcx"));
+  call thunk_line(mut a, "rep movsb", "");
+  ret ();
+}
+
+// The value in the frame at `-off(%rbp)` through the address held in `slot`.
+fn thunk_out(a: mut Asm, off: u64, slot: u64, size: u64) -> unit {
+  if size == 0 {
+    ret ();
+  }
+  call thunk_line(mut a, "movq", codegen.cat3(mem(slot), ", ", "%r10"));
+  if size == 1 {
+    call thunk_line(mut a, "movb", codegen.cat2(mem(off), ", %al"));
+    call thunk_line(mut a, "movb", "%al, (%r10)");
+    ret ();
+  }
+  if size == 2 {
+    call thunk_line(mut a, "movw", codegen.cat2(mem(off), ", %ax"));
+    call thunk_line(mut a, "movw", "%ax, (%r10)");
+    ret ();
+  }
+  if size == 4 {
+    call thunk_line(mut a, "movl", codegen.cat2(mem(off), ", %eax"));
+    call thunk_line(mut a, "movl", "%eax, (%r10)");
+    ret ();
+  }
+  if size == 8 {
+    call thunk_line(mut a, "movq", codegen.cat2(mem(off), ", %rax"));
+    call thunk_line(mut a, "movq", "%rax, (%r10)");
+    ret ();
+  }
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(off), ", ", "%rsi"));
+  call thunk_line(mut a, "movq", "%r10, %rdi");
+  call thunk_line(mut a, "movq", codegen.cat3("$", codegen.deci(size), ", %rcx"));
+  call thunk_line(mut a, "rep movsb", "");
+  ret ();
+}
+
+fn thunk_open(a: mut Asm, id: u32, frame: u64) -> unit {
+  call vec.push(mut a.thunk_body, codegen.cat2(par_thunk_name(id), ":"));
+  call thunk_line(mut a, "pushq", "%rbp");
+  call thunk_line(mut a, "movq", "%rsp, %rbp");
+  call thunk_line(mut a, "subq", codegen.cat3("$", codegen.deci(frame), ", %rsp"));
+  ret ();
+}
+
+fn thunk_close(a: mut Asm, res: u64, out_slot: u64, out_size: u64) -> unit {
+  call thunk_out(mut a, res, out_slot, out_size);
+  call thunk_line(mut a, "leave", "");
+  call thunk_line(mut a, "ret", "");
+  ret ();
+}
+
+// `void thunk(const void *ctx, uint64_t i, const void *e, void *o)`.
+fn par_elem_thunk(a: mut Asm, id: u32, kern: str, c_ty: u32, e_ty: u32, u_ty: u32) -> unit {
+  let top: u64 = 0;
+  let res: u64 = thunk_slot(mut top, type_size(a, u_ty));
+  let c_off: u64 = thunk_slot(mut top, type_size(a, c_ty));
+  let e_off: u64 = thunk_slot(mut top, type_size(a, e_ty));
+  let i_off: u64 = thunk_slot(mut top, 8);
+  let p_c: u64 = thunk_slot(mut top, 8);
+  let p_e: u64 = thunk_slot(mut top, 8);
+  let p_o: u64 = thunk_slot(mut top, 8);
+  let frame: u64 = round16(top);
+  call thunk_open(mut a, id, frame);
+  // Every incoming register is saved before the first copy, because the bulk
+  // copy path uses %rsi, %rdi and %rcx.
+  call thunk_line(mut a, "movq", codegen.cat3("%rdi, ", mem(p_c), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rsi, ", mem(i_off), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rdx, ", mem(p_e), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rcx, ", mem(p_o), ""));
+  call thunk_in(mut a, p_c, c_off, type_size(a, c_ty));
+  call thunk_in(mut a, p_e, e_off, type_size(a, e_ty));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(res), ", ", "%rdi"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(c_off), ", ", "%rsi"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(i_off), ", ", "%rdx"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(e_off), ", ", "%rcx"));
+  call thunk_line(mut a, "call", kern);
+  call thunk_close(mut a, res, p_o, type_size(a, u_ty));
+  ret ();
+}
+
+// `void thunk(const void *ctx, uint64_t lo, uint64_t hi, void *o)`.
+fn par_chunk_thunk(a: mut Asm, id: u32, kern: str, c_ty: u32, u_ty: u32) -> unit {
+  let top: u64 = 0;
+  let res: u64 = thunk_slot(mut top, type_size(a, u_ty));
+  let c_off: u64 = thunk_slot(mut top, type_size(a, c_ty));
+  let lo_off: u64 = thunk_slot(mut top, 8);
+  let hi_off: u64 = thunk_slot(mut top, 8);
+  let p_c: u64 = thunk_slot(mut top, 8);
+  let p_o: u64 = thunk_slot(mut top, 8);
+  let frame: u64 = round16(top);
+  call thunk_open(mut a, id, frame);
+  call thunk_line(mut a, "movq", codegen.cat3("%rdi, ", mem(p_c), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rsi, ", mem(lo_off), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rdx, ", mem(hi_off), ""));
+  call thunk_line(mut a, "movq", codegen.cat3("%rcx, ", mem(p_o), ""));
+  call thunk_in(mut a, p_c, c_off, type_size(a, c_ty));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(res), ", ", "%rdi"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(c_off), ", ", "%rsi"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(lo_off), ", ", "%rdx"));
+  call thunk_line(mut a, "leaq", codegen.cat3(mem(hi_off), ", ", "%rcx"));
+  call thunk_line(mut a, "call", kern);
+  call thunk_close(mut a, res, p_o, type_size(a, u_ty));
+  ret ();
+}
+
+// The prepared argument's value, loaded into `reg` from the temp it points at.
+fn par_arg_value(a: mut Asm, slot: u64, reg: str) -> unit {
+  call load_slot_q(mut a, slot, 0, "%r10");
+  call load_ptr_q(mut a, "%r10", 0, reg);
+  ret ();
+}
+
+// SPEC.md 10.2. The ctx is a copy passed by pointer, the kernel is reached
+// through the thunk emitted for this call site, and the location is the call
+// site for a `grain` trap. The argument order is the C backend's.
+fn gen_par(a: mut Asm, id: u32, t: Target, out_off: u64) -> unit {
+  let kids: u64 = ast.kid_count(a.p.ast, id);
+  let by_chunk: bool = str.eq(t.name, "chunks");
+  let want: u64 = 4;
+  if by_chunk {
+    set want = 5;
+  }
+  if kids != want or t.ninst == 0 {
+    call fail(mut a, codegen.cat3("par.", t.name, " call shape"));
+    ret ();
+  }
+  let kern: str = par_kernel_name(mut a, id, kids);
+  if kern.len == 0 {
+    call fail(mut a, codegen.cat2("par.", t.name));
+    ret ();
+  }
+  let kty: u32 = t.inst[0];
+  if types.fn_param_count(a.p.types, kty) != 3 {
+    call fail(mut a, codegen.cat2("par.", t.name));
+    ret ();
+  }
+  let c_ty: u32 = types.fn_param(a.p.types, kty, 0);
+  let u64_ty: u32 = types.fn_param(a.p.types, kty, 1);
+  let u_ty: u32 = types.fn_ret(a.p.types, kty);
+  let n: Node = ast.node(a.p.ast, id);
+  let pos: Pos = node_pos(a, n);
+  let s0: u64 = slot_of_saved(mut a, arg_key(id, 0));
+  let s1: u64 = slot_of_saved(mut a, arg_key(id, 1));
+  let s2: u64 = slot_of_saved(mut a, arg_key(id, 2));
+  let s3: u64 = slot_of_saved(mut a, arg_key(id, 3));
+  call prepare_arg(mut a, id, 0, ast.kid(a.p.ast, id, 0), c_ty, mode_none);
+  call store_slot_q(mut a, s0, 0, "%rax");
+  if by_chunk {
+    call prepare_arg(mut a, id, 1, ast.kid(a.p.ast, id, 1), u64_ty, mode_none);
+    call store_slot_q(mut a, s1, 0, "%rax");
+    call prepare_arg(mut a, id, 2, ast.kid(a.p.ast, id, 2), u64_ty, mode_none);
+    call store_slot_q(mut a, s2, 0, "%rax");
+    call prepare_arg(mut a, id, 3, ast.kid(a.p.ast, id, 3), u64_ty, mode_none);
+    call store_slot_q(mut a, s3, 0, "%rax");
+    call par_chunk_thunk(mut a, id, kern, c_ty, u_ty);
+    call lea_slot(mut a, out_off, "%rdi");
+    call load_slot_q(mut a, s0, 0, "%rsi");
+    call par_arg_value(mut a, s1, "%rdx");
+    call par_arg_value(mut a, s2, "%rcx");
+    call par_arg_value(mut a, s3, "%r8");
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(par_thunk_name(id), "(%rip)"), ", %r9"));
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(type_size(a, u_ty)), ", 0(%rsp)"));
+    call emit_file(mut a, n, "%r10");
+    call ins(mut a, "movq", "%r10, 8(%rsp)");
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.line), ", 16(%rsp)"));
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 24(%rsp)"));
+    call ins(mut a, "call", "boofhead_par_chunks");
+    ret ();
+  }
+  let e_ty: u32 = types.fn_param(a.p.types, kty, 2);
+  let update: bool = str.eq(t.name, "update");
+  if update {
+    let v: u32 = ast.kid(a.p.ast, id, 1);
+    call prepare_arg(mut a, id, 1, v, store_ty(a, expr_ty(a, v)), mode_mut);
+    call store_slot_q(mut a, s1, 0, "%rax");
+  } else {
+    call prepare_slice(mut a, id, 1, ast.kid(a.p.ast, id, 1));
+    call store_slot_q(mut a, s1, 0, "%rax");
+  }
+  call prepare_arg(mut a, id, 2, ast.kid(a.p.ast, id, 2), u64_ty, mode_none);
+  call store_slot_q(mut a, s2, 0, "%rax");
+  call par_elem_thunk(mut a, id, kern, c_ty, e_ty, u_ty);
+  if update {
+    call load_slot_q(mut a, s0, 0, "%rdi");
+    call load_slot_q(mut a, s1, 0, "%rsi");
+    call par_arg_value(mut a, s2, "%rdx");
+    call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(par_thunk_name(id), "(%rip)"), ", %rcx"));
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(type_size(a, e_ty)), ", %r8"));
+    call emit_file(mut a, n, "%r9");
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.line), ", 0(%rsp)"));
+    call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 8(%rsp)"));
+    call ins(mut a, "call", "boofhead_par_update");
+    ret ();
+  }
+  call lea_slot(mut a, out_off, "%rdi");
+  call load_slot_q(mut a, s0, 0, "%rsi");
+  call load_slot_q(mut a, s1, 0, "%r10");
+  call load_ptr_q(mut a, "%r10", 0, "%rdx");
+  call load_ptr_q(mut a, "%r10", 8, "%rcx");
+  call par_arg_value(mut a, s2, "%r8");
+  call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(par_thunk_name(id), "(%rip)"), ", %r9"));
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(type_size(a, e_ty)), ", 0(%rsp)"));
+  call ins(mut a, "movq", codegen.cat3("$", codegen.deci(type_size(a, u_ty)), ", 8(%rsp)"));
+  call emit_file(mut a, n, "%r10");
+  call ins(mut a, "movq", "%r10, 16(%rsp)");
+  call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.line), ", 24(%rsp)"));
+  call ins(mut a, "movl", codegen.cat3("$", codegen.deci(pos.col), ", 32(%rsp)"));
+  call ins(mut a, "call", "boofhead_par_map");
+  ret ();
+}
+
 fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   set a.range_epoch = a.range_epoch + 1;
   if str.eq(t.module, "vec") {
@@ -5817,9 +6104,7 @@ fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> uni
     ret ();
   }
   if str.eq(t.module, "par") {
-    // The pool call needs a generated thunk and this backend has no way to call
-    // a Boofhead function by name from one yet, so it refuses by name (G15).
-    call fail(mut a, codegen.cat2("par.", t.name));
+    call gen_par(mut a, id, t, out_off);
     ret ();
   }
   if str.eq(t.module, "sort") {
