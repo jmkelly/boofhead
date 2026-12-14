@@ -1,0 +1,13 @@
+G14 the sequential path did not move
+recorded: 2026-12-14T13:24:27Z
+compiler: boofhead 0.1.0, 3254949-byte bootstrap, sha256 8ce30f8237e0f3ad2e9be757bcc8b0effabfc82ddb387a936d7d51778fdf6b65
+worker count: BOOFHEAD_WORKERS=1 for the whole run, so every par chunk runs inline on the caller
+corpus: 148 cases, 148 passed, 0 failed; every case's stdout, stderr and exit matched its
+  pinned record byte for byte, and the pins are the v1 records
+examples: 9 of 9 registered with their recorded output, and G8's examples check is green
+g6: re-recorded after M10, 4 of 4 budgets met (self-compile 1.14s/2.0, edit rebuild
+  1.45s/3.0, full corpus 13.31s/15.0, source 24106/25000)
+g13: the loop budget holds, and the corpus budget was re-derived for 148 cases (10 of them
+  par at about 0.23s cold each); per case 90ms now against 77ms at 117 cases
+difference from the v1 records: none
+verdict: the sequential path is unchanged
