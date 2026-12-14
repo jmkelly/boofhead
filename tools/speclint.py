@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
-    "SPEC.md", "DESIGN.md", "ROADMAP.md", "README.md", "AGENTS.md",
+    "SPEC.md", "DESIGN.md", "ROADMAP.md", "README.md", "docs/GUIDE.md", "AGENTS.md",
     "HANDOFF.md", "MODEL-ACCESS.md", "compiler/CONTRACT.md",
     "compiler/DECISIONS.md",
 ]
