@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("HANDOFF.md", 115, "current state, commands, open work"),
+    ("HANDOFF.md", 100, "current state, commands, loop traps"),
     ("README.md", 85, "overview for a newcomer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 155, "milestones, gates, Boofhead-0 subset"),

@@ -3,8 +3,8 @@
 A systems language for language models. Static safety, no garbage collector, fast
 compiles, near C performance, few semantics, and the same answer every time.
 
-`SPEC.md` is normative. `HANDOFF.md` is the current state and the next work.
-`ROADMAP.md` is the milestone and gate plan.
+`SPEC.md` is normative. `HANDOFF.md` is the measured state and the commands.
+`ROADMAP.md` is the milestone plan; beads holds the backlog and its order.
 
 ## The trade
 

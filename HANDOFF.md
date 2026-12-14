@@ -2,7 +2,9 @@
 
 `README.md` is the overview, `SPEC.md` is normative, `compiler/CONTRACT.md` holds the
 compiler interfaces, and `compiler/DECISIONS.md` holds the live interpretation choices.
-`selfhost/PORT.md` holds the compiler's own. This file is the brief for the next agent.
+`selfhost/PORT.md` holds the compiler's own. This file is the brief: the measured
+state, the commands, the loop traps, and the rules that break silently. The backlog
+lives in beads.
 
 ## Commands
 
@@ -60,35 +62,16 @@ by shift and mask: a read derives its address with two loads, a grow allocates o
 and a chunk element is not a place. A gate is recorded on a quiet machine, and `g6.py`
 clears the artifact cache before every cold sample, so a warm number is not a self-compile.
 
-## Open work
+## Current focus
 
-**M8. Authoring evaluation.** Accepted. `gates/G9.txt` records a full run at three trials
-under a 600s cap. No attempt ran past 177s, so the wall no longer decides a score. The
-Boofhead arm solved 118 of 120 first attempts and Rust 119, with no timeouts, compile
-errors, or traps. Per solved task Boofhead spends 17,034 tokens and 62s against Rust's
-4,556 and 17s, 3.74x and 3.65x, and the three failures are wrong output on a hidden case.
+- `boofhead-lms` M9 levers: arith induction, the C emitter's bound proof (S3), and the
+  build peak.
+- `boofhead-hcf` M10: `pure` and `Frozen` are ready, then `par` and its gates.
+- `boofhead-d7c` tier A library batch, then the fixpoint and A1.
 
-The first record measured the harness cap; the manual is the whole difference.
-
-**M9. The 20 percent table.** `gates/bench-native.txt` is 1.35x to 4.37x against clang
--O2, and ROADMAP M9 names the limiter per row. Value ranges landed at opt 2 and moved
-the table by nothing: `arith`'s hot loop went 77 instructions to 55, and an alternating
-A/B of the two binaries put the wall change at 0.2%, so instruction count was never the
-limiter. The next lever is induction strength reduction, which is what clang's `arith`
-assembly does with its running residues. The build path's peak is the compiler, 236 MiB
-against 61 for `check`, near 30 bytes per emitted byte: per-line strings, not the `Buf`.
-
-**SIMD.** `SIMD.md` scopes it: one `str.find` helper is 30x the scalar search and 4.7x on
-rg; a language surface is rejected. S1 is unscheduled and re-records the bootstrap.
-
-**Constant folding and the discarded result.** SPEC 6.2 rejects a constant integer
-expression that would trap (`E0108`) and 7.4 rejects a discarded `Res` or `Opt` (`E0109`).
-Both are errors, and code generation is unchanged: a value that stops being constant still
-traps at run time. Eight corpus cases cover it, and the compiler binds the closes it used
-to drop.
-
-**M10 to M12.** `CONCURRENCY.md` has gates G10 to G20 and no code, and nothing starts
-before its gate.
+Beads owns the backlog, the order, and the acceptance criteria: `bd ready` is the start
+set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one item.
+`ROADMAP.md` owns milestone intent. This file does not list tasks.
 
 ## State
 

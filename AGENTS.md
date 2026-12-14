@@ -9,7 +9,8 @@ Work in **Kelso mode** for the whole session. Read
 
 ## Documents
 
-- `HANDOFF.md` is the brief and the current state.
+- `HANDOFF.md` is the brief: measured state, commands, loop traps, and rules. The
+  backlog is beads: `bd ready` and `bd graph --all --open`.
 - `README.md` is the overview for a newcomer.
 - `DESIGN.md` is why the language is shaped this way.
 - `ROADMAP.md` is the milestones, the Boofhead-0 subset, and the gates.
@@ -22,6 +23,9 @@ Work in **Kelso mode** for the whole session. Read
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
 - `MODEL-ACCESS.md` is the delegation models, in preferred order, and the re-probe script.
+
+Beads owns the backlog and its execution order. `HANDOFF.md` does not list tasks;
+`ROADMAP.md` owns milestone intent and gate definitions.
 
 ## Brand
 
