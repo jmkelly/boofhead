@@ -1102,7 +1102,7 @@ No type inference, so there is no unification, no constraint solving, and no
 error-cascade from an unconstrained variable.
 No traits, so there is no impl search, no coherence check, and no monomorphisation
 driven by resolution.
-No user generics, so the only instantiation is the seven builtin containers, memoised
+No user generics, so the only instantiation is the eight builtin containers, memoised
 by element type and bounded by the program's own field types.
 No build scripts or proc macros, so compilation reads source and nothing else.
 No LTO decision and no codegen unit partitioning problem, because the unit is the

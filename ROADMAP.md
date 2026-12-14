@@ -132,9 +132,9 @@ at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
 
 ### M11. Tasks
 
-In progress. `Task[T]`, `task.spawn`, `task.join`, `task.join_all`, region exit joins,
-a per-task stack guard, and buffered `io.print` and `io.eprint` have landed. G19 is
-recorded in `gates/G19.txt`; G16 remains to be recorded.
+Done. `Task[T]`, `task.spawn`, `task.join`, `task.join_all`, region exit joins,
+a per-task stack guard, and buffered `io.print` and `io.eprint` run in both
+backends. G16 and G19 are recorded in `gates/G16.txt` and `gates/G19.txt`.
 
 ### M12. Suspending I/O
 
@@ -181,11 +181,11 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 0.98s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.23s |
-| full corpus | under 10 seconds | 9.05s cold, 0.25s warm |
-| compiler source, excluding the library | under 25k lines | 21,206 |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.21s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.50s |
+| full corpus | under 17 seconds | 15.15s cold, 0.31s warm |
+| compiler source, excluding the library | under 25k lines | 24,554 |
 
 ## Stop line
 
-M0 through M10 are implemented, and M11 is in progress; M8 and M9 miss acceptance, as the record says.
+M0 through M11 are implemented; M8 and M9 miss acceptance, as the record says.

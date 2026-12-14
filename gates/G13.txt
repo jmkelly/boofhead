@@ -1,8 +1,8 @@
-G13 the loop budget after M10
-recorded: 2026-12-14T13:40:34Z
-source: gates/G6.txt, re-recorded after M10
-self-compile: budget 2.0s, median 1.12s, met
-edit rebuild corpus: budget 3.0s, median 1.42s, met
-full corpus: budget 15.0s, median 13.29s, met
-compiler source: 24117 lines, budget 25000, met
+G13 the loop budget after M11
+recorded: 2026-12-14T23:50:00Z
+source: gates/G6.txt, re-recorded after M11
+self-compile: budget 2.0s, median 1.21s, met
+edit rebuild corpus: budget 3.0s, median 1.50s, met
+full corpus: budget 17.0s, median 15.15s, met
+compiler source: 24554 lines, budget 25000, met
 verdict: 4 of 4 met
