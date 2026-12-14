@@ -1,5 +1,6 @@
 use ast;
 use buf;
+use byte;
 use diag;
 use io;
 use lexer;
@@ -312,21 +313,8 @@ fn starts_underscore(s: str) -> bool {
 // the decoded source text with a regular expression; here the source is bytes
 // and the scan is the same maximal-identifier walk over them.
 
-fn is_ident_start(b: u8) -> bool {
-  if b >= 0x41 and b <= 0x5a {
-    ret true;
-  }
-  if b >= 0x61 and b <= 0x7a {
-    ret true;
-  }
-  ret b == 0x5f;
-}
-
 fn is_ident_byte(b: u8) -> bool {
-  if is_ident_start(b) {
-    ret true;
-  }
-  ret b >= 0x30 and b <= 0x39;
+  ret byte.is_alpha(b) or b == 0x5f or byte.is_digit(b);
 }
 
 fn ident_eq(text: str, start: u64, end: u64, name: str) -> bool {
@@ -347,7 +335,7 @@ fn find_ident(text: str, from: u64, hi: u64, name: str, last: bool) -> Hit {
   let out: Hit = Hit { ok: false, start: 0, end: 0 };
   let i: u64 = from;
   while i < hi {
-    if is_ident_start(text[i]) {
+    if byte.is_alpha(text[i]) or text[i] == 0x5f {
       let j: u64 = i + 1;
       while j < hi and is_ident_byte(text[j]) {
         set j = j + 1;
@@ -4112,7 +4100,7 @@ fn check_builtin(
     if k < sig.nparams as u64 {
       let ptype: u32 = unit_id;
       let pmode: u32 = mode_none;
-      if k < 3 {
+      if k < 4 {
         let param: SigParam = sig.params[k as u64];
         set ptype = param.ty;
         set pmode = param.mode;
@@ -4140,7 +4128,9 @@ fn check_builtin(
   if contains_pointer(p, sig.ret_ty) {
     set depth = st.depth;
   }
-  if str.eq(module, "str") and str.eq(n.text2, "sub") and args > 0 {
+  if str.eq(module, "str") and (str.eq(n.text2, "sub") or str.eq(n.text2, "trim"))
+    and args > 0
+  {
     set depth = depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0)));
   }
   ret record(mut st, mut p, call_id, sig.ret_ty, depth);

@@ -1,0 +1,36 @@
+use io;
+use str;
+
+fn main() -> i32 {
+  let s: str = "alpha beta\ngamma delta";
+  call io.print("len ", s.len, "\n");
+  call io.print("space ", str.scan(s, 0, s.len, 32), "\n");
+  call io.print("space ", str.scan(s, 6, s.len, 32), "\n");
+  call io.print("space ", str.scan(s, 11, s.len, 32), "\n");
+  call io.print("space ", str.scan(s, 16, s.len, 32), "\n");
+  call io.print("newline ", str.scan(s, 0, s.len, 10), "\n");
+  call io.print("newline ", str.scan(s, 11, s.len, 10), "\n");
+  call io.print("miss ", str.scan(s, 0, s.len, 63), "\n");
+  call io.print("miss ", str.scan(s, 0, 5, 32), "\n");
+  call io.print("from ", str.scan(s, 0, s.len, 97), "\n");
+  call io.print("from ", str.scan(s, 4, 9, 97), "\n");
+  call io.print("edge ", str.scan(s, 21, 22, 97), "\n");
+  call io.print("edge ", str.scan(s, 5, 6, 32), "\n");
+  call io.print("empty range ", str.scan(s, 3, 3, 32), "\n");
+  call io.print("empty range ", str.scan(s, 0, 0, 32), "\n");
+  call io.print("tail ", str.scan(s, s.len, s.len, 32), "\n");
+  call io.print("empty str ", str.scan("", 0, 0, 32), "\n");
+  let empty: str = "";
+  call io.print("empty str ", str.scan(empty, 0, empty.len, 10), "\n");
+  let end: u64 = str.scan(s, 0, s.len, 32);
+  call io.print("chained ", str.scan(s, end + 1, s.len, 32), "\n");
+  let at: u64 = 0;
+  let lines: u64 = 0;
+  while at < s.len {
+    let stop: u64 = str.scan(s, at, s.len, 10);
+    set lines = lines + 1;
+    call io.print("line ", lines, " ", stop - at, "\n");
+    set at = stop + 1;
+  }
+  ret 0;
+}

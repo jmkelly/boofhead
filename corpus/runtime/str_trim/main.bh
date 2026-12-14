@@ -1,0 +1,43 @@
+use io;
+use str;
+
+fn show(tag: str, s: str) -> unit {
+  let t: str = str.trim(s);
+  call io.print(tag, " ", s.len, " ", t.len, " [", t, "]\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  call show("plain", "hello");
+  call show("both", "  hello  ");
+  call show("left", "\t\r\n hello");
+  call show("right", "hello \t\r\n");
+  call show("inner", " a b ");
+  call show("single", "x");
+  call show("nospace", "a b");
+  call show("empty", "");
+  call show("onlyspace", " ");
+  call show("onlytab", "\t\t");
+  call show("mixed", " \t\r\n ");
+  call show("crlf", "\r\n");
+  call show("digits", " 42 ");
+  let s: str = "  keep me  ";
+  let t: str = str.trim(s);
+  call io.print("view ", t.len, " ", t[0], " ", t[6], "\n");
+  call io.print("untouched ", s.len, " [", s, "]\n");
+  let twice: str = str.trim(str.trim("  x  "));
+  call io.print("twice ", twice.len, " ", twice, "\n");
+  let words: u64 = 0;
+  let at: u64 = 0;
+  let text: str = "  one  two  three  ";
+  while at < text.len {
+    let stop: u64 = str.scan(text, at, text.len, 32);
+    let word: str = str.trim(str.sub(text, at, stop));
+    if word.len > 0 {
+      set words = words + 1;
+      call io.print("word ", words, " ", word, "\n");
+    }
+    set at = stop + 1;
+  }
+  ret 0;
+}

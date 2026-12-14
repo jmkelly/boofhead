@@ -1,0 +1,9 @@
+use io;
+use str;
+
+fn main() -> i32 {
+  let s: str = "alpha beta";
+  call io.print(str.scan(s, 0, s.len, 32), "\n");
+  call io.print(str.scan(s, 0, 11, 32), "\n");
+  ret 0;
+}

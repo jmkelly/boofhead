@@ -11,7 +11,7 @@ use vec;
 // `None`: an argument whose type cannot be known without the expected type,
 // such as an integer literal. `no_hint()` builds one.
 //
-// `Sig` is copy-shaped with three parameter slots, which covers every fixed
+// `Sig` is copy-shaped with four parameter slots, which covers every fixed
 // builtin signature in the language. `nparams` is authoritative, and `params`
 // is readable below `param_slots(s)`. The variadic forms `io.print` and
 // `io.eprint` set `variadic` and report the true argument count, which can
@@ -54,7 +54,7 @@ struct Sig {
   ninst: u32,
   inst: [u32; 3],
   nparams: u32,
-  params: [SigParam; 3]
+  params: [SigParam; 4]
 }
 
 struct Elem {
@@ -76,6 +76,7 @@ fn ok_sig(ret_ty: u32) -> Sig {
     variadic: false, ret_ty: ret_ty, has_copies: false, copies: 0,
     ninst: 0, inst: [0, 0, 0], nparams: 0,
     params: [
+      SigParam { ty: 0, mode: 0 },
       SigParam { ty: 0, mode: 0 },
       SigParam { ty: 0, mode: 0 },
       SigParam { ty: 0, mode: 0 },
@@ -106,7 +107,7 @@ fn reject_at(code: str, message: str, at: u64) -> Sig {
 }
 
 fn put(s: mut Sig, ty: u32, mode: u32) -> unit {
-  if s.nparams < 3 {
+  if s.nparams < 4 {
     set s.params[s.nparams as u64].ty = ty;
     set s.params[s.nparams as u64].mode = mode;
   }
@@ -115,11 +116,11 @@ fn put(s: mut Sig, ty: u32, mode: u32) -> unit {
 }
 
 // The number of filled entries in `params`. `nparams` is the true count, which
-// a variadic call pushes past the three slots, so index `params` below this.
+// a variadic call pushes past the four slots, so index `params` below this.
 fn param_slots(s: Sig) -> u64 {
   let n: u64 = s.nparams as u64;
-  if n > 3 {
-    ret 3;
+  if n > 4 {
+    ret 4;
   }
   ret n;
 }
@@ -286,6 +287,9 @@ fn resolve(t: mut Types, module: str, name: str, args: []Hint, expected: Hint) -
   }
   if str.eq(module, "str") {
     ret resolve_str(mut t, name, args);
+  }
+  if str.eq(module, "byte") {
+    ret resolve_byte(mut t, name, args);
   }
   if str.eq(module, "io") {
     ret resolve_io(mut t, name, args);
@@ -576,6 +580,39 @@ fn resolve_str(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, u64_ty, arg_none);
     ret s;
   }
+  if str.eq(name, "scan") {
+    if args.len != 4 { ret arity_fail(4, args.len); }
+    let u64_ty: u32 = types.prim(mut t, "u64");
+    let s: Sig = ok_sig(u64_ty);
+    call put(mut s, st, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, types.prim(mut t, "u8"), arg_none);
+    ret s;
+  }
+  if str.eq(name, "trim") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(st);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "lines") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let v: u32 = types.vec_ty(mut t, st);
+    let s: Sig = ok_sig(v);
+    call put(mut s, st, arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
+  if str.eq(name, "split") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let v: u32 = types.vec_ty(mut t, st);
+    let s: Sig = ok_sig(v);
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    call inst1(mut s, v);
+    ret s;
+  }
   if str.eq(name, "from_bytes") {
     if args.len != 1 { ret arity_fail(1, args.len); }
     let u8_ty: u32 = types.prim(mut t, "u8");
@@ -616,6 +653,34 @@ fn resolve_str(t: mut Types, name: str, args: []Hint) -> Sig {
     let u8_ty: u32 = types.prim(mut t, "u8");
     let s: Sig = ok_sig(types.prim(mut t, "bool"));
     call put(mut s, types.slice_ty(mut t, u8_ty), arg_view);
+    ret s;
+  }
+  ret unresolved();
+}
+
+// The byte module: one byte in, a class or a converted byte out. All nine are
+// ASCII only, and a byte at or above 0x80 is not a letter, a digit, or a space.
+fn resolve_byte(t: mut Types, name: str, args: []Hint) -> Sig {
+  let u8_ty: u32 = types.prim(mut t, "u8");
+  if str.eq(name, "is_digit") or str.eq(name, "is_alpha") or str.eq(name, "is_alnum")
+    or str.eq(name, "is_space") or str.eq(name, "is_upper") or str.eq(name, "is_lower")
+  {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(types.prim(mut t, "bool"));
+    call put(mut s, u8_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "to_lower") or str.eq(name, "to_upper") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(u8_ty);
+    call put(mut s, u8_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "hex_value") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let o: u32 = types.opt_ty(mut t, u8_ty);
+    let s: Sig = ok_sig(o);
+    call put(mut s, u8_ty, arg_none);
     ret s;
   }
   ret unresolved();
@@ -1094,6 +1159,7 @@ fn is_builtin_module(name: str) -> bool {
   if str.eq(name, "map") { ret true; }
   if str.eq(name, "buf") { ret true; }
   if str.eq(name, "str") { ret true; }
+  if str.eq(name, "byte") { ret true; }
   if str.eq(name, "io") { ret true; }
   if str.eq(name, "os") { ret true; }
   if str.eq(name, "mem") { ret true; }

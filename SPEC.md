@@ -783,7 +783,7 @@ from `os.args()`.
 
 ## 10. Builtin types and library surface
 
-Version 1 has twelve builtin modules and no external dependencies. There is no package
+Version 1 has thirteen builtin modules and no external dependencies. There is no package
 manager.
 
 ### 10.1 Representations
@@ -810,8 +810,10 @@ inference across statements.
 vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve
 map   init, with_cap, get, set, del, has, clear, keys
 buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str
-str   eq, cmp, sub, from_bytes, find, parse_i64, parse_u64, parse_f64, hash,
-      utf8_valid
+str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
+      parse_u64, parse_f64, hash, utf8_valid
+byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
+      to_upper, hex_value
 io    print, eprint, open, close, read_all, write_all, stdin_bytes
 os    args, env, exit, trap, spawn
 time  mono, wall
@@ -850,10 +852,28 @@ use-after-free question from the language.
 - A literal is program memory, depth 0.
 - `buf.str(b)` copies the bytes into the current region and returns a `str` over them.
 - `str.sub(s, a, b)` returns a `str` over the same immutable memory. It does not copy.
+- `str.trim(s)` drops space, tab, CR, and LF from both ends and returns a view, so it
+  copies nothing.
+- `str.scan(s, from, end, stop)` returns the first index in `[from, end)` whose byte is
+  `stop`, else `end`. `from > end` or `end > s.len` traps T0001, as any index does.
+- `str.lines(s)` splits on `\n` and removes one trailing `\r` from each piece. The last
+  piece is dropped when it is empty, so `"a\n"` is one line, `"a\n\n"` is two, and
+  `""` is none. Each line is a view.
+- `str.split(s, sep)` returns the pieces between non-overlapping matches, searching left
+  to right, and keeps the empty pieces, so `",a,"` is three. An empty `sep` yields an
+  empty piece, then one piece per byte, then an empty piece.
 - Bytes are never mutated through a `str`. To build bytes, use `Buf`.
 
 `str` is indexable and has `len`. Comparison is `str.eq`. There is no `+` on strings
 and no string interpolation. Build output with `Buf`, or write it with `io.print`.
+
+`byte` classifies one byte, and ASCII is the whole alphabet. `is_digit` is `0x30` to
+`0x39`, `is_alpha` is `A` to `Z` or `a` to `z`, `is_alnum` is either, `is_space` is
+space, tab, LF, or CR, and `is_upper` and `is_lower` are the two letter ranges.
+`to_lower` and `to_upper` change the case of a letter and return every other byte
+unchanged. `hex_value` returns `Some` of `0` to `15` for a hex digit in either case and
+`None` for any other byte, and a byte at or above `0x80` is not a letter, a digit, or a
+space.
 
 ### 10.4 Containers
 

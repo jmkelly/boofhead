@@ -1,0 +1,19 @@
+plain 5 5 [hello]
+both 9 5 [hello]
+left 9 5 [hello]
+right 9 5 [hello]
+inner 5 3 [a b]
+single 1 1 [x]
+nospace 3 3 [a b]
+empty 0 0 []
+onlyspace 1 0 []
+onlytab 2 0 []
+mixed 5 0 []
+crlf 2 0 []
+digits 4 2 [42]
+view 7 107 101
+untouched 11 [  keep me  ]
+twice 1 x
+word 1 one
+word 2 two
+word 3 three

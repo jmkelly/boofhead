@@ -1,5 +1,6 @@
 use ast;
 use buf;
+use byte;
 use diag;
 use str;
 use tokens;
@@ -17,12 +18,8 @@ fn is_digit(b: u8) -> bool {
   ret b >= 0x30 and b <= 0x39;
 }
 
-fn is_ident_start(b: u8) -> bool {
-  ret b == 0x5f or (b >= 0x41 and b <= 0x5a) or (b >= 0x61 and b <= 0x7a);
-}
-
 fn is_ident_continue(b: u8) -> bool {
-  ret is_ident_start(b) or is_digit(b);
+  ret byte.is_alpha(b) or b == 0x5f or is_digit(b);
 }
 
 fn is_hex(b: u8) -> bool {
@@ -705,7 +702,7 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Toks, notes: mut Vec[Comment
       set i = number(mut d, mut out, data, file, i);
       cont;
     }
-    if is_ident_start(b) {
+    if byte.is_alpha(b) or b == 0x5f {
       set i = ident(mut d, mut out, data, file, i);
       cont;
     }
