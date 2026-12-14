@@ -1,0 +1,1 @@
+{"code":"E0412","severity":"error","file":"main.bh","line":8,"col":7,"start":77,"end":79,"message":"task handle `_t` is abandoned instead of joined"}
