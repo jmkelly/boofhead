@@ -34,7 +34,12 @@ generated text, so a repeat build costs the front end; `BOOFHEAD_KEEP_C=1` bypas
 and prints the text's path. A compiler carries the runtime text of the compiler that built
 it, so a runtime change shows up in stage 2: re-record the bootstrap before believing it.
 G6 reuses `build/boofhead-c.s3` when it exists, so remove the stage binaries after a bootstrap
-from another tree or it measures the wrong compiler.
+from another tree or it measures the wrong compiler. A bootstrap pass lies twice when the
+emitter changed: `tools/bootstrap.py` runs the compiler with `CC=true`, so the launcher cannot
+rebuild a missing stage 0, and one pass emits the compiler with the previous compiler. Keep
+`build/boofhead-c` present and run bootstrap, a serial build, then bootstrap again before
+`--check`. After a bootstrap, run one build serially before any `-j` sweep: parallel
+invocations race to rebuild stage 0 and the corpus fails in bulk.
 
 ## Layout
 
