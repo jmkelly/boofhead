@@ -1,13 +1,11 @@
 # Boofhead agent instructions
 
-This file governs agents working in `/home/james/Work/cairn`, the old checkout name, and
-nowhere else. Global agent config stays as it is.
+This file governs agents working in this checkout, and nowhere else.
 
 Work in **Kelso mode** for the whole session. Read
 `/home/james/.agents/skills/kelso-mode/SKILL.md`
 
-`tools/priming.py` holds the line budgets and the no-duplication check for this set.
-Add a new document there and to this list.
+`tools/priming.py` holds the line budgets and the duplication check; register new documents there.
 
 ## Documents
 
@@ -23,5 +21,9 @@ Add a new document there and to this list.
 - `compiler/CONTRACT.md` is the compiler interfaces, library, and C ABI.
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
-- `MODEL-ACCESS.md` is the delegation models, the three preferred in order, and the
-  re-probe script.
+- `MODEL-ACCESS.md` is the delegation models, in preferred order, and the re-probe script.
+
+## Brand
+
+`brand/sheet.html` holds the mark, palette, type, and plates, and is the only place the
+brand is decided. `cd brand && npm run build` regenerates every asset from one seed.
