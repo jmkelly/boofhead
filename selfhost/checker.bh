@@ -4135,6 +4135,9 @@ fn check_builtin(
     set k = k + 1;
   }
   call exclusive(mut d, roots);
+  if str.eq(module, "par") {
+    call check_par_kernel(mut p, mut d, call_id, n.text2, args);
+  }
   call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_builtin, module: module, name: n.text2, func: 0, ty: 0,
@@ -4151,6 +4154,75 @@ fn check_builtin(
     set depth = depth_of(st, ast.unparen(p.ast, ast.kid(p.ast, call_id, 0)));
   }
   ret record(mut st, mut p, call_id, sig.ret_ty, depth);
+}
+
+// SPEC.md 10.2 and 12. The language has no `pure` marker on a function-pointer
+// type, so the kernel rule is local to the call site: the argument is a direct
+// reference to a function declared `pure`, and its three parameters are copies.
+// A kernel passed as a stored function value is E0604.
+fn check_par_kernel(
+  p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64
+) -> unit {
+  if args == 0 {
+    ret ();
+  }
+  let key: str = cat("par.", name);
+  let arg: u32 = ast.kid(p.ast, call_id, args - 1);
+  let node: u32 = ast.unparen(p.ast, arg);
+  let n: Node = ast.node(p.ast, node);
+  let found: u32 = 0;
+  let have: bool = false;
+  match map.get(p.fn_refs, node as u64) {
+    Some(fi) => {
+      set found = fi;
+      set have = true;
+    },
+    None => {}
+  }
+  if not have {
+    call err_at(mut d, "E0604", sp(n), cat3(bq(key),
+      " needs a `pure` function as its kernel, found a function value", ""));
+    ret ();
+  }
+  let f: FuncRec = program.func_at(p, found);
+  if not f.pure_fn {
+    call err_at(mut d, "E0604", sp(n), cat3(bq(f.name),
+      " is not `pure`, and a `par` kernel must be", ""));
+    ret ();
+  }
+  let i: u64 = 0;
+  while i < f.nparams as u64 {
+    let b: Bind = program.param_at(p, f, i);
+    if b.decl != decl_param {
+      call err_at(mut d, "E0101", sp(n), cat3(bq(key),
+        " kernel takes its parameters by value", ""));
+      ret ();
+    }
+    set i = i + 1;
+  }
+  let kty: u32 = program.expr_type_or(p, node as u64, unit_id);
+  if str.eq(name, "update") {
+    let elem: u32 = types.fn_param(p.types, kty, 2);
+    if contains_pointer(p, elem) {
+      call err_at(mut d, "E0607", sp(n), cat4(bq(key),
+        " needs a kernel result that carries no pointer, found ",
+        types.display(p.types, elem), ""));
+    }
+    ret ();
+  }
+  let result: u32 = types.fn_ret(p.types, kty);
+  if not copy_shaped(p, result) {
+    call err_at(mut d, "E0412", sp(n), cat4(bq(key),
+      " needs a copy-shaped kernel result, found ",
+      types.display(p.types, result), ""));
+    ret ();
+  }
+  if contains_pointer(p, result) {
+    call err_at(mut d, "E0607", sp(n), cat4(bq(key),
+      " needs a kernel result that carries no pointer, found ",
+      types.display(p.types, result), ""));
+  }
+  ret ();
 }
 
 fn check_argument(

@@ -1,0 +1,31 @@
+use io;
+use par;
+use vec;
+
+fn bump(ctx: i64, i: u64, x: i64) -> i64 pure {
+  ret x + ctx + (i % 4 as u64) as i64;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(53);
+  let i: u64 = 0;
+  while i < 53 {
+    call vec.push(mut v, i as i64);
+    set i = i + 1;
+  }
+  call par.update(11, mut v, 5, bump);
+  let n: u64 = 53;
+  let g: u64 = 5;
+  let nchunks: u64 = n / g;
+  if n % g != 0 {
+    set nchunks = nchunks + 1;
+  }
+  let total: i64 = 0;
+  set i = 0;
+  while i < v.len {
+    set total = total + v[i];
+    set i = i + 1;
+  }
+  call io.print("len ", v.len, " chunks ", nchunks, " sum ", total, "\n");
+  ret 0;
+}

@@ -1,0 +1,25 @@
+use io;
+use par;
+use vec;
+
+fn pick(ctx: i64, i: u64, x: i64) -> i64 pure {
+  if i == 9 {
+    let t: Vec[i64] = vec.with_cap(1);
+    call vec.push(mut t, x);
+    ret t[4];
+  }
+  ret x + ctx;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(40);
+  let i: u64 = 0;
+  while i < 40 {
+    call vec.push(mut v, i as i64);
+    set i = i + 1;
+  }
+  call io.print("start\n");
+  let out: Vec[i64] = par.map(1, v, 8, pick);
+  call io.print("end ", out.len, "\n");
+  ret 0;
+}

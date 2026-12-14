@@ -306,7 +306,82 @@ fn resolve(t: mut Types, module: str, name: str, args: []Hint, expected: Hint) -
   if str.eq(module, "test") {
     ret resolve_test(mut t, name, args);
   }
+  if str.eq(module, "par") {
+    ret resolve_par(mut t, name, args);
+  }
   ret unresolved();
+}
+
+// The three par calls (SPEC.md 10.2). Every signature comes from the kernel's
+// own type: parameter 0 is the context, parameter 1 the index or the range, and
+// parameter 2 the element, so the element and result types need no annotation.
+// The purity of the kernel is checked at the call site in checker.bh.
+fn resolve_par(t: mut Types, name: str, args: []Hint) -> Sig {
+  let mapping: bool = str.eq(name, "map");
+  let updating: bool = str.eq(name, "update");
+  let by_chunk: bool = str.eq(name, "chunks");
+  if not mapping and not updating and not by_chunk {
+    ret unresolved();
+  }
+  let want: u64 = 4;
+  if by_chunk {
+    set want = 5;
+  }
+  if args.len != want {
+    ret arity_fail(want, args.len);
+  }
+  let key: str = qualified("par", name);
+  let kty: u32 = 0;
+  if args[want - 1].has and types.is_fnptr(t, args[want - 1].ty) {
+    set kty = args[want - 1].ty;
+  }
+  if kty == 0 {
+    ret reject("E0101", ticked(key, " needs a function as its kernel"));
+  }
+  if types.fn_param_count(t, kty) != 3 {
+    ret reject("E0101", ticked(key,
+      " kernel takes a context, an index, and a value"));
+  }
+  let u64_ty: u32 = types.prim(mut t, "u64");
+  let ctx_ty: u32 = types.fn_param(t, kty, 0);
+  let value_ty: u32 = types.fn_param(t, kty, 2);
+  let ret_ty: u32 = types.fn_ret(t, kty);
+  let index_ty: u32 = types.fn_param(t, kty, 1);
+  if by_chunk {
+    let second: u32 = types.fn_param(t, kty, 2);
+    if index_ty != u64_ty or second != u64_ty {
+      ret reject("E0101", ticked(key,
+        " kernel takes two u64 bounds as its range"));
+    }
+    let s: Sig = ok_sig(types.vec_ty(mut t, ret_ty));
+    call put(mut s, ctx_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    call inst1(mut s, kty);
+    ret s;
+  }
+  if index_ty != u64_ty {
+    ret reject("E0101", ticked(key, " kernel's index parameter must be u64"));
+  }
+  if updating {
+    if ret_ty != value_ty {
+      ret reject("E0101", ticked(key,
+        " kernel returns the element it was given"));
+    }
+    let s: Sig = ok_sig(unit_id);
+    call put(mut s, ctx_ty, arg_none);
+    call put(mut s, types.vec_ty(mut t, value_ty), arg_mut);
+    call put(mut s, u64_ty, arg_none);
+    call inst1(mut s, kty);
+    ret s;
+  }
+  let s: Sig = ok_sig(types.vec_ty(mut t, ret_ty));
+  call put(mut s, ctx_ty, arg_none);
+  call put(mut s, types.slice_ty(mut t, value_ty), arg_none);
+  call put(mut s, u64_ty, arg_none);
+  call inst1(mut s, kty);
+  ret s;
 }
 
 fn resolve_vec(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
@@ -1186,6 +1261,7 @@ fn is_builtin_module(name: str) -> bool {
   if str.eq(name, "os") { ret true; }
   if str.eq(name, "mem") { ret true; }
   if str.eq(name, "sort") { ret true; }
+  if str.eq(name, "par") { ret true; }
   if str.eq(name, "math") { ret true; }
   if str.eq(name, "time") { ret true; }
   if str.eq(name, "rand") { ret true; }

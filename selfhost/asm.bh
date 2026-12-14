@@ -5816,6 +5816,12 @@ fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> uni
     call gen_mem(mut a, id, t, ret_ty, out_off);
     ret ();
   }
+  if str.eq(t.module, "par") {
+    // The pool call needs a generated thunk and this backend has no way to call
+    // a Boofhead function by name from one yet, so it refuses by name (G15).
+    call fail(mut a, codegen.cat2("par.", t.name));
+    ret ();
+  }
   if str.eq(t.module, "sort") {
     if not str.eq(t.name, "by") {
       // sort.u64, sort.i64 and sort.str are one runtime call on the vector.

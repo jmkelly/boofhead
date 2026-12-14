@@ -137,6 +137,11 @@ mem.fill(mut dst: []T, value: T) -> unit
 mem.eq_bytes(a: []u8, b: []u8) -> bool
 mem.freeze(v: Vec[T]) -> Frozen[T]             # T copy-shaped
 
+par.map(ctx: C, src: []T, grain: u64, k: fn(C, u64, T) -> U) -> Vec[U]
+par.update(ctx: C, mut v: Vec[T], grain: u64, k: fn(C, u64, T) -> T) -> unit
+par.chunks(ctx: C, lo: u64, hi: u64, grain: u64, k: fn(C, u64, u64) -> U) -> Vec[U]
+                        # C, T, and U come from k's own type; U, or T for update, carries no pointer
+
 math.abs(v: T) -> T            # T is any integer width, f32, or f64
 math.min(a: T, b: T) -> T
 math.max(a: T, b: T) -> T
@@ -219,6 +224,52 @@ void boofhead_divzero(const char *op, const char *file, int line, int col);
 void boofhead_shift(uint64_t amount, uint64_t width, const char *file, int line, int col);
 void boofhead_trap(const char *code, const char *cause, const char *file, int line, int col, const char *fmt, ...);
 ```
+
+Par. One pool per process, started lazily on the first call with more than one worker
+and never torn down. The calling thread is participant 0, so `W=1` starts nothing and
+runs every chunk inline, which is the reference. The count is `BOOFHEAD_WORKERS`, else
+the CPU affinity count, clamped to 1 to 256; it is read on the calling thread before any
+worker starts and never reaches the generated text. Chunk `j`'s range and the chunk count are the ones
+`SPEC.md` 10.2 defines. A worker enters a region from the one arena
+for its scratch and exits it at the chunk boundary, so kernel scratch is one 64 KiB slab
+at a time. The result vector is allocated on the calling thread before workers start, so
+the returned value outlives the pool; its base is 64-byte aligned and its byte count
+rounds up to 64. Trap slots are one row of 128 bytes per participant, aligned to 64
+bytes, holding an index and a line, so the trap path allocates nothing and two
+participants never share a row.
+
+```c
+typedef void (*boofhead_par_elem)(const void *ctx, uint64_t i, const void *elem, void *out);
+typedef void (*boofhead_par_chunk)(const void *ctx, uint64_t lo, uint64_t hi, void *out);
+
+boofhead_vec boofhead_par_map(const void *ctx, boofhead_slice src, uint64_t grain,
+    boofhead_par_elem fn, uint64_t esize, uint64_t rsize,
+    const char *file, int line, int col);
+void boofhead_par_update(const void *ctx, boofhead_vec *v, uint64_t grain,
+    boofhead_par_elem fn, uint64_t esize, const char *file, int line, int col);
+boofhead_vec boofhead_par_chunks(const void *ctx, uint64_t lo, uint64_t hi, uint64_t grain,
+    boofhead_par_chunk fn, uint64_t rsize, const char *file, int line, int col);
+```
+
+Codegen emits one thunk per call site, above the function bodies and below the
+prototypes, and calls the kernel by name from it. The checker has already required a
+direct reference to a `pure` function, so no function pointer crosses the boundary, and
+the thunk is the only pointer the runtime holds.
+
+```c
+static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *e, void *o) {
+    *(U *)o = F_mod_kernel(*(const C *)c, i, *(const T *)e);
+}
+```
+
+Thread rule. Emitted C is pthread based. `boofhead_call_depth`, the frame chain, and
+`boofhead_region_current` are `_Thread_local`, so a worker's trap chain and arena are
+its own; the program region stays process wide and a worker never allocates in it. The
+pool is the only thread creation in the runtime, a program cannot reach it, and the
+driver passes `-pthread` at compile and link. The asm backend refuses `par` by name
+("the asm backend does not cover par.map") and exits 3, so `run --emit=asm` on a program
+that calls `par` fails by name rather than miscompiling; `boofhead-c` itself uses no
+`par`.
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
 for `+ - * / %` and unary `-`.
