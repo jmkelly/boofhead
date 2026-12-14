@@ -535,11 +535,17 @@ fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
   call expect_punct(mut p, toks, mut d, ")");
   call expect_punct(mut p, toks, mut d, "->");
   let ret_type: u32 = parse_type(mut p, toks, mut a, mut d);
+  let flags: u32 = 0;
+  if at_kw(p, toks, "pure") {
+    call bump(mut p, toks);
+    set flags = flag_pure;
+  }
   let body: u32 = parse_block(mut p, toks, mut a, mut d);
   let n: u32 = ast.mk(mut a, nk_fn, p.file, start, p.last_end);
   call ast.set_text(mut a, n as u64, name.text);
   call ast.set_a(mut a, n as u64, ret_type);
   call ast.set_b(mut a, n as u64, body);
+  call ast.set_flags(mut a, n as u64, flags);
   call ast.attach(mut a, n, params);
   ret n;
 }

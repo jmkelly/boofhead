@@ -95,10 +95,9 @@ This makes name resolution syntactic. `Foo(...)` is always a variant constructio
 All keywords are reserved and cannot be identifiers.
 
 ```
-and    as     break  call   const  cont   else   enum
-false  fn     for    if     in     let    match  mut
-not    or     region ret    set    struct true   use
-view   while
+and    as     break  call   const  cont   else   enum   false
+fn     for    if     in     let    match  mut    not    or
+pure   region ret    set    struct true   use    view   while
 ```
 
 A second list of words is reserved but rejected with a specific message rather than
@@ -154,7 +153,7 @@ enum_item   = "enum" IDENT "{" variant_list "}" .
 variant_list= ( variant "," )* .
 variant     = IDENT | IDENT "(" type_list ")" .
 type_list   = ( type "," )* .
-fn_item     = "fn" IDENT "(" param_list ")" "->" type block .
+fn_item     = "fn" IDENT "(" param_list ")" "->" type "pure"? block .
 param_list  = ( param "," )* .
 param       = IDENT ":" mode? type .
 mode        = "view" | "mut" .
@@ -269,7 +268,7 @@ There is no `i128`, `u128`, `isize`, `usize`, or `char`.
 []T           run of T, parameter position only (Section 5.5)
 struct S      nominal product
 enum E        nominal sum with explicit, ordered variants
-fn(A, B) -> R function pointer, no captured state
+fn(A, B) -> R function pointer, no captured state, no purity marker
 ```
 
 ### 4.3 Builtin container types
@@ -722,6 +721,13 @@ level only. There are no nested functions and no function values with captured s
 Recursion is allowed at any depth within and across modules. Mutual recursion inside a
 module is fine. Import cycles between modules are not (Section 9.3).
 
+The check for `pure` is local. A function MAY be declared `pure` after its return type.
+Inside such a body a direct call is legal only when the callee is `pure` or is a
+builtin on the list in Section 10.2, and any other function is `E0604`. Calling through
+a function value is `E0605`. The callee's declaration settles recursion, so a `pure`
+function may call itself and no fixpoint is needed. A `pure` function that is never
+called is still checked.
+
 ### 9.2 Structs and enums
 
 ```
@@ -817,6 +823,10 @@ test  assert, eq_i64, eq_u64, eq_str, eq_bytes, fail
 ```
 
 A builtin module is imported like any other: `use sort;`.
+
+The builtin modules `buf`, `map`, `math`, `mem`, `sort`, `str`, `test`, and `vec` are
+pure, because nothing in them reads or writes outside the program's own memory. `io`,
+`os`, `time`, and `rand` are not. Section 9.1 measures a `pure` body against this list.
 
 A builtin function may accept more than one scalar type, selected by the exact type of
 its arguments. This is the only overloading in the language, it exists only for
@@ -1283,6 +1293,13 @@ change the grouping.
 | E0501 | non-exhaustive match |
 | E0502 | unreachable pattern |
 | E0503 | match subject type is not matchable |
+
+### Concurrency
+
+| Code | Meaning |
+| --- | --- |
+| E0604 | call to a function that is not `pure`, inside a `pure` function |
+| E0605 | call through a function value inside a `pure` function |
 
 ### Warnings
 

@@ -981,6 +981,9 @@ fn emit_item(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32) -> unit
     call param_list(a, id, mut out);
     call buf.push_str(mut out, ") -> ");
     call buf.push_str(mut out, type_text(a, n.a));
+    if n.flags & flag_pure != 0 {
+      call buf.push_str(mut out, " pure");
+    }
     call buf.push_str(mut out, " {");
     call put_line(mut f, 0, buf.str(out));
     call block_body(mut f, a, notes, n.b, 1);

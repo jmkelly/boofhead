@@ -1,0 +1,1 @@
+{"code":"E0604","severity":"error","file":"main.bh","line":6,"col":7,"start":79,"end":86,"message":"`bump` is not `pure`, so a `pure` function cannot call it"}

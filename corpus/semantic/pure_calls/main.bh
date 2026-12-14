@@ -1,0 +1,24 @@
+use io;
+use str;
+
+fn label(n: i64) -> str pure {
+  if n == 0 {
+    ret "zero";
+  }
+  if n < 0 {
+    ret "negative";
+  }
+  ret "positive";
+}
+
+fn kind(n: i64) -> str pure {
+  if str.eq(label(n), "zero") {
+    ret "origin";
+  }
+  ret label(n);
+}
+
+fn main() -> i32 {
+  call io.print(kind(0), " ", kind(-5), "\n");
+  ret 0;
+}

@@ -87,6 +87,7 @@ struct FuncRec {
   params_start: u32,
   nparams: u32,
   ret_ty: u32,
+  pure_fn: bool,
   decl: u32
 }
 

@@ -1,0 +1,11 @@
+fn bump(x: i64) -> i64 {
+  ret x + 1;
+}
+
+fn kernel(x: i64) -> i64 pure {
+  ret bump(x);
+}
+
+fn main() -> i32 {
+  ret 0;
+}

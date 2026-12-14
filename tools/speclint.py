@@ -129,7 +129,7 @@ def code_tables(spec):
 def check_keywords(spec, ebnf):
     spec_kw = keyword_table(spec)
     gram_kw = grammar_keywords(ebnf)
-    check(len(spec_kw) == 26, "keyword count", f"expected 26, table has {len(spec_kw)}")
+    check(len(spec_kw) == 27, "keyword count", f"expected 27, table has {len(spec_kw)}")
     check(
         spec_kw == gram_kw,
         "keyword table matches grammar",

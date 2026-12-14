@@ -65,6 +65,8 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0501", "non-exhaustive match");
   call rows_push(mut codes, "E0502", "unreachable pattern");
   call rows_push(mut codes, "E0503", "match subject type is not matchable");
+  call rows_push(mut codes, "E0604", "call to a function that is not `pure`, inside a `pure` function");
+  call rows_push(mut codes, "E0605", "call through a function value inside a `pure` function");
   call rows_push(mut codes, "W0001", "unused binding, unless its name begins with `_`");
   call rows_push(mut codes, "W0002", "unused constant");
   call rows_push(mut codes, "B0003", "an unknown `--emit` or `--opt` value, and `--opt` with `--emit=c`");

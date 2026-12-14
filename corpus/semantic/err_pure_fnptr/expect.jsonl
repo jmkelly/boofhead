@@ -1,0 +1,1 @@
+{"code":"E0605","severity":"error","file":"main.bh","line":2,"col":7,"start":56,"end":60,"message":"`k` is a function value, and a `pure` function cannot call through one"}

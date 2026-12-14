@@ -72,6 +72,9 @@ const mode_mask: u32 = 3;
 // Bit 2 of flags marks an array repeat literal, `[value; count]`.
 const flag_repeat: u32 = 4;
 
+// Bit 3 of flags marks a `pure` function item (SPEC.md 9.1).
+const flag_pure: u32 = 8;
+
 // Node fields by kind.
 //
 //   nk_module     list = items in declaration order
@@ -81,7 +84,8 @@ const flag_repeat: u32 = 4;
 //   nk_enum       text = name, list = nk_variant nodes
 //   nk_variant    text = name, list = parameter type nodes
 //   nk_field      text = name, a = type node
-//   nk_fn         text = name, list = nk_param nodes, a = ret, b = body
+//   nk_fn         text = name, list = nk_param nodes, a = ret, b = body,
+//                 flags = flag_pure or 0
 //   nk_param      text = name, a = type node, flags = mode
 //
 //   nk_tname      text = name
