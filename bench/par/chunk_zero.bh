@@ -1,0 +1,29 @@
+use io;
+use mem;
+use par;
+use vec;
+
+fn chunk_sum(t: Frozen[Vec[i64]], lo: u64, hi: u64) -> i64 pure {
+  let s: i64 = 0;
+  let i: u64 = lo;
+  while i < hi {
+    set s = s + t[i];
+    set i = i + 1;
+  }
+  ret s;
+}
+
+// The zero grain case: the checker accepts the call and the runtime traps
+// T0003 in the call's shape before any chunk runs, so there is no good path.
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(16);
+  let i: u64 = 0;
+  while i < 16 {
+    call vec.push(mut v, i as i64 + 1);
+    set i = i + 1;
+  }
+  let t: Frozen[Vec[i64]] = mem.freeze(v);
+  let parts: Vec[i64] = par.chunks(t, 0, 16, 0, chunk_sum);
+  call io.print("parts ", parts.len, "\n");
+  ret 0;
+}

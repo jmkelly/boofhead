@@ -1,0 +1,14 @@
+G10 par is deterministic
+date: 2026-12-14
+compiler: boofhead 0.1.0, built from selfhost/main.bh with --emit=asm
+compared: stdout, stderr (the trap bytes), exit
+cases: corpus/runtime/par_chunks, corpus/runtime/par_map, corpus/runtime/par_trap, corpus/runtime/par_update
+worker counts: 1 2 3 5 8
+runs: 20
+case corpus/runtime/par_chunks: every count equal, pinned record holds
+case corpus/runtime/par_map: every count equal, pinned record holds
+case corpus/runtime/par_trap: every count equal, pinned record holds
+case corpus/runtime/par_update: every count equal, pinned record holds
+differences: 0
+elapsed 0.55s
+verdict: deterministic

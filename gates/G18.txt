@@ -1,0 +1,17 @@
+G18 chunk bounds are a source function
+date: 2026-12-14
+compiler: boofhead 0.1.0, built from selfhost/main.bh with --emit=asm
+worker counts: 1 2 3 5 8
+source: bench/par/chunk_ranges.bh
+range lo=3 hi=41 grain=7 chunks=6: ref=855, w1=855, w2=855, w3=855, w5=855, w8=855
+range lo=0 hi=64 grain=5 chunks=13: ref=2080, w1=2080, w2=2080, w3=2080, w5=2080, w8=2080
+range lo=0 hi=10 grain=100 chunks=1: ref=55, w1=55, w2=55, w3=55, w5=55, w8=55
+range lo=2 hi=20 grain=6 chunks=3: ref=207, w1=207, w2=207, w3=207, w5=207, w8=207
+range lo=5 hi=5 grain=4 chunks=0: ref=0, w1=0, w2=0, w3=0, w5=0, w8=0
+zero grain: source bench/par/chunk_zero.bh
+  the checker accepts the call (exit 0, no diagnostics)
+  run: trap: T0003 division by zero at bench/par/chunk_zero.bh:26:25 (op par.grain)
+  run: trap T0003, exit 101, identical at 1 2 3 5 8
+differences: 0
+elapsed 0.55s
+verdict: source function
