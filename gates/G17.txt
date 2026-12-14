@@ -1,0 +1,16 @@
+G17 Frozen has no write path
+recorded: 2026-12-14T13:40:34Z
+compiler: boofhead 0.1.0
+method: seven rejected-program cases, each checked by hand and pinned in corpus/semantic
+
+reject err_frozen_index       error[E0311] main.bh:8:7: assignment to a read-only place
+reject err_frozen_field       error[E0311] main.bh:13:7: assignment to a read-only place
+reject err_frozen_mut_arg     error[E0101] main.bh:12:17: expected Vec[i64], found Frozen[Vec[i64]]
+reject err_frozen_view        error[E0101] main.bh:12:18: expected []i64, found Frozen[Vec[i64]]
+reject err_frozen_fill        error[E0101] main.bh:9:8: cannot infer the element type
+reject err_frozen_copy        error[E0101] main.bh:10:21: expected []i64, found Frozen[Vec[i64]]
+reject err_frozen_nested      error[E0311] main.bh:2:7: assignment to a read-only place
+
+write paths attempted: index, field, mut argument, view, mem.fill, mem.copy, a Vec inside
+accepted cases among them: 0
+verdict: Frozen has no write path

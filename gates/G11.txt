@@ -1,0 +1,17 @@
+G11 isolation is total
+recorded: 2026-12-14T13:40:27Z
+compiler: boofhead 0.1.0, 0.1.0
+method: each reject case is checked by hand and pinned in corpus/semantic; the accept case runs
+
+reject err_par_kernel_fnvalue       error[E0604] main.bh:12:40: `par.map` needs a `pure` function as its kernel, found a function value
+reject err_par_kernel_impure        error[E0604] main.bh:11:40: `bump` is not `pure`, and a `par` kernel must be
+reject err_par_mut_marker           error[E0101] main.bh:11:22: a `mut` parameter needs a `mut` argument marker
+reject err_par_region_escape        error[E0302] main.bh:14:15: value at depth 1 stored into a depth 0 place
+reject err_impure_call              error[E0604] main.bh:6:7: `bump` is not `pure`, so a `pure` function cannot call it
+reject err_pure_fnptr               error[E0605] main.bh:2:7: `k` is a function value, and a `pure` function cannot call through one
+reject err_freeze_affine            error[E0606] main.bh:6:35: `mem.freeze` needs a copy-shaped element, found Vec[i64]
+reject par_kernel_result_pointer    error[E0607] main.bh:13:42: `par.map` needs a kernel result that carries no pointer, found str
+
+accept par_frozen_shared: 160 
+mutable locations shared across live tasks: none (kernels are pure, results carry no pointer, mut at the boundary is E0101)
+verdict: isolation is total
