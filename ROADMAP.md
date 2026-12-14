@@ -117,7 +117,7 @@ and walks a pointer (`array_access` 1.88x), keeps `i % c` as an induction variab
 bound is not the container length. Closing it needs value-range and induction analysis,
 not more register work. The stack depth check stays T0005 at entry. Beyond M9, not
 scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
-and SIMD's S1 to S4, each behind its own gate.
+the target axis's X1 to X4, and SIMD's S1 to S4, each behind its own gate.
 
 ## Cairn-0 subset
 

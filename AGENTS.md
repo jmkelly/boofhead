@@ -18,11 +18,9 @@ Add a new document there and to this list.
 - `SPEC.md` is normative for the language.
 - `CONCURRENCY.md` is the multicore and async study, and the gates that would pay for it.
 - `SIMD.md` is the vector study, the baseline ISA rule, and the gates that would pay for it.
+- `TARGETS.md` is the target axis, the artifact check, and its gates.
 - `compiler/CONTRACT.md` is the compiler interfaces, library, and C ABI.
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Cairn-written compiler contract.
-- `MODEL-ACCESS.md` is the delegation models and the re-probe script.
-
-## Delegation models
-
-Choose from the three preferred models in `MODEL-ACCESS.md`, in the order it lists.
+- `MODEL-ACCESS.md` is the delegation models, the three preferred in order, and the
+  re-probe script.
