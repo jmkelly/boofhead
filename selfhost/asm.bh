@@ -6001,6 +6001,11 @@ fn stmt_set(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
+fn emit_leave(a: mut Asm) -> unit {
+  call ins(mut a, "call", "boofhead_leave");
+  ret ();
+}
+
 fn stmt_ret(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   if n.a != 0 {
@@ -6027,7 +6032,7 @@ fn stmt_ret(a: mut Asm, id: u32) -> unit {
   }
   call c_clear(mut a);
   call restore_carry(mut a, false);
-  call ins(mut a, "call", "boofhead_leave");
+  call emit_leave(mut a);
   call ins(mut a, "leave", "");
   call ins(mut a, "ret", "");
   ret ();

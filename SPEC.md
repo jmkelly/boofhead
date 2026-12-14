@@ -953,11 +953,18 @@ and none of them are expressible with owned pointers, which is the point.
 A trap ends the process. It is not recoverable and it is not an exception. Every trap
 is specified, so no trap is undefined behaviour.
 
-Format on stderr, one line, then flush and exit code 101.
+Format on stderr, one trap line and then up to 16 frame lines, then flush and
+exit code 101.
 
 ```
 trap: T0001 bounds at src/main.bh:42:9 (index 9, len 8)
+frame: at src/main.bh:31:1
+frame: at src/main.bh:55:1
 ```
+
+Each function pushes its declaration file and line at entry and pops at return. The push is two stores on the existing call depth. The name is omitted.
+File and line name the declaration. The column prints as 1. Frames print innermost caller first with the trapping function excluded. One function prints no frames.
+`os.trap` and `test.fail` use the same chain. Frames are per process. A future `par` needs them per task. If the loop budget breaks, keep frames at `--opt=0`.
 
 | Code | Cause | Message tail |
 | --- | --- | --- |

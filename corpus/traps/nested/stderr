@@ -1,0 +1,3 @@
+trap: T0001 bounds at main.bh:6:7 (index 1, len 1)
+frame: at main.bh:9:1
+frame: at main.bh:13:1

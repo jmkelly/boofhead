@@ -3266,6 +3266,11 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
   ret ();
 }
 
+fn emit_leave(g: mut Gen) -> unit {
+  call w(mut g, "boofhead_leave();");
+  ret ();
+}
+
 fn emit_ret(g: mut Gen, id: u32) -> unit {
   let n: Node = ast.node(g.p.ast, id);
   let rt: u32 = expr_type(mut g, n.a, unit_id);
@@ -3277,7 +3282,7 @@ fn emit_ret(g: mut Gen, id: u32) -> unit {
     call w(mut g, "boofhead_region_exit();");
     set i = i + 1;
   }
-  call w(mut g, "boofhead_leave();");
+  call emit_leave(mut g);
   call w(mut g, cat3("return ", held, ";"));
   ret ();
 }
@@ -3453,7 +3458,7 @@ fn function(g: mut Gen, f: FuncRec) -> str {
   let head: str = buf.str(out);
   call w(mut g, head);
   call emit_block(mut g, body);
-  call w(mut g, "boofhead_leave();");
+  call emit_leave(mut g);
   let ret_text: str = default_value(mut g, f.ret_ty);
   call w(mut g, cat3("return ", ret_text, ";"));
   let lines: str = join(g.stage, "\n");

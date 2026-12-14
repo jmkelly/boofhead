@@ -1,0 +1,79 @@
+use vec;
+
+fn f0() -> i64 {
+  ret f1();
+}
+
+fn f1() -> i64 {
+  ret f2();
+}
+
+fn f2() -> i64 {
+  ret f3();
+}
+
+fn f3() -> i64 {
+  ret f4();
+}
+
+fn f4() -> i64 {
+  ret f5();
+}
+
+fn f5() -> i64 {
+  ret f6();
+}
+
+fn f6() -> i64 {
+  ret f7();
+}
+
+fn f7() -> i64 {
+  ret f8();
+}
+
+fn f8() -> i64 {
+  ret f9();
+}
+
+fn f9() -> i64 {
+  ret f10();
+}
+
+fn f10() -> i64 {
+  ret f11();
+}
+
+fn f11() -> i64 {
+  ret f12();
+}
+
+fn f12() -> i64 {
+  ret f13();
+}
+
+fn f13() -> i64 {
+  ret f14();
+}
+
+fn f14() -> i64 {
+  ret f15();
+}
+
+fn f15() -> i64 {
+  ret f16();
+}
+
+fn f16() -> i64 {
+  ret f17();
+}
+
+fn f17() -> i64 {
+  let v: Vec[i64] = vec.with_cap(1);
+  ret v[0];
+}
+
+fn main() -> i32 {
+  call f0();
+  ret 0;
+}
