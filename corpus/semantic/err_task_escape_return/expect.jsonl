@@ -1,0 +1,1 @@
+{"code":"E0301","severity":"error","file":"main.bh","line":10,"col":9,"start":140,"end":141,"message":"value at depth 1 stored into a depth 0 place"}
