@@ -136,11 +136,10 @@ name. Three points need one further token, and none needs backtracking.
 2. `(` begins either the unit value or a parenthesised expression.
 3. A leading `-` is unary minus, never part of a literal.
 
-An implementation MUST reject input that the grammar does not derive. An
-implementation MUST NOT accept extensions. A module-qualified call may name a
-function that is also a keyword, which is how `map.set` is written. A call argument
-may carry a `mut` or `view` marker (Section 5.5). The machine readable copy of this
-grammar is `grammar/cairn.ebnf`.
+An implementation MUST reject input that the grammar does not derive. An implementation
+MUST NOT accept extensions. A module-qualified call may name a function that is also a
+keyword, which is how `map.set` is written. A call argument may carry a `mut` or `view`
+marker (Section 5.5). The machine readable copy of this grammar is `grammar/cairn.ebnf`.
 
 ```ebnf
 program     = item* EOF .
@@ -292,9 +291,8 @@ holding the value, and the container is indexed. Recursive data is written as a
 `Vec[Node]` plus integer indices, which is the representation that performs well and
 the one this language is shaped around (Section 10.7).
 
-`Opt` and `Res` are ordinary enums with fixed variants. Their constructors are
-`None`, `Some(x)`, `Ok(x)`, `Err(x)` in expression position and the same names in
-patterns.
+`Opt` and `Res` are ordinary enums with fixed variants. Their constructors are `None`,
+`Some(x)`, `Ok(x)`, `Err(x)` in expression position and the same names in patterns.
 
 A constructor requires an expected type. `let x: Opt[i64] = Some(1);` is legal.
 `let v: Vec[Opt[i64]] = vec.init(); call vec.push(mut v, Some(1));` is legal because the
@@ -651,10 +649,9 @@ and the formatter does not introduce a binding for it.
 
 ### 7.5 region
 
-`region { ... }` opens a scope with its own allocator and resource list. Values
-allocated in the block cannot escape it (`E0301`). Resources opened in the block are
-closed when it exits, in reverse order, even when the block exits through `ret` or
-`break`.
+`region { ... }` opens a scope with its own allocator and resource list. Values allocated
+in the block cannot escape it (`E0301`). Resources opened in the block are closed when it
+exits, in reverse order, even when the block exits through `ret` or `break`.
 
 ### 7.6 No block values
 
@@ -719,9 +716,8 @@ fn name(a: T, b: mut U, c: []V) -> R { ... }
 ```
 
 A function name is lowercase. The return type is mandatory. Parameter modes are
-mandatory where needed and are the only mode syntax in the language. Functions are
-top level only. There are no nested functions and no function values with captured
-state.
+mandatory where needed and are the only mode syntax in the language. Functions are top
+level only. There are no nested functions and no function values with captured state.
 
 Recursion is allowed at any depth within and across modules. Mutual recursion inside a
 module is fine. Import cycles between modules are not (Section 9.3).

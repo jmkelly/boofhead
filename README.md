@@ -78,7 +78,7 @@ while running {
 - `HANDOFF.md` is the brief for the next agent.
 ## Numbers
 
-The compiler checks its own 20,835 lines in 0.15s and builds itself natively in 1.04s; a
+The compiler checks its own 21,206 lines in 0.15s and builds itself natively in 0.98s; a
 warm artifact cache makes a repeat build free. `gates/G6.txt` holds the loop budget,
 `gates/bench.txt` seven benchmark pairs against C, `gates/bench-native.txt` those pairs
 against clang, `gates/rg.txt` a search tool against ripgrep, `gates/G9.txt` the authoring

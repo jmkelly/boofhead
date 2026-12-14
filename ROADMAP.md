@@ -44,7 +44,7 @@ emits for its own source, kept as text so the baseline outlives the host.
 `python3 tools/bootstrap.py --check` fails when it differs from a fresh emit. Stage 1 is
 stage 0 building `cairn-c`, stage 2 is stage 1 building itself, and stage 3 is stage 2
 building itself. Gate G5, `python3 tools/g5.py --record`, `gates/G5.txt`. Stages 1 to 3
-are byte identical, stages 0 to 2 emit the same 66,422 C lines, and the corpus passes
+are byte identical, stages 0 to 2 emit the same 67,519 C lines, and the corpus passes
 through stages 0, 2 and 3. `fmt` and `grammar` matched the host on 127 sources in the
 run recorded before the deletion. Every language change after this lands with a
 compiler change that compiles itself.
@@ -143,10 +143,10 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `cairn-c` compiles `cairn-c` | under 2 seconds | 1.04s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.29s |
-| full corpus | under 10 seconds | 9.23s cold, 0.28s warm |
-| compiler source, excluding the library | under 25k lines | 20,835 |
+| `cairn-c` compiles `cairn-c` | under 2 seconds | 0.98s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.23s |
+| full corpus | under 10 seconds | 9.05s cold, 0.25s warm |
+| compiler source, excluding the library | under 25k lines | 21,206 |
 
 ## Stop line
 

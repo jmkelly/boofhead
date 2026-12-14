@@ -8,7 +8,7 @@ compiler interfaces, and `compiler/DECISIONS.md` holds the live interpretation c
 
 ```
 ./cairn build selfhost/main.crn --emit=asm -o /tmp/cairn-c    # 1.04s, the dev loop
-python3 tools/corpus.py                                    # 109 cases, 0.2s warm
+python3 tools/corpus.py                                    # 117 cases, 0.2s warm
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
 python3 tools/g6.py --record                                # loop budget
@@ -83,10 +83,11 @@ doubling in the asm text buffers; a chunked `Buf` changes `buf.str`.
 **SIMD.** `SIMD.md` scopes it: one `str.find` helper is 30x the scalar search and 4.7x on
 rg; a language surface is rejected. S1 is unscheduled and re-records the bootstrap.
 
-**Parked language change.** The constant-fold and discarded-`Res`/`Opt` diagnostics are
-on branch `fold-discard` (8e9cbd3), verified green: 117 corpus cases, G5, G7 74/74,
-optdiff. It changes the observable behaviour of SPEC 6.2 and 11, so it waits for an owner
-decision. `git merge fold-discard` plus a bootstrap record lands it.
+**Constant folding and the discarded result.** SPEC 6.2 rejects a constant integer
+expression that would trap (`E0108`) and 7.4 rejects a discarded `Res` or `Opt` (`E0109`).
+Both are errors. Code generation is unchanged, so a value that stops being constant still
+traps at run time, and the fold never feeds the backend. Eight corpus cases cover it, and
+the compiler binds the closes it used to drop.
 
 **M10 to M12.** `CONCURRENCY.md` has gates G10 to G20 and no code, and nothing starts
 before its gate.
@@ -96,17 +97,17 @@ before its gate.
 M0 to M9 are implemented, with M8 and M9 short of their acceptance tests. The host is gone, so
 `cairn-c` is the only compiler.
 
-- The corpus has 109 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+- The corpus has 117 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line, not just the code.
-- G5: the fixpoint holds; stages 1 to 3 are identical and stages 0 to 2 emit one 66,422
+- G5: the fixpoint holds; stages 1 to 3 are identical and stages 0 to 2 emit one 67,519
   line C text.
-- G7: 74 of 74 programs agree with the C backend at opt 0, 1 and 2, and the native stages
+- G7: 75 of 75 programs agree with the C backend at opt 0, 1 and 2, and the native stages
   are byte identical at every level.
-- G8: eight checks green; one `B0` code left, for a bad `--opt` or `--emit` value.
-- G6: self-compile 1.04s against 2s, loop 1.29s against 3s, corpus 9.23s cold against
-  10s, 20,835 source lines against 25k. Four of four met, peak child RSS 353 MiB.
-- The compiler checks its own source in 0.15s and holds 61.6 MiB, down from 90.1.
-- `strict.py` builds 74 targets at `-Werror` with `-fsanitize=address,undefined`.
+- G8: eight checks green; `B0003` is reached by the corpus flag check.
+- G6: self-compile 0.98s against 2s, loop 1.23s against 3s, corpus 9.05s cold against
+  10s, 21,206 source lines against 25k. Four of four met, peak child RSS 370 MiB.
+- The compiler checks its own source in 0.15s and holds 63.0 MiB, down from 90.1.
+- `strict.py` builds 75 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 1.36x to 4.41x `clang -O2` on the seven pairs; the C path is 1.09x to 1.45x.
 - Recorded runs: `gates/G1.txt`, `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`,
   `bench.txt`, `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the host.
