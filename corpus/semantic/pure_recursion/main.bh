@@ -1,0 +1,13 @@
+use io;
+
+fn fib(n: u64) -> u64 pure {
+  if n < 2 {
+    ret n;
+  }
+  ret fib(n - 1) + fib(n - 2);
+}
+
+fn main() -> i32 {
+  call io.print(fib(10), "\n");
+  ret 0;
+}

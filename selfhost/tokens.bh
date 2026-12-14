@@ -79,17 +79,17 @@ fn is_punct(t: Tok, text: str) -> bool {
 // The keyword set, in sorted order. One table: the lexer scans it and `grammar`
 // prints it, so the two cannot drift.
 fn keyword_count() -> u64 {
-  ret 26;
+  ret 27;
 }
 
 fn keyword_at(i: u64) -> str {
-  let words: [str; 26] = [
+  let words: [str; 27] = [
     "and", "as", "break", "call", "const",
     "cont", "else", "enum", "false", "fn",
     "for", "if", "in", "let", "match",
-    "mut", "not", "or", "region", "ret",
-    "set", "struct", "true", "use", "view",
-    "while",
+    "mut", "not", "or", "pure", "region",
+    "ret", "set", "struct", "true", "use",
+    "view", "while",
   ];
   ret words[i];
 }
@@ -124,6 +124,7 @@ fn is_keyword(text: str) -> bool {
   if n == 4 {
     if c == b'c' { ret str.eq(text, "call") or str.eq(text, "cont"); }
     if c == b'e' { ret str.eq(text, "else") or str.eq(text, "enum"); }
+    if c == b'p' { ret str.eq(text, "pure"); }
     if c == b't' { ret str.eq(text, "true"); }
     if c == b'v' { ret str.eq(text, "view"); }
     ret false;

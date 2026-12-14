@@ -21,7 +21,7 @@ fn ebnf_text() -> str {
   call buf.push_str(mut out, "variant_list= ( variant \",\" )* .\n");
   call buf.push_str(mut out, "variant     = IDENT | IDENT \"(\" type_list \")\" .\n");
   call buf.push_str(mut out, "type_list   = ( type \",\" )* .\n");
-  call buf.push_str(mut out, "fn_item     = \"fn\" IDENT \"(\" param_list \")\" \"->\" type block .\n");
+  call buf.push_str(mut out, "fn_item     = \"fn\" IDENT \"(\" param_list \")\" \"->\" type \"pure\"? block .\n");
   call buf.push_str(mut out, "param_list  = ( param \",\" )* .\n");
   call buf.push_str(mut out, "param       = IDENT \":\" mode? type .\n");
   call buf.push_str(mut out, "mode        = \"view\" | \"mut\" .\n");

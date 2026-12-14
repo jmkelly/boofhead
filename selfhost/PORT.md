@@ -74,7 +74,7 @@ Nested data is an index or a `(start, len)` pair into a flat arena.
 - `Node.text` is a name or literal text. `Node.text2` is a second name or the raw
   source text of a literal.
 - `Node.flags` carries the argument and parameter mode, `0`, `1` for `view`, `2` for
-  `mut`, and bit 2 for an array repeat literal.
+  `mut`, bit 2 for an array repeat literal, and bit 3 for a `pure` function item.
 - `Node.start` and `Node.end` are byte offsets; `Node.file` indexes `Diags.sources`.
 - Node ids are program wide and start at 1. `0` is "no node".
 - Type ids are program wide. `0` is `unit`. Type equality is id equality.
@@ -112,7 +112,7 @@ anything else. The fields, in contract terms:
   `enum_names` map a type name to that index. Field and variant payload type ids live
   in flat `Vec[u32]` arenas with `(start, len)` on the record.
 - `funcs`: `Vec` in collection order. A `Func` carries module, name, param start and
-  count into `params: Vec[Bind]`, return type id, and declaration node id.
+  count into `params: Vec[Bind]`, return type id, the `pure` bit, and declaration node id.
 - `consts`: `Vec` in collection order. A `Const` carries module, name, type id,
   value kind, `has_value`, integer value, string value, and declaration node id.
 - `expr_types: Map[u64, u32]` keyed by node id.

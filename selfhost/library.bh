@@ -1105,6 +1105,22 @@ fn is_builtin_module(name: str) -> bool {
   ret false;
 }
 
+// The builtins a `pure` body may call (SPEC.md 9.1 and 10.2). A function in
+// `io`, `os`, `time`, or `rand` reads or writes something outside the program's
+// own memory, so those four modules are absent. A trap is specified program
+// behaviour, which is why `test` and `sort` stay.
+fn is_pure_module(name: str) -> bool {
+  if str.eq(name, "buf") { ret true; }
+  if str.eq(name, "map") { ret true; }
+  if str.eq(name, "math") { ret true; }
+  if str.eq(name, "mem") { ret true; }
+  if str.eq(name, "sort") { ret true; }
+  if str.eq(name, "str") { ret true; }
+  if str.eq(name, "test") { ret true; }
+  if str.eq(name, "vec") { ret true; }
+  ret false;
+}
+
 fn is_allocating_mut(key: str) -> bool {
   if str.eq(key, "vec.push") { ret true; }
   if str.eq(key, "vec.insert") { ret true; }

@@ -1637,7 +1637,7 @@ fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
         call vec.push(mut p.funcs, FuncRec {
           module: leaf, name: n.text, params_start: ps,
           nparams: (p.params.len as u32 - ps), ret_ty: unit_id,
-          decl: item,
+          pure_fn: n.flags & flag_pure != 0, decl: item,
         });
       }
       set i = i + 1;
@@ -3865,6 +3865,16 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   ret record(mut st, mut p, id, elem, edepth);
 }
 
+// SPEC.md 9.1. The callee's declaration is the answer, so a `pure` function may
+// call itself and no fixpoint is needed. A builtin is judged by its module: the
+// world modules in `library.is_pure_module` are the only impure ones.
+fn in_pure_body(st: view Chk, p: view Program) -> bool {
+  if not st.has_fn {
+    ret false;
+  }
+  ret program.func_at(p, st.cur_fn).pure_fn;
+}
+
 fn check_call(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -3959,6 +3969,15 @@ fn check_direct(
   _expected: Hint
 ) -> u32 {
   let f: FuncRec = program.func_at(p, index);
+  let n: Node = ast.node(p.ast, call_id);
+  if in_pure_body(st, p) and not f.pure_fn {
+    let callee: str = f.name;
+    if not str.eq(f.module, st.cur_module) {
+      set callee = cat(f.module, cat(".", f.name));
+    }
+    call err_at(mut d, "E0604", sp(n), cat3(bq(callee),
+      " is not `pure`, so a `pure` function cannot call it", ""));
+  }
   let nparams: u64 = f.nparams as u64;
   let args: u64 = ast.kid_count(p.ast, call_id);
   if args != nparams {
@@ -3996,6 +4015,10 @@ fn check_indirect(
     ));
     call check_args_plain(mut st, mut p, mut d, call_id);
     ret record(mut st, mut p, call_id, unit_id, 0);
+  }
+  if in_pure_body(st, p) {
+    call err_at(mut d, "E0605", sp(n), cat3(bq(n.text2),
+      " is a function value, and a `pure` function cannot call through one", ""));
   }
   let nparams: u64 = types.fn_param_count(p.types, callee);
   if args != nparams {
@@ -4070,6 +4093,10 @@ fn check_builtin(
       ret record(mut st, mut p, call_id, expected.ty, 0);
     }
     ret record(mut st, mut p, call_id, unit_id, 0);
+  }
+  if in_pure_body(st, p) and not library.is_pure_module(module) {
+    call err_at(mut d, "E0604", sp(n), cat3(bq(cat(module, cat(".", n.text2))),
+      " is not `pure`, so a `pure` function cannot call it", ""));
   }
   if sig.has_copies and not copy_shaped(p, sig.copies) {
     call err_at(mut d, "E0412", sp(n), cat4(
