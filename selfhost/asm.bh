@@ -6679,6 +6679,8 @@ fn stmt(a: mut Asm, id: u32) -> unit {
     ret ();
   }
   let n: Node = ast.node(a.p.ast, id);
+  let pos: Pos = node_pos(a, n);
+  call vec.push(mut a.cur, codegen.cat4(".loc ", codegen.deci((n.file as u64) + 1), " ", codegen.cat2(codegen.deci(pos.line), codegen.cat2(" ", codegen.deci(pos.col)))));
   if n.kind == nk_let {
     call stmt_let(mut a, id);
     ret ();
@@ -6859,6 +6861,13 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
   let a: Asm = asm_init(q, srcs, marks, opt);
+  // One .file directive per source file, so the line table can name it. The
+  // numbers match the FileRef indices used by node_pos (1-based for as).
+  let fi: u64 = 0;
+  while fi < a.srcs.len {
+    call emit_out(mut a, codegen.cat4(".file ", codegen.deci(fi + 1), " \"", codegen.cat2(a.srcs[fi].path, "\"")));
+    set fi = fi + 1;
+  }
   let i: u64 = 0;
   while i < a.p.funcs.len {
     let f: FuncRec = program.func_at(a.p, i as u32);

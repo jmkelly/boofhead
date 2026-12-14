@@ -1,0 +1,35 @@
+DWARF line table spike (boofhead-y7b.2)
+
+Object size (assembled with the compiler's asm path, no -g):
+  examples/sum.bh:  without directives 2992 bytes, with directives 4208 bytes
+    (+1216 bytes, +40.6%)
+  selfhost/main.bh: without directives 2457528 bytes, with directives 2479600 bytes
+    (+22072 bytes, +0.9%)
+
+Object size (assembled manually with -g, for comparison):
+  examples/sum.bh:  without directives 4496 bytes, with directives 4400 bytes
+    (-96 bytes, -2.1%)
+  selfhost/main.bh: without directives 2492872 bytes, with directives 2480168 bytes
+    (-12704 bytes, -0.5%)
+
+Instruction stream: objdump -d of both objects (sum.bh) is identical apart from
+addresses/symbol names; .loc/.file are directives only.
+
+gdb session (examples/sum.bh, /tmp/sum built with --emit=asm):
+  Breakpoint 1 at 0x25b9: file examples/sum.bh, line 5.
+  Breakpoint 1, F_sum_sum () at examples/sum.bh:5
+  5	  let total: i64 = 0;
+  Line 5 of "examples/sum.bh" starts at address 0x... <F_sum_sum+48> and ends at 0x... <F_sum_sum+62>.
+
+Loop cost (attributed micro-measure, not G6):
+  bench/arith at --emit=asm --opt=2, three runs:
+    without directives: 0.353s, 0.355s, 0.353s (median 0.353s)
+    with directives:    0.359s, 0.352s, 0.348s (median 0.352s)
+  delta -0.001s, within noise.
+
+G6 row: pending: quiet machine, morning batch
+
+Recommendation: the debug-line directives add a fixed ~22 KiB to a 2.4 MiB object
+(+0.9%) and no measurable loop cost, but raise a small object's size by 40% in
+relative terms. Recommend a --debug/-g opt-in rather than default-on, or no
+landing until the morning gate records G6. Code change left uncommitted.
