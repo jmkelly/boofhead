@@ -1,0 +1,60 @@
+use io;
+use mem;
+use par;
+use vec;
+
+// G18's kernel. One chunk's sum, in index order; the partition comes from the
+// call site, so no worker count can change what is added or in what order.
+fn chunk_sum(t: Frozen[Vec[i64]], lo: u64, hi: u64) -> i64 pure {
+  let s: i64 = 0;
+  let i: u64 = lo;
+  while i < hi {
+    set s = s + t[i];
+    set i = i + 1;
+  }
+  ret s;
+}
+
+// The reference tools/pargates.py compares against: the same range summed by
+// one sequential loop, with no partition at all.
+fn seq_sum(t: Frozen[Vec[i64]], lo: u64, hi: u64) -> i64 pure {
+  let s: i64 = 0;
+  let i: u64 = lo;
+  while i < hi {
+    set s = s + t[i];
+    set i = i + 1;
+  }
+  ret s;
+}
+
+fn row(t: Frozen[Vec[i64]], lo: u64, hi: u64, g: u64) -> unit {
+  let parts: Vec[i64] = par.chunks(t, lo, hi, g, chunk_sum);
+  let total: i64 = 0;
+  let j: u64 = 0;
+  while j < parts.len {
+    set total = total + parts[j];
+    set j = j + 1;
+  }
+  call io.print("range lo=", lo, " hi=", hi, " grain=", g, " chunks=", parts.len,
+    " par=", total, " ref=", seq_sum(t, lo, hi), "\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(64);
+  let i: u64 = 0;
+  while i < 64 {
+    call vec.push(mut v, i as i64 + 1);
+    set i = i + 1;
+  }
+  let t: Frozen[Vec[i64]] = mem.freeze(v);
+  // The ranges the bead names: an unaligned start and span, an odd grain over
+  // an aligned start, a grain larger than the range, an even grain over an
+  // unaligned span, and the empty range. Zero grain is chunk_zero.bh.
+  call row(t, 3, 41, 7);
+  call row(t, 0, 64, 5);
+  call row(t, 0, 10, 100);
+  call row(t, 2, 20, 6);
+  call row(t, 5, 5, 4);
+  ret 0;
+}
