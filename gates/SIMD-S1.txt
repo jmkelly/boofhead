@@ -1,0 +1,44 @@
+SIMD S1: the search helper
+decision: accepted; boofhead_str_find uses memchr for one byte and the SSE2 two byte filter with the C11 scalar fallback and tail
+landed: 4f02515 (helper), a93b79e (bootstrap)
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical cores, x86_64
+kernel: 7.3.6-11-omarchy
+cc: GCC 16.2.1 (probe); clang 23.1.5 (strict); ripgrep 16.0.0 (rgbench)
+recorded: 2026-12-15
+
+probe
+command: cc -std=gnu11 -O2 -Wall -Wextra -Werror -o /tmp/simd-probe bench/simd/probe.c && taskset -c 0 /tmp/simd-probe
+load at start: 0.60 1.75 1.29
+  find, 32 MiB, 8 byte absent needle
+    naive memcmp per byte      227.9 ms     140 MiB/s
+    memchr first byte           31.0 ms    1033 MiB/s
+    memmem                      10.8 ms    2956 MiB/s
+    sse2 two byte filter         8.1 ms    3959 MiB/s
+  classify, 32 MiB
+    scalar                      74.1 ms     432 MiB/s
+    sse2                        37.8 ms     847 MiB/s
+  isa at build: sse2, the x86-64 baseline
+repeat runs on core 0: sse2 filter 11.4 ms (2802 MiB/s), 7.6 ms (4234 MiB/s), 7.5 ms (4268 MiB/s)
+the first repeat was still at the lower clock; the later two match the first table's range
+
+rgbench
+command: python3 tools/rgbench.py --runs 7 --record
+load at start: 0.87 1.72 1.29
+builds: boofhead build 3696 ms, --emit=asm 2803 ms
+tree: 28680 files, 287.2 MiB, 107 matching lines
+identical output from rg, boofhead-c and boofhead-native in both strategies
+tree rows: rg -j1 --no-mmap 670.7 ms, boofhead scan 404.5 ms, count 374.0 ms, copy 328.6 ms, io 300.7 ms
+tree search alone: count minus copy = 45.4 ms for 287.2 MiB = 6322 MiB/s (6.2 GiB/s), above the 2 GiB/s line
+one file: count 1609.1 ms, copy 1101.4 ms, search alone 508 ms (566 MiB/s)
+the one file number includes scan_text's byte loop that counts lines after each match; it is not the helper limiter
+spread on this 12-thread host was 22 to 36 percent at load 0.87; the tree gate margin is over 3x
+
+correctness
+command: python3 tools/strict.py
+strict: 91 targets, 91 clean, 0 failed in 79.79s (j=8, cc=clang, compiler=boofhead)
+command: python3 tools/corpus.py
+corpus: 148 cases, 148 passed, 0 failed in 58.27s (j=12)
+command: python3 tools/bootstrap.py --check
+bootstrap/boofhead-c.c: current, 3256171 bytes, 78508 lines
+
+record: gates/rg.txt refreshed by rgbench --record; it was last recorded before S1 and still named the old binary
