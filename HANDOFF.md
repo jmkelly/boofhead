@@ -97,9 +97,11 @@ count never changes output.
   15s, 24,117 source lines against 25k. Four of four met.
 - The compiler checks its own source in 0.18s and holds 72.4 MiB; a native build peaks at
   167 MiB, down from 239, after the emitter's line buffers were reused.
+- X2: the cross run agrees on every corpus case and example under qemu; outputs and
+  diagnostics match x86_64.
 - `strict.py` builds 91 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G14.txt`,
-  `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `bench.txt`,
+  `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `bench.txt`,
   `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the host; A1 needs model
   trials it has not had.
