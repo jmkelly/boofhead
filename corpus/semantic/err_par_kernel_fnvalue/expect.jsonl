@@ -1,0 +1,1 @@
+{"code":"E0604","severity":"error","file":"main.bh","line":12,"col":40,"start":262,"end":263,"message":"`par.map` needs a `pure` function as its kernel, found a function value"}
