@@ -32,6 +32,18 @@ struct Thunk {
   wrap: str
 }
 
+// A proven index bound. `idx < place.len` holds at every point of the loop body
+// that the edge which proved it dominates. A call may write through a `mut`
+// argument and so ends every fact, which is what the epoch counts. A write ends
+// only the facts that name that binding, which is what the two versions count.
+struct IndexFact {
+  idx: u64,
+  place: u64,
+  idx_ver: u64,
+  place_ver: u64,
+  epoch: u64
+}
+
 // `stage` holds one function's lines and `marks` the diagnostic line table. Both
 // are snapshots because a view cannot be stored.
 struct Gen {
@@ -48,7 +60,12 @@ struct Gen {
   indent: u64,
   tmpn: u64,
   regions: u64,
-  loop_regions: Vec[u64]
+  loop_regions: Vec[u64],
+  ranges: Vec[IndexFact],
+  fact_floors: Vec[u64],
+  range_epoch: u64,
+  versions: Map[u64, u64],
+  write_clock: u64
 }
 
 // ---------------------------------------------------------------------- text
@@ -149,6 +166,11 @@ fn generate(p: Program, d: view Diags) -> str {
     tmpn: 0,
     regions: 0,
     loop_regions: vec.with_cap(4),
+    ranges: vec.with_cap(4),
+    fact_floors: vec.with_cap(4),
+    range_epoch: 0,
+    versions: map.with_cap(16),
+    write_clock: 0,
   };
   ret run(mut g);
 }
@@ -1151,6 +1173,128 @@ fn place_lvalue(g: mut Gen, id: u32) -> str {
   ret temp_init(mut g, ct, text);
 }
 
+// ---------------------------------------------------------------- bound proof
+
+// A binding's write counter. An assignment to that binding takes a new number,
+// so only the facts recorded after it are still about its value, and an
+// assignment to any other binding leaves them alone.
+fn proof_version(g: mut Gen, uid: u64) -> u64 {
+  match map.get(g.versions, uid) {
+    Some(v) => { ret v; },
+    None => {}
+  }
+  ret 0;
+}
+
+fn proof_bump(g: mut Gen, uid: u64) -> unit {
+  set g.write_clock = g.write_clock + 1;
+  call map.set(mut g.versions, uid, g.write_clock);
+  ret ();
+}
+
+fn proof_uid(g: mut Gen, id: u32) -> u64 {
+  let at: u32 = ast.unparen(g.p.ast, id);
+  if program.has_binding(g.p, at as u64) {
+    ret program.binding_of(g.p, at as u64).uid;
+  }
+  ret 0;
+}
+
+// A loop head, counted in facts: entries below the floor belong to an enclosing
+// block and are not trusted inside this one. A head is reached from the entry and
+// from the back edge, so a write emitted later in the body reaches a use earlier
+// in the body on the next trip, where the write's version bump is not visible.
+// Nothing proved outside a loop survives that.
+fn proof_floor(g: mut Gen) -> u64 {
+  if g.fact_floors.len == 0 {
+    ret 0;
+  }
+  ret g.fact_floors[g.fact_floors.len - 1];
+}
+
+fn proof_push(g: mut Gen) -> unit {
+  call vec.push(mut g.fact_floors, g.ranges.len);
+  ret ();
+}
+
+fn proof_drop(g: mut Gen) -> unit {
+  let floor: u64 = proof_floor(mut g);
+  while g.ranges.len > floor {
+    let _f: Opt[IndexFact] = vec.pop(mut g.ranges);
+  }
+  let _floor: Opt[u64] = vec.pop(mut g.fact_floors);
+  ret ();
+}
+
+// `i < v.len`, where both sides are plain bindings and the index is unsigned.
+// That is the whole proof: a loop condition, not a range analysis.
+fn proof_fact(g: mut Gen, cond: u32) -> Opt[IndexFact] {
+  let at: u32 = ast.unparen(g.p.ast, cond);
+  let n: Node = ast.node(g.p.ast, at);
+  if n.kind != nk_binary or not str.eq(n.text, "<") {
+    ret None;
+  }
+  let idx: u64 = proof_uid(mut g, n.a);
+  if idx == 0 {
+    ret None;
+  }
+  let it: u32 = expr_type(mut g, n.a, unit_id);
+  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
+    ret None;
+  }
+  let rhs: u32 = ast.unparen(g.p.ast, n.b);
+  let rn: Node = ast.node(g.p.ast, rhs);
+  if rn.kind != nk_field_expr or not str.eq(rn.text, "len") {
+    ret None;
+  }
+  let place: u64 = proof_uid(mut g, rn.a);
+  if place == 0 {
+    ret None;
+  }
+  ret Some(IndexFact {
+    idx: idx, place: place, idx_ver: proof_version(mut g, idx),
+    place_ver: proof_version(mut g, place), epoch: g.range_epoch,
+  });
+}
+
+fn proof_record(g: mut Gen, cond: u32) -> unit {
+  match proof_fact(mut g, cond) {
+    Some(f) => { call vec.push(mut g.ranges, f); },
+    None => {}
+  }
+  ret ();
+}
+
+// True when `idx` is a plain unsigned binding, an enclosing loop proved
+// `idx < base.len`, and nothing since then could have changed either one. This is
+// the same fact `selfhost/asm.bh` keeps: the check is redundant, not absent.
+fn proof_proven(g: mut Gen, idx: u32, base: u32) -> bool {
+  let iu: u64 = proof_uid(mut g, idx);
+  if iu == 0 {
+    ret false;
+  }
+  let pu: u64 = proof_uid(mut g, base);
+  if pu == 0 {
+    ret false;
+  }
+  let it: u32 = expr_type(mut g, idx, unit_id);
+  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
+    ret false;
+  }
+  let iv: u64 = proof_version(mut g, iu);
+  let pv: u64 = proof_version(mut g, pu);
+  let i: u64 = proof_floor(mut g);
+  while i < g.ranges.len {
+    let f: IndexFact = g.ranges[i];
+    if f.idx == iu and f.place == pu and f.epoch == g.range_epoch
+      and f.idx_ver == iv and f.place_ver == pv {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
 fn index_lvalue(g: mut Gen, at: u32) -> str {
   let n: Node = ast.node(g.p.ast, at);
   let bt: u32 = expr_type(mut g, n.a, unit_id);
@@ -1161,21 +1305,23 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
   if types.is_array(g.p.types, bt) {
     set length = deci(types.array_len(g.p.types, bt));
   }
-  let where: str = node_loc(mut g, n);
-  let line: Buf = buf.init();
-  call buf.push_str(mut line, "if (");
-  call buf.push_str(mut line, idx);
-  call buf.push_str(mut line, " >= ");
-  call buf.push_str(mut line, length);
-  call buf.push_str(mut line, ") { boofhead_bounds(");
-  call buf.push_str(mut line, idx);
-  call buf.push_str(mut line, ", ");
-  call buf.push_str(mut line, length);
-  call buf.push_str(mut line, ", ");
-  call buf.push_str(mut line, where);
-  call buf.push_str(mut line, "); }");
-  let text: str = buf.str(line);
-  call w(mut g, text);
+  if not proof_proven(mut g, n.b, n.a) {
+    let where: str = node_loc(mut g, n);
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, "if (");
+    call buf.push_str(mut line, idx);
+    call buf.push_str(mut line, " >= ");
+    call buf.push_str(mut line, length);
+    call buf.push_str(mut line, ") { boofhead_bounds(");
+    call buf.push_str(mut line, idx);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, length);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, where);
+    call buf.push_str(mut line, "); }");
+    let text: str = buf.str(line);
+    call w(mut g, text);
+  }
   if types.is_array(g.p.types, bt) {
     ret cat4(base, ".e[", idx, "]");
   }
@@ -1631,6 +1777,9 @@ fn arg_at(g: mut Gen, call_id: u32, i: u64) -> u32 {
 }
 
 fn emit_call(g: mut Gen, id: u32) -> str {
+  // A call may write through a `mut` argument, which can move an index or a
+  // length a loop proved, so it ends every fact before its own arguments.
+  set g.range_epoch = g.range_epoch + 1;
   match map.get(g.p.call_targets, id as u64) {
     Some(t) => {
       if t.kind == target_direct {
@@ -2842,7 +2991,26 @@ fn emit_let(g: mut Gen, id: u32) -> unit {
   ret ();
 }
 
+// Any assignment may have changed an index or a length the loop proved. One to a
+// plain local moves only that binding's version, so a fact about another binding
+// lives on; anything else could be one of two names and moves the call epoch,
+// which ends them all.
 fn emit_set(g: mut Gen, id: u32) -> unit {
+  call emit_assign(mut g, id);
+  let n: Node = ast.node(g.p.ast, id);
+  let at: u32 = ast.unparen(g.p.ast, n.a);
+  if ast.node(g.p.ast, at).kind == nk_name and program.has_binding(g.p, at as u64) {
+    let b: Bind = program.binding_of(g.p, at as u64);
+    if b.decl == decl_let {
+      call proof_bump(mut g, b.uid);
+      ret ();
+    }
+  }
+  set g.range_epoch = g.range_epoch + 1;
+  ret ();
+}
+
+fn emit_assign(g: mut Gen, id: u32) -> unit {
   let n: Node = ast.node(g.p.ast, id);
   let at: u32 = ast.unparen(g.p.ast, n.a);
   let place: Node = ast.node(g.p.ast, at);
@@ -2893,7 +3061,12 @@ fn emit_while(g: mut Gen, id: u32) -> unit {
   call w(mut g, cat3("if (!(", cond, ")) { break; }"));
   let base: u64 = g.regions;
   call vec.push(mut g.loop_regions, base);
+  // The condition is checked at the top of every trip, so the bound it proves
+  // holds for the body and only for the body.
+  call proof_push(mut g);
+  call proof_record(mut g, n.a);
   call emit_block(mut g, n.b);
+  call proof_drop(mut g);
   match vec.pop(mut g.loop_regions) {
     Some(_) => {},
     None => {}
@@ -2943,7 +3116,9 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
     set g.indent = g.indent + 1;
     let base: u64 = g.regions;
     call vec.push(mut g.loop_regions, base);
+    call proof_push(mut g);
     call emit_block(mut g, n.b);
+    call proof_drop(mut g);
     match vec.pop(mut g.loop_regions) {
       Some(_) => {},
       None => {}
@@ -2992,7 +3167,9 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
   call w(mut g, item);
   let base: u64 = g.regions;
   call vec.push(mut g.loop_regions, base);
+  call proof_push(mut g);
   call emit_block(mut g, n.b);
+  call proof_drop(mut g);
   match vec.pop(mut g.loop_regions) {
     Some(_) => {},
     None => {}

@@ -103,6 +103,9 @@ maintainer does not re-litigate them; the corpus is the evidence.
   the same mapping. A fact dies when its binding is written, and a loop head hides what
   an enclosing block proved. `tools/optdiff.py` proves the levels agree, and G7's
   self-host must be byte identical at every level, which caught the writeback bug.
+- **The C emitter keeps the same bound fact.** `codegen.bh` reads `while i < v.len` as a
+  proof for that loop body, with the life the native one has, so the release path drops a
+  proven guard. `--opt` cannot gate it: `--opt` with `--emit=c` is `B0003`.
 - **The asm backend covers what it claims.** `tools/g7.py --require-all` agrees with the
   C backend on every program it covers, and its three native stages are byte identical.
   A construct outside the subset sets a reason and exits 3 with `the asm backend does not

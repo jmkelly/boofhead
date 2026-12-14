@@ -28,7 +28,7 @@ DOCS = [
     ("STDLIB.md", 255, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 135, "live implementation choices"),
+    ("compiler/DECISIONS.md", 138, "live implementation choices"),
     ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
 ]
 
