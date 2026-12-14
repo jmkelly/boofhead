@@ -296,10 +296,11 @@ def compiler_rows(args, runs, cc):
 
 
 class Report:
-    def __init__(self, record):
+    def __init__(self, record, record_file="bench.txt"):
         self.console = []
         self.extra = []
         self.record = record
+        self.record_file = record_file
 
     def say(self, line=""):
         print(line)
@@ -311,7 +312,7 @@ class Report:
     def write(self):
         if not self.record:
             return
-        path = ROOT / "gates" / "bench.txt"
+        path = ROOT / "gates" / self.record_file
         body = ["bench record", *self.console, "", *self.extra]
         path.write_text("\n".join(body) + "\n")
         print(f"\nrecorded {path.relative_to(ROOT)}")
@@ -384,6 +385,8 @@ def main(argv):
                         help="pass --opt=LEVEL to the Cairn side")
     parser.add_argument("--record", action="store_true",
                         help="write gates/bench.txt")
+    parser.add_argument("--record-file", default="bench.txt", metavar="NAME",
+                        help="file to write under gates/ with --record")
     args = parser.parse_args(argv)
     CAIRN = Path(args.compiler).resolve()
     if args.runs < MIN_RUNS:
@@ -407,7 +410,7 @@ def main(argv):
     if not names:
         fail(f"no bench pair matches {args.filter!r}")
 
-    report = Report(args.record)
+    report = Report(args.record, args.record_file)
     report.say(f"command: python3 tools/bench.py {' '.join(argv)}".rstrip())
     report.say(f"bench: {len(names)} pairs, {args.runs} runs each, median, "
                f"1 warm-up, sides alternating")

@@ -34,17 +34,17 @@ fn parse_file(d: mut Diags, path: str, a: mut Ast) -> bool {
     Ok(f) => {
       match io.read_all(f) {
         Ok(bytes) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           let data: str = str.from_bytes(bytes);
           let file: u32 = diag.add_source(mut d, path, data);
-          let toks: Vec[Tok] = vec.with_cap(256);
+          let toks: Toks = tokens.toks_init();
           let notes: Vec[Comment] = vec.with_cap(1);
           call lexer.lex(data, file, mut d, mut toks, mut notes);
           let _module: u32 = parser.parse_module(mut a, toks, file, base_name(path), mut d);
           ret true;
         },
         Err(e) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           call io.eprint("read error ", path, " ", e.kind, "\n");
           ret false;
         }
@@ -100,7 +100,7 @@ fn main() -> i32 {
   call buf.push_str(mut out, "files ");
   call buf.push_u64(mut out, files);
   call buf.push_str(mut out, " nodes ");
-  call buf.push_u64(mut out, a.nodes.len - 1);
+  call buf.push_u64(mut out, ast.count(a) - 1);
   call buf.push_str(mut out, " diagnostics ");
   call buf.push_u64(mut out, total);
   set j = 0;

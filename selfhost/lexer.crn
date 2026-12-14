@@ -249,7 +249,7 @@ fn push_cp(acc: mut Buf, cp: u32) -> unit {
 }
 
 fn emit(
-  out: mut Vec[Tok],
+  out: mut Toks,
   kind: u32,
   file: u32,
   start: u64,
@@ -259,7 +259,7 @@ fn emit(
   ival: u64,
   bad: bool
 ) -> unit {
-  call vec.push(mut out, Tok {
+  call tokens.toks_push(mut out, Tok {
     kind: kind, file: file, start: start, end: end,
     text: text, value: value, ival: ival, bad: bad,
   });
@@ -363,7 +363,7 @@ fn escape(
   ret i + 1;
 }
 
-fn string(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
+fn string(d: mut Diags, out: mut Toks, data: str, file: u32, at: u64) -> u64 {
   let before: u64 = d.items.len;
   let acc: Buf = buf.init();
   let i: u64 = at + 1;
@@ -400,7 +400,7 @@ fn string(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64
   ret i;
 }
 
-fn byte_literal(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
+fn byte_literal(d: mut Diags, out: mut Toks, data: str, file: u32, at: u64) -> u64 {
   let before: u64 = d.items.len;
   let acc: Buf = buf.init();
   let i: u64 = at + 2;
@@ -507,7 +507,7 @@ fn int_value(data: str, start: u64, end: u64, base: u64) -> u64 {
   ret v;
 }
 
-fn number(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
+fn number(d: mut Diags, out: mut Toks, data: str, file: u32, at: u64) -> u64 {
   if data[at] == 0x30 and at + 1 < data.len {
     let marker: u8 = data[at + 1];
     let base: u32 = 0;
@@ -580,7 +580,7 @@ fn number(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64
   ret j;
 }
 
-fn ident(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
+fn ident(d: mut Diags, out: mut Toks, data: str, file: u32, at: u64) -> u64 {
   let j: u64 = at;
   while j < data.len and is_ident_continue(data[j]) {
     set j = j + 1;
@@ -610,7 +610,7 @@ fn ident(d: mut Diags, out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 
 // Next offset after the punctuation at `at`, or 0 when none starts there. The
 // host tests `=>` before its longest first table, which is what SPEC.md 3 adds
 // on top of the one and two byte punctuation set in tokens.punct_len.
-fn punctuation(out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
+fn punctuation(out: mut Toks, data: str, file: u32, at: u64) -> u64 {
   if at + 1 < data.len and data[at] == 0x3d and data[at + 1] == 0x3e {
     call emit(mut out, tk_punct, file, at, at + 2, "=>", "", 0, false);
     ret at + 2;
@@ -625,7 +625,7 @@ fn punctuation(out: mut Vec[Tok], data: str, file: u32, at: u64) -> u64 {
 
 fn bad(
   d: mut Diags,
-  out: mut Vec[Tok],
+  out: mut Toks,
   data: str,
   file: u32,
   at: u64,
@@ -641,7 +641,7 @@ fn bad(
 
 // Fill `out` with tokens and `notes` with the comments between them. `notes` is
 // only read by `fmt`; a caller that does not format passes a scratch Vec.
-fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok], notes: mut Vec[Comment]) -> unit {
+fn lex(data: str, file: u32, d: mut Diags, out: mut Toks, notes: mut Vec[Comment]) -> unit {
   let valid: bool = str.utf8_valid(data);
   if not valid {
     let bad_at: u64 = utf8_bad_at(data);
@@ -675,9 +675,11 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Vec[Tok], notes: mut Vec[Com
       }
       // A comment with no token before it on its line is own line.
       let own_line: bool = true;
-      if out.len > 0 {
+      let seen: u64 = tokens.toks_len(out);
+      if seen > 0 {
         set own_line = false;
-        let g: u64 = out[out.len - 1].end;
+        let last: Tok = tokens.toks_get(out, seen - 1);
+        let g: u64 = last.end;
         while g < from {
           if data[g] == 0x0a or data[g] == 0x0d {
             set own_line = true;

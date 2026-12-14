@@ -9,7 +9,7 @@ use vec;
 fn main() -> i32 {
   let a: Ast = ast.ast_init();
   let id: u32 = ast.mk(mut a, nk_int, 0, 4, 7);
-  set a.nodes[id as u64].n = 42;
+  call ast.set_n(mut a, id as u64, 42);
   let kids: Vec[u32] = vec.with_cap(2);
   call vec.push(mut kids, ast.mk(mut a, nk_name, 0, 8, 9));
   call ast.attach(mut a, id, kids);

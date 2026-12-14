@@ -1,16 +1,16 @@
 G5 fixpoint
 host: absent
-stage 0 bootstrap: 25.43s c6872ff005868215 cairn-c.s0
-stage 1: 0.28s 20d27e250c151428 cairn-c.s1
-stage 2: 0.28s 20d27e250c151428 cairn-c.s2
-stage 3: 0.27s 20d27e250c151428 cairn-c.s3
+stage 0 bootstrap: 27.85s 370d3e6f0ce87462 cairn-c.s0
+stage 1: 28.33s df264bb1a2025be8 cairn-c.s1
+stage 2: 0.31s df264bb1a2025be8 cairn-c.s2
+stage 3: 0.30s df264bb1a2025be8 cairn-c.s3
 fixpoint: stage 2 and stage 3 are byte identical
-emit: 63684 C lines identical from stages 0, 1 and 2
-corpus stage 0: corpus: 109 cases, 109 passed, 0 failed in 0.14s (j=24)
-corpus stage 2: corpus: 109 cases, 109 passed, 0 failed in 0.14s (j=24)
-corpus stage 3: corpus: 109 cases, 109 passed, 0 failed in 0.14s (j=24)
+emit: 66424 C lines identical from stages 0, 1 and 2
+corpus stage 0: corpus: 109 cases, 109 passed, 0 failed in 0.17s (j=24)
+corpus stage 2: corpus: 109 cases, 109 passed, 0 failed in 0.17s (j=24)
+corpus stage 3: corpus: 109 cases, 109 passed, 0 failed in 0.17s (j=24)
 examples: 9 of 9 match their recorded output
 fmt parity against stage 0: 142 files, canonical text and --check verdicts agree
-grammar parity against stage 0: 6176 bytes agree
+grammar parity against stage 0: 6183 bytes agree
 launcher: ./cairn checks examples/hello.crn
 verdict: fixpoint

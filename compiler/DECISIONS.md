@@ -7,22 +7,18 @@ maintainer does not re-litigate them; the corpus is the evidence.
 ## Rules with a soundness reason
 
 - **Equal depth for allocating builtins.** `vec.push`, `vec.insert`, `vec.copy`,
-  `vec.reserve`, `map.set`, and the allocating `buf.push*` family need the container at
-  the caller's depth (`ALLOCATING_MUT` in `library.crn`), because growth allocates in the
-  current region and a shallower header would outlive its data. A container declared
-  outside a region cannot be grown inside it even with capacity reserved; `clear` is safe
-  because it keeps capacity.
-- **A `mut` argument to a user function is at the caller's depth**, scalars too, so a
-  `mut` scalar argument inside a region is `E0302`. `mem.swap` is exempt. That keeps one
-  symbolic depth sound without per-parameter depth symbols.
+  `vec.reserve`, `map.set`, and allocating `buf.push*` need the container at the caller's
+  depth (`ALLOCATING_MUT`), because growth allocates in the current region and a
+  shallower header would outlive its data. `clear` is safe because it keeps capacity.
+- **A `mut` argument is at the caller's depth**, scalars too, so a `mut` scalar inside a
+  region is `E0302`; `mem.swap` is exempt. One symbolic depth, no per-parameter symbols.
 - **`File` counts as pointer carrying.** An empty nominal type mapped to `int32_t`, and
   its region closes it, so a `File` or any type containing one cannot escape.
 - **`str.sub` keeps the depth of its source**, because the result points into it.
 - **A view is statement scoped.** It cannot be stored, returned, copied when affine, or
   used as a `mut` place.
-- **Float text is the C library's.** `cairn_f64_text` tries `%.{p}e` from one digit up
-  and keeps the first text `strtod` reads back as the same value, so printf and strtod
-  bound both the digits and the round trip.
+- **Float text is the C library's.** `cairn_f64_text` keeps the first `%.{p}e` text that
+  `strtod` reads back as the same value; printf and strtod bound the round trip.
 
 ## Choices the spec leaves open
 
@@ -52,30 +48,29 @@ maintainer does not re-litigate them; the corpus is the evidence.
 - A shallow container copied from inside a region is rejected even when its element
   type has no pointers. The checker uses the container depth.
 - The parser accepts any keyword after `.`, and the checker rejects all but `set`.
-- The asm backend refuses a call with more than thirteen arguments (eight stack slots).
 
 ## The Cairn compiler
 
 - **Region free.** `cairn-c` allocates at depth 0 for its whole run. A region in the
   compiler would reject its own tables under the equal-depth rule.
-- **Arenas of copy-shaped records.** AST nodes and type records are flat arenas.
-  Nested lists are `(start, len)` pairs into flat id arenas. Node id 0 is absent and
-  type id 0 is `unit`.
-- **Types intern by display text.** Two type ids are equal exactly when their
-  `display` strings match. The checker's container rules and codegen's mangling read
-  the interned id.
-- **Emitter order is contract.** String interning, type declaration order, binding
-  uids, and temp numbering follow one traversal, so two builds of one source emit the
-  same bytes.
-- **Temp files persist.** Cairn-0 has no file removal, so `cairn-c` leaves the C or
-  assembly, the assembly object, and the runtime object under `/tmp`, keyed by a hash of
-  their texts. Two builds at once never share a partial object.
-- **Artifacts are content addressed.** The key is the hash of the text the build would
-  hand the toolchain, mixed with the driver, and a hit copies the finished binary instead
-  of running `cc`: a repeated `run` costs 0.003s instead of 0.99s, and a warm corpus of
-  109 cases costs 0.2s. The entry is written beside its name and renamed, so a racing
-  build never sees a partial file. Nothing is evicted, like every other /tmp artifact,
-  and `CAIRN_KEEP_C` bypasses the cache because it asks for the text.
+- **The AST, id, and token arenas are chunks.** 4096 nodes, 4096 ids, and 1024 tokens
+  per chunk, found by shifting the index and masking it; a grow allocates one chunk and
+  copies nothing. Doubling left the compiler holding 94 MiB to keep 63 MiB into a check
+  of its own source; the chunked arenas hold 9 MiB of nodes and 15 MiB of tokens for
+  24 MiB live. A read does not re-check the arena length, because the id comes from the
+  compiler's own graph. Field writes go through `ast.set_<field>`: a chunk element is
+  not a place the language lets you assign through.
+- **Types intern by display text.** Two type ids are equal exactly when their `display`
+  strings match; the container rules and mangling read the interned id.
+- **Emitter order is contract.** Interning, declaration order, binding uids, and temp
+  numbering follow one traversal, so two builds of one source emit the same bytes.
+- **Temp files persist.** Cairn-0 has no file removal, so the C or assembly, the object,
+  and the runtime object stay under `/tmp` keyed by text hash, never shared mid-write.
+- **Artifacts are content addressed.** The key is the text hash mixed with the driver; a
+  hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
+  warm corpus 0.2s. The entry is renamed into place, so a racing build sees no partial
+  file. Nothing is evicted, and `CAIRN_KEEP_C` bypasses the cache because it asks for the
+  text.
 - **Map is 64-entry sorted blocks.** A single sorted array moved the whole tail per
   insert: the compiler's check of its own source moved 36.25 GB of nodes, 93 percent of
   its time. Blocks cap the move at one block, keep key order, and reuse a cleared node
@@ -83,25 +78,30 @@ maintainer does not re-litigate them; the corpus is the evidence.
   0.020s to 0.025s, the front end 2.42s to 0.193s. Deletes do not merge underfull nodes;
   the cost is more comparisons after a long delete-heavy phase.
 - **The small runtime helpers are `static inline`.** An out-of-line call per byte cost
-  the string benchmark 93ms of its 231ms; the inner helpers alone recover all of it
-  (231ms to 138ms). The public `cairn_*` entry points stay non-static because the native
-  backend links the runtime object.
-- **Invalid UTF-8 prints the raw byte.** A caret excerpt echoes the source bytes; the
-  JSON diagnostics and every span agree either way, and the corpus compares those.
-- **The parser keeps one unreachable node.** The host's non-associative comparison
-  recovery discards a parsed operand; the arena keeps it, unreferenced.
+  the string benchmark 93ms of its 231ms; the inner helpers recover it (231ms to 138ms).
+  Public `cairn_*` entry points stay non-static so the native backend can link them.
+- **Invalid UTF-8 prints the raw byte.** A caret echoes the source bytes, and the JSON
+  diagnostics and spans agree either way; the corpus compares those.
+- **The parser keeps one unreachable node**, because comparison recovery discards an
+  operand the arena still holds.
 - **The native loop is the development path.** G6 measured the native self-compile at
-  0.94s median against 25.7s for the C release build, and the loop at 1.14s with 0.20s
-  of it the corpus runner. `gates/G6.txt` holds the numbers and the budgets.
+  about 1s against 26s for the C release build; `gates/G6.txt` holds the budgets.
 - **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
   assembly, assembles it to a hash-named object, links the runtime object, and keeps both
   texts. `--emit=native` names the same path, because the assembler does produce the
   machine code. `--emit=c` stays the release path. `--opt=0|1|2` is the native
   optimiser level, and it selects the native backend when `--emit` is absent.
 - **The optimiser tiers are gated, and its proof is local.** Level 1 rewrites `/` and
-  `%` by a constant below 2^31 to a magic multiply and a shift; at or over it, the
-  hardware divide stays. Level 2 drops a bound only when a block wrote `i < place.len`
-  and no call or assignment moved the epoch since. `tools/optdiff.py` proves both.
+  `%` by a constant below 2^31 to a magic multiply and a shift; at or over it the
+  hardware divide stays. Level 2 also drops a bound a block proved and carries scalar
+  locals in `%rbx` and `%r12` to `%r15` across statements and loop iterations. A branch
+  writes every dirty entry back and empties the map; a label is entered cold; a `mut`
+  argument or an address taken writes the place back and drops it. A loop with no call,
+  break, continue, or inner loop pins its scalar bindings in fixed registers and settles
+  them clean before the back edge, so the head is the one label both entries reach with
+  the same mapping. A repair after a label would clobber `%rax`, which carries a short
+  circuit value across its own join. `tools/optdiff.py` proves the levels agree, and G7's
+  self-host must be byte identical at every level, which caught the writeback bug.
 - **The asm backend covers what it claims.** `tools/g7.py --require-all` agrees with the
   C backend on every program it covers, and its three native stages are byte identical.
   A construct outside the subset sets a reason and exits 3 with `the asm backend does not
@@ -119,9 +119,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
   own hash-named object before linking, so native stages 1 to 3 are byte identical. The C
   compiler embeds the compiled file's path, so G5 compares stage 0 by emitted C.
 - **Stage 0 is committed C.** `bootstrap/cairn-c.c` is the C the compiler emits for
-  itself, so a checkout builds with a C compiler alone, and it cannot expire the way a
-  frozen host would. `tools/bootstrap.py --check` fails on a stale copy and G5 runs the
-  corpus through stage 0, so a bootstrap that no longer compiles the source fails loudly.
+  itself, so a checkout builds with a C compiler alone. `tools/bootstrap.py --check`
+  fails on a stale copy, and G5 runs the corpus through stage 0.
 - **`fmt --check` shows one hunk.** The first line that differs, under a two-line
   header. G5 compares the verdicts.
 

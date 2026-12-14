@@ -14,6 +14,7 @@ use parser;
 use program;
 use runtime_text;
 use str;
+use tokens;
 use vec;
 
 // cairn-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
@@ -391,7 +392,7 @@ fn write_text(path: str, text: str) -> bool {
         },
         Err(e) => {
           call io.eprint("cairn-c: write ", path, ": ", e.kind, "\n");
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           ret false;
         }
       }
@@ -584,11 +585,11 @@ fn fmt_report(root: str, check_only: bool) -> i32 {
     Ok(f) => {
       match io.read_all(f) {
         Ok(bytes) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           let data: str = str.from_bytes(bytes);
           let d: Diags = diag.diag_init();
           let file: u32 = diag.add_source(mut d, root, data);
-          let toks: Vec[Tok] = vec.with_cap(256);
+          let toks: Toks = tokens.toks_init();
           let notes: Vec[Comment] = vec.with_cap(16);
           call lexer.lex(data, file, mut d, mut toks, mut notes);
           let arena: Ast = ast.ast_init();
@@ -611,7 +612,7 @@ fn fmt_report(root: str, check_only: bool) -> i32 {
           ret 1;
         },
         Err(e) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           call io.eprint("cairn-c: cannot read ", root, ": ", e.kind, "\n");
           ret 3;
         }

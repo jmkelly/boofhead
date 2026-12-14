@@ -149,9 +149,103 @@ struct Node {
   list_len: u32
 }
 
+// The node and id arenas are chunked. A grow allocates one bounded chunk and copies
+// nothing, the shape `Map` uses for its nodes: doubling left 24 MiB of nodes behind
+// to hold 8 MiB, so the compiler's check of its own source allocated 97 MiB to hold
+// 55. A chunk is found by shifting the id and the slot by masking it, so a read
+// derives its address with integer arithmetic and two loads, no pointer per node.
+// 4096 nodes is 384 KiB, so the half full tail of each arena is noise.
+const node_chunk_shift: u64 = 12;
+const node_chunk_mask: u64 = 4095;
+const node_chunk_size: u64 = 4096;
+
+const id_chunk_shift: u64 = 12;
+const id_chunk_mask: u64 = 4095;
+const id_chunk_size: u64 = 4096;
+
+struct NodeArena {
+  chunks: Vec[Vec[Node]],
+  len: u64
+}
+
+struct IdArena {
+  chunks: Vec[Vec[u32]],
+  len: u64
+}
+
 struct Ast {
-  nodes: Vec[Node],
-  ids: Vec[u32]
+  nodes: NodeArena,
+  ids: IdArena
+}
+
+fn nodes_init() -> NodeArena {
+  ret NodeArena { chunks: vec.with_cap(4), len: 0 };
+}
+
+fn ids_init() -> IdArena {
+  ret IdArena { chunks: vec.with_cap(4), len: 0 };
+}
+
+fn ids_push(a: mut IdArena, id: u32) -> u64 {
+  let at: u64 = a.len;
+  if at & id_chunk_mask == 0 {
+    call vec.push(mut a.chunks, vec.with_cap(id_chunk_size));
+  }
+  call vec.push(mut a.chunks[at >> id_chunk_shift], id);
+  set a.len = at + 1;
+  ret at;
+}
+
+fn nodes_push(a: mut NodeArena, n: Node) -> u64 {
+  let at: u64 = a.len;
+  if at & node_chunk_mask == 0 {
+    call vec.push(mut a.chunks, vec.with_cap(node_chunk_size));
+  }
+  call vec.push(mut a.chunks[at >> node_chunk_shift], n);
+  set a.len = at + 1;
+  ret at;
+}
+
+fn set_text(a: mut Ast, i: u64, v: str) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].text = v;
+  ret ();
+}
+
+fn set_text2(a: mut Ast, i: u64, v: str) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].text2 = v;
+  ret ();
+}
+
+fn set_n(a: mut Ast, i: u64, v: u64) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].n = v;
+  ret ();
+}
+
+fn set_a(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].a = v;
+  ret ();
+}
+
+fn set_b(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].b = v;
+  ret ();
+}
+
+fn set_c(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].c = v;
+  ret ();
+}
+
+fn set_flags(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].flags = v;
+  ret ();
+}
+
+fn set_list(a: mut Ast, node: u32, start: u32, len: u32) -> unit {
+  let i: u64 = node as u64;
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].list_start = start;
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].list_len = len;
+  ret ();
 }
 
 // A `//` comment, recorded by the lexer. `text` is the raw line including the
@@ -166,21 +260,21 @@ struct Comment {
 }
 
 fn ast_init() -> Ast {
-  let nodes: Vec[Node] = vec.with_cap(256);
-  call vec.push(mut nodes, Node {
+  let nodes: NodeArena = nodes_init();
+  call nodes_push(mut nodes, Node {
     kind: 0, file: 0, start: 0, end: 0, a: 0, b: 0, c: 0, d: 0,
     flags: 0, n: 0, text: "", text2: "", list_start: 0, list_len: 0,
   });
-  let ids: Vec[u32] = vec.with_cap(256);
+  let ids: IdArena = ids_init();
   ret Ast { nodes: nodes, ids: ids };
 }
 
 fn mk(a: mut Ast, kind: u32, file: u32, start: u64, end: u64) -> u32 {
-  call vec.push(mut a.nodes, Node {
+  let at: u64 = nodes_push(mut a.nodes, Node {
     kind: kind, file: file, start: start, end: end, a: 0, b: 0, c: 0, d: 0,
     flags: 0, n: 0, text: "", text2: "", list_start: 0, list_len: 0,
   });
-  ret a.nodes.len as u32 - 1;
+  ret at as u32;
 }
 
 // Append a child list to the flat id arena and point the node at it.
@@ -188,26 +282,35 @@ fn attach(a: mut Ast, node: u32, kids: []u32) -> unit {
   let start: u32 = a.ids.len as u32;
   let i: u64 = 0;
   while i < kids.len {
-    call vec.push(mut a.ids, kids[i]);
+    call ids_push(mut a.ids, kids[i]);
     set i = i + 1;
   }
-  set a.nodes[node as u64].list_start = start;
-  set a.nodes[node as u64].list_len = kids.len as u32;
+  call set_list(mut a, node, start, kids.len as u32);
   ret ();
 }
 
+// The readers spell the chunk index out rather than calling a helper: a node read
+// is 1.4M of the check, and one Cairn call in front of the two loads cost it 5 ms
+// of its 325 ms.
 fn node(a: view Ast, id: u32) -> Node {
-  ret a.nodes[id as u64];
+  ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask];
 }
 
 fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {
-  let n: Node = a.nodes[node_id as u64];
-  ret a.ids[n.list_start as u64 + i];
+  let n: Node = a.nodes.chunks[node_id as u64 >> node_chunk_shift]
+    [node_id as u64 & node_chunk_mask];
+  let at: u64 = n.list_start as u64 + i;
+  ret a.ids.chunks[at >> id_chunk_shift][at & id_chunk_mask];
 }
 
 fn kid_count(a: view Ast, node_id: u32) -> u64 {
-  let n: Node = a.nodes[node_id as u64];
+  let n: Node = a.nodes.chunks[node_id as u64 >> node_chunk_shift]
+    [node_id as u64 & node_chunk_mask];
   ret n.list_len as u64;
+}
+
+fn count(a: view Ast) -> u64 {
+  ret a.nodes.len;
 }
 
 fn kind_name(kind: u32) -> str {
@@ -227,7 +330,7 @@ fn is_place_kind(kind: u32) -> bool {
 fn unparen(a: view Ast, id: u32) -> u32 {
   let at: u32 = id;
   while true {
-    let n: Node = a.nodes[at as u64];
+    let n: Node = node(a, at);
     if n.kind != nk_paren {
       ret at;
     }
@@ -237,7 +340,7 @@ fn unparen(a: view Ast, id: u32) -> u32 {
 }
 
 fn is_place(a: view Ast, id: u32) -> bool {
-  let n: Node = a.nodes[id as u64];
+  let n: Node = node(a, id);
   if n.kind == nk_paren {
     ret is_place(a, n.a);
   }
@@ -246,7 +349,7 @@ fn is_place(a: view Ast, id: u32) -> bool {
 
 // The leftmost identifier of a place, or "" when the expr is not a place.
 fn place_root(a: view Ast, id: u32) -> str {
-  let n: Node = a.nodes[id as u64];
+  let n: Node = node(a, id);
   if n.kind == nk_name {
     ret n.text;
   }

@@ -63,9 +63,9 @@ Dependencies point down this list only. `checker.crn` defines `Program`, the rec
 ## Data model
 
 A record stored in a `Vec` MUST be copy-shaped, so every field is an integer, `bool`,
-`str`, or a nested copy-shaped struct. A `Vec` or `Map` field is allowed only on a
-struct held directly as a local or in a single-slot context (`Ast`, `Types`,
-`Program`, `Gen`), never inside a `Vec` element.
+`str`, or a nested copy-shaped struct. A `Vec` or `Map` field is allowed on a struct
+held directly as a local or in a single-slot context (`Ast`, `Types`, `Program`,
+`Gen`), or as a chunk a `mut` place names. A container is never copied out of one.
 
 Nested data is an index or a `(start, len)` pair into a flat arena.
 
@@ -89,7 +89,8 @@ unambiguous because identifiers cannot contain a dot.
 `ast.crn` owns the exact node kind constants and field meanings. Read it before
 writing the parser, checker, or emitter. It provides `node()`, `kid()`, `kid_count()`,
 `span()`, builders, and the place helpers that mirror `ast.as_place` and
-`ast.place_root`.
+`ast.place_root`. The node and id arenas are 4096 element chunks found by shift and
+mask, so a grow allocates one chunk and copies nothing.
 
 ### The type arena
 

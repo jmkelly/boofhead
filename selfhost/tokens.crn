@@ -1,4 +1,5 @@
 use str;
+use vec;
 
 // Token kinds and the lexical tables. SPEC.md Sections 2.4 and 3 own the sets.
 //
@@ -25,6 +26,46 @@ struct Tok {
   value: str,
   ival: u64,
   bad: bool
+}
+
+// The token arena, chunked the same way the AST's node arena is: a grow allocates
+// one bounded chunk and copies nothing. A module's tokens are abandoned once it is
+// parsed and nothing is freed, so doubling left 37 MiB holding 15 MiB over the
+// compiler's own source. 1024 tokens is 72 KiB, and 16 modules pay one half full
+// chunk each.
+//
+// `toks_init` and `toks_push` serve the lexer, and `toks_get` and `toks_len` serve a
+// single read at a time. The parser's cursor spells the index out because a peek is
+// 1.1M of its own file: an accessor call there cost the check 34 ms of its 325 ms.
+const tok_chunk_shift: u64 = 10;
+const tok_chunk_mask: u64 = 1023;
+const tok_chunk_size: u64 = 1024;
+
+struct Toks {
+  chunks: Vec[Vec[Tok]],
+  len: u64
+}
+
+fn toks_init() -> Toks {
+  ret Toks { chunks: vec.with_cap(4), len: 0 };
+}
+
+fn toks_push(a: mut Toks, t: Tok) -> u64 {
+  let at: u64 = a.len;
+  if at & tok_chunk_mask == 0 {
+    call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size));
+  }
+  call vec.push(mut a.chunks[at >> tok_chunk_shift], t);
+  set a.len = at + 1;
+  ret at;
+}
+
+fn toks_get(a: view Toks, i: u64) -> Tok {
+  ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask];
+}
+
+fn toks_len(a: view Toks) -> u64 {
+  ret a.len;
 }
 
 fn is_kw(t: Tok, word: str) -> bool {

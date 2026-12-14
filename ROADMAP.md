@@ -76,11 +76,10 @@ translation unit, against a 1.13s front end. Only a native backend reaches 2 sec
 A stack slot per value, and semantics that follow the C backend through the runtime's
 helpers. Anything outside the subset is refused and counted, never silently miscompiled.
 Gate G7, `python3 tools/g7.py --require-all --self-host`, recorded in `gates/G7.txt`:
-stdout, exit status, and trap code agree with the C backend on all 58 programs, and the
+stdout, exit status, and trap code agree with the C backend on all 74 programs, and the
 three native stages are byte identical with every stage running the examples. G6 records
-the loop. The native self-compile is 0.94s, the loop 1.14s, and the front end 0.163s
-after the work recorded under M7. Register allocation, bounds check elision, and the
-benchmark table are M9, because one milestone cannot own both correctness and speed.
+the loop. Register carrying and the benchmark table are M9, because one milestone cannot
+own both correctness and speed.
 
 ### M7. Full language
 
@@ -90,7 +89,8 @@ their features land. Gate G8. Every spec section implemented, every code reachab
 case, and two builds of the same source byte identical.
 
 Done. Floats in both widths, `math`, `time`, `rand`, `sort.u64`, `sort.i64`, `sort.str`,
-JSON diagnostics, and the incremental cache; the only exclusion left is `--opt`. Gate G8,
+JSON diagnostics, and the incremental cache; one `B0` code remains, for a bad `--opt` or
+`--emit` value. Gate G8,
 `python3 tools/g8.py --record`: every builtin in the library table is called by a case,
 every code `SPEC.md` cites is produced by a case, the `B0` list in `cairn grammar` equals
 the table below, the formatter is idempotent on every source, and two builds of one

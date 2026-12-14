@@ -28,7 +28,11 @@ def symbols(binary):
         parts = line.split()
         if len(parts) < 3:
             continue
-        addr_s, size_s, kind, name = parts[0], parts[1], parts[2], " ".join(parts[3:])
+        if len(parts) >= 4:
+            addr_s, size_s, kind, name = parts[0], parts[1], parts[2], " ".join(parts[3:])
+        else:
+            # A symbol with no .size prints three fields, not four.
+            addr_s, size_s, kind, name = parts[0], "0", parts[1], " ".join(parts[2:])
         if kind.lower() not in ("t", "w"):
             continue
         try:
@@ -36,10 +40,17 @@ def symbols(binary):
             size = int(size_s, 16)
         except ValueError:
             continue
-        if size:
-            rows.append((addr, addr + size, name))
+        rows.append((addr, addr + size, name))
     rows.sort()
-    return rows
+    # Assembly functions carry no .size, so nm reports zero. Give each one the
+    # room up to the next symbol: that is exactly the code the sampler sees.
+    fixed = []
+    for i, (start, end, name) in enumerate(rows):
+        if end <= start and i + 1 < len(rows):
+            end = rows[i + 1][0]
+        if end > start:
+            fixed.append((start, end, name))
+    return fixed
 
 
 def lookup(rows, rip):
