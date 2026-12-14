@@ -488,8 +488,8 @@ trap: <CODE> <cause> at <file>:<line>:<col> <details>
 ```
 
 and exits 101. The specialized helpers produce the T0001, T0002, T0003, T0006
-messages from `SPEC.md` Section 11. `boofhead_enter` traps T0005 with the function name
-when the C-stack guard limit is exceeded. The limit is 4000 live Boofhead calls.
+messages from `SPEC.md` Section 11. `boofhead_enter` traps T0005 on the current task's
+stack limit: 4000 calls on the process, 64 plus a stack bound on a task.
 
 ## Corpus format
 

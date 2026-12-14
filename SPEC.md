@@ -1020,7 +1020,7 @@ File and line name the declaration. The column prints as 1. Frames print innermo
 | T0002 | integer overflow | `(op OP)` |
 | T0003 | division by zero or overflow | `(op OP)` |
 | T0004 | explicit trap | the message argument |
-| T0005 | stack exhausted | `(function NAME)` |
+| T0005 | stack exhausted at the current task's stack limit | `(function NAME)` |
 | T0006 | shift amount too large | `(amount A, width W)` |
 | T0007 | float to integer out of range | `(value V)` |
 

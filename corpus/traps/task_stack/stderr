@@ -1,0 +1,16 @@
+trap: T0005 stack exhausted at main.bh:4:1 (function down)
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
+frame: at main.bh:4:1
