@@ -27,7 +27,7 @@ DOCS = [
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
-    ("STDLIB.md", 255, "library scope, measured demand, gates A1 to A4"),
+    ("STDLIB.md", 262, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 513, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 158, "live implementation choices"),
@@ -36,7 +36,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 300
-TOTAL_BUDGET = 4270
+TOTAL_BUDGET = 4280
 SHINGLE = 10
 
 failures = []

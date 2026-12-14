@@ -103,6 +103,11 @@ the first attempt at 17,384 tokens per task, against 43,116 on the unprimed atte
 finished. The library's real budget is 14 lines of a 240 line document that has to be
 read inside the attempt.
 
+The A1 re-run on 2026-12-15 put the same ten tasks at three trials: 30 of 30 first
+attempts, zero repairs, and 20,472 median tokens per solved task against 17,384. The new
+calls replaced the line-splitting and trimming loops, no solver used `str.scan` or
+`byte`, and the cost claim did not hold. `gates/G9-A1.txt` holds the record.
+
 ## 4. The scope
 
 Four tiers, priced by what they cost after they land.
@@ -215,7 +220,7 @@ exactly that function today.
 
 | Gate | Claim | Method |
 | --- | --- | --- |
-| A1 | the repeated loop leaves authoring | land `str.scan` and the `byte` module, then re-run the ten primed tasks at three trials; first attempt stays 10 of 10 and tokens per solved task do not rise above the recorded 17,384 |
+| A1 | the repeated loop leaves authoring | land `str.scan` and the `byte` module, then re-run the ten primed tasks at three trials; first attempt stays 10 of 10 and tokens per solved task do not rise above the recorded 17,384. Measured 2026-12-15: 30/30 first attempt, 20,472 median tokens, the cost half did not hold |
 | A2 | the surface stays tested | each new function has a `corpus/runtime/` case with exact stdout, G8's coverage stays complete, `strict.py` is clean, and the two backends agree byte for byte |
 | A3 | the fixpoint and the loop budget hold | re-record `bootstrap/boofhead-c.c` and G5, and keep G6's source lines and self compile inside their budgets |
 | A4 | a builtin type needs evidence | three or more programs in `eval/`, `examples/`, `selfhost/`, or `bench/` write the same container by hand, and the proposal names the checker, codegen, ABI, and asm sections it touches |
