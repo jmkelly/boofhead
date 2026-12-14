@@ -1,0 +1,38 @@
+G16 the stack guard is per task
+date: 2026-12-15
+compiler: boofhead 0.1.0, built from selfhost/main.bh with --emit=asm
+source: corpus/traps/task_stack/main.bh
+pin: corpus/traps/task_stack/{stdout,stderr,exit}
+worker counts: 1 2 3 5 8
+backends: c (--emit=c), native opt 0 (--emit=asm --opt=0), native opt 1 (--emit=asm --opt=1), native opt 2 (--emit=asm --opt=2)
+runs: 20 (4 backends x 5 counts)
+pinned: exit 101, stdout 6 bytes, stderr 389 bytes, T0005 at main.bh:4:1
+guard: task limit is 64 calls plus a 16 KiB stack-bound check in thread-local slots, installed on task entry and restored on exit; the process limit is 4000 calls
+method: build the recursive-task trap once per backend, then run the same binary once per worker count with BOOFHEAD_WORKERS; at 1 the task runs inline, at 2, 3, 5, and 8 it runs on a pthread
+c:
+  w1: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w2: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w3: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w5: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w8: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+native opt 0:
+  w1: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w2: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w3: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w5: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w8: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+native opt 1:
+  w1: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w2: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w3: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w5: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w8: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+native opt 2:
+  w1: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w2: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w3: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w5: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+  w8: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
+differences: 0
+elapsed 0.57s
+verdict: per-task
