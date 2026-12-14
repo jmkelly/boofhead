@@ -27,6 +27,8 @@ code needs a minor version bump; removing or reusing one never happens.
 - Debugging: a trap prints up to sixteen call frames, declaration line each.
 - Identity and trust: `--version`, a version key in `boofhead grammar`, an
   honest `--target` that reads the ELF header before `-o`, and `tools/targets.py`.
+- Target X2: cross-built corpus and example programs agree with x86_64 under
+  qemu; `tools/x2.py` and `tools/x2.Dockerfile` hold the run.
 - Release: `docs/GUIDE.md` with a snippet checker, `CHANGELOG.md`, and
   `tools/install.sh`, which installs one binary named `boofhead`.
 - SIMD: `boofhead_str_find` uses `memchr` for a one byte needle and an SSE2 two
@@ -65,7 +67,8 @@ code needs a minor version bump; removing or reusing one never happens.
   and the three native self-host stages are byte identical at every level.
 - G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers,
   and chunk bounds are a source function. G15: the native backend covers par.
-  G17: Frozen has no write path. X1: the target label is honest.
+  G17: Frozen has no write path. X1: the target label is honest. X2: all 157
+  programs agree on aarch64 under qemu.
 - `boofhead_str_find`: 7.5 GiB/s on the SSE2 two byte filter and 1.7 GiB/s on
   `memchr`, against 268 MiB/s for a memcmp per byte.
 - DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus

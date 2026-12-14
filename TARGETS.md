@@ -96,7 +96,7 @@ no answer when it fails.
 | Gate | Claim | Method |
 | --- | --- | --- |
 | X1 | the label is honest | `tools/targets.py` builds `hello.bh` for both targets and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; two targets in one cache directory keep separate entries |
-| X2 | the program is the same | all 109 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
+| X2 | the program is the same | `tools/x2.py` builds and runs all 148 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
 | X3 | the compiler is the same | the committed stage 0 C cross-builds `boofhead-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
 | X4 | a third target is a table row | add `riscv64-linux` or `armv7-linux`, record the compiler diff in lines, the toolchain, and X2 green; zero lines is the claim |
 
