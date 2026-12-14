@@ -104,19 +104,22 @@ costs 3.74x the tokens and 3.65x the wall of Rust's; the 10-task pilot was 3.46x
 ### M9. Optimiser and version 2 candidates
 
 Done, but not on its own acceptance test. The three levels are described in
-`compiler/DECISIONS.md`; level 2 carries scalar locals in registers across statements
-and loop iterations and drops a bound a block proved. `tools/optdiff.py` proves the
-levels agree with the C backend, and G7's self-host is byte identical at 0, 1 and 2.
+`compiler/DECISIONS.md`; level 2 carries scalar locals in registers across statements and
+loop iterations, drops a bound a block proved, and proves integer intervals that make an
+overflow trap dead and take the sign fixup off a constant divide. `tools/optdiff.py`
+proves the levels agree with the C backend, and G7's self-host is byte identical at 0, 1
+and 2.
 
 `gates/bench-native.txt` is the table: seven pairs at `--emit=asm --opt=2 --cc clang`,
-median 1.36x to 4.41x against `clang -O2`. The 20 percent target is not met, and the
-limiter is named per row: the C twin drops overflow checks (`arith` 2.70x), vectorises
-and walks a pointer (`array_access` 1.88x), keeps `i % c` as an induction variable
-(`string_scan` 4.41x), and Boofhead pays a mandatory trap or bounds check where the loop
-bound is not the container length. Closing it needs value-range and induction analysis,
-not more register work. The stack depth check stays T0005 at entry. Beyond M9, not
-scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
-the target axis's X1 to X4, and SIMD's S1 to S4, each behind its own gate.
+median 1.35x to 4.37x against `clang -O2`, so the 20 percent target is not met. The range
+tier removed 22 of `arith`'s 77 hot-loop instructions and 0.2% of its wall in an
+alternating A/B, so the checks were never its limiter; clang's 2.6x comes from turning
+the running residues into induction variables, the named next lever. The other rows:
+`array_access` 1.96x vectorises and walks a pointer, `string_scan` 4.37x already keeps
+`i % c` as an induction variable, and a trap or bounds check stays where the loop bound
+is not the container length. The stack depth check stays T0005 at entry. Beyond M9, not
+scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence, the
+target axis's X1 to X4, and SIMD's S1 to S4, each behind its own gate.
 
 ## Boofhead-0 subset
 

@@ -66,49 +66,47 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 under a 600s cap. No attempt ran past 177s, so the wall no longer decides a score. The
 Boofhead arm solved 118 of 120 first attempts and Rust 119, with no timeouts, compile
 errors, or traps. Per solved task Boofhead spends 17,034 tokens and 62s against Rust's
-4,556 and 17s, 3.74x and 3.65x. The three failures are the model's, wrong output on a
-hidden case.
+4,556 and 17s, 3.74x and 3.65x, and the three failures are wrong output on a hidden case.
 
-The first record measured the wall rather than the language: 170 of 289 Boofhead attempts
-were killed at 180s and scored zero, 67 percent of that arm's tokens. The cap is 600s now,
-and `eval/manual.md` ships to the Boofhead arm. The pilot on the ten most timed-out tasks
-was 10 of 10 at 3.46x, so the manual is the whole difference.
+The first record measured the harness cap; the manual is the whole difference.
 
-**M9. The 20 percent table.** `gates/bench-native.txt` is 1.36x to 4.41x against clang
--O2, and ROADMAP M9 names the limiter per row. The named lever, value ranges at opt 2, is
-in flight. The build path's peak is the compiler, 236 MiB against 61 for `check`, and it
-tracks emitted bytes near 30 to 1, which points at per-line string building and not at
-the final `Buf`: its doubling and the `buf.str` copy are under 15 MiB together, so a
-chunked `Buf` is not the lever. `tools/rss.py` attributes a build's peak.
+**M9. The 20 percent table.** `gates/bench-native.txt` is 1.35x to 4.37x against clang
+-O2, and ROADMAP M9 names the limiter per row. Value ranges landed at opt 2 and moved
+the table by nothing: `arith`'s hot loop went 77 instructions to 55, and an alternating
+A/B of the two binaries put the wall change at 0.2%, so instruction count was never the
+limiter. The next lever is induction strength reduction, which is what clang's `arith`
+assembly does with its running residues. The build path's peak is the compiler, 236 MiB
+against 61 for `check`, near 30 bytes per emitted byte: per-line strings, not the `Buf`.
 
 **SIMD.** `SIMD.md` scopes it: one `str.find` helper is 30x the scalar search and 4.7x on
 rg; a language surface is rejected. S1 is unscheduled and re-records the bootstrap.
 
 **Constant folding and the discarded result.** SPEC 6.2 rejects a constant integer
 expression that would trap (`E0108`) and 7.4 rejects a discarded `Res` or `Opt` (`E0109`).
-Both are errors. Code generation is unchanged, so a value that stops being constant still
-traps at run time, and the fold never feeds the backend. Eight corpus cases cover it, and
-the compiler binds the closes it used to drop.
+Both are errors, and code generation is unchanged: a value that stops being constant still
+traps at run time. Eight corpus cases cover it, and the compiler binds the closes it used
+to drop.
 
 **M10 to M12.** `CONCURRENCY.md` has gates G10 to G20 and no code, and nothing starts
 before its gate.
 
 ## State
 
-M0 to M9 are implemented. M8 has its acceptance record; M9 is short of the 20 percent table. The host is gone, so
-`boofhead-c` is the only compiler.
+M0 to M9 are implemented. M8 is accepted; M9 misses the 20 percent table. The host is
+gone, so `boofhead-c` is the only compiler.
 
 - The corpus has 117 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line, not just the code.
-- G5: the fixpoint holds; stages 1 to 3 are identical and stages 0 to 2 emit one 67,519
+- G5: the fixpoint holds; stages 1 to 3 are identical and stages 0 to 2 emit one 69,218
   line C text.
 - G7: 75 of 75 programs agree with the C backend at opt 0, 1 and 2, and the native stages
   are byte identical at every level.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 0.98s against 2s, loop 1.23s against 3s, corpus 9.05s cold against
-  10s, 21,206 source lines against 25k. Four of four met, peak child RSS 370 MiB.
-- The compiler checks its own source in 0.15s and holds 63.0 MiB, down from 90.1.
+- G6: self-compile 1.01s against 2s, loop 1.28s against 3s, corpus 9.02s cold against
+  10s, 21,846 source lines against 25k. Four of four met.
+- The compiler checks its own source in 0.16s and holds 64.3 MiB, down from 90.1.
 - `strict.py` builds 75 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 1.36x to 4.41x `clang -O2` on the seven pairs; the C path is 1.09x to 1.45x.
+- Native is 1.35x to 4.37x `clang -O2` on the seven pairs; the C path is 1.08x to 1.46x.
 - Recorded runs: `gates/G1.txt`, `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`,
-  `bench.txt`, `bench-native.txt`, `rg.txt`, all recorded under the old name. G2, G4, and coverage needed the host.
+  `bench.txt`, `bench-native.txt`, `rg.txt`; G1, G9 and rg keep the old name. G2, G4,
+  and coverage needed the host.

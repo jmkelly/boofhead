@@ -320,8 +320,8 @@ class Report:
 
 def table(report, rows, runs):
     width = max(len(name) for name in rows) + 2
-    header = (f"{'name':{width}}{'boofhead ms':>10}{'c ms':>9}{'ratio':>8}"
-              f"{'boofhead RSS MiB':>15}{'c RSS MiB':>11}{'RSS ratio':>11}")
+    header = (f"{'name':{width}}{'boofhead ms':>10} {'c ms':>9} {'ratio':>8} "
+              f"{'boofhead RSS MiB':>15} {'c RSS MiB':>11} {'RSS ratio':>11}")
     report.say(header)
     for name, row in rows.items():
         ctime, cside = row["boofhead"][0], row["c"][0]

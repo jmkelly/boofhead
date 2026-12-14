@@ -42,8 +42,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
 
 ## Known limitations
 
-- `File` is copyable, so two copies can close or use one fd. Region exit does not double
-  close, but a stale copy can still be used. A version 2 candidate is an affine handle.
+- `File` is copyable, so two copies can close or use one fd; region exit does not double
+  close but a stale copy can still be used. A version 2 candidate is an affine handle.
 - A `mut` scalar argument inside a region is rejected; the rule ignores the type.
 - A shallow container copied from inside a region is rejected even when its element
   type has no pointers. The checker uses the container depth.
@@ -69,14 +69,13 @@ maintainer does not re-litigate them; the corpus is the evidence.
 - **Artifacts are content addressed.** The key is the text hash mixed with the driver; a
   hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
   warm corpus 0.2s. The entry is renamed into place, so a racing build sees no partial
-  file. Nothing is evicted, and `BOOFHEAD_KEEP_C` bypasses the cache because it asks for the
-  text.
+  file, and nothing is evicted; `BOOFHEAD_KEEP_C` bypasses the cache because it asks for
+  the text.
 - **Map is 64-entry sorted blocks.** A single sorted array moved the whole tail per
-  insert: the compiler's check of its own source moved 36.25 GB of nodes, 93 percent of
-  its time. Blocks cap the move at one block, keep key order, and reuse a cleared node
-  from a per-map free list. Measured: 100k random inserts 4.373s to 0.031s, 100k lookups
-  0.020s to 0.025s, the front end 2.42s to 0.193s. Deletes do not merge underfull nodes;
-  the cost is more comparisons after a long delete-heavy phase.
+  insert, 36.25 GB of nodes and 93 percent of the front end's time; blocks cap the move
+  at one block, keep key order, and reuse a cleared node from a per-map free list. The
+  front end went 2.42s to 0.193s. Deletes do not merge underfull nodes, so a long
+  delete-heavy phase pays more comparisons.
 - **The small runtime helpers are `static inline`.** An out-of-line call per byte cost
   the string benchmark 93ms of its 231ms; the inner helpers recover it (231ms to 138ms).
   Public `boofhead_*` entry points stay non-static so the native backend can link them.
@@ -93,14 +92,16 @@ maintainer does not re-litigate them; the corpus is the evidence.
   optimiser level, and it selects the native backend when `--emit` is absent.
 - **The optimiser tiers are gated, and its proof is local.** Level 1 rewrites `/` and
   `%` by a constant below 2^31 to a magic multiply and a shift; at or over it the
-  hardware divide stays. Level 2 also drops a bound a block proved and carries scalar
-  locals in `%rbx` and `%r12` to `%r15` across statements and loop iterations. A branch
-  writes every dirty entry back and empties the map; a label is entered cold; a `mut`
-  argument or an address taken writes the place back and drops it. A loop with no call,
-  break, continue, or inner loop pins its scalar bindings in fixed registers and settles
-  them clean before the back edge, so the head is the one label both entries reach with
-  the same mapping. A repair after a label would clobber `%rax`, which carries a short
-  circuit value across its own join. `tools/optdiff.py` proves the levels agree, and G7's
+  hardware divide stays. Level 2 also drops a bound a block proved, proves integer
+  intervals from a comparison, an exact `as`, and `+ - *` by a constant, and drops an
+  overflow branch that cannot take and a constant divide's sign fixup where the magic
+  multiply is exact. It carries scalar locals in `%rbx` and `%r12` to `%r15` across
+  statements and iterations. A branch writes every dirty entry back and empties the map;
+  a label enters cold; a `mut` argument or an address taken writes the place back and
+  drops it. A loop with no call, break, continue, or inner loop pins its scalars and
+  settles them before the back edge, so the head is the one label both entries reach with
+  the same mapping. A fact dies when its binding is written, and a loop head hides what
+  an enclosing block proved. `tools/optdiff.py` proves the levels agree, and G7's
   self-host must be byte identical at every level, which caught the writeback bug.
 - **The asm backend covers what it claims.** `tools/g7.py --require-all` agrees with the
   C backend on every program it covers, and its three native stages are byte identical.
@@ -126,9 +127,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
 
 ## Evidence
 
-`python3 tools/corpus.py` compares diagnostics by `(code, file, start, end)` and
-compares stdout, stderr, and exit exactly. `python3 tools/strict.py` holds the emitted C
-to `-Werror` and the sanitizers. `python3 tools/g5.py` runs the stages, the corpus,
-`fmt`, and `grammar`, and `python3 tools/g6.py` measures the loop. `gates/G5.txt` and
-`gates/G6.txt` are the recorded runs; `G2.txt`, `G4.txt`, and `coverage.txt` were
-recorded against the host before it was deleted and cannot be reproduced.
+`python3 tools/corpus.py` compares diagnostics by `(code, file, start, end)` and stdout,
+stderr, and exit exactly. `tools/strict.py` holds the emitted C to `-Werror` and the
+sanitizers; `tools/g5.py` runs the stages, corpus, `fmt`, and `grammar`; `tools/g6.py`
+measures the loop. `gates/G5.txt` and `G6.txt` are recorded; `G2.txt`, `G4.txt`, and
+`coverage.txt` came from the host before it was deleted and cannot be reproduced.

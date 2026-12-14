@@ -472,6 +472,10 @@ fn div_neg(n: i64) -> i64 {
   ret n / 7;
 }
 
+fn rem_neg(n: i64) -> i64 {
+  ret n % 7;
+}
+
 fn div_pos(n: i64) -> i64 {
   let r: i64 = 0;
   if n >= 0 {
@@ -543,6 +547,7 @@ def ranges_main() -> str:
                    f"({case['safe']}) as i64);")
     out += [
         "  set s = s +% ranges_lib.div_neg(-1000);",
+        "  set s = s +% ranges_lib.rem_neg(-1000);",
         "  set s = s +% ranges_lib.div_pos(1000);",
         "  set s = s +% ranges_lib.rem_pos(1000);",
         "  set s = s +% ranges_lib.div_pow2_pos(1000);",
@@ -630,6 +635,12 @@ def ranges_phase(compiler: Path) -> list[str]:
     if "sarq $63" not in signed or "jns" not in signed:
         raise Failure("--opt=2 took the unsigned divide for a dividend with no "
                       "band, where the sign of the dividend is unknown")
+    # `%` takes the same sign path, and dropping it there would print +6 for
+    # -1000 % 7, so the fixup is pinned at a remainder too.
+    signed_rem = function_body(texts["2"], "ranges_lib", "rem_neg")
+    if "sarq $63" not in signed_rem or "jns" not in signed_rem:
+        raise Failure("--opt=2 took the unsigned remainder for a dividend with "
+                      "no band, where the sign of the dividend is unknown")
     for fn in ("div_pos", "div_pow2_pos"):
         body = function_body(texts["2"], "ranges_lib", fn)
         if "sarq $63" in body or "jns" in body:
