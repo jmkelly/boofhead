@@ -1,0 +1,68 @@
+G15 native backend covers par
+bead: boofhead-hcf.8
+recorded: hand run in the native-par worktree before the morning batch, which re-records
+this gate with tools/g7.py --require-all --self-host
+compiler: ./boofhead build selfhost/main.bh --emit=asm -o /tmp/bf-native-par
+
+programs: 4 corpus cases and 4 hand programs
+agreement: the C backend at its fixed -O2 against the native backend at opt 0, 1 and 2
+
+  corpus/runtime/par_map     workers 5   opt 0 1 2   agree, exit 0, stdout and stderr bytes equal
+  corpus/runtime/par_update  workers 5   opt 0 1 2   agree, exit 0, stdout and stderr bytes equal
+  corpus/runtime/par_chunks  workers 5   opt 0 1 2   agree, exit 0, stdout and stderr bytes equal
+  corpus/runtime/par_trap    workers 8   opt 0 1 2   agree, exit 101, T0001 at main.bh:9:9 equal
+  (the same four at workers 1, opt 0 and 2: agree, which runs every chunk on the caller)
+
+  scratch_par_struct.bh   struct context, element and result, 16 bytes   agree
+  scratch_par_f64.bh      f64 context, element and result                agree
+  scratch_par_24.bh       struct element and result, 24 bytes            agree
+  scratch_par_loop.bh     par.map in a loop in a helper, opt 0 and 2     agree
+  scratch_par_grain.bh    grain 0, opt 0 and 2    T0003 at 17:23 (op par.grain), exit 101, agree
+  scratch_par_grain2.bh   update grain 0, opt 0 and 2   T0003 at 27:8, exit 101, agree
+  scratch_par_grain3.bh   chunks grain 0, opt 0 and 2   T0003 at 29:25, exit 101, agree
+                          the three trap rows pin the file, line and column each call passes,
+                          so a misordered argument would move the reported location
+
+  Every corpus comparison also matched the case's recorded stdout, exit and stderr bytes.
+
+coverage: 12 of 12 corpus comparisons, 8 of 8 at one worker, 7 of 7 hand programs
+
+self-host: 3 native stages built
+self-host: stages 1, 2 and 3 are byte identical (md5 9754f524d738dc2bacd78cece7ecc005)
+self-host: every stage runs examples/hello.bh
+self-host: stage 1 is the compiler that ran the table above, so the native backend
+           compiled the par emitter it then used
+
+refusals: none for a type
+  The thunk is SysV on entry and copies the context and the element by size into its own
+  frame, then calls the kernel with this backend's convention, a hidden result pointer
+  and one pointer per parameter. The kernel call never uses the SysV aggregate registers,
+  so the MEMORY class over sixteen bytes and the SSE class do not reach the boundary and
+  no element or result type needs refusing. par_map, par_update and par_chunks are the
+  only three names in the module (SPEC 10.2), and all three are covered.
+
+refusals: structural, and unreachable behind the checker
+  par.<name> call shape          the argument count is not the builtin's (library.bh arity_fail first)
+  par.<name>                     the kernel argument is not a direct function reference (E0604 first)
+  par.<name>                     the kernel type does not take three parameters (E0101 in resolve_par first)
+  par.<name>                     a par name outside map, update and chunks (resolve_par returns unresolved first)
+
+emitted shape, one thunk per call site, before the function bodies
+  boofhead_par_thunk_<call id>:
+    pushq %rbp
+    movq %rsp, %rbp
+    subq $<frame>, %rsp
+    save %rdi %rsi %rdx %rcx          the ctx pointer, the index or bounds, the element pointer, the out pointer
+    copy *(const C *)c and *(const T *)e into the frame at their own size
+    leaq res, %rdi / leaq ctx, %rsi / leaq i, %rdx / leaq elem, %rcx
+    call F_<mod>_<kernel>
+    store U bytes from res through the saved out pointer
+    leave
+    ret
+
+call sites, the C backend's argument order
+  boofhead_par_map(ctx, slice, grain, thunk, esize, rsize, file, line, col)     hidden vec return in %rdi
+  boofhead_par_update(ctx, vec, grain, thunk, esize, file, line, col)           %r9 the file, line and col on the stack
+  boofhead_par_chunks(ctx, lo, hi, grain, thunk, rsize, file, line, col)        hidden vec return in %rdi
+
+verdict: agreement, the native backend covers par

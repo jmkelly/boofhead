@@ -266,10 +266,10 @@ Thread rule. Emitted C is pthread based. `boofhead_call_depth`, the frame chain,
 `boofhead_region_current` are `_Thread_local`, so a worker's trap chain and arena are
 its own; the program region stays process wide and a worker never allocates in it. The
 pool is the only thread creation in the runtime, a program cannot reach it, and the
-driver passes `-pthread` at compile and link. The asm backend refuses `par` by name
-("the asm backend does not cover par.map") and exits 3, so `run --emit=asm` on a program
-that calls `par` fails by name rather than miscompiling; `boofhead-c` itself uses no
-`par`.
+driver passes `-pthread` at compile and link. The asm backend emits the same thunk as
+assembly: it copies the context and the element into its own frame and calls the kernel
+with its own convention, so the runtime sees the C signature on both paths and
+`boofhead-c` itself uses no `par`.
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
 for `+ - * / %` and unary `-`.

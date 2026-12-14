@@ -59,7 +59,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `par` worker scratch | a worker enters a region from the one arena per chunk and exits it at the chunk boundary, so scratch is bounded and freed per chunk. Kernel scratch cannot escape, because the result must carry no pointer (`E0607`), so only a prim, an array of prims, or a struct of prims comes back |
 | `par` work distribution | one atomic chunk counter and a mutex and condition around the job handoff, not a work-stealing deque. The output does not depend on it either way, and `hcf.9`'s overhead gate decides whether stealing earns its place |
 | the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it, so it cannot reach the compiler or the cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
-| `par` in the native backend | refused by name, `the asm backend does not cover par.map`, exit 3. The thunk would have to call a Boofhead function by name from assembly, and the C backend is the one that must work |
+| `par` in the native backend | covered: one assembly thunk per call site with the C signature the runtime expects, which copies the context and the element into its own frame and calls the kernel with the backend's convention. Copying by size is what removes the SysV aggregate classes from the boundary, so a kernel may take and return any type the checker allows, including a struct of prims over sixteen bytes and an `f64` |
 
 ## Known limitations
 
