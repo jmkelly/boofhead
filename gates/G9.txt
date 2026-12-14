@@ -1,291 +1,291 @@
 G9 authoring evaluation
-recorded: 2026-12-14T03:16:18Z
+recorded: 2026-12-14T08:30:02Z
 corpus: 40 tasks (8 easy, 21 medium, 11 hard), 120 public and 316 hidden cases
 task set: all tasks
 model: opencode-go/deepseek-v4.1-flash, thinking high
 pi: 1.9.1  rustc: rustc 1.100.1 (20ddd0171 2026-11-25)  python: 3.14.10
-cairn: 26c19a43cf6d726a launcher, workspace ./cairn sha256:3c12fc0b2caa9d803eacb71cd4a63f7740eda286924e7be7cedb18791b81058a (852528 bytes)
+cairn: 26c19a43cf6d726a launcher, workspace ./cairn sha256:3d7410a5bd2bc295fc2ef53d62bd542c8081489a1b2afa7a8559a75b90d93809 (861840 bytes)
 sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are not mounted
-check: ./check.sh (1b94b2de4fcde734), prompt b18b7451dfa81d25
-run: 40 tasks x 2 arms x 3 trial(s), repairs 5, timeout 180s, jobs 6
-outside paths named: 9 (all visible: toolchain and scratch)
+check: ./check.sh (1b94b2de4fcde734), prompt 29e1117d15ff8f1a, manual 4454347ddd7ff096
+run: 40 tasks x 2 arms x 3 trial(s), repairs 5, timeout 600s, jobs 12
+outside paths named: 1 (all visible: toolchain and scratch)
 unmounted paths named: 0
 
 arm results
   cairn: 120 runs
-    first attempt hidden pass: 14/120 (11.7%)
-    solved after 5 repair(s): 119/120 (99.2%)
-    mean repairs to green on solved: 1.38
-    tokens per solved task: 112067 (35226..373534) [p25 73453, p75 140248]
-    seconds per solved task: 325 (124..1041) [p25 256.6, p75 409.4]
-    totals: 15387119 tokens (12496619 in, 2890500 out), 43783.6s model, 43816.0s run wall, 289 attempts
-  rust: 120 runs
-    first attempt hidden pass: 120/120 (100.0%)
-    solved after 5 repair(s): 120/120 (100.0%)
+    first attempt hidden pass: 118/120 (98.3%)
+    solved after 5 repair(s): 118/120 (98.3%)
     mean repairs to green on solved: 0.00
-    tokens per solved task: 4533 (3387..13360) [p25 3998, p75 5825]
-    seconds per solved task: 14 (9..49) [p25 11.5, p75 19.1]
-    totals: 609103 tokens (482305 in, 126798 out), 1955.7s model, 1996.0s run wall, 120 attempts
+    tokens per solved task: 17034 (10449..42065) [p25 13374, p75 20141]
+    seconds per solved task: 62 (20..177) [p25 45.8, p75 85.1]
+    totals: 2174128 tokens (1653202 in, 520926 out), 8129.3s model, 8140.5s run wall, 120 attempts
+  rust: 120 runs
+    first attempt hidden pass: 119/120 (99.2%)
+    solved after 5 repair(s): 119/120 (99.2%)
+    mean repairs to green on solved: 0.00
+    tokens per solved task: 4556 (3128..25506) [p25 3974, p75 5596]
+    seconds per solved task: 17 (8..86) [p25 13.8, p75 23.7]
+    totals: 628160 tokens (500596 in, 127564 out), 2449.7s model, 2493.3s run wall, 120 attempts
 
 failure classes
   arm    compile_error trap          wrong_output  timeout       no_answer     solved
-  cairn  0             0             0             1             0             119
-  rust   0             0             0             0             0             120
+  cairn  0             0             2             0             0             118
+  rust   0             0             1             0             0             119
 
 attempt classes (every attempt, including repaired ones)
   arm    compile_error trap          wrong_output  timeout       no_answer     solved
-  cairn  0             0             0             170           0             119
-  rust   0             0             0             0             0             120
+  cairn  0             0             2             0             0             118
+  rust   0             0             1             0             0             119
 
 per run
   task                         arm    trial first solved repairs    in    out seconds wall outside unm class
-  01-wordfreq                  cairn      1     F      T       1  89751  27972     335.5 335.9       0   0 -
-  01-wordfreq                  cairn      2     F      T       1 104879  26536     342.1 342.5       0   0 -
-  01-wordfreq                  cairn      3     F      T       2 101672  29943     419.4 419.8       0   0 -
-  02-rle                       cairn      1     F      T       2 119689  27052     404.2 404.4       0   0 -
-  02-rle                       cairn      2     F      T       1  55496  17220     225.6 225.8       0   0 -
-  02-rle                       cairn      3     F      T       1  83877  19099     273.4 273.5       0   0 -
-  03-vigenere                  cairn      1     F      T       2  92564  25810     392.6 392.9       1   0 -
-  03-vigenere                  cairn      2     F      T       2 108531  26796     393.7 393.9       0   0 -
-  03-vigenere                  cairn      3     F      T       1  89456  20895     317.2 317.4       0   0 -
-  04-csvsum                    cairn      1     F      T       2  70114  33892     414.4 414.7       0   0 -
-  04-csvsum                    cairn      2     F      T       1  65539  25441     338.9 339.0       0   0 -
-  04-csvsum                    cairn      3     F      T       2 113212  39145     508.8 509.1       0   0 -
-  05-inimerge                  cairn      1     F      T       3 183493  56954     702.8 703.2       0   0 -
-  05-inimerge                  cairn      2     F      T       5 302545  69209    1041.1 1041.7       1   0 -
-  05-inimerge                  cairn      3     F      T       2 102389  32929     401.2 401.5       0   0 -
-  06-exprcalc                  cairn      1     F      T       1  52094  23481     279.8 279.9       0   0 -
-  06-exprcalc                  cairn      2     F      T       1  64813  20279     260.2 260.3       0   0 -
-  06-exprcalc                  cairn      3     F      T       1  63993  20206     295.3 295.6       0   0 -
-  07-minijson                  cairn      1     F      T       1  48236  21807     333.1 333.3       0   0 -
-  07-minijson                  cairn      2     F      T       1  49104  17194     246.5 246.8       0   0 -
-  07-minijson                  cairn      3     F      T       1  47876  21294     267.8 268.0       0   0 -
-  08-tokenizer                 cairn      1     F      T       4 321322  52212     776.2 776.7       0   0 -
-  08-tokenizer                 cairn      2     F      T       1  82264  16676     257.5 257.6       0   0 -
-  08-tokenizer                 cairn      3     F      T       1  76003  22109     327.6 327.7       0   0 -
-  09-logparse                  cairn      1     F      T       2  87441  31094     424.2 424.5       0   0 -
-  09-logparse                  cairn      2     F      T       1 104518  24304     333.1 333.2       0   0 -
-  09-logparse                  cairn      3     F      T       3 202956  37496     642.6 643.0       0   0 -
-  10-tablefmt                  cairn      1     F      T       1  64797  23630     328.2 328.3       0   0 -
-  10-tablefmt                  cairn      2     F      T       1  91203  22112     323.5 323.7       0   0 -
-  10-tablefmt                  cairn      3     F      T       1 114555  18144     280.4 280.6       0   0 -
-  11-moneyfmt                  cairn      1     F      T       2 156818  26277     404.4 404.6       0   0 -
-  11-moneyfmt                  cairn      2     T      T       0  47087  11092     155.9 156.0       0   0 -
-  11-moneyfmt                  cairn      3     F      T       1  62071  18592     255.7 255.9       0   0 -
-  12-roman                     cairn      1     F      T       1 112349  21966     336.9 337.1       0   0 -
-  12-roman                     cairn      2     F      T       3 158608  44271     625.1 625.6       0   0 -
-  12-roman                     cairn      3     F      T       3 216899  39703     583.1 583.5       1   0 -
-  13-baseconv                  cairn      1     T      T       0  42317  11463     152.4 152.5       0   0 -
-  13-baseconv                  cairn      2     F      T       1  99247  23940     351.8 352.0       0   0 -
-  13-baseconv                  cairn      3     F      T       3 267251  41498     703.2 703.7       0   0 -
-  14-durationfmt               cairn      1     F      T       1  76784  23849     339.7 339.9       0   0 -
-  14-durationfmt               cairn      2     F      T       1  68697  20129     299.0 299.2       0   0 -
-  14-durationfmt               cairn      3     F      T       1  87405  13741     214.0 214.1       0   0 -
-  15-dedupe                    cairn      1     F      T       1 102751  28433     341.3 341.5       0   0 -
-  15-dedupe                    cairn      2     F      T       1 109675  23091     355.7 355.9       0   0 -
-  15-dedupe                    cairn      3     F      T       1 116262  16708     277.7 277.9       0   0 -
-  16-rotate                    cairn      1     F      T       1  42086  14098     213.8 213.9       0   0 -
-  16-rotate                    cairn      2     F      T       1  98212  21973     355.9 356.1       0   0 -
-  16-rotate                    cairn      3     T      T       0  43157   8202     123.5 123.6       0   0 -
-  17-mergesorted               cairn      1     T      T       0  38114   9351     152.9 154.7       0   0 -
-  17-mergesorted               cairn      2     F      T       2 141516  28139     440.0 440.2       0   0 -
-  17-mergesorted               cairn      3     T      T       0  31631   9732     147.7 147.7       0   0 -
-  18-intervals                 cairn      1     F      T       4 286570  53463     896.1 896.7       1   0 -
-  18-intervals                 cairn      2     F      T       3 179103  31015     631.8 632.2       0   0 -
-  18-intervals                 cairn      3     T      T       0  35157  10593     175.4 175.5       0   0 -
-  19-matmul                    cairn      1     T      T       0  58915   9430     159.8 159.9       0   0 -
-  19-matmul                    cairn      2     F      T       1  97010  17487     280.7 280.9       0   0 -
-  19-matmul                    cairn      3     F      T       2 143309  28799     457.6 457.9       0   0 -
-  20-sortkey                   cairn      1     F      T       2 175669  26390     398.3 398.5       0   0 -
-  20-sortkey                   cairn      2     T      T       0  27727  11431     168.8 169.0       0   0 -
-  20-sortkey                   cairn      3     F      T       2 102697  23070     383.4 383.6       0   0 -
-  21-bsearch                   cairn      1     F      T       1  55025  14304     193.4 193.5       0   0 -
-  21-bsearch                   cairn      2     F      T       1 116831  20621     328.3 328.6       0   0 -
-  21-bsearch                   cairn      3     F      T       1 115836  23106     355.7 355.9       0   0 -
-  22-topk                      cairn      1     F      T       3 229366  37443     612.9 613.3       0   0 -
-  22-topk                      cairn      2     F      T       1  75587  13839     235.2 235.4       0   0 -
-  22-topk                      cairn      3     F      T       1  94130  20998     320.8 321.0       0   0 -
-  23-bigram                    cairn      1     F      T       1  85206  21064     298.9 299.1       0   0 -
-  23-bigram                    cairn      2     F      T       2 188413  34201     532.3 532.7       0   0 -
-  23-bigram                    cairn      3     F      T       1  54390  17882     252.7 252.9       0   0 -
-  24-inventory                 cairn      1     F      T       2 147006  33065     536.4 536.7       0   0 -
-  24-inventory                 cairn      2     F      T       5 232031  71250     982.2 982.8       2   0 -
-  24-inventory                 cairn      3     F      F       5 376756  67327    1080.0 1080.6       1   0 timeout
-  25-anagram                   cairn      1     F      T       2 154057  34726     523.4 523.7       0   0 -
-  25-anagram                   cairn      2     F      T       1  56190  16966     221.1 221.3       0   0 -
-  25-anagram                   cairn      3     F      T       3 240337  43226     695.0 695.5       0   0 -
-  26-fractions                 cairn      1     F      T       1  98682  14870     266.3 266.4       0   0 -
-  26-fractions                 cairn      2     T      T       0  45782  11510     151.7 151.8       0   0 -
-  26-fractions                 cairn      3     F      T       1  51711  14366     228.1 228.2       0   0 -
-  27-sieve                     cairn      1     F      T       1 176719  19066     303.3 303.6       0   0 -
-  27-sieve                     cairn      2     F      T       1  87582  12808     232.1 232.5       0   0 -
-  27-sieve                     cairn      3     F      T       1  56462  15063     218.1 218.4       0   0 -
-  28-fibmod                    cairn      1     F      T       1  90328  19414     324.7 324.8       0   0 -
-  28-fibmod                    cairn      2     F      T       3 165224  36551     562.6 563.0       0   0 -
-  28-fibmod                    cairn      3     F      T       1  91509  20558     308.7 308.9       0   0 -
-  29-bigmul                    cairn      1     F      T       1  78101  19127     298.4 298.6       0   0 -
-  29-bigmul                    cairn      2     F      T       1  52353  21291     326.5 326.7       0   0 -
-  29-bigmul                    cairn      3     F      T       1  49050  15358     223.2 223.3       0   0 -
-  30-stats                     cairn      1     F      T       1  86449  24061     326.4 326.7       0   0 -
-  30-stats                     cairn      2     F      T       4 175637  33899     864.1 864.5       0   0 -
-  30-stats                     cairn      3     F      T       2 155258  32276     516.3 516.6       0   0 -
-  31-collatz                   cairn      1     F      T       1  90607  18628     279.6 279.8       0   0 -
-  31-collatz                   cairn      2     F      T       1  94303  17749     315.8 316.0       0   0 -
-  31-collatz                   cairn      3     F      T       2 119587  31853     513.7 514.1       0   0 -
-  32-vending                   cairn      1     F      T       2 135946  27914     454.0 454.2       0   0 -
-  32-vending                   cairn      2     F      T       1  84878  22906     330.3 330.5       0   0 -
-  32-vending                   cairn      3     F      T       1  37182  17269     263.6 263.8       0   0 -
-  33-elevator                  cairn      1     F      T       2  92265  24931     393.8 394.1       0   0 -
-  33-elevator                  cairn      2     F      T       1 124141  17389     278.7 278.9       0   0 -
-  33-elevator                  cairn      3     T      T       0  64654   8608     138.7 140.5       0   0 -
-  34-life                      cairn      1     F      T       1  83500  18123     317.5 317.8       0   0 -
-  34-life                      cairn      2     F      T       1  49228  12391     204.6 204.7       0   0 -
-  34-life                      cairn      3     F      T       1 101897  19236     295.4 295.7       0   0 -
-  35-bank                      cairn      1     F      T       2  79691  32622     475.0 475.4       0   0 -
-  35-bank                      cairn      2     F      T       1 100703  23676     350.0 350.3       0   0 -
-  35-bank                      cairn      3     F      T       2 107288  31678     448.1 448.3       0   0 -
-  36-queue                     cairn      1     T      T       0  30725  10240     144.6 144.7       0   0 -
-  36-queue                     cairn      2     T      T       0  33934  10527     173.0 173.1       0   0 -
-  36-queue                     cairn      3     F      T       1  63596  17452     308.1 308.3       0   0 -
-  37-robot                     cairn      1     T      T       0  46388   9835     156.6 156.7       0   0 -
-  37-robot                     cairn      2     F      T       1  63653  16319     267.9 268.0       0   0 -
-  37-robot                     cairn      3     F      T       1  96274  21092     341.0 341.2       0   0 -
-  38-autocell                  cairn      1     F      T       2 165004  30393     455.3 455.6       0   0 -
-  38-autocell                  cairn      2     F      T       1 101411  21326     288.7 288.9       0   0 -
-  38-autocell                  cairn      3     F      T       1  40458  13788     209.1 209.2       0   0 -
-  39-hexdump                   cairn      1     F      T       1  88448  20227     313.2 313.4       0   0 -
-  39-hexdump                   cairn      2     F      T       1  79262  22901     339.0 339.2       0   0 -
-  39-hexdump                   cairn      3     F      T       1  56007  14241     212.5 212.7       0   0 -
-  40-wordwrap                  cairn      1     T      T       0  25210  10016     173.7 173.8       0   0 -
-  40-wordwrap                  cairn      2     F      T       2 137615  30212     478.6 478.9       0   0 -
-  40-wordwrap                  cairn      3     F      T       1  41280  17865     276.7 276.9       0   0 -
-  01-wordfreq                  rust       1     T      T       0   4264    873      13.3 13.7       0   0 -
-  01-wordfreq                  rust       2     T      T       0   4705   1510      19.1 19.4       0   0 -
-  01-wordfreq                  rust       3     T      T       0   4708   1111      16.4 16.9       0   0 -
-  02-rle                       rust       1     T      T       0   4699   1104      16.2 16.4       0   0 -
-  02-rle                       rust       2     T      T       0   3781    814      12.0 12.2       0   0 -
-  02-rle                       rust       3     T      T       0   3470    637      10.9 11.0       0   0 -
-  03-vigenere                  rust       1     T      T       0   3747    899      13.8 14.0       0   0 -
-  03-vigenere                  rust       2     T      T       0   5042   1228      19.6 19.8       0   0 -
-  03-vigenere                  rust       3     T      T       0   2943    627       9.7  9.9       0   0 -
-  04-csvsum                    rust       1     T      T       0   5422   1900      28.9 29.4       0   0 -
-  04-csvsum                    rust       2     T      T       0   4135   1319      20.6 20.9       0   0 -
-  04-csvsum                    rust       3     T      T       0   4698   1524      19.2 19.5       0   0 -
-  05-inimerge                  rust       1     T      T       0   5625   1552      25.0 25.5       0   0 -
-  05-inimerge                  rust       2     T      T       0   5105   1939      29.1 29.6       0   0 -
-  05-inimerge                  rust       3     T      T       0   5555   1869      30.5 31.0       0   0 -
-  06-exprcalc                  rust       1     T      T       0   4833   1519      18.2 18.5       0   0 -
-  06-exprcalc                  rust       2     T      T       0   4429   1414      17.7 18.0       0   0 -
-  06-exprcalc                  rust       3     T      T       0   4597   1942      20.1 20.4       0   0 -
-  07-minijson                  rust       1     T      T       0   5247   1994      25.6 25.8       0   0 -
-  07-minijson                  rust       2     T      T       0   5958   1847      24.6 24.7       0   0 -
-  07-minijson                  rust       3     T      T       0   5581   1621      20.8 21.0       0   0 -
-  08-tokenizer                 rust       1     T      T       0   3886    823      13.1 13.4       0   0 -
-  08-tokenizer                 rust       2     T      T       0   4140   1005      18.2 18.4       0   0 -
-  08-tokenizer                 rust       3     T      T       0   3643    790      10.1 10.4       0   0 -
-  09-logparse                  rust       1     T      T       0   3426    928      13.6 13.9       0   0 -
-  09-logparse                  rust       2     T      T       0   3322    890      11.5 11.9       0   0 -
-  09-logparse                  rust       3     T      T       0   3662    901      11.5 11.9       0   0 -
-  10-tablefmt                  rust       1     T      T       0   9510   3850      49.5 49.9       0   0 -
-  10-tablefmt                  rust       2     T      T       0   4497   1428      19.0 19.4       0   0 -
-  10-tablefmt                  rust       3     T      T       0   5579   1312      19.7 20.1       0   0 -
-  11-moneyfmt                  rust       1     T      T       0   5297   1698      24.0 24.4       0   0 -
-  11-moneyfmt                  rust       2     T      T       0   5667   2076      23.7 24.0       0   0 -
-  11-moneyfmt                  rust       3     T      T       0   5419   1710      22.3 22.6       0   0 -
-  12-roman                     rust       1     T      T       0   4201   1169      16.9 17.2       0   0 -
-  12-roman                     rust       2     T      T       0   3921    990      14.7 15.1       0   0 -
-  12-roman                     rust       3     T      T       0   3416    759      11.2 11.5       0   0 -
-  13-baseconv                  rust       1     T      T       0   3625    984      16.3 16.6       0   0 -
-  13-baseconv                  rust       2     T      T       0   3706    736      10.1 10.4       0   0 -
-  13-baseconv                  rust       3     T      T       0   3536    913      14.0 14.2       0   0 -
-  14-durationfmt               rust       1     T      T       0   3838    611      13.5 13.8       0   0 -
-  14-durationfmt               rust       2     T      T       0   3652    591      11.0 11.3       0   0 -
-  14-durationfmt               rust       3     T      T       0   3538    750      14.3 14.7       0   0 -
-  15-dedupe                    rust       1     T      T       0   5411   1920      27.2 27.6       0   0 -
-  15-dedupe                    rust       2     T      T       0   3477    818      14.6 15.1       0   0 -
-  15-dedupe                    rust       3     T      T       0   3530    773      13.0 13.5       0   0 -
-  16-rotate                    rust       1     T      T       0   3597    879      14.7 15.0       0   0 -
-  16-rotate                    rust       2     T      T       0   3641    513       9.7 10.0       0   0 -
-  16-rotate                    rust       3     T      T       0   3294    675      13.1 13.4       0   0 -
-  17-mergesorted               rust       1     T      T       0   3285    608       9.9 10.3       0   0 -
-  17-mergesorted               rust       2     T      T       0   3763    740      12.9 13.2       0   0 -
-  17-mergesorted               rust       3     T      T       0   3157    590       9.2  9.6       0   0 -
-  18-intervals                 rust       1     T      T       0   2861    533      10.4 10.9       0   0 -
-  18-intervals                 rust       2     T      T       0   3467    757      12.8 13.2       0   0 -
-  18-intervals                 rust       3     T      T       0   3768    697      13.9 14.3       0   0 -
-  19-matmul                    rust       1     T      T       0   3326    586       9.3  9.7       0   0 -
-  19-matmul                    rust       2     T      T       0   3051    601      11.4 11.8       0   0 -
-  19-matmul                    rust       3     T      T       0   2903    537      10.0 10.4       0   0 -
-  20-sortkey                   rust       1     T      T       0   3294    688      11.4 11.9       0   0 -
-  20-sortkey                   rust       2     T      T       0   3908    709      13.6 13.9       0   0 -
-  20-sortkey                   rust       3     T      T       0   3117    599      11.9 12.3       0   0 -
-  21-bsearch                   rust       1     T      T       0   3202    566      11.2 11.5       0   0 -
-  21-bsearch                   rust       2     T      T       0   3061    576      10.9 11.2       0   0 -
-  21-bsearch                   rust       3     T      T       0   3131    559      10.7 11.0       0   0 -
-  22-topk                      rust       1     T      T       0   3127    494       9.1  9.5       0   0 -
-  22-topk                      rust       2     T      T       0   3631    637      10.1 10.5       0   0 -
-  22-topk                      rust       3     T      T       0   2983    598      10.4 10.8       0   0 -
-  23-bigram                    rust       1     T      T       0   3298    760      11.2 11.6       0   0 -
-  23-bigram                    rust       2     T      T       0   3066    655      11.6 12.0       0   0 -
-  23-bigram                    rust       3     T      T       0   3350    811      11.9 12.3       0   0 -
-  24-inventory                 rust       1     T      T       0   5296   2054      24.9 25.3       0   0 -
-  24-inventory                 rust       2     T      T       0   6619   2529      34.2 34.6       0   0 -
-  24-inventory                 rust       3     T      T       0   4048   1193      20.0 20.4       0   0 -
-  25-anagram                   rust       1     T      T       0   3551    707      15.0 15.4       0   0 -
-  25-anagram                   rust       2     T      T       0   3895    884      15.5 16.0       0   0 -
-  25-anagram                   rust       3     T      T       0   3239    764      16.6 17.1       0   0 -
-  26-fractions                 rust       1     T      T       0   3361    615      12.5 12.7       0   0 -
-  26-fractions                 rust       2     T      T       0   4073    629       9.0  9.3       0   0 -
-  26-fractions                 rust       3     T      T       0   3195    675      12.2 12.5       0   0 -
-  27-sieve                     rust       1     T      T       0   3751    872      16.5 16.8       0   0 -
-  27-sieve                     rust       2     T      T       0   3877    867      17.3 17.5       0   0 -
-  27-sieve                     rust       3     T      T       0   3865    774      14.1 14.3       0   0 -
-  28-fibmod                    rust       1     T      T       0   4259    885      16.1 16.3       0   0 -
-  28-fibmod                    rust       2     T      T       0   3327    805      15.1 15.4       0   0 -
-  28-fibmod                    rust       3     T      T       0   3735    898      17.6 18.0       0   0 -
-  29-bigmul                    rust       1     T      T       0   2850    607       9.3  9.6       0   0 -
-  29-bigmul                    rust       2     T      T       0   3533    743      12.5 12.8       0   0 -
-  29-bigmul                    rust       3     T      T       0   3154    741      11.0 11.3       0   0 -
-  30-stats                     rust       1     T      T       0   5056   2000      24.4 24.8       0   0 -
-  30-stats                     rust       2     T      T       0   4983   1959      29.0 29.4       0   0 -
-  30-stats                     rust       3     T      T       0   4584   1692      22.7 23.1       0   0 -
-  31-collatz                   rust       1     T      T       0   2995    531      11.7 11.9       0   0 -
-  31-collatz                   rust       2     T      T       0   3041    529       9.7 10.0       0   0 -
-  31-collatz                   rust       3     T      T       0   3172    747      12.4 12.7       0   0 -
-  32-vending                   rust       1     T      T       0   4255   1117      15.2 15.7       0   0 -
-  32-vending                   rust       2     T      T       0   3500    990      14.9 15.3       0   0 -
-  32-vending                   rust       3     T      T       0   4058   1070      19.7 20.1       0   0 -
-  33-elevator                  rust       1     T      T       0   3133    456       9.3  9.6       0   0 -
-  33-elevator                  rust       2     T      T       0   3370    729      15.3 15.5       0   0 -
-  33-elevator                  rust       3     T      T       0   3111    430       8.9  9.2       0   0 -
-  34-life                      rust       1     T      T       0   3156    660      11.6 12.0       0   0 -
-  34-life                      rust       2     T      T       0   3709    697      12.5 13.0       0   0 -
-  34-life                      rust       3     T      T       0   3678    692      11.2 11.6       0   0 -
-  35-bank                      rust       1     T      T       0   5649   2409      28.0 28.5       0   0 -
-  35-bank                      rust       2     T      T       0   4951   1761      19.1 19.5       0   0 -
-  35-bank                      rust       3     T      T       0   5056   1894      23.0 23.5       0   0 -
-  36-queue                     rust       1     T      T       0   3085    519      12.6 12.8       0   0 -
-  36-queue                     rust       2     T      T       0   2919    468       9.3  9.5       0   0 -
-  36-queue                     rust       3     T      T       0   3305    541      11.0 11.2       0   0 -
-  37-robot                     rust       1     T      T       0   3960    940      16.6 16.8       0   0 -
-  37-robot                     rust       2     T      T       0   4001    869      14.5 14.8       0   0 -
-  37-robot                     rust       3     T      T       0   3420    847      13.5 13.8       0   0 -
-  38-autocell                  rust       1     T      T       0   3188    686      11.5 11.8       0   0 -
-  38-autocell                  rust       2     T      T       0   4280    888      18.6 18.9       0   0 -
-  38-autocell                  rust       3     T      T       0   3594    885      14.9 15.3       0   0 -
-  39-hexdump                   rust       1     T      T       0   6663   3432      48.7 49.0       2   0 -
-  39-hexdump                   rust       2     T      T       0   4290    968      15.1 15.4       0   0 -
-  39-hexdump                   rust       3     T      T       0   4026    890      14.9 15.1       0   0 -
-  40-wordwrap                  rust       1     T      T       0   4837   2045      31.4 31.6       0   0 -
-  40-wordwrap                  rust       2     T      T       0   3698   1102      19.5 19.8       0   0 -
-  40-wordwrap                  rust       3     T      T       0   4230   1077      19.9 20.3       0   0 -
+  01-wordfreq                  cairn      1     T      T       0  14411   5417      85.2 85.3       0   0 -
+  01-wordfreq                  cairn      2     T      T       0  13159   4988      78.5 78.6       0   0 -
+  01-wordfreq                  cairn      3     T      T       0  14547   6175     100.9 101.0       0   0 -
+  02-rle                       cairn      1     T      T       0  32557   4051      62.3 62.4       0   0 -
+  02-rle                       cairn      2     T      T       0  10984   2259      51.6 51.7       0   0 -
+  02-rle                       cairn      3     T      T       0  12063   3302      57.1 57.1       0   0 -
+  03-vigenere                  cairn      1     T      T       0   9864   1726      31.3 31.4       0   0 -
+  03-vigenere                  cairn      2     T      T       0  10406   2185      44.3 44.3       0   0 -
+  03-vigenere                  cairn      3     T      T       0   9975   1682      36.5 36.6       0   0 -
+  04-csvsum                    cairn      1     T      T       0  14235   5151      78.1 78.1       0   0 -
+  04-csvsum                    cairn      2     T      T       0  12291   4182      68.7 68.7       0   0 -
+  04-csvsum                    cairn      3     T      T       0  15412   6440      97.2 97.3       0   0 -
+  05-inimerge                  cairn      1     T      T       0  15386   6529      94.5 94.6       0   0 -
+  05-inimerge                  cairn      2     T      T       0  26035   6191     108.8 108.8       0   0 -
+  05-inimerge                  cairn      3     T      T       0  15123   6865      93.4 93.4       0   0 -
+  06-exprcalc                  cairn      1     T      T       0  17797   5823     102.6 102.7       0   0 -
+  06-exprcalc                  cairn      2     T      T       0  16228   7209      92.8 92.9       0   0 -
+  06-exprcalc                  cairn      3     T      T       0  21422  11359     151.2 151.4       0   0 -
+  07-minijson                  cairn      1     T      T       0  35724   6341     121.2 121.3       0   0 -
+  07-minijson                  cairn      2     T      T       0  14600   4489      45.6 45.7       0   0 -
+  07-minijson                  cairn      3     T      T       0  14797   4905      65.1 65.2       0   0 -
+  08-tokenizer                 cairn      1     T      T       0   8406   2753      34.3 34.4       0   0 -
+  08-tokenizer                 cairn      2     T      T       0  11362   2015      36.9 37.0       0   0 -
+  08-tokenizer                 cairn      3     T      T       0  12846   3410      50.1 50.2       0   0 -
+  09-logparse                  cairn      1     T      T       0  12302   3418      56.1 56.2       0   0 -
+  09-logparse                  cairn      2     T      T       0  11428   3235      50.9 50.9       0   0 -
+  09-logparse                  cairn      3     T      T       0  13543   4839      60.8 60.8       0   0 -
+  10-tablefmt                  cairn      1     T      T       0  15036   7323     105.5 105.5       0   0 -
+  10-tablefmt                  cairn      2     T      T       0  19366   7275     118.7 118.8       0   0 -
+  10-tablefmt                  cairn      3     T      T       0  23877  10537     153.8 153.9       0   0 -
+  11-moneyfmt                  cairn      1     T      T       0  19731   9516     131.5 131.6       0   0 -
+  11-moneyfmt                  cairn      2     T      T       0  17038   7213      65.7 65.8       0   0 -
+  11-moneyfmt                  cairn      3     T      T       0  17567   7355     106.7 108.5       0   0 -
+  12-roman                     cairn      1     T      T       0  12466   3883      56.8 58.6       0   0 -
+  12-roman                     cairn      2     T      T       0  15637   4416      77.7 77.7       0   0 -
+  12-roman                     cairn      3     T      T       0  13526   5089      79.5 79.6       0   0 -
+  13-baseconv                  cairn      1     T      T       0  13251   3954      67.4 67.5       0   0 -
+  13-baseconv                  cairn      2     T      T       0  15712   6800      95.3 95.3       0   0 -
+  13-baseconv                  cairn      3     T      T       0  29659   4383      79.6 79.6       0   0 -
+  14-durationfmt               cairn      1     T      T       0  12566   4489      63.3 63.4       0   0 -
+  14-durationfmt               cairn      2     T      T       0  12989   4024      62.4 62.4       0   0 -
+  14-durationfmt               cairn      3     T      T       0  12475   3036      50.0 50.0       0   0 -
+  15-dedupe                    cairn      1     T      T       0  13935   5144      86.2 86.2       0   0 -
+  15-dedupe                    cairn      2     T      T       0  12783   4215      58.7 58.8       0   0 -
+  15-dedupe                    cairn      3     T      T       0  12061   3914      42.3 42.4       0   0 -
+  16-rotate                    cairn      1     T      T       0  10202   1805      36.1 36.2       0   0 -
+  16-rotate                    cairn      2     T      T       0   9810   1485      35.2 35.2       0   0 -
+  16-rotate                    cairn      3     T      T       0   9862   1731      38.2 38.2       0   0 -
+  17-mergesorted               cairn      1     T      T       0  10723   2650      41.6 41.7       0   0 -
+  17-mergesorted               cairn      2     T      T       0  10625   2457      38.7 38.7       0   0 -
+  17-mergesorted               cairn      3     T      T       0  11770   3273      56.2 56.2       0   0 -
+  18-intervals                 cairn      1     T      T       0   9794   2027      32.0 32.1       0   0 -
+  18-intervals                 cairn      2     T      T       0   9963   1830      36.2 36.3       0   0 -
+  18-intervals                 cairn      3     F      F       0  10565   2634      44.1 44.2       0   0 wrong_output
+  19-matmul                    cairn      1     T      T       0  10369   2577      50.9 50.9       1   0 -
+  19-matmul                    cairn      2     T      T       0  10383   1853      30.4 30.5       0   0 -
+  19-matmul                    cairn      3     T      T       0   8256   2848      46.6 46.6       0   0 -
+  20-sortkey                   cairn      1     T      T       0  11947   3601      56.4 56.5       0   0 -
+  20-sortkey                   cairn      2     T      T       0  11553   3303      56.3 56.3       0   0 -
+  20-sortkey                   cairn      3     T      T       0  26246   3340      49.1 49.1       0   0 -
+  21-bsearch                   cairn      1     T      T       0   9474   1979      29.4 29.4       0   0 -
+  21-bsearch                   cairn      2     T      T       0   9361   1382      32.2 32.2       0   0 -
+  21-bsearch                   cairn      3     T      T       0   9399   1689      30.5 30.6       0   0 -
+  22-topk                      cairn      1     T      T       0  10264   2333      38.0 38.1       0   0 -
+  22-topk                      cairn      2     T      T       0  10850   2893      53.7 53.7       0   0 -
+  22-topk                      cairn      3     T      T       0  13606   4685      73.2 73.3       0   0 -
+  23-bigram                    cairn      1     T      T       0  13329   4695      73.3 73.4       0   0 -
+  23-bigram                    cairn      2     T      T       0  19975   9766     177.1 177.2       0   0 -
+  23-bigram                    cairn      3     T      T       0  26677   5570      54.9 55.1       0   0 -
+  24-inventory                 cairn      1     T      T       0  13396   5188      85.6 85.7       0   0 -
+  24-inventory                 cairn      2     T      T       0  19119  10604     137.4 137.5       0   0 -
+  24-inventory                 cairn      3     T      T       0  15148   6104      97.2 97.3       0   0 -
+  25-anagram                   cairn      1     T      T       0  14151   5893      94.9 95.0       0   0 -
+  25-anagram                   cairn      2     T      T       0  13269   5172      77.4 77.4       0   0 -
+  25-anagram                   cairn      3     T      T       0  14944   6531     107.9 108.0       0   0 -
+  26-fractions                 cairn      1     T      T       0  11733   3342      48.9 49.0       0   0 -
+  26-fractions                 cairn      2     T      T       0  12620   3777      74.4 74.5       0   0 -
+  26-fractions                 cairn      3     T      T       0  12211   4244      59.5 59.6       0   0 -
+  27-sieve                     cairn      1     T      T       0  10816   2629      50.5 50.5       0   0 -
+  27-sieve                     cairn      2     T      T       0  11019   2911      45.3 45.4       0   0 -
+  27-sieve                     cairn      3     T      T       0  11402   3071      60.5 60.5       0   0 -
+  28-fibmod                    cairn      1     T      T       0  10097   2552      36.7 36.7       0   0 -
+  28-fibmod                    cairn      2     T      T       0  10426   2671      40.8 40.9       0   0 -
+  28-fibmod                    cairn      3     T      T       0  10906   2857      41.9 41.9       0   0 -
+  29-bigmul                    cairn      1     T      T       0  13088   5123      74.9 74.9       0   0 -
+  29-bigmul                    cairn      2     T      T       0  13065   4597      75.4 75.4       0   0 -
+  29-bigmul                    cairn      3     T      T       0  14810   5360      90.2 90.3       0   0 -
+  30-stats                     cairn      1     T      T       0  15084   6035      84.7 86.5       0   0 -
+  30-stats                     cairn      2     T      T       0  13964   5444      77.9 77.9       0   0 -
+  30-stats                     cairn      3     T      T       0  13848   5405      46.4 46.5       0   0 -
+  31-collatz                   cairn      1     T      T       0   9482   1826      34.7 34.7       0   0 -
+  31-collatz                   cairn      2     T      T       0  10602   2282      56.3 56.4       0   0 -
+  31-collatz                   cairn      3     F      F       0   9916   2082      33.6 33.6       0   0 wrong_output
+  32-vending                   cairn      1     T      T       0  15969   6727      95.1 95.2       0   0 -
+  32-vending                   cairn      2     T      T       0  14062   5533      75.8 75.9       0   0 -
+  32-vending                   cairn      3     T      T       0  14314   5143      74.3 74.3       0   0 -
+  33-elevator                  cairn      1     T      T       0   9997   1432      21.2 21.2       0   0 -
+  33-elevator                  cairn      2     T      T       0   9540   1485      28.9 28.9       0   0 -
+  33-elevator                  cairn      3     T      T       0   9047   1402      31.1 31.1       0   0 -
+  34-life                      cairn      1     T      T       0  13042   4209      84.5 84.5       0   0 -
+  34-life                      cairn      2     T      T       0  14225   5191      81.8 81.9       0   0 -
+  34-life                      cairn      3     T      T       0  12239   3736      62.5 62.6       0   0 -
+  35-bank                      cairn      1     T      T       0  22234  10494     167.3 167.4       0   0 -
+  35-bank                      cairn      2     T      T       0  17621   7396     106.3 106.4       0   0 -
+  35-bank                      cairn      3     T      T       0  16052   6985     109.3 109.4       0   0 -
+  36-queue                     cairn      1     T      T       0   9886   1486      19.7 19.7       0   0 -
+  36-queue                     cairn      2     T      T       0   9137   1572      28.6 28.6       0   0 -
+  36-queue                     cairn      3     T      T       0   9479   1355      28.9 28.9       0   0 -
+  37-robot                     cairn      1     T      T       0  13389   4519      74.1 74.2       0   0 -
+  37-robot                     cairn      2     T      T       0  13367   5478      87.2 87.3       0   0 -
+  37-robot                     cairn      3     T      T       0  12262   4149      68.9 68.9       0   0 -
+  38-autocell                  cairn      1     T      T       0  11622   3474      64.9 64.9       0   0 -
+  38-autocell                  cairn      2     T      T       0  12339   3993      57.5 57.5       0   0 -
+  38-autocell                  cairn      3     T      T       0  11370   3370      65.4 65.4       0   0 -
+  39-hexdump                   cairn      1     T      T       0  12247   3588      57.0 57.0       0   0 -
+  39-hexdump                   cairn      2     T      T       0  12610   2819      50.5 50.6       0   0 -
+  39-hexdump                   cairn      3     T      T       0  10700   2554      56.1 56.2       0   0 -
+  40-wordwrap                  cairn      1     T      T       0  13663   5027      73.7 73.7       0   0 -
+  40-wordwrap                  cairn      2     T      T       0  13396   5489      87.3 87.3       0   0 -
+  40-wordwrap                  cairn      3     T      T       0  12696   4709      70.5 70.6       0   0 -
+  01-wordfreq                  rust       1     T      T       0   3543    754      12.8 13.6       0   0 -
+  01-wordfreq                  rust       2     T      T       0   4922   1215      25.6 26.1       0   0 -
+  01-wordfreq                  rust       3     T      T       0   4651   1300      23.4 23.9       0   0 -
+  02-rle                       rust       1     T      T       0   4273    793      14.1 14.4       0   0 -
+  02-rle                       rust       2     T      T       0   5112   1592      36.1 36.3       0   0 -
+  02-rle                       rust       3     T      T       0   3628    707      17.9 18.2       0   0 -
+  03-vigenere                  rust       1     T      T       0  18240    979      16.4 16.6       0   0 -
+  03-vigenere                  rust       2     T      T       0   3799    996      21.2 21.3       0   0 -
+  03-vigenere                  rust       3     T      T       0   3565    759      11.2 11.4       0   0 -
+  04-csvsum                    rust       1     T      T       0   3335    704      12.2 12.6       0   0 -
+  04-csvsum                    rust       2     T      T       0   4048   1062      15.9 16.2       0   0 -
+  04-csvsum                    rust       3     T      T       0   4238   1371      23.2 23.6       0   0 -
+  05-inimerge                  rust       1     T      T       0   5553   2186      40.8 41.2       0   0 -
+  05-inimerge                  rust       2     T      T       0   4102   1254      24.5 25.0       0   0 -
+  05-inimerge                  rust       3     T      T       0   4059   1060      18.6 19.1       0   0 -
+  06-exprcalc                  rust       1     T      T       0   3574    980      17.7 18.0       0   0 -
+  06-exprcalc                  rust       2     T      T       0   5816   2527      39.4 39.7       0   0 -
+  06-exprcalc                  rust       3     T      T       0   6168   2422      25.4 25.7       0   0 -
+  07-minijson                  rust       1     T      T       0   6010   2378      34.7 34.9       0   0 -
+  07-minijson                  rust       2     T      T       0   5018   2019      37.5 37.7       0   0 -
+  07-minijson                  rust       3     T      T       0   5049   1907      26.3 26.4       0   0 -
+  08-tokenizer                 rust       1     T      T       0   4320   1206      20.6 20.8       0   0 -
+  08-tokenizer                 rust       2     T      T       0   3427    951      15.7 15.9       0   0 -
+  08-tokenizer                 rust       3     T      T       0   5094   1442      30.0 30.2       0   0 -
+  09-logparse                  rust       1     T      T       0   3611    988      18.8 19.2       0   0 -
+  09-logparse                  rust       2     T      T       0   4413   1173      19.2 19.6       0   0 -
+  09-logparse                  rust       3     T      T       0   3716   1041      18.5 18.9       0   0 -
+  10-tablefmt                  rust       1     T      T       0   3458   2408      65.4 65.8       0   0 -
+  10-tablefmt                  rust       2     T      T       0   5031   1860      29.3 29.7       0   0 -
+  10-tablefmt                  rust       3     T      T       0   4637   1604      27.7 28.1       0   0 -
+  11-moneyfmt                  rust       1     T      T       0   4972   2376      22.5 22.8       0   0 -
+  11-moneyfmt                  rust       2     T      T       0   5211   1729      29.9 30.3       0   0 -
+  11-moneyfmt                  rust       3     T      T       0   5158   1763      32.8 33.1       0   0 -
+  12-roman                     rust       1     T      T       0   4050    871      16.3 16.6       0   0 -
+  12-roman                     rust       2     T      T       0   3951   1045      22.1 22.4       0   0 -
+  12-roman                     rust       3     T      T       0   3787   1102      18.4 18.7       0   0 -
+  13-baseconv                  rust       1     T      T       0   3749    702      14.2 14.5       0   0 -
+  13-baseconv                  rust       2     T      T       0   3605    698      15.0 15.3       0   0 -
+  13-baseconv                  rust       3     T      T       0   3689    878      15.5 15.7       0   0 -
+  14-durationfmt               rust       1     T      T       0   3229    554      11.4 11.9       0   0 -
+  14-durationfmt               rust       2     T      T       0   3572    665      12.7 13.1       0   0 -
+  14-durationfmt               rust       3     T      T       0   3571    600      15.3 15.7       0   0 -
+  15-dedupe                    rust       1     T      T       0   3685    810      15.0 15.4       0   0 -
+  15-dedupe                    rust       2     T      T       0   4195   1252      19.4 19.8       0   0 -
+  15-dedupe                    rust       3     T      T       0   3058    623       9.1  9.5       0   0 -
+  16-rotate                    rust       1     T      T       0   3019    493      13.0 13.3       0   0 -
+  16-rotate                    rust       2     T      T       0   3663    534      11.9 12.3       0   0 -
+  16-rotate                    rust       3     T      T       0   2869    478      11.1 11.4       0   0 -
+  17-mergesorted               rust       1     T      T       0   3570   1008      18.0 18.3       0   0 -
+  17-mergesorted               rust       2     T      T       0   3173    694      12.2 12.5       0   0 -
+  17-mergesorted               rust       3     T      T       0   3261    735      15.5 15.8       0   0 -
+  18-intervals                 rust       1     T      T       0   3800    823      27.0 27.5       0   0 -
+  18-intervals                 rust       2     T      T       0   2930    587      12.1 12.6       0   0 -
+  18-intervals                 rust       3     T      T       0   2822    536      11.7 12.1       0   0 -
+  19-matmul                    rust       1     T      T       0   3315    594      12.2 12.6       0   0 -
+  19-matmul                    rust       2     T      T       0   2597    557      21.0 21.3       0   0 -
+  19-matmul                    rust       3     T      T       0   3037    602      12.8 13.2       0   0 -
+  20-sortkey                   rust       1     T      T       0   2583    545      23.4 23.9       0   0 -
+  20-sortkey                   rust       2     T      T       0   3359    516      10.2 10.6       0   0 -
+  20-sortkey                   rust       3     T      T       0   3261    626      12.6 13.1       0   0 -
+  21-bsearch                   rust       1     T      T       0   2726    588      15.5 15.8       0   0 -
+  21-bsearch                   rust       2     T      T       0   4203    667      17.7 18.0       0   0 -
+  21-bsearch                   rust       3     T      T       0   3907    602      15.2 15.5       0   0 -
+  22-topk                      rust       1     T      T       0   3139    559      19.1 19.5       0   0 -
+  22-topk                      rust       2     T      T       0   4730   1384      24.8 25.3       0   0 -
+  22-topk                      rust       3     T      T       0   2942    558      11.7 12.2       0   0 -
+  23-bigram                    rust       1     T      T       0   3113    907      14.3 14.7       0   0 -
+  23-bigram                    rust       2     T      T       0   3479    765      14.8 15.1       0   0 -
+  23-bigram                    rust       3     T      T       0   4266   1289      24.8 25.5       0   0 -
+  24-inventory                 rust       1     T      T       0   4808   1231      15.1 15.8       0   0 -
+  24-inventory                 rust       2     T      T       0  11272   4168      85.7 86.1       0   0 -
+  24-inventory                 rust       3     T      T       0  21964   3542      69.7 70.1       0   0 -
+  25-anagram                   rust       1     T      T       0   2969    626      19.1 20.1       0   0 -
+  25-anagram                   rust       2     T      T       0   3733    561      10.7 11.6       0   0 -
+  25-anagram                   rust       3     T      T       0   3344    576      10.3 11.3       0   0 -
+  26-fractions                 rust       1     T      T       0   3077    607      19.3 19.6       0   0 -
+  26-fractions                 rust       2     T      T       0   4291    921      13.1 13.4       0   0 -
+  26-fractions                 rust       3     T      T       0   3233    763      13.7 14.1       0   0 -
+  27-sieve                     rust       1     T      T       0   4235   1153      21.0 21.3       0   0 -
+  27-sieve                     rust       2     T      T       0   4342    965      23.8 24.0       0   0 -
+  27-sieve                     rust       3     T      T       0   3574    982      16.1 16.3       0   0 -
+  28-fibmod                    rust       1     T      T       0   3356    879      15.0 15.3       0   0 -
+  28-fibmod                    rust       2     T      T       0   4204   1037      21.7 22.0       0   0 -
+  28-fibmod                    rust       3     T      T       0   4427   1662      28.2 28.5       0   0 -
+  29-bigmul                    rust       1     T      T       0   4023   1233      20.3 20.6       0   0 -
+  29-bigmul                    rust       2     T      T       0   3123    665      20.7 21.1       0   0 -
+  29-bigmul                    rust       3     T      T       0   3090    688      12.2 12.6       0   0 -
+  30-stats                     rust       1     T      T       0   4030   1284      29.6 30.0       0   0 -
+  30-stats                     rust       2     T      T       0   4679   1582      35.4 35.9       0   0 -
+  30-stats                     rust       3     T      T       0   5129   2172      33.8 34.2       0   0 -
+  31-collatz                   rust       1     T      T       0   2865    566      10.3 10.5       0   0 -
+  31-collatz                   rust       2     T      T       0   3199    528      16.9 17.2       0   0 -
+  31-collatz                   rust       3     F      F       0   2982    539      10.2 10.5       0   0 wrong_output
+  32-vending                   rust       1     T      T       0   3517    865      14.5 14.9       0   0 -
+  32-vending                   rust       2     T      T       0   3522    842      14.5 14.9       0   0 -
+  32-vending                   rust       3     T      T       0   3676    948      15.2 15.6       0   0 -
+  33-elevator                  rust       1     T      T       0   3671    699      19.9 20.1       0   0 -
+  33-elevator                  rust       2     T      T       0   3366    525      14.7 15.0       0   0 -
+  33-elevator                  rust       3     T      T       0   3340    613      13.4 13.6       0   0 -
+  34-life                      rust       1     T      T       0   3107    700      14.1 14.5       0   0 -
+  34-life                      rust       2     T      T       0   3322    674      13.8 14.1       0   0 -
+  34-life                      rust       3     T      T       0   3336    716       9.8 10.2       0   0 -
+  35-bank                      rust       1     T      T       0   4954   2181      33.6 34.1       0   0 -
+  35-bank                      rust       2     T      T       0   4303   1706      26.3 26.8       0   0 -
+  35-bank                      rust       3     T      T       0   4772   1579      30.4 30.9       0   0 -
+  36-queue                     rust       1     T      T       0   3229    489      14.0 14.2       0   0 -
+  36-queue                     rust       2     T      T       0   2694    467      10.1 10.3       0   0 -
+  36-queue                     rust       3     T      T       0   3172    465       8.0  8.3       0   0 -
+  37-robot                     rust       1     T      T       0   3287    725      12.6 12.9       0   0 -
+  37-robot                     rust       2     T      T       0   3546    870      15.6 15.9       0   0 -
+  37-robot                     rust       3     T      T       0   3760    821      14.3 14.6       0   0 -
+  38-autocell                  rust       1     T      T       0   3571    626      15.5 15.8       0   0 -
+  38-autocell                  rust       2     T      T       0   3784    813      23.2 23.6       0   0 -
+  38-autocell                  rust       3     T      T       0   3350    581      13.6 14.0       0   0 -
+  39-hexdump                   rust       1     T      T       0   3496    778      15.6 15.8       0   0 -
+  39-hexdump                   rust       2     T      T       0   3407    805      12.0 12.2       0   0 -
+  39-hexdump                   rust       3     T      T       0   4561   1046      21.3 21.5       0   0 -
+  40-wordwrap                  rust       1     T      T       0   3641   1279      26.5 26.7       0   0 -
+  40-wordwrap                  rust       2     T      T       0   4662   1543      39.6 39.9       0   0 -
+  40-wordwrap                  rust       3     T      T       0   3945   1325      23.7 23.9       0   0 -
 
 commands
-  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:b18b7451dfa81d25>
+  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:29e1117d15ff8f1a>
   cairn:  ./cairn build main.crn --opt=2 -o prog
   rust:   /home/james/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
   check:  ./check.sh (public cases only)
 
-wall: 7861.7s, summed run wall 45812.0s, model calls 45739.2s (99.8% of run wall), parallelism 5.83x
-limiter: the model, 99.8% of wall in pi calls; 170 attempt(s) hit the 180s per-call cap; cairn costs 24.72x rust's tokens per solved task (112067 against 4533); 1.70 attempts per run
+wall: 934.2s, summed run wall 10633.8s, model calls 10579.0s (99.5% of run wall), parallelism 11.38x
+limiter: the model, 99.5% of wall in pi calls; cairn costs 3.74x rust's tokens per solved task (17034 against 4556); 1.00 attempts per run
 verdict: full run recorded
