@@ -83,7 +83,7 @@ before its gate.
 
 ## State
 
-M0 to M9 are passed, with M9 short of its own 20 percent table. The host is gone, so
+M0 to M9 are implemented, with M8 and M9 short of their acceptance tests. The host is gone, so
 `cairn-c` is the only compiler.
 
 - The corpus has 109 cases and passes through stages 0, 2 and 3. Trap cases pin the exact

@@ -147,4 +147,4 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M9 are passed, M9 short of its 20 percent table; M8's evaluation is open.
+M0 through M9 are implemented. M8 and M9 miss their acceptance tests; the record says why.
