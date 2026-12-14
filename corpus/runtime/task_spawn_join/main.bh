@@ -1,0 +1,30 @@
+use io;
+use task;
+
+fn add_one(x: i64) -> i64 {
+  ret x + 1;
+}
+
+fn square(x: i64) -> i64 {
+  ret x * x;
+}
+
+struct Pair { a: i64, b: i64 }
+
+fn sum_pair(p: Pair) -> i64 {
+  ret p.a + p.b;
+}
+
+fn echo(s: str) -> str {
+  ret s;
+}
+
+fn main() -> i32 {
+  let f: fn(i64) -> i64 = add_one;
+  let a: Task[i64] = task.spawn(f, 41);
+  let b: Task[i64] = task.spawn(square, 9);
+  let p: Task[i64] = task.spawn(sum_pair, Pair { a: 2, b: 3 });
+  let s: Task[str] = task.spawn(echo, "task");
+  call io.print(task.join(a), " ", task.join(b), " ", task.join(p), " ", task.join(s), "\n");
+  ret 0;
+}

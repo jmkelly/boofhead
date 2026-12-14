@@ -274,7 +274,7 @@ fn(A, B) -> R function pointer, no captured state, no purity marker
 
 ### 4.3 Builtin container types
 
-These seven are known to the compiler. They are not user definable and they are the
+These eight are known to the compiler. They are not user definable and they are the
 only parameterised types in the language.
 
 ```
@@ -285,6 +285,7 @@ Opt[T]      None or Some(T)
 Res[T, E]   Ok(T) or Err(E)
 Map[K, V]   ordered key to value
 Frozen[T]   immutable handle to a frozen container, made by mem.freeze
+Task[T]     task handle, made by task.spawn
 ```
 
 There is no single object heap allocation and no `Box`. Indirection is a container
@@ -309,6 +310,8 @@ ownership. The definition is recursive and total.
 - `fn(...)` is copy-shaped.
 - `str` is copy-shaped. It points only at immutable memory.
 - `Frozen[T]` is copy-shaped. It points only at memory `mem.freeze` consumed.
+- `Task[T]` is affine and counts as pointer carrying for depth, like `File`. The handle
+  is consumed by `task.join` or `task.join_all`; a second join is `E0410`.
 - `[T; N]` is copy-shaped when `T` is.
 - A struct is copy-shaped when every field is.
 - An enum is copy-shaped when every variant payload is.
@@ -828,6 +831,7 @@ sort  by, u64, i64, str
 math  abs, min, max, sqrt, floor, ceil, trunc, fmod, sin, cos, tan, ln, exp
 mem   swap, copy, fill, eq_bytes, freeze
 par   map, update, chunks
+task  spawn, join, join_all
 test  assert, eq_i64, eq_u64, eq_str, eq_bytes, fail
 ```
 
@@ -861,6 +865,12 @@ failing program fails identically at every worker count. Traps inside a chunk re
 their message line without a frame chain, because only the calling thread's chain
 describes the program.
 
+
+The three task calls move work across a task boundary. `task.spawn(f, arg)` starts
+`f(arg)` on another task and returns `Task[U]`, where `f: fn(A) -> U` and `A` is
+copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `U`.
+`task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and
+returns `Vec[U]` in the same order.
 
 A builtin module is imported like any other: `use sort;`.
 
@@ -1367,7 +1377,7 @@ change the grouping.
 | E0402 | `mut` and a view of one root in one call |
 | E0410 | use of a moved value |
 | E0411 | move out of a field or element |
-| E0412 | copy or iteration of an affine value, or an affine `par` kernel result |
+| E0412 | copy or iteration of an affine value, an affine `par` kernel result, or an affine `task.spawn` argument |
 
 ### Control flow
 

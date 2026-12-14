@@ -1,0 +1,13 @@
+use task;
+use vec;
+
+fn eat(v: Vec[i64]) -> i64 {
+  ret v.len as i64;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1);
+  let t: Task[i64] = task.spawn(eat, v);
+  let x: i64 = task.join(t);
+  ret x as i32;
+}

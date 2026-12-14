@@ -1,0 +1,15 @@
+use task;
+
+fn work(x: i64) -> i64 {
+  ret x + 1;
+}
+
+fn main() -> i32 {
+  let out: Task[i64] = task.spawn(work, 1);
+  region {
+    let inner: Task[i64] = task.spawn(work, 2);
+    set out = inner;
+  }
+  let x: i64 = task.join(out);
+  ret x as i32;
+}

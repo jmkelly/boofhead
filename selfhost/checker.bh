@@ -510,6 +510,9 @@ fn size_align(p: view Program, t: u32) -> Size {
   if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
     ret Size { size: 16, align: 8 };
   }
+  if r.kind == ty_task {
+    ret Size { size: 8, align: 8 };
+  }
   if r.kind == ty_fnptr or r.kind == ty_view {
     ret Size { size: 8, align: 8 };
   }
@@ -666,6 +669,7 @@ fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   }
   if r.kind == ty_vec or r.kind == ty_buf or r.kind == ty_map
     or r.kind == ty_slice or r.kind == ty_view or r.kind == ty_frozen
+    or r.kind == ty_task
   {
     ret true;
   }
@@ -1180,7 +1184,7 @@ fn named_type(
     ret types.buf_ty(mut p.types);
   }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res") or str.eq(name, "Frozen")
+    or str.eq(name, "Res") or str.eq(name, "Frozen") or str.eq(name, "Task")
   {
     call err_at(mut d, "E0101", s, cat(bq(name), " needs type arguments"));
     ret unit_id;
@@ -1262,8 +1266,11 @@ fn generic_type(
   if str.eq(name, "Frozen") and count == 1 {
     ret types.frozen_ty(mut p.types, args[0]);
   }
+  if str.eq(name, "Task") and count == 1 {
+    ret types.task_ty(mut p.types, args[0]);
+  }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res") or str.eq(name, "Frozen")
+    or str.eq(name, "Res") or str.eq(name, "Frozen") or str.eq(name, "Task")
   {
     call err_at(mut d, "E0101", sp(n), cat3(
       bq(name), " takes a different number of arguments", ""
@@ -4138,6 +4145,9 @@ fn check_builtin(
   if str.eq(module, "par") {
     call check_par_kernel(mut p, mut d, call_id, n.text2, args);
   }
+  if str.eq(module, "task") {
+    call check_task_spawn(mut p, mut d, call_id, n.text2, args);
+  }
   call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_builtin, module: module, name: n.text2, func: 0, ty: 0,
@@ -4221,6 +4231,34 @@ fn check_par_kernel(
     call err_at(mut d, "E0607", sp(n), cat4(bq(key),
       " needs a kernel result that carries no pointer, found ",
       types.display(p.types, result), ""));
+  }
+  ret ();
+}
+
+// A direct task function is run by value through its function value, so its one
+// parameter must be an ordinary value parameter. A function value already has
+// that shape; this catches the direct reference whose declaration used `mut` or
+// `view`, which a function-pointer type does not spell.
+fn check_task_spawn(
+  p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64
+) -> unit {
+  if not str.eq(name, "spawn") or args == 0 {
+    ret ();
+  }
+  let arg: u32 = ast.kid(p.ast, call_id, 0);
+  let node: u32 = ast.unparen(p.ast, arg);
+  match map.get(p.fn_refs, node as u64) {
+    Some(fi) => {
+      let f: FuncRec = program.func_at(p, fi);
+      if f.nparams > 0 {
+        let b: Bind = program.param_at(p, f, 0);
+        if b.decl != decl_param {
+          call err_at(mut d, "E0101", sp(ast.node(p.ast, node)), cat3(
+            bq(cat("task.", name)), " function takes its argument by value", ""));
+        }
+      }
+    },
+    None => {}
   }
   ret ();
 }

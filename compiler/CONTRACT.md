@@ -141,6 +141,9 @@ par.map(ctx: C, src: []T, grain: u64, k: fn(C, u64, T) -> U) -> Vec[U]
 par.update(ctx: C, mut v: Vec[T], grain: u64, k: fn(C, u64, T) -> T) -> unit
 par.chunks(ctx: C, lo: u64, hi: u64, grain: u64, k: fn(C, u64, u64) -> U) -> Vec[U]
                         # C, T, and U come from k's own type; U, or T for update, carries no pointer
+task.spawn(f: fn(A) -> U, arg: A) -> Task[U]     # A copy-shaped
+task.join(t: Task[U]) -> U                       # consumes the handle
+task.join_all(ts: Vec[Task[U]]) -> Vec[U]        # joins in index order
 
 math.abs(v: T) -> T            # T is any integer width, f32, or f64
 math.min(a: T, b: T) -> T
@@ -203,6 +206,7 @@ typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;
 typedef struct { const void *data; uint64_t len; } boofhead_slice;
 typedef struct { void *root; uint64_t len; } boofhead_map;
 typedef struct { uint64_t state; uint64_t inc; } boofhead_rng;
+typedef struct { void *state; } boofhead_task;
 ```
 
 A user `str` value is `boofhead_str`. A user `Buf` value is `boofhead_buf`. Any `Vec[T]`
@@ -262,14 +266,29 @@ static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *
 }
 ```
 
+Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the
+function value, argument bytes, and result slot; `join` waits for one handle, adopts the
+task region into the caller's region so pointer-carrying results stay valid, and copies
+the result out; `join_all` joins handles in index order into one vector. With
+`BOOFHEAD_WORKERS` clamped to 1 a spawn runs inline, otherwise one native thread
+runs it. Codegen emits one thunk per spawn call site on each backend.
+
+```c
+typedef void (*boofhead_task_fn)(const void *fn, const void *arg, void *out);
+boofhead_task boofhead_task_spawn(boofhead_task_fn fn, const void *fval, uint64_t fsize,
+    const void *arg, uint64_t asize, uint64_t rsize);
+void boofhead_task_join(boofhead_task t, void *out, uint64_t rsize);
+boofhead_vec boofhead_task_join_all(const void *tasks, uint64_t len, uint64_t rsize);
+```
+
 Thread rule. Emitted C is pthread based. `boofhead_call_depth`, the frame chain, and
 `boofhead_region_current` are `_Thread_local`, so a worker's trap chain and arena are
 its own; the program region stays process wide and a worker never allocates in it. The
-pool is the only thread creation in the runtime, a program cannot reach it, and the
-driver passes `-pthread` at compile and link. The asm backend emits the same thunk as
-assembly: it copies the context and the element into its own frame and calls the kernel
-with its own convention, so the runtime sees the C signature on both paths and
-`boofhead-c` itself uses no `par`.
+pool and task spawn are the only thread creation in the runtime, a program cannot reach
+them, and the driver passes `-pthread` at compile and link. The asm backend emits the
+same kernel thunk as assembly: it copies the context and the element into its own frame
+and calls the kernel with its own convention, so the runtime sees the C signature on
+both paths and `boofhead-c` itself uses no `par` or `task`.
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
 for `+ - * / %` and unary `-`.
