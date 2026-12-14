@@ -45,6 +45,7 @@ Arrays, structs, enums, `Opt`, and `Res` values are copy-shaped when every compo
 | `Vec[T]` | A growable owned run of `T` in a region. |
 | `Map[K, V]` | An owned ordered map from `K` to `V`. Iteration uses ascending keys. |
 | `Buf` | Growable owned bytes. `buf.str` copies the bytes out as a `str`. |
+| `Frozen[T]` | A read-only handle over a frozen container. `mem.freeze` consumes the container and returns it. |
 
 **Functions and pure.** A function declares a return type. Add `pure` after that return type to restrict the body.
 A pure body calls pure functions and pure builtin modules only. It calls no function value.
@@ -272,7 +273,7 @@ None means the module raises no trap of its own in this table.
 | `rand` | `pcg32`, `next` | none |
 | `sort` | `by`, `u64`, `i64`, `str` | none itself |
 | `math` | `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `trunc`, `fmod`, `sin`, `cos`, `tan`, `ln`, `exp` | T0002 from `abs` at an integer minimum |
-| `mem` | `swap`, `copy`, `fill`, `eq_bytes` | T0001 from `copy` with unequal lengths |
+| `mem` | `swap`, `copy`, `fill`, `eq_bytes`, `freeze` | T0001 from `copy` with unequal lengths |
 | `test` | `assert`, `eq_i64`, `eq_u64`, `eq_str`, `eq_bytes`, `fail` | T0004 from `assert`, an `eq_` call, or `fail` |
 
 A `sort.by` comparator is your code. It can trap in its own body. The sort calls add no trap code of their own.
