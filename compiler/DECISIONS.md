@@ -40,7 +40,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |
-| stack guard | 4000 live Boofhead calls, and exhaustion is T0005 |
+| stack guard | 4000 live Boofhead calls on the process and 64 on a task's fixed 16 KiB stack, whose bound is also checked; exhaustion is T0005 |
 | float text | shortest round-trip digits, positional while the leading exponent is `-6..20`, else `1e300`; `nan`, `inf`, and `-0` |
 | float literals | typed by the expected type, `f64` as a non-float cast operand; out of range is `inf` or `0` |
 | float compares | the C operator, so `NaN` is unequal to everything and `-0.0 == 0.0` |
@@ -61,7 +61,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it, so it cannot reach the compiler or the cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
 | `par` in the native backend | covered: one assembly thunk per call site with the C signature the runtime expects, which copies the context and the element into its own frame and calls the kernel with the backend's convention. Copying by size is what removes the SysV aggregate classes from the boundary, so a kernel may take and return any type the checker allows, including a struct of prims over sixteen bytes and an `f64` |
 | `Task[T]` and `task` calls | An affine, pointer-carrying, pointer-sized handle. `task.spawn` takes one function value whose single argument is copy-shaped (else `E0412`) and consumes that argument; the result may be any type. `join` consumes the handle and adopts the task region into the region that spawned it so pointer-carrying results stay valid, and `join_all` joins in index order. A depth-0 handle must be consumed by a join or a move, else `E0412`; inside a region its exit joins it. |
-| task execution | One native thread per spawn, or inline when `BOOFHEAD_WORKERS` clamps to 1; a second join is `E0410` through the ordinary move rule. Each task is listed in its spawn region, whose exit joins every remaining task before closing resources and freeing the arena. A task's implicit region joins its nested tasks before the parent joins it, so no task outlives its region. Per-task stack guards are later M11 work. |
+| task execution | One native thread per spawn, or inline when `BOOFHEAD_WORKERS` clamps to 1; a second join is `E0410` through the ordinary move rule. Each task is listed in its spawn region, whose exit joins every remaining task before closing resources and freeing the arena. A task's implicit region joins its nested tasks before the parent joins it, so no task outlives its region. The task's stack guard is installed in the thread-local limit on entry and restored on exit; par jobs carry the caller's call limit. |
 
 ## Known limitations
 

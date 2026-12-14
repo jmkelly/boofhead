@@ -1,0 +1,13 @@
+use io;
+use task;
+
+fn down(n: u64) -> i64 {
+  ret down(n + 1);
+}
+
+fn main() -> i32 {
+  call io.print("start\n");
+  let t: Task[i64] = task.spawn(down, 0);
+  call io.print(task.join(t), "\n");
+  ret 0;
+}

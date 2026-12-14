@@ -65,6 +65,9 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "#define BOOFHEAD_CHUNK_SIZE ((size_t)65536)\n");
   call buf.push_str(mut out, "#define BOOFHEAD_STACK_LIMIT 4000\n");
+  call buf.push_str(mut out, "/* A task stack is fixed at 16 KiB and never grows; 64 calls is its budget. */\n");
+  call buf.push_str(mut out, "#define BOOFHEAD_TASK_STACK_BYTES 16384\n");
+  call buf.push_str(mut out, "#define BOOFHEAD_TASK_STACK_LIMIT 64\n");
   call buf.push_str(mut out, "#define BOOFHEAD_STR_ARGS(s) \\\n");
   call buf.push_str(mut out, "    ((int)((s).len > (uint64_t)INT_MAX ? (uint64_t)INT_MAX : (s).len)), \\\n");
   call buf.push_str(mut out, "    ((s).data ? (const char *)(s).data : \"\")\n");
@@ -109,12 +112,15 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "static void boofhead_task_region_join(boofhead_region *r);\n");
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "static boofhead_region boofhead_program_region;\n");
-  // The region in force, the call depth, and the frame chain are per thread.
-  // A par worker allocates in its own region and traps on its own chain.
+  // The region in force, the call depth, the stack limit, and the frame chain
+  // are per thread. A par worker allocates in its own region and traps on its
+  // own chain; a task switch installs the task's fixed limit.
   call buf.push_str(mut out, "static _Thread_local boofhead_region *boofhead_region_current;\n");
   call buf.push_str(mut out, "static int boofhead_argc;\n");
   call buf.push_str(mut out, "static char **boofhead_argv;\n");
   call buf.push_str(mut out, "static _Thread_local int boofhead_call_depth;\n");
+  call buf.push_str(mut out, "static _Thread_local int boofhead_stack_limit;\n");
+  call buf.push_str(mut out, "static _Thread_local uintptr_t boofhead_task_stack_limit;\n");
   call buf.push_str(mut out, "#define BOOFHEAD_FRAME_CAP 16\n");
   call buf.push_str(mut out, "// Frames are per thread, so a par worker's chain is its own.\n");
   call buf.push_str(mut out, "// The chain holds declaration file and line. That names nesting exactly.\n");
@@ -128,6 +134,8 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    boofhead_argc = argc;\n");
   call buf.push_str(mut out, "    boofhead_argv = argv;\n");
   call buf.push_str(mut out, "    boofhead_call_depth = 0;\n");
+  call buf.push_str(mut out, "    boofhead_stack_limit = BOOFHEAD_STACK_LIMIT;\n");
+  call buf.push_str(mut out, "    boofhead_task_stack_limit = 0;\n");
   call buf.push_str(mut out, "    boofhead_program_region.parent = NULL;\n");
   call buf.push_str(mut out, "    boofhead_program_region.chunks = NULL;\n");
   call buf.push_str(mut out, "    boofhead_program_region.resources = NULL;\n");
@@ -254,7 +262,10 @@ fn add(out: mut Buf) -> unit {
   call par_add(mut out);
   call task_add(mut out);
   call buf.push_str(mut out, "void boofhead_enter(const char *fn, const char *file, int line, int col) {\n");
-  call buf.push_str(mut out, "    if (boofhead_call_depth >= BOOFHEAD_STACK_LIMIT) {\n");
+  call buf.push_str(mut out, "    char stack_probe;\n");
+  call buf.push_str(mut out, "    if (boofhead_call_depth >= boofhead_stack_limit\n");
+  call buf.push_str(mut out, "        || (boofhead_task_stack_limit != 0\n");
+  call buf.push_str(mut out, "            && (uintptr_t)&stack_probe < boofhead_task_stack_limit)) {\n");
   call buf.push_str(mut out, "        boofhead_trap(\"T0005\", \"stack exhausted\", file, line, col,\n");
   call buf.push_str(mut out, "                   \"(function %s)\", fn ? fn : \"<unknown>\");\n");
   call buf.push_str(mut out, "    }\n");
@@ -1914,6 +1925,7 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    uint64_t nchunks;\n");
   call buf.push_str(mut out, "    uint64_t next;\n");
   call buf.push_str(mut out, "    uint64_t depth;\n");
+  call buf.push_str(mut out, "    uint64_t limit;\n");
   call buf.push_str(mut out, "    int by_chunk;\n");
   call buf.push_str(mut out, "    boofhead_par_elem elem;\n");
   call buf.push_str(mut out, "    boofhead_par_chunk chunk;\n");
@@ -1975,6 +1987,7 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "        // The chunk starts at the caller's depth, so the stack guard counts\n");
   call buf.push_str(mut out, "        // the same frames at every worker count.\n");
   call buf.push_str(mut out, "        boofhead_call_depth = (int)job->depth;\n");
+  call buf.push_str(mut out, "        boofhead_stack_limit = (int)job->limit;\n");
   call buf.push_str(mut out, "        depth = boofhead_call_depth;\n");
   call buf.push_str(mut out, "        if (setjmp(boofhead_par_jump) == 0) {\n");
   call buf.push_str(mut out, "            uint64_t lo = job->lo + j * job->grain;\n");
@@ -2009,6 +2022,8 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    root.tasks = NULL;\n");
   call buf.push_str(mut out, "    boofhead_region_current = &root;\n");
   call buf.push_str(mut out, "    boofhead_call_depth = 0;\n");
+  call buf.push_str(mut out, "    boofhead_stack_limit = BOOFHEAD_STACK_LIMIT;\n");
+  call buf.push_str(mut out, "    boofhead_task_stack_limit = 0;\n");
   call buf.push_str(mut out, "    for (;;) {\n");
   call buf.push_str(mut out, "        boofhead_par_job *job;\n");
   call buf.push_str(mut out, "        uint64_t live;\n");
@@ -2072,6 +2087,7 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    int width = boofhead_par_live_count();\n");
   call buf.push_str(mut out, "    int i;\n");
   call buf.push_str(mut out, "    job->depth = (uint64_t)boofhead_call_depth;\n");
+  call buf.push_str(mut out, "    job->limit = (uint64_t)boofhead_stack_limit;\n");
   call buf.push_str(mut out, "    for (i = 0; i < width; i++) {\n");
   call buf.push_str(mut out, "        boofhead_par_slots[i].index = UINT64_MAX;\n");
   call buf.push_str(mut out, "        boofhead_par_slots[i].line[0] = 0;\n");
@@ -2288,7 +2304,10 @@ fn task_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "static void boofhead_task_exec(boofhead_task_state *st) {\n");
   call buf.push_str(mut out, "    boofhead_region *saved_region = boofhead_region_current;\n");
   call buf.push_str(mut out, "    int saved_depth = boofhead_call_depth;\n");
+  call buf.push_str(mut out, "    int saved_limit = boofhead_stack_limit;\n");
+  call buf.push_str(mut out, "    uintptr_t saved_task_limit = boofhead_task_stack_limit;\n");
   call buf.push_str(mut out, "    boofhead_frame saved_frames[BOOFHEAD_FRAME_CAP];\n");
+  call buf.push_str(mut out, "    char stack_base;\n");
   call buf.push_str(mut out, "    memcpy(saved_frames, boofhead_frames, sizeof saved_frames);\n");
   call buf.push_str(mut out, "    st->region.parent = st->owner ? st->owner : &boofhead_program_region;\n");
   call buf.push_str(mut out, "    st->region.chunks = NULL;\n");
@@ -2296,10 +2315,14 @@ fn task_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    st->region.tasks = NULL;\n");
   call buf.push_str(mut out, "    boofhead_region_current = &st->region;\n");
   call buf.push_str(mut out, "    boofhead_call_depth = 0;\n");
+  call buf.push_str(mut out, "    boofhead_stack_limit = BOOFHEAD_TASK_STACK_LIMIT;\n");
+  call buf.push_str(mut out, "    boofhead_task_stack_limit = (uintptr_t)&stack_base - BOOFHEAD_TASK_STACK_BYTES;\n");
   call buf.push_str(mut out, "    st->fn(st->fnval, st->arg, st->result);\n");
   call buf.push_str(mut out, "    boofhead_task_region_join(&st->region);\n");
   call buf.push_str(mut out, "    boofhead_region_current = saved_region;\n");
   call buf.push_str(mut out, "    boofhead_call_depth = saved_depth;\n");
+  call buf.push_str(mut out, "    boofhead_stack_limit = saved_limit;\n");
+  call buf.push_str(mut out, "    boofhead_task_stack_limit = saved_task_limit;\n");
   call buf.push_str(mut out, "    memcpy(boofhead_frames, saved_frames, sizeof saved_frames);\n");
   call buf.push_str(mut out, "}\n");
   call buf.push_str(mut out, "\n");
