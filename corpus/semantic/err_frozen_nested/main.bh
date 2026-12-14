@@ -1,0 +1,8 @@
+fn poke(t: Frozen[Vec[Vec[i64]]]) -> unit {
+  set t[0][0] = 1;
+  ret ();
+}
+
+fn main() -> i32 {
+  ret 0;
+}

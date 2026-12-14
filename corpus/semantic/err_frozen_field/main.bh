@@ -1,0 +1,15 @@
+use mem;
+use vec;
+
+struct P {
+  x: i64,
+  y: i64,
+}
+
+fn main() -> i32 {
+  let v: Vec[P] = vec.with_cap(1);
+  call vec.push(mut v, P { x: 3, y: 4 });
+  let t: Frozen[Vec[P]] = mem.freeze(v);
+  set t[0].x = 1;
+  ret 0;
+}
