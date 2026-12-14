@@ -1,49 +1,49 @@
-corpus   /usr/include, pattern 'sockaddr_storage', 5 runs, median reported
-host     x86_64, 24 cores, ripgrep 16.0.0
-builds   cairn build 10 ms, --emit=asm 9 ms
+corpus   /usr/include, pattern 'sockaddr_storage', 7 runs, median reported
+host     x86_64, 12 cores, ripgrep 16.0.0
+builds   boofhead build 3696 ms, --emit=asm 2803 ms
 
-tree: 38574 files, 353.6 MiB, 101 matching lines
-identical output from rg, cairn-c and cairn-native in both strategies
-read pass: files=38574 bytes=370827884 matches=0
-
-tool                    median     best  spread    MiB/s  vs rg-j1
-rg -j1 --no-mmap        846.7ms   842.8ms      2%    417.7     1.00x
-rg -j1                  847.2ms   833.3ms      4%    417.5     1.00x
-rg (all cores)          151.4ms   146.5ms      4%   2335.4     5.59x
-cairn scan             1770.1ms  1762.2ms      1%    199.8     0.48x
-cairn fast              778.7ms   768.2ms      2%    454.1     1.09x
-cairn scan (asm)       1784.0ms  1774.0ms     16%    198.2     0.47x
-cairn count            1772.3ms  1761.8ms     11%    199.5     0.48x
-cairn fastcount         774.4ms   766.0ms      2%    456.7     1.09x
-cairn copy              337.9ms   330.0ms      4%   1046.5     2.51x
-cairn io                292.7ms   289.5ms      3%   1208.3     2.89x
-
-cairn scan 2.09x single core rg, cairn fast 0.92x, rg on all cores 0.18x
-str.find    read   293 ms, copy   45 ms, search   1434 ms, print    0 ms, search alone   247 MiB/s
-first byte  read   293 ms, copy   45 ms, search    436 ms, print    4 ms, search alone   810 MiB/s
-rg moves   418 MiB/s of read and scan together,  1208 MiB/s is this tool's read alone
-
-one file: 1 files, 353.6 MiB, 101 matching lines
-identical output from rg, cairn-c and cairn-native in both strategies
-read pass: files=1 bytes=370827884 matches=0
+tree: 28680 files, 287.2 MiB, 107 matching lines
+identical output from rg, boofhead-c and boofhead-native in both strategies
+read pass: files=28680 bytes=301102479 matches=0
 
 tool                    median     best  spread    MiB/s  vs rg-j1
-rg -j1 --no-mmap        106.7ms   100.6ms      8%   3315.4     1.00x
-rg -j1                  104.6ms   103.6ms      2%   3381.7     1.02x
-rg (all cores)          106.5ms   100.8ms     11%   3319.9     1.00x
-cairn scan             2706.2ms  2677.2ms      1%    130.7     0.04x
-cairn fast             1688.7ms  1674.5ms      2%    209.4     0.06x
-cairn scan (asm)       3091.9ms  3072.8ms      1%    114.4     0.03x
-cairn count            2688.3ms  2678.9ms      1%    131.6     0.04x
-cairn fastcount        1695.4ms  1683.8ms      1%    208.6     0.06x
-cairn copy              886.0ms   882.9ms      2%    399.1     0.12x
-cairn io                637.9ms   630.7ms      3%    554.4     0.17x
+rg -j1 --no-mmap        670.7ms   651.4ms     16%    428.1     1.00x
+rg -j1                  677.7ms   657.2ms     11%    423.7     0.99x
+rg (all cores)          183.6ms   177.4ms     24%   1564.0     3.65x
+boofhead scan           404.5ms   370.2ms     22%    710.0     1.66x
+boofhead fast          1081.3ms  1020.1ms     10%    265.6     0.62x
+boofhead scan (asm)     378.4ms   366.6ms     16%    758.9     1.77x
+boofhead count          374.0ms   367.1ms     12%    767.8     1.79x
+boofhead fastcount     1059.5ms  1017.0ms      6%    271.0     0.63x
+boofhead copy           328.6ms   305.8ms     36%    873.9     2.04x
+boofhead io             300.7ms   283.9ms     16%    955.1     2.23x
 
-cairn scan 25.37x single core rg, cairn fast 15.83x, rg on all cores 1.00x
-str.find    read   638 ms, copy  248 ms, search   1802 ms, print   18 ms, search alone   196 MiB/s
-first byte  read   638 ms, copy  248 ms, search    809 ms, print    0 ms, search alone   437 MiB/s
-rg moves  3315 MiB/s of read and scan together,   554 MiB/s is this tool's read alone
+boofhead scan 0.60x single core rg, boofhead fast 1.61x, rg on all cores 0.27x
+str.find    read   301 ms, copy   28 ms, search     45 ms, print   30 ms, search alone  6322 MiB/s
+first byte  read   301 ms, copy   28 ms, search    731 ms, print   22 ms, search alone   393 MiB/s
+rg moves   428 MiB/s of read and scan together,   955 MiB/s is this tool's read alone
 
-tree minus one file: rg +0.740 s (+19.2 us per file), cairn -0.936 s, the read path paying for one large buffer instead of many small ones
-tree     search   810 MiB/s first byte,   247 MiB/s str.find, rg   418 MiB/s read and scan together
-one file search   437 MiB/s first byte,   196 MiB/s str.find, rg  3315 MiB/s read and scan together
+one file: 1 files, 287.2 MiB, 107 matching lines
+identical output from rg, boofhead-c and boofhead-native in both strategies
+read pass: files=1 bytes=301102479 matches=0
+
+tool                    median     best  spread    MiB/s  vs rg-j1
+rg -j1 --no-mmap        127.3ms   123.6ms      8%   2256.1     1.00x
+rg -j1                  128.9ms   120.0ms     23%   2227.8     0.99x
+rg (all cores)          127.0ms   123.8ms     20%   2260.9     1.00x
+boofhead scan          1651.8ms  1623.1ms     27%    173.8     0.08x
+boofhead fast          2236.0ms  2177.2ms     15%    128.4     0.06x
+boofhead scan (asm)    2315.7ms  2260.6ms      9%    124.0     0.05x
+boofhead count         1609.1ms  1294.9ms     28%    178.5     0.08x
+boofhead fastcount     2274.8ms  2176.1ms     15%    126.2     0.06x
+boofhead copy          1101.4ms   983.9ms     17%    260.7     0.12x
+boofhead io             794.8ms   762.4ms     15%    361.3     0.16x
+
+boofhead scan 12.98x single core rg, boofhead fast 17.57x, rg on all cores 1.00x
+str.find    read   795 ms, copy  307 ms, search    508 ms, print   43 ms, search alone   566 MiB/s
+first byte  read   795 ms, copy  307 ms, search   1173 ms, print    0 ms, search alone   245 MiB/s
+rg moves  2256 MiB/s of read and scan together,   361 MiB/s is this tool's read alone
+
+tree minus one file: rg +0.543 s (+18.9 us per file), boofhead -1.247 s, the read path paying for one large buffer instead of many small ones
+tree     search   393 MiB/s first byte,  6322 MiB/s str.find, rg   428 MiB/s read and scan together
+one file search   245 MiB/s first byte,   566 MiB/s str.find, rg  2256 MiB/s read and scan together
