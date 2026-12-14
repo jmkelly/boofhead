@@ -1,0 +1,15 @@
+G1 DDC: diverse double compilation of the committed stage 0
+recorded: 2026-12-14T11:52:57Z
+source: bootstrap/boofhead-c.c, 3045706 bytes, 74048 lines
+clang: clang version 23.1.5
+gcc: gcc (GCC) 16.2.1 20260810
+build: clang -std=gnu11 -O2 -fno-strict-aliasing -lm -o /tmp/ddc-clang bootstrap/boofhead-c.c
+build: gcc -std=gnu11 -O2 -fno-strict-aliasing -lm -o /tmp/ddc-gcc bootstrap/boofhead-c.c
+corpus clang: 138 cases, 138 passed, 0 failed
+corpus gcc: 138 cases, 138 passed, 0 failed
+difference: none on stdout, stderr or exit status for any case
+limits: both binaries emit the same C text for a given source, so the corpus
+  exercises the two builds' front ends and runtime with one emitted text. The
+  trust claim is that the committed blob behaves the same under two independent C
+  compilers, not that two different code generators agree.
+verdict: the stage 0 blob is not compiler-specific
