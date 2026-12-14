@@ -40,6 +40,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `str.parse_f64` | a decimal float literal only: `inf`, `nan`, hex, and a leading `+` are kind 1 |
 | generated C and `-Woverflow` | disabled by one pragma, because an out of range float literal is `inf` or `0` |
 | `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort, and `sort.str` compares bytes |
+| baseline ISA | SSE2 with no build flag; a runtime helper may use it only under `__SSE2__`, with the C11 loop as the fallback |
 
 ## Known limitations
 

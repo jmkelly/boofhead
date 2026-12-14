@@ -176,7 +176,9 @@ in `DECISIONS.md`.
 ## C ABI between codegen and runtime
 
 `selfhost/runtime_text.bh` holds the runtime as text, and codegen pastes it into the
-one translation unit. It is a C11 source fragment with no `main` symbol conflict. It defines `int32_t boofhead_main(void)` as an external declaration and a
+one translation unit. It is a C11 source fragment with no `main` symbol conflict. A
+vector path in a helper sits behind `__SSE2__` with the scalar C11 loop as the fallback,
+and the helper's answers are the same on both. It defines `int32_t boofhead_main(void)` as an external declaration and a
 `int main(int argc, char **argv)` that calls `boofhead_init(argc, argv)` then
 `boofhead_main()`, returning its result.
 

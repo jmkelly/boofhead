@@ -117,9 +117,12 @@ alternating A/B, so the checks were never its limiter; clang's 2.6x comes from t
 the running residues into induction variables, the named next lever. The other rows:
 `array_access` 1.96x vectorises and walks a pointer, `string_scan` 4.37x already keeps
 `i % c` as an induction variable, and a trap or bounds check stays where the loop bound
-is not the container length. The stack depth check stays T0005 at entry. Beyond M9, not
-scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence, the
-target axis's X1 to X4, and SIMD's S1 to S4, each behind its own gate.
+is not the container length. The stack depth check stays T0005 at entry. SIMD's S1 has
+landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
+two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing against
+249 MiB/s for the scalar loop, with rgbench output unchanged. Beyond M9, not
+scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
+the target axis's X1 to X4, and SIMD's S2 to S4, each behind its own gate.
 
 ## Boofhead-0 subset
 
