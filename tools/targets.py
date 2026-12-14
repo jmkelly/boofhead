@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Gate X1. `--target` names the artifact, and the label is checked.
+
+`TARGETS.md` measured `--target=aarch64-linux-gnu` exiting 0 and writing an x86-64
+binary, because nothing read the flag. This tool holds the fix: `--target` accepts
+two names, the first 20 bytes of the linked output must agree with the table in
+`TARGETS.md`, a mismatch is `B0003`, and the executable never reaches `-o`.
+
+What is measured and what is simulated on this host. There is no aarch64 C
+toolchain here (no `aarch64-linux-gnu-gcc`, and the host `ld` has no aarch64
+emulation), so the aarch64 success row is built with a stub `cc` that writes a 20
+byte ELF header for `BF_FAKE_MACHINE`. That runs Boofhead's check against real
+bytes, but it does not prove an aarch64 compiler's output passes; `TARGETS.md` X2
+and X3 are where a real cross toolchain is measured. Rows say "stub cc" when they
+use it.
+
+The mismatch rows are real. `--target=aarch64-linux` with the host `cc` links an
+x86-64 binary and asks Boofhead to believe it is aarch64, which is exactly the
+failure X1 exists to close; the check rejects it on `e_machine`. A second mismatch
+row points the stub at the other machine, and a third has `CC=true`, which links
+nothing, so the header read fails. Every one of them must leave `-o` absent.
+
+Run from the repository root:
+
+  python3 tools/targets.py                                 # check and print
+  python3 tools/targets.py --record                        # also write gates/TARGETS.txt
+  python3 tools/targets.py --compiler build/boofhead-c     # judge another binary
+
+Exit codes: 0 every check passed, 1 a check failed, 3 a tooling failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPILER = ROOT / "boofhead"
+HELLO = ROOT / "corpus" / "runtime" / "hello" / "main.bh"
+GATE = ROOT / "gates" / "TARGETS.txt"
+TIMEOUT = 300
+
+# The table in TARGETS.md Section 3: EI_CLASS, EI_DATA, e_machine.
+TARGETS = {
+    "x86_64-linux": (2, 1, 62),
+    "aarch64-linux": (2, 1, 183),
+}
+CROSS = ["aarch64-linux-gnu-gcc", "aarch64-linux-musl-gcc", "aarch64-linux-gnu-cc"]
+
+STUB = '''#!{python}
+"""Stands in for a cross toolchain: a 20 byte ELF header for BF_FAKE_MACHINE."""
+import os
+import sys
+
+with open(os.environ["BF_FAKE_LOG"], "a") as log:
+    log.write("run\\n")
+args = sys.argv[1:]
+out = args[args.index("-o") + 1]
+machine = int(os.environ.get("BF_FAKE_MACHINE", "62"))
+head = (b"\\x7fELF" + bytes([2, 1, 1, 0, 0]) + bytes(7) + bytes([2, 0])
+        + machine.to_bytes(2, "little"))
+with open(out, "wb") as f:
+    f.write(head)
+'''
+
+LOG = '''#!{python}
+"""Logs every toolchain invocation, then runs the real cc."""
+import os
+import subprocess
+import sys
+
+with open(os.environ["BF_FAKE_LOG"], "a") as log:
+    log.write("run\\n")
+sys.exit(subprocess.run([{cc!r}, *sys.argv[1:]]).returncode)
+'''
+
+
+class Failure(Exception):
+    """A command that had to succeed did not."""
+
+
+def run(argv: list, cwd: Path = ROOT, extra: dict | None = None):
+    env = {**os.environ, **(extra or {})}
+    try:
+        return subprocess.run(
+            [str(a) for a in argv], cwd=str(cwd), env=env,
+            input=b"", capture_output=True, timeout=TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failure(f"cannot run {' '.join(map(str, argv))}: {exc}")
+
+
+def elf_fields(path: Path) -> tuple[int, int, int] | None:
+    """EI_CLASS, EI_DATA, and e_machine from the first 20 bytes, or None."""
+    try:
+        data = path.read_bytes()[:20]
+    except OSError:
+        return None
+    if len(data) < 20 or data[:4] != b"\x7fELF":
+        return None
+    return data[4], data[5], int.from_bytes(data[18:20], "little")
+
+
+def refused(done, needles: list[bytes]) -> str:
+    """Empty when the run is a `B0003` naming every needle, else why not."""
+    if done.returncode != 1:
+        return f"exit {done.returncode}, expected 1"
+    if b"B0003" not in done.stderr:
+        return f"no B0003 in: {done.stderr.decode('utf-8', 'replace').strip()[:200]!r}"
+    missing = [n for n in needles if n not in done.stderr]
+    if missing:
+        return f"diagnostic does not name {missing}: " \
+               f"{done.stderr.decode('utf-8', 'replace').strip()[:300]!r}"
+    return ""
+
+
+def write_script(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def cross_cc() -> Path | None:
+    """A real aarch64 compiler on PATH, if this host has one."""
+    for name in CROSS:
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return None
+
+
+def check_fields(lines: list[str], compiler: Path, target: str, cc: Path,
+                 extra: dict, label: str) -> bool:
+    want = TARGETS[target]
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "hello"
+        env = {**extra, "BOOFHEAD_CACHE": str(Path(tmp) / "cache")}
+        done = run([compiler, "build", HELLO, "--target=" + target, "-o", out,
+                    "--cc", cc], extra=env)
+        if done.returncode != 0:
+            lines.append(f"target {target}: exit {done.returncode}: "
+                         f"{done.stderr.decode('utf-8', 'replace').strip()[:200]}")
+            return False
+        got = elf_fields(out)
+        ok = got == want
+        shown = (f"EI_CLASS={got[0]} EI_DATA={got[1]} e_machine={got[2]}"
+                 if got else "no ELF header")
+        lines.append(f"target {target} ({label}): exit 0, {shown}")
+        if got and not ok:
+            lines.append(f"  expected EI_CLASS={want[0]} EI_DATA={want[1]} "
+                         f"e_machine={want[2]}")
+        return ok
+
+
+def check_mismatch(lines: list[str], compiler: Path, target: str, cc: Path,
+                   extra: dict, label: str) -> bool:
+    """A target the artifact does not match is `B0003`, and `-o` stays absent."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "hello"
+        env = {**extra, "BOOFHEAD_CACHE": str(Path(tmp) / "cache")}
+        done = run([compiler, "build", HELLO, "--target=" + target, "-o", out,
+                    "--cc", cc], extra=env)
+        why = refused(done, [b"--target=" + target.encode(), str(out).encode()])
+        if not why and out.exists():
+            why = f"{out} exists after a refused target"
+        message = done.stderr.decode("utf-8", "replace").strip()
+        lines.append(f"mismatch {target} ({label}): "
+                     + ("exit 1, B0003, no -o" if not why else why))
+        if not why:
+            lines.append(f"  {message[:300]}")
+        return not why
+
+
+def check_rules(lines: list[str], compiler: Path, extra: dict) -> bool:
+    """`--emit=asm`, `run`, and `test` take no target; an unknown flag is `B0003`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "hello"
+        rows = [
+            ("--emit=asm --target", [compiler, "build", HELLO, "--emit=asm",
+                                     "--target=x86_64-linux", "-o", out]),
+            ("run --target", [compiler, "run", HELLO, "--target=x86_64-linux"]),
+            ("test --target", [compiler, "test", HELLO, "--target=x86_64-linux"]),
+            ("check --target", [compiler, "check", HELLO, "--target=x86_64-linux"]),
+            ("unknown target", [compiler, "build", HELLO,
+                                "--target=riscv64-linux", "-o", out]),
+            ("unknown flag", [compiler, "build", HELLO, "--bogus", "-o", out]),
+        ]
+        ok = True
+        for name, argv in rows:
+            done = run(argv, extra=extra)
+            why = refused(done, [])
+            ok = ok and not why
+            lines.append(f"refused {name}: " + ("exit 1, B0003" if not why else why))
+        return ok
+
+
+def check_cache(lines: list[str], compiler: Path, stub: Path, extra: dict) -> bool:
+    """Two targets in one cache directory keep separate entries.
+
+    The stub writes the machine its environment names, so one `cc` can serve both
+    targets. The second build of the first target must be a cache hit that yields
+    the first target's machine: if the target were not in the key, the aarch64
+    build would have overwritten the entry and the repeat would be refused.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = Path(tmp) / "cache"
+        log = Path(tmp) / "cc.log"
+        env = {**extra, "BOOFHEAD_CACHE": str(cache), "BF_FAKE_LOG": str(log)}
+
+        def one(target: str, machine: int, out: Path):
+            return run([compiler, "build", HELLO, "--target=" + target,
+                        "-o", out, "--cc", stub],
+                       extra={**env, "BF_FAKE_MACHINE": str(machine)})
+
+        first = one("x86_64-linux", 62, Path(tmp) / "first")
+        second = one("aarch64-linux", 183, Path(tmp) / "second")
+        runs = len(log.read_text(encoding="utf-8").splitlines())
+        entries = sorted(p.name for p in cache.glob("*.bin")) if cache.is_dir() else []
+        repeat = one("x86_64-linux", 183, Path(tmp) / "repeat")
+        repeat_runs = len(log.read_text(encoding="utf-8").splitlines())
+        fields = elf_fields(Path(tmp) / "repeat")
+        ok = (first.returncode == 0 and second.returncode == 0
+              and repeat.returncode == 0 and len(entries) == 2
+              and repeat_runs == runs and fields is not None
+              and fields[2] == TARGETS["x86_64-linux"][2])
+        lines.append(
+            f"cache: two targets, one cc, one directory: exit "
+            f"{first.returncode}/{second.returncode}, {len(entries)} entries, "
+            f"repeat build ran the toolchain "
+            f"{repeat_runs - runs} time(s)"
+        )
+        if not ok:
+            lines.append(f"  repeat exit {repeat.returncode}, fields {fields}, "
+                         f"entries {entries}")
+        return ok
+
+
+def check_plain(lines: list[str], compiler: Path, log_cc: Path,
+                extra: dict) -> bool:
+    """No target means today's behaviour: one link, no probe, no extra process."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = Path(tmp) / "cache"
+        log = Path(tmp) / "cc.log"
+        env = {**extra, "BOOFHEAD_CACHE": str(cache), "BF_FAKE_LOG": str(log)}
+        first = run([compiler, "build", HELLO, "-o", Path(tmp) / "first",
+                     "--cc", log_cc], extra=env)
+        once = len(log.read_text(encoding="utf-8").splitlines())
+        second = run([compiler, "build", HELLO, "-o", Path(tmp) / "second",
+                      "--cc", log_cc], extra=env)
+        twice = len(log.read_text(encoding="utf-8").splitlines())
+        fields = elf_fields(Path(tmp) / "first")
+        ok = (first.returncode == 0 and second.returncode == 0
+              and once == 1 and twice == once
+              and fields is not None and fields[2] == TARGETS["x86_64-linux"][2])
+        lines.append(
+            f"plain build: toolchain ran {once} time(s), second build "
+            f"{twice - once} time(s), fields {fields}"
+        )
+        return ok
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="targets.py", description=__doc__)
+    parser.add_argument("--record", action="store_true",
+                        help="write gates/TARGETS.txt")
+    parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
+                        help="compiler to judge (default: ./boofhead)")
+    try:
+        opts = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if not exc.code else 3
+
+    compiler = Path(opts.compiler).resolve()
+    if not compiler.exists():
+        sys.stderr.write(f"targets: no compiler at {compiler}\n")
+        return 3
+    if not HELLO.exists():
+        sys.stderr.write(f"targets: no program at {HELLO.relative_to(ROOT)}\n")
+        return 3
+
+    lines: list[str] = []
+    results: list[bool] = []
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            python = sys.executable
+            stub = write_script(work / "stub-cc", STUB.format(python=python))
+            log_cc = write_script(work / "log-cc",
+                                  LOG.format(python=python, cc=shutil.which("cc") or "cc"))
+            host = {"BF_FAKE_LOG": str(work / "cc.log")}
+            real = cross_cc()
+            arm_label = f"real {real.name}" if real else "stub cc, no cross toolchain here"
+            arm_cc = real or stub
+            arm_env = host if real else {**host, "BF_FAKE_MACHINE": "183"}
+
+            results.append(check_fields(lines, compiler, "x86_64-linux",
+                                        Path(shutil.which("cc") or "cc"), host, "real cc"))
+            results.append(check_fields(lines, compiler, "aarch64-linux",
+                                        arm_cc, arm_env, arm_label))
+            # The failure X1 exists to close: the host toolchain links x86-64 while
+            # the flag claims aarch64.
+            results.append(check_mismatch(lines, compiler, "aarch64-linux",
+                                          Path(shutil.which("cc") or "cc"), host,
+                                          "host cc produces x86-64"))
+            results.append(check_mismatch(lines, compiler, "x86_64-linux", stub,
+                                          {**host, "BF_FAKE_MACHINE": "183"},
+                                          "stub cc produces aarch64"))
+            results.append(check_mismatch(lines, compiler, "aarch64-linux",
+                                          Path(shutil.which("true") or "true"), host,
+                                          "cc=true links nothing"))
+            results.append(check_rules(lines, compiler, host))
+            results.append(check_cache(lines, compiler, stub, host))
+            results.append(check_plain(lines, compiler, log_cc, host))
+    except Failure as exc:
+        sys.stderr.write(f"targets: {exc}\n")
+        return 3
+
+    met = sum(1 for ok in results if ok)
+    lines.append(f"checks: {met} of {len(results)} passed")
+    verdict = "the label is honest" if met == len(results) else "gap"
+    lines.append(f"verdict: {verdict}")
+    text = "\n".join(["TARGETS X1 checked artifact", *lines]) + "\n"
+    if opts.record:
+        GATE.write_text(text, encoding="utf-8")
+        print(f"recorded {GATE.relative_to(ROOT)}")
+    print(text)
+    return 0 if met == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

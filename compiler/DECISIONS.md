@@ -28,6 +28,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `os.args` | excludes `argv[0]` |
 | `vec.take` past the end | returns `None`; `vec.remove` traps |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
+| `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |
 | stack guard | 4000 live Boofhead calls, and exhaustion is T0005 |

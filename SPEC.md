@@ -1061,13 +1061,21 @@ is the fallback for hot modules.
 ```
 boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+                [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
 boofhead test  <root.bh> [--deny=nondet]
 boofhead fmt   <root.bh> [--check]
 boofhead grammar
+boofhead --version
 ```
 
 Exit codes. 0 success, 1 diagnostics, 2 usage error, 3 internal error.
+
+`--version` prints `boofhead <version>` on one line and builds nothing. `--target` names
+the artifact `build` asks `--cc` for: only `x86_64-linux` and `aarch64-linux` are
+accepted, the linked output's ELF class, data, and machine MUST agree with it, and a
+mismatch is `B0003` with nothing written to `-o`. The target joins the cache key, and
+`run`, `test`, and `--emit=asm` take none.
 
 `--opt` levels change code generation only. They MUST NOT change program output,
 traps, or diagnostics. There is no `--release`; overflow traps at every level.
@@ -1075,9 +1083,9 @@ traps, or diagnostics. There is no `--release`; overflow traps at every level.
 one with `--emit=c` is `B0003`, since the C backend's level is `cc`'s. Level 0 is plain,
 1 strength reduces `/` and `%` by a constant, and 2 drops a proven index bound.
 
-`boofhead grammar` prints the EBNF, the keyword table, the diagnostic code table, and the
-trap table as one JSON document, so a tool can be generated from the spec rather than
-transcribed from it.
+`boofhead grammar` prints the EBNF, the keyword table, the diagnostic code table, the
+trap table, and the compiler's version as one JSON document, so a tool can be generated
+from the spec rather than transcribed from it.
 
 `boofhead fmt` has exactly one output for a given syntax tree. There are no options. The
 canonical form is the only accepted form for a formatting check, and `boofhead check
@@ -1109,6 +1117,8 @@ error[E0301] src/main.bh:12:9: value escapes its region
 Rules. Code first. Absolute or root relative path. Byte offsets are 1-based columns for
 display and byte offsets for JSON. Every diagnostic has one primary span. Notes are
 sorted by span. The `fix` line is optional prose and MAY be absent.
+
+An exit 3 failure is not a diagnostic. It begins `boofhead <version>: internal error: `.
 
 ### 15.2 JSON
 
@@ -1145,7 +1155,8 @@ expected, and the exact code at the exact span where one is.
 
 Within a major version, an accepted program stays accepted and keeps its behaviour.
 A rejected program stays rejected. Diagnostics may improve in wording, and the
-`message` field may change, but `code`, `file`, `start`, and `end` are stable.
+`message` field may change, but `code`, `file`, `start`, and `end` are stable. The major
+version is the number `boofhead --version` prints.
 
 ### 16.3 Permanent rejections
 

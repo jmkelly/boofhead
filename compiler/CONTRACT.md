@@ -7,7 +7,7 @@ compiler's own modules and data model are `selfhost/PORT.md`'s.
 Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
 is the development path, and `--emit=native` names the same one. `--opt` names the
-native optimiser level, and an unknown `--emit` or `--opt` value is `B0003`, as is
+native optimiser level, and an unknown flag or `--emit`/`--opt` value is `B0003`, as is
 `--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
 
 ## Driver and command line
@@ -19,17 +19,19 @@ command below is that binary's, and `SPEC.md` Section 14 fixes what each one doe
 ```
 boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+                [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
 boofhead test  <root.bh> [--deny=nondet]
 boofhead fmt   <root.bh> [--check]
 boofhead grammar
+boofhead --version
 ```
 
 Exit codes. 0 success, 1 diagnostics, 2 usage, 3 internal error. `--format=json`
 prints one diagnostic object per line to stdout. Text diagnostics go to stderr.
 `boofhead fmt` writes the canonical source to stdout, or with `--check` names the first
 line that differs and exits 1. `boofhead grammar` prints one JSON
-object with keys `keywords`, `grammar`, `codes`, `traps` to stdout.
+object with keys `version`, `keywords`, `grammar`, `codes`, `traps` to stdout.
 
 `boofhead build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
 with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and leaves the file, because
@@ -39,15 +41,20 @@ temporary directory, runs the binary with the remaining arguments, and returns t
 child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that the
 program imports none of `os`, `time`, `rand`.
 
+`--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
+e_machine 62 and `aarch64-linux` is 2, 1, 183. The link goes to a temporary path, the
+first 20 bytes must match that row, and only a match is renamed to `-o`; a mismatch is
+`B0003`. `run`, `test`, and `--emit=asm` take no target.
+
 Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
-mixed with the driver string, the entry is `<BOOFHEAD_CACHE>/<key>.bin`, and `BOOFHEAD_CACHE`
-defaults to `/tmp/boofhead-cache`. A hit copies the entry to `-o` (or execs it, for `run`)
-and never invokes the toolchain; a miss builds as above and stores the result. The store
-writes beside the entry and renames it into place, so a concurrent build never reads a
-partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text.
-The key covers the generated program, not the toolchain's version, so a different `cc`
-at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a
-rebuild.
+mixed with the driver string and the target, the entry is `<BOOFHEAD_CACHE>/<key>.bin`,
+and `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache`. A hit copies the entry to `-o`
+(or execs it, for `run`) and never invokes the toolchain; a miss builds as above and
+stores the result. The store writes beside the entry and renames it into place, so a
+concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache,
+because it asks for the emitted text. The key covers the generated program, not the
+toolchain's version, so a different `cc` at the same path is not detected; point
+`BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current
 working directory when possible. `Span.file` is that string. Sort diagnostics by

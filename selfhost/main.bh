@@ -17,11 +17,14 @@ use str;
 use tokens;
 use vec;
 
-// boofhead-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
-// the two diagnostic destinations. compiler/boofhead/driver.py, the host this mirrors
-// until M4 deletes it, is the reference for each command's behaviour.
+// The one home of the compiler's version. `--version`, the exit 3 identity, and the
+// `version` key of `boofhead grammar` all read it, and SPEC.md Section 16.2 ties
+// stability to the major number.
+const version: str = "0.1.0";
 
-const usage_text: str = "usage:\n  boofhead-c check <root.bh> [--format=json]\n  boofhead-c build <root.bh> [-o PATH] [--emit=c|asm|native] [--cc CC]\n  boofhead-c run   <root.bh> [--emit=c|asm|native] [-- ARGS...]\n  boofhead-c test  <root.bh> [--deny=nondet]\n  boofhead-c fmt   <root.bh> [--check]\n  boofhead-c grammar\n";
+// boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
+// the two diagnostic destinations.
+const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet]\n  boofhead fmt   <root.bh> [--check]\n  boofhead grammar\n  boofhead --version\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -40,7 +43,7 @@ fn usage_stderr() -> unit {
 }
 
 fn fail_usage(message: str) -> i32 {
-  call io.eprint("boofhead-c: ", message, "\n");
+  call io.eprint("boofhead: ", message, "\n");
   call usage_stderr();
   ret 2;
 }
@@ -54,7 +57,8 @@ fn fail_usage(message: str) -> i32 {
 // of being parsed as a second root file. `--format` is not here: it is a boolean
 // unless written `--format=json`.
 fn takes_value(name: str) -> bool {
-  ret str.eq(name, "-o") or str.eq(name, "--cc") or str.eq(name, "--emit") or str.eq(name, "--opt");
+  ret str.eq(name, "-o") or str.eq(name, "--cc") or str.eq(name, "--emit")
+    or str.eq(name, "--opt") or str.eq(name, "--target");
 }
 
 fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags: mut Vec[str], tail: mut Vec[str]) -> unit {
@@ -158,6 +162,71 @@ fn has_value_flag(flags: view Vec[str], name: str) -> bool {
   ret false;
 }
 
+// `--name=value` names `--name`; any other flag is its own name.
+fn flag_name(flag: str) -> str {
+  let i: u64 = 0;
+  while i < flag.len {
+    if flag[i] == char_equals {
+      ret str.sub(flag, 0, i);
+    }
+    set i = i + 1;
+  }
+  ret flag;
+}
+
+// The flags each command takes. A name outside this list is the same typo hole that
+// dropping `--target` is, so it is `B0003` rather than a flag that quietly does
+// nothing. The top level owns `-h` and `--help`; they stay accepted here.
+fn flag_allowed(command: str, name: str) -> bool {
+  if str.eq(name, "-h") or str.eq(name, "--help") {
+    ret true;
+  }
+  if str.eq(command, "check") {
+    ret str.eq(name, "--format");
+  }
+  if str.eq(command, "build") {
+    ret str.eq(name, "-o") or str.eq(name, "--cc") or str.eq(name, "--emit")
+      or str.eq(name, "--opt") or str.eq(name, "--target");
+  }
+  if str.eq(command, "run") {
+    ret str.eq(name, "--emit") or str.eq(name, "--opt") or str.eq(name, "--target");
+  }
+  if str.eq(command, "test") {
+    ret str.eq(name, "--emit") or str.eq(name, "--opt") or str.eq(name, "--deny")
+      or str.eq(name, "--target");
+  }
+  if str.eq(command, "fmt") {
+    ret str.eq(name, "--check");
+  }
+  ret false;
+}
+
+// Every flag from `from` on is on this command's list, or `B0003` names the one that
+// is not. `takes_value` already gave the next entry to its flag, so that entry is
+// skipped rather than read as a name.
+fn check_flags(command: str, root: str, flags: view Vec[str], from: u64) -> bool {
+  let i: u64 = from;
+  while i < flags.len {
+    let flag: str = flags[i];
+    let name: str = flag_name(flag);
+    if not flag_allowed(command, name) {
+      let m: Buf = buf.init();
+      call buf.push_str(mut m, "`");
+      call buf.push_str(mut m, flag);
+      call buf.push_str(mut m, "` is not a `");
+      call buf.push_str(mut m, command);
+      call buf.push_str(mut m, "` flag");
+      call flag_message(root, buf.str(m));
+      ret false;
+    }
+    if str.eq(name, flag) and takes_value(name) {
+      set i = i + 1;
+    }
+    set i = i + 1;
+  }
+  ret true;
+}
+
 // ------------------------------------------------------------------- output paths
 
 fn push_hex16(out: mut Buf, value: u64) -> unit {
@@ -201,20 +270,26 @@ fn cache_dir() -> str {
   ret "/tmp/boofhead-cache";
 }
 
-// FNV-1a of the generated text mixed with FNV-1a of the driver. The 64 bit hash
-// is the same key `temp_path` already trusts, and a changed driver changes the
-// key without copying the text.
-fn cache_key(text: str, cc: str) -> u64 {
+// FNV-1a of the generated text mixed with FNV-1a of the driver and of the target.
+// The 64 bit hash is the same key `temp_path` already trusts, and a changed driver or
+// target changes the key without copying the text.
+fn cache_key(text: str, cc: str, target: str) -> u64 {
   let h: u64 = str.hash(text);
   let d: u64 = str.hash(cc) *% 0x100000001b3;
-  ret h ^ d ^ 0x636169726e636163;
+  if target.len == 0 {
+    ret h ^ d ^ 0x636169726e636163;
+  }
+  // A plain build's key is the expression above unchanged. The present target is
+  // mixed with its own constant so a `cc` named like a target cannot swap entries.
+  let t: u64 = (str.hash(target) *% 0x100000001b3) ^ 0x746172676574;
+  ret h ^ d ^ t ^ 0x636169726e636163;
 }
 
-fn cache_path(text: str, cc: str) -> str {
+fn cache_path(text: str, cc: str, target: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, cache_dir());
   call buf.push_str(mut out, "/");
-  call push_hex16(mut out, cache_key(text, cc));
+  call push_hex16(mut out, cache_key(text, cc, target));
   call buf.push_str(mut out, ".bin");
   ret buf.str(out);
 }
@@ -259,8 +334,8 @@ fn cache_store(key: str, from: str) -> unit {
 
 // The cached artifact, or the build that fills it. Returns the executable path
 // to run, or an empty string after a failure that has already been reported.
-fn cached_binary(text: str, cc: str) -> str {
-  let key: str = cache_path(text, cc);
+fn cached_binary(text: str, cc: str, target: str) -> str {
+  let key: str = cache_path(text, cc, target);
   if path_exists(key) {
     ret key;
   }
@@ -331,6 +406,137 @@ fn opt_level(flags: view Vec[str], root: str) -> Opt[u32] {
   ret None;
 }
 
+// ------------------------------------------------------------------- targets
+
+// The ELF fields `--target` names, read from the first 20 bytes of the linked
+// output: e_ident[4], e_ident[5], and the little-endian e_machine at offset 18.
+struct ElfId {
+  ei_class: u64,
+  ei_data: u64,
+  e_machine: u64
+}
+
+// The target table. Only Linux, only 64 bit little endian, because the C path is the
+// portability path and `--cc` owns the machine.
+fn target_id(target: str) -> Opt[ElfId] {
+  if str.eq(target, "x86_64-linux") {
+    ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 62 });
+  }
+  if str.eq(target, "aarch64-linux") {
+    ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 183 });
+  }
+  ret None;
+}
+
+fn target_message(target: str) -> str {
+  let m: Buf = buf.init();
+  call buf.push_str(mut m, "`--target=");
+  call buf.push_str(mut m, target);
+  call buf.push_str(mut m, "` is not a target: x86_64-linux or aarch64-linux");
+  ret buf.str(m);
+}
+
+// The identity of a file, or `None` when it cannot be read or is shorter than its
+// header. A target build reads the whole artifact once, which is a few kilobytes.
+fn read_elf_id(path: str) -> Opt[ElfId] {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          let head: str = str.from_bytes(bytes);
+          if head.len < 20 {
+            ret None;
+          }
+          let machine: u64 = (head[18] as u64) | ((head[19] as u64) << 8);
+          ret Some(ElfId { ei_class: head[4] as u64, ei_data: head[5] as u64,
+            e_machine: machine });
+        },
+        Err(_e) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          ret None;
+        }
+      }
+    },
+    Err(_e) => { ret None; }
+  }
+  ret None;
+}
+
+fn elf_text(id: ElfId) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "EI_CLASS=");
+  call buf.push_u64(mut out, id.ei_class);
+  call buf.push_str(mut out, " EI_DATA=");
+  call buf.push_u64(mut out, id.ei_data);
+  call buf.push_str(mut out, " e_machine=");
+  call buf.push_u64(mut out, id.e_machine);
+  ret buf.str(out);
+}
+
+fn elf_mismatch(root: str, out: str, target: str, want: ElfId, found: str) -> i32 {
+  let m: Buf = buf.init();
+  call buf.push_str(mut m, "`--target=");
+  call buf.push_str(mut m, target);
+  call buf.push_str(mut m, "` wants ");
+  call buf.push_str(mut m, elf_text(want));
+  call buf.push_str(mut m, ", but -o ");
+  call buf.push_str(mut m, out);
+  call buf.push_str(mut m, " is ");
+  call buf.push_str(mut m, found);
+  call flag_message(root, buf.str(m));
+  ret 1;
+}
+
+// The one check that makes the label honest. A mismatch is `B0003`, and the caller
+// has not written `-o` yet, so a refused target leaves no executable there.
+fn check_elf(staged: str, out: str, root: str, target: str, want: ElfId) -> i32 {
+  match read_elf_id(staged) {
+    Some(id) => {
+      if id.ei_class == want.ei_class and id.ei_data == want.ei_data
+        and id.e_machine == want.e_machine
+      {
+        ret 0;
+      }
+      ret elf_mismatch(root, out, target, want, elf_text(id));
+    },
+    None => { ret elf_mismatch(root, out, target, want, "not an ELF header"); }
+  }
+  ret 1;
+}
+
+// The executable reaches `-o` only here, after the header agreed. `mv` is the
+// rename, so a refused artifact is never named by the output path.
+fn install(staged: str, out: str) -> i32 {
+  let argv: Vec[str] = vec.with_cap(4);
+  call vec.push(mut argv, "mv");
+  call vec.push(mut argv, "-f");
+  call vec.push(mut argv, staged);
+  call vec.push(mut argv, out);
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status == 0 {
+        ret 0;
+      }
+    },
+    Err(_e) => {}
+  }
+  call io.eprint("boofhead ", version, ": internal error: cannot move ", staged, " to ", out, "\n");
+  ret 3;
+}
+
+// `staged` is `out` already when no target was named, so a plain build keeps today's
+// single link call and runs no probe.
+fn deliver(staged: str, out: str, root: str, target: str, want: ElfId) -> i32 {
+  if target.len == 0 {
+    ret 0;
+  }
+  if check_elf(staged, out, root, target, want) != 0 {
+    ret 1;
+  }
+  ret install(staged, out);
+}
+
 // ------------------------------------------------------------------- diagnostics
 
 fn emit_diagnostics(d: view Diags, as_json: bool) -> unit {
@@ -385,20 +591,20 @@ fn write_text(path: str, text: str) -> bool {
           match io.close(f) {
             Ok(_c) => { ret true; },
             Err(e) => {
-              call io.eprint("boofhead-c: close ", path, ": ", e.kind, "\n");
+              call io.eprint("boofhead ", version, ": internal error: close ", path, ": ", e.kind, "\n");
               ret false;
             }
           }
         },
         Err(e) => {
-          call io.eprint("boofhead-c: write ", path, ": ", e.kind, "\n");
+          call io.eprint("boofhead ", version, ": internal error: write ", path, ": ", e.kind, "\n");
           let _closed: Res[unit, IoErr] = io.close(f);
           ret false;
         }
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: open ", path, ": ", e.kind, "\n");
+      call io.eprint("boofhead ", version, ": internal error: open ", path, ": ", e.kind, "\n");
       ret false;
     }
   }
@@ -613,13 +819,13 @@ fn fmt_report(root: str, check_only: bool) -> i32 {
         },
         Err(e) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          call io.eprint("boofhead-c: cannot read ", root, ": ", e.kind, "\n");
+          call io.eprint("boofhead ", version, ": internal error: cannot read ", root, ": ", e.kind, "\n");
           ret 3;
         }
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot open ", root, ": ", e.kind, "\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot open ", root, ": ", e.kind, "\n");
       ret 3;
     }
   }
@@ -634,6 +840,9 @@ fn cmd_fmt(argv: view Vec[str], start: u64) -> i32 {
   if positional.len != 1 {
     ret fail_usage("fmt takes one root file");
   }
+  if not check_flags("fmt", positional[0], flags, 0) {
+    ret 1;
+  }
   ret fmt_report(positional[0], has_flag(flags, "--check"));
 }
 
@@ -646,6 +855,9 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   call split_flags(argv, start, mut positional, mut flags, mut tail);
   if positional.len != 1 {
     ret fail_usage("check takes one root file");
+  }
+  if not check_flags("check", positional[0], flags, 0) {
+    ret 1;
   }
   let as_json: bool = has_flag(flags, "--format=json");
   let p: Program = program.program_init();
@@ -724,12 +936,12 @@ fn runtime_object(cc: str, key: str) -> Opt[str] {
   match os.spawn(argv) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("boofhead-c: cc failed on the runtime at ", cpath, "\n");
+        call io.eprint("boofhead ", version, ": internal error: cc failed on the runtime at ", cpath, "\n");
         ret None;
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
       ret None;
     }
   }
@@ -763,12 +975,12 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   match os.spawn(assemble) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("boofhead-c: the assembler failed, kept ", spath, "\n");
+        call io.eprint("boofhead ", version, ": internal error: the assembler failed, kept ", spath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -782,12 +994,12 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   match os.spawn(argv) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("boofhead-c: the linker failed, kept ", spath, "\n");
+        call io.eprint("boofhead ", version, ": internal error: the linker failed, kept ", spath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -805,13 +1017,13 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
     Some(value) => { set body = value; },
     None => {
       if why.len > 0 {
-        call io.eprint("boofhead-c: the asm backend does not cover ", why, "\n");
+        call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
         ret 3;
       }
       ret 1;
     }
   }
-  let key: str = cache_path(body, cc);
+  let key: str = cache_path(body, cc, "");
   let cache_on: bool = not keep_c();
   if cache_on and path_exists(key) {
     let copied: i32 = cache_copy(key, out);
@@ -835,7 +1047,14 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     ret fail_usage("build takes one root file");
   }
   let root: str = positional[0];
+  if not check_flags("build", root, flags, 0) {
+    ret 1;
+  }
   let opt_given: bool = has_value_flag(flags, "--opt");
+  let target: str = flag_value(flags, "--target");
+  if target.len == 0 and (has_flag(flags, "--target") or has_value_flag(flags, "--target")) {
+    ret reject_flag(root, "`--target` needs a name: x86_64-linux or aarch64-linux");
+  }
   let emit: str = flag_value(flags, "--emit");
   if emit.len == 0 {
     // A level has no meaning for the C backend, so `--opt` alone asks for the
@@ -845,6 +1064,11 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     } else {
       set emit = "c";
     }
+  }
+  // The asm backend writes one ISA, so a target with it is a refusal rather than a
+  // flag that quietly does nothing.
+  if target.len > 0 and (str.eq(emit, "asm") or str.eq(emit, "native")) {
+    ret reject_flag(root, "`--target` names the C path's artifact; `--emit=asm` writes one machine");
   }
   // `native` names the same path as `asm`: assembly text assembled and linked by
   // the system toolchain. The name stays because M6 made it mean machine code.
@@ -868,6 +1092,13 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if opt_given {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
+  let want: ElfId = ElfId { ei_class: 0, ei_data: 0, e_machine: 0 };
+  if target.len > 0 {
+    match target_id(target) {
+      Some(id) => { set want = id; },
+      None => { ret reject_flag(root, target_message(target)); }
+    }
+  }
   let cc: str = choose_cc(flag_value(flags, "--cc"));
   let out: str = flag_value(flags, "-o");
   if out.len == 0 {
@@ -879,13 +1110,19 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     Some(body) => { set c = body; },
     None => { ret 1; }
   }
+  // A target links under a temporary name and moves to `-o` after the header agrees,
+  // so a refused target writes nothing at the requested path.
+  let dest: str = out;
+  if target.len > 0 {
+    set dest = temp_path(codegen.cat3(c, cc, target), ".elf");
+  }
   let use_cache: bool = not keep_c();
   if use_cache {
-    let hit: str = cached_binary(c, cc);
+    let hit: str = cached_binary(c, cc, target);
     if hit.len > 0 {
-      let copied: i32 = cache_copy(hit, out);
+      let copied: i32 = cache_copy(hit, dest);
       if copied == 0 {
-        ret 0;
+        ret deliver(dest, out, root, target, want);
       }
     }
   }
@@ -893,24 +1130,28 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if not write_text(cpath, c) {
     ret 3;
   }
-  let cc_args: Vec[str] = cc_argv(cc, cpath, out);
+  let cc_args: Vec[str] = cc_argv(cc, cpath, dest);
   match os.spawn(cc_args) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("boofhead-c: cc failed, generated C kept at ", cpath, "\n");
+        call io.eprint("boofhead ", version, ": internal error: cc failed, generated C kept at ", cpath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
   if keep_c() {
     call io.print(cpath, "\n");
   }
+  let installed: i32 = deliver(dest, out, root, target, want);
+  if installed != 0 {
+    ret installed;
+  }
   if use_cache {
-    call cache_store(cache_path(c, cc), out);
+    call cache_store(cache_path(c, cc, target), out);
   }
   ret 0;
 }
@@ -923,21 +1164,21 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
     Some(value) => { set body = value; },
     None => {
       if why.len > 0 {
-        call io.eprint("boofhead-c: the asm backend does not cover ", why, "\n");
+        call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
         ret 3;
       }
       ret 1;
     }
   }
   let cc: str = choose_cc("");
-  let bin: str = cached_binary(body, cc);
+  let bin: str = cached_binary(body, cc, "");
   if bin.len == 0 {
     set bin = temp_path(body, "");
     let status: i32 = assemble_text(body, bin, cc);
     if status != 0 {
       ret status;
     }
-    call cache_store(cache_path(body, cc), bin);
+    call cache_store(cache_path(body, cc, ""), bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);
@@ -949,7 +1190,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   match os.spawn(run_args) {
     Ok(code) => { ret code; },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", bin, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", bin, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -967,7 +1208,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     None => { ret 1; }
   }
   let cc: str = choose_cc("");
-  let bin: str = cached_binary(c, cc);
+  let bin: str = cached_binary(c, cc, "");
   if bin.len == 0 {
     let cpath: str = temp_path(c, ".c");
     if not write_text(cpath, c) {
@@ -982,11 +1223,11 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
         }
       },
       Err(e) => {
-        call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
+        call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
         ret 3;
       }
     }
-    call cache_store(cache_path(c, cc), bin);
+    call cache_store(cache_path(c, cc, ""), bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);
@@ -998,7 +1239,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   match os.spawn(run_args) {
     Ok(status) => { ret status; },
     Err(e) => {
-      call io.eprint("boofhead-c: cannot run `", bin, "` (", e.kind, ")\n");
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", bin, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -1019,6 +1260,12 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
     ret fail_usage("run takes one root file");
   }
   let root: str = positional[0];
+  if not check_flags("run", root, flags, 0) {
+    ret 1;
+  }
+  if has_flag(flags, "--target") or has_value_flag(flags, "--target") {
+    ret reject_flag(root, "`--target` is a build flag: `run` executes on this machine");
+  }
   let emit: str = flag_value(flags, "--emit");
   if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
@@ -1041,6 +1288,12 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
     ret fail_usage("test takes one root file");
   }
   let root: str = positional[0];
+  if not check_flags("test", root, flags, 0) {
+    ret 1;
+  }
+  if has_flag(flags, "--target") or has_value_flag(flags, "--target") {
+    ret reject_flag(root, "`--target` is a build flag: `test` executes on this machine");
+  }
   let emit: str = flag_value(flags, "--emit");
   if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
@@ -1077,6 +1330,10 @@ fn main() -> i32 {
     call usage_stdout();
     ret 0;
   }
+  if str.eq(command, "--version") {
+    call io.print("boofhead ", version, "\n");
+    ret 0;
+  }
   if str.eq(command, "check") {
     ret cmd_check(args, 1);
   }
@@ -1093,10 +1350,13 @@ fn main() -> i32 {
     ret cmd_fmt(args, 1);
   }
   if str.eq(command, "grammar") {
-    call grammar.print_grammar();
+    if not check_flags("grammar", command, args, 1) {
+      ret 1;
+    }
+    call grammar.print_grammar(version);
     ret 0;
   }
-  call io.eprint("boofhead-c: unknown command `", command, "`\n");
+  call io.eprint("boofhead: unknown command `", command, "`\n");
   call usage_stderr();
   ret 2;
 }
