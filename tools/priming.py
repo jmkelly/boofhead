@@ -22,20 +22,20 @@ DOCS = [
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 158, "milestones, gates, Boofhead-0 subset"),
-    ("SPEC.md", 1355, "normative language specification"),
+    ("SPEC.md", 1370, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 192, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
     ("STDLIB.md", 255, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
-    ("compiler/CONTRACT.md", 461, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 139, "live implementation choices"),
+    ("compiler/CONTRACT.md", 465, "compiler interfaces, library, C ABI"),
+    ("compiler/DECISIONS.md", 155, "live implementation choices"),
     ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 275
-TOTAL_BUDGET = 4050
+START_BUDGET = 285
+TOTAL_BUDGET = 4060
 SHINGLE = 10
 
 failures = []

@@ -475,7 +475,7 @@ fn layout(p: view Program, t: u32) -> Size {
     let e: Size = layout(p, r.a);
     ret Size { size: e.size * r.n, align: e.align };
   }
-  if r.kind == ty_slice or r.kind == ty_str {
+  if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
     ret Size { size: 16, align: 8 };
   }
   if r.kind == ty_fnptr or r.kind == ty_view {
@@ -1773,6 +1773,10 @@ fn addr_name(a: mut Asm, id: u32) -> unit {
 }
 
 fn is_container_field(a: view Asm, t: u32, name: str) -> bool {
+  // A Frozen handle has a length and no capacity.
+  if str.eq(name, "len") and types.is_frozen(a.p.types, t) {
+    ret true;
+  }
   if not (str.eq(name, "len") or str.eq(name, "cap")) {
     ret false;
   }
@@ -1835,6 +1839,9 @@ fn addr_field(a: mut Asm, id: u32) -> unit {
 }
 
 fn index_elem(a: view Asm, bt: u32) -> u32 {
+  if types.is_frozen(a.p.types, bt) {
+    ret types.frozen_elem(a.p.types, bt);
+  }
   if types.is_array(a.p.types, bt) or types.is_vec(a.p.types, bt)
     or types.is_slice(a.p.types, bt) {
     ret types.elem(a.p.types, bt);
@@ -2864,8 +2871,8 @@ fn addr_index(a: mut Asm, id: u32) -> unit {
   let esize: u64 = layout(a.p, elem).size;
   if not (types.is_array(a.p.types, bt) or types.is_vec(a.p.types, bt)
     or types.is_slice(a.p.types, bt) or types.is_buf(a.p.types, bt)
-    or types.is_str(a.p.types, bt)) {
-    call fail(mut a, "indexing a value that is not an array, vec, slice, buf, or str");
+    or types.is_str(a.p.types, bt) or types.is_frozen(a.p.types, bt)) {
+    call fail(mut a, "indexing a value that is not an array, vec, slice, buf, str, or frozen");
     call zero_rax(mut a);
     ret ();
   }
@@ -5467,6 +5474,15 @@ fn gen_os(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
 }
 
 fn gen_mem(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
+  if str.eq(t.name, "freeze") {
+    // The handle is the vector's first two words, the data pointer and the length.
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let aty: u32 = store_ty(a, expr_ty(a, arg));
+    let src: u64 = slot_of_temp(mut a, arg, aty);
+    call copy_slot_slot(mut a, src, out_off, 16);
+    ret ();
+  }
   let et: u32 = builtin_inst(a, t);
   let esize: u64 = layout(a.p, et).size;
   let n: Node = ast.node(a.p.ast, id);

@@ -19,6 +19,16 @@ maintainer does not re-litigate them; the corpus is the evidence.
   used as a `mut` place.
 - **Float text is the C library's.** `boofhead_f64_text` keeps the first `%.{p}e` text that
   `strtod` reads back as the same value; printf and strtod bound the round trip.
+- **`Frozen[T]` is a two word handle.** It is `{ const void *data; uint64_t len; }`, the
+  `boofhead_str` shape, and the element type lives only in the Boofhead type: an index
+  casts `data`. `mem.freeze` consumes the `Vec`, so the storage outlives the handle and
+  nothing is copied, and the handle is copy-shaped because it can only point at memory
+  no one may write again.
+- **A `Frozen` index is a read, not a place.** `f[i]` bounds checks and copies one
+  element out. The checker records the element type, but the index never becomes a
+  mutable place, so `set f[i]`, a `mut` argument on it, `mem.fill`, and `mem.copy`
+  are rejected by the read-only place rule or by resolving to no run at all, and a
+  `str` view of the data is rejected because a `Frozen` is not a `[]u8`, `Buf`, or `str`.
 
 ## Choices the spec leaves open
 

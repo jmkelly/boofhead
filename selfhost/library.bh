@@ -848,6 +848,27 @@ fn resolve_mem(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
     call inst1(mut s, u8_ty);
     ret s;
   }
+  if str.eq(name, "freeze") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    // The element comes from the Vec argument, or from the expected Frozen.
+    let found: Elem = first_kind(t, args, 1, no_hint(), ty_vec);
+    if not found.ok and expected.has and types.is_frozen(t, expected.ty) {
+      let inner: u32 = types.frozen_inner(t, expected.ty);
+      if types.is_vec(t, inner) {
+        set found = Elem { ok: true, ty: inner };
+      }
+    }
+    if not found.ok { ret no_elem(); }
+    let elem_ty: u32 = types.elem(t, found.ty);
+    let fz: u32 = types.frozen_ty(mut t, found.ty);
+    let s: Sig = ok_sig(fz);
+    // A plain by-value argument consumes an affine container, which is the move.
+    call put(mut s, found.ty, arg_none);
+    call inst1(mut s, fz);
+    // The checker rejects an affine element with E0606.
+    call copies_of(mut s, elem_ty);
+    ret s;
+  }
   ret unresolved();
 }
 
@@ -1151,6 +1172,7 @@ fn is_builtin_container(name: str) -> bool {
   if str.eq(name, "Map") { ret true; }
   if str.eq(name, "Opt") { ret true; }
   if str.eq(name, "Res") { ret true; }
+  if str.eq(name, "Frozen") { ret true; }
   ret false;
 }
 

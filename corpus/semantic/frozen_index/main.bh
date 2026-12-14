@@ -1,0 +1,24 @@
+use io;
+use mem;
+use vec;
+
+fn total(t: Frozen[Vec[i64]]) -> i64 {
+  let s: i64 = 0;
+  let i: u64 = 0;
+  while i < t.len {
+    set s = s + t[i];
+    set i = i + 1;
+  }
+  ret s;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 10);
+  call vec.push(mut v, 20);
+  call vec.push(mut v, 30);
+  let f: Frozen[Vec[i64]] = mem.freeze(v);
+  call io.print(f[0], " ", f[1], " ", f[2], "\n");
+  call io.print(f.len, " ", total(f), "\n");
+  ret 0;
+}

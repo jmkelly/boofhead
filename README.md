@@ -21,7 +21,7 @@ expensive.
 | Lifetimes and borrows across blocks | Views are parameter modes that last one statement | No iterator that yields borrowed elements |
 | Region inference and ownership graphs | One integer depth per binding, one comparison per store | A value cannot outlive its allocating region |
 | Type inference | Every binding is annotated | More tokens, fewer repair loops |
-| Traits and monomorphisation | Function pointers and six builtin containers | No generic abstraction |
+| Traits and monomorphisation | Function pointers and seven builtin containers | No generic abstraction |
 | LLVM by default | An x86-64 backend for development, a C emitter for the ceiling | Some peak performance |
 
 ## The language

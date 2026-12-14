@@ -68,6 +68,7 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0503", "match subject type is not matchable");
   call rows_push(mut codes, "E0604", "call to a function that is not `pure`, inside a `pure` function");
   call rows_push(mut codes, "E0605", "call through a function value inside a `pure` function");
+  call rows_push(mut codes, "E0606", "`mem.freeze` on an element type that is not copy-shaped");
   call rows_push(mut codes, "W0001", "unused binding, unless its name begins with `_`");
   call rows_push(mut codes, "W0002", "unused constant");
   call rows_push(mut codes, "B0003", "an unknown flag or `--emit`/`--opt` value, `--opt` with `--emit=c`, and a target the artifact does not match");

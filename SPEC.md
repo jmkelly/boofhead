@@ -273,7 +273,7 @@ fn(A, B) -> R function pointer, no captured state, no purity marker
 
 ### 4.3 Builtin container types
 
-These six are known to the compiler. They are not user definable and they are the
+These seven are known to the compiler. They are not user definable and they are the
 only parameterised types in the language.
 
 ```
@@ -283,6 +283,7 @@ str         immutable bytes plus length
 Opt[T]      None or Some(T)
 Res[T, E]   Ok(T) or Err(E)
 Map[K, V]   ordered key to value
+Frozen[T]   immutable handle to a frozen container, made by mem.freeze
 ```
 
 There is no single object heap allocation and no `Box`. Indirection is a container
@@ -306,6 +307,7 @@ ownership. The definition is recursive and total.
 - Scalars are copy-shaped.
 - `fn(...)` is copy-shaped.
 - `str` is copy-shaped. It points only at immutable memory.
+- `Frozen[T]` is copy-shaped. It points only at memory `mem.freeze` consumed.
 - `[T; N]` is copy-shaped when `T` is.
 - A struct is copy-shaped when every field is.
 - An enum is copy-shaped when every variant payload is.
@@ -554,8 +556,11 @@ A place is `name`, `name.field`, `name[i]`, or a chain. A place used as a value 
 when copy-shaped and is an error when affine (`E0412`), except in the positions that
 want a view (Section 5.5).
 
-Indexing requires a `u64` index and an array, `Vec`, `[]T`, `str`, or `Buf`. The result
-of indexing `str` or `[]u8` is a `u8` copy.
+Indexing requires a `u64` index and an array, `Vec`, `[]T`, `str`, `Buf`, or
+`Frozen[T]`. The result of indexing `str` or `[]u8` is a `u8` copy. Indexing a
+`Frozen[T]` reads one element of the frozen container after a bounds check, and the
+result is a copy, not a place: it is not an assignment target, not a `mut` argument,
+and not a destination of `mem.fill` or `mem.copy`.
 
 ### 6.7 Constructors
 
@@ -820,7 +825,7 @@ time  mono, wall
 rand  pcg32, next
 sort  by, u64, i64, str
 math  abs, min, max, sqrt, floor, ceil, trunc, fmod, sin, cos, tan, ln, exp
-mem   swap, copy, fill, eq_bytes
+mem   swap, copy, fill, eq_bytes, freeze
 test  assert, eq_i64, eq_u64, eq_str, eq_bytes, fail
 ```
 
@@ -1045,7 +1050,7 @@ No type inference, so there is no unification, no constraint solving, and no
 error-cascade from an unconstrained variable.
 No traits, so there is no impl search, no coherence check, and no monomorphisation
 driven by resolution.
-No user generics, so the only instantiation is the six builtin containers, memoised
+No user generics, so the only instantiation is the seven builtin containers, memoised
 by element type and bounded by the program's own field types.
 No build scripts or proc macros, so compilation reads source and nothing else.
 No LTO decision and no codegen unit partitioning problem, because the unit is the
@@ -1338,6 +1343,7 @@ change the grouping.
 | --- | --- |
 | E0604 | call to a function that is not `pure`, inside a `pure` function |
 | E0605 | call through a function value inside a `pure` function |
+| E0606 | `mem.freeze` on an element type that is not copy-shaped |
 
 ### Warnings
 

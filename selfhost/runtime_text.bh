@@ -47,6 +47,7 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_buf;\n");
   call buf.push_str(mut out, "typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;\n");
   call buf.push_str(mut out, "typedef struct { const void *data; uint64_t len; } boofhead_slice;\n");
+  call buf.push_str(mut out, "typedef struct { const void *data; uint64_t len; } boofhead_frozen;\n");
   call buf.push_str(mut out, "typedef struct { void *root; uint64_t len; } boofhead_map;\n");
   call buf.push_str(mut out, "typedef struct { uint64_t state; uint64_t inc; } boofhead_rng;\n");
   call buf.push_str(mut out, "\n");
@@ -1286,6 +1287,13 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    if (a.len != b.len) return 0;\n");
   call buf.push_str(mut out, "    if (a.len == 0) return 1;\n");
   call buf.push_str(mut out, "    return memcmp(a.data, b.data, (size_t)a.len) == 0;\n");
+  call buf.push_str(mut out, "}\n");
+  call buf.push_str(mut out, "\n");
+  call buf.push_str(mut out, "boofhead_frozen boofhead_mem_freeze(boofhead_vec v) {\n");
+  call buf.push_str(mut out, "    boofhead_frozen f;\n");
+  call buf.push_str(mut out, "    f.data = v.data;\n");
+  call buf.push_str(mut out, "    f.len = v.len;\n");
+  call buf.push_str(mut out, "    return f;\n");
   call buf.push_str(mut out, "}\n");
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "void boofhead_print_str(boofhead_str s) {\n");

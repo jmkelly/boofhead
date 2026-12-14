@@ -1,0 +1,1 @@
+{"code":"E0606","severity":"error","file":"main.bh","line":6,"col":35,"start":114,"end":127,"message":"`mem.freeze` needs a copy-shaped element, found Vec[i64]"}
