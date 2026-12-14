@@ -2,34 +2,22 @@ use byte;
 use io;
 
 fn main() -> i32 {
-  call io.print(byte.is_digit(48), byte.is_digit(57), byte.is_digit(47),
-    byte.is_digit(58), "\n");
+  call io.print(byte.is_digit(48), byte.is_digit(57), byte.is_digit(47), byte.is_digit(58), "\n");
   call io.print(byte.is_digit(0), byte.is_digit(65), byte.is_digit(255), "\n");
-  call io.print(byte.is_alpha(65), byte.is_alpha(122), byte.is_alpha(64),
-    byte.is_alpha(91), "\n");
-  call io.print(byte.is_alpha(97), byte.is_alpha(90), byte.is_alpha(95),
-    byte.is_alpha(128), "\n");
-  call io.print(byte.is_alnum(48), byte.is_alnum(97), byte.is_alnum(65),
-    byte.is_alnum(32), "\n");
+  call io.print(byte.is_alpha(65), byte.is_alpha(122), byte.is_alpha(64), byte.is_alpha(91), "\n");
+  call io.print(byte.is_alpha(97), byte.is_alpha(90), byte.is_alpha(95), byte.is_alpha(128), "\n");
+  call io.print(byte.is_alnum(48), byte.is_alnum(97), byte.is_alnum(65), byte.is_alnum(32), "\n");
   call io.print(byte.is_alnum(95), byte.is_alnum(47), byte.is_alnum(255), "\n");
-  call io.print(byte.is_space(32), byte.is_space(9), byte.is_space(10),
-    byte.is_space(13), "\n");
-  call io.print(byte.is_space(11), byte.is_space(12), byte.is_space(0),
-    byte.is_space(48), "\n");
-  call io.print(byte.is_upper(65), byte.is_upper(90), byte.is_upper(97),
-    byte.is_upper(64), "\n");
+  call io.print(byte.is_space(32), byte.is_space(9), byte.is_space(10), byte.is_space(13), "\n");
+  call io.print(byte.is_space(11), byte.is_space(12), byte.is_space(0), byte.is_space(48), "\n");
+  call io.print(byte.is_upper(65), byte.is_upper(90), byte.is_upper(97), byte.is_upper(64), "\n");
   call io.print(byte.is_upper(123), byte.is_upper(0), "\n");
-  call io.print(byte.is_lower(97), byte.is_lower(122), byte.is_lower(65),
-    byte.is_lower(123), "\n");
+  call io.print(byte.is_lower(97), byte.is_lower(122), byte.is_lower(65), byte.is_lower(123), "\n");
   call io.print(byte.is_lower(96), byte.is_lower(0), "\n");
-  call io.print(byte.to_lower(65), " ", byte.to_lower(90), " ",
-    byte.to_lower(97), " ", byte.to_lower(48), "\n");
-  call io.print(byte.to_lower(0), " ", byte.to_lower(95), " ",
-    byte.to_lower(128), " ", byte.to_lower(255), "\n");
-  call io.print(byte.to_upper(97), " ", byte.to_upper(122), " ",
-    byte.to_upper(65), " ", byte.to_upper(48), "\n");
-  call io.print(byte.to_upper(0), " ", byte.to_upper(95), " ",
-    byte.to_upper(128), " ", byte.to_upper(255), "\n");
+  call io.print(byte.to_lower(65), " ", byte.to_lower(90), " ", byte.to_lower(97), " ", byte.to_lower(48), "\n");
+  call io.print(byte.to_lower(0), " ", byte.to_lower(95), " ", byte.to_lower(128), " ", byte.to_lower(255), "\n");
+  call io.print(byte.to_upper(97), " ", byte.to_upper(122), " ", byte.to_upper(65), " ", byte.to_upper(48), "\n");
+  call io.print(byte.to_upper(0), " ", byte.to_upper(95), " ", byte.to_upper(128), " ", byte.to_upper(255), "\n");
   let h: [u8; 8] = [48, 57, 65, 70, 97, 102, 103, 47];
   let k: u64 = 0;
   while k < 8 {
@@ -52,20 +40,30 @@ fn main() -> i32 {
   let i: u64 = 0;
   while i < 256 {
     let b: u8 = i as u8;
-    if byte.is_digit(b) { set digit = digit + 1; }
-    if byte.is_alpha(b) { set alpha = alpha + 1; }
-    if byte.is_alnum(b) { set alnum = alnum + 1; }
-    if byte.is_space(b) { set space = space + 1; }
-    if byte.is_upper(b) { set upper = upper + 1; }
-    if byte.is_lower(b) { set lower = lower + 1; }
+    if byte.is_digit(b) {
+      set digit = digit + 1;
+    }
+    if byte.is_alpha(b) {
+      set alpha = alpha + 1;
+    }
+    if byte.is_alnum(b) {
+      set alnum = alnum + 1;
+    }
+    if byte.is_space(b) {
+      set space = space + 1;
+    }
+    if byte.is_upper(b) {
+      set upper = upper + 1;
+    }
+    if byte.is_lower(b) {
+      set lower = lower + 1;
+    }
     set lo_sum = lo_sum + (byte.to_lower(b) as u64);
     set up_sum = up_sum + (byte.to_upper(b) as u64);
     match byte.hex_value(b) {
-      Some(v) => {
-        set hex = hex + 1;
-        set hex_sum = hex_sum + (v as u64);
-      },
-      None => {}
+      Some(v) => { set hex = hex + 1; set hex_sum = hex_sum + (v as u64); },
+      None => {
+      }
     }
     set i = i + 1;
   }
