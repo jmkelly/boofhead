@@ -5,33 +5,68 @@ keep their behaviour inside a major version, rejected programs stay rejected,
 and the major version is what `boofhead --version` prints. Adding a diagnostic
 code needs a minor version bump; removing or reusing one never happens.
 
-## v0.1.0 - 2026-12-14
+## v0.1.0 - 2026-12-15
 
 ### Added
 
 - M0 spec freeze: SPEC, DESIGN, ROADMAP, grammar, examples, speclint, priming.
 - M1 host compiler: lexer, parser, checker, C emitter, driver, fmt, B0xxx.
-- M2 corpus parity: 117 recorded cases with exact diagnostics.
-- M3 boofhead-c: compiler in Boofhead, passes all 96 corpus cases.
+- M2 corpus parity: recorded cases with exact diagnostics.
+- M3 boofhead-c: compiler in Boofhead, passes the whole corpus.
 - M4 fixpoint: stage 0 bootstrap C, stages 1 to 3 byte identical.
-- M5 loop budget: corpus 9.02s cold, 1.28s edit rebuild.
+- M5 loop budget: cold corpus and edit rebuild inside their budgets.
 - M6 native backend: `--emit=asm`, x86-64 System V, C runtime.
 - M7 full language: floats, math, time, rand, sort, JSON diagnostics, cache.
 - M8 authoring eval: 40 tasks, 120 public and 316 hidden cases.
 - M9 optimiser: three levels, optdiff agreement, native self-host identical.
+- M10 concurrency: `pure`, `Frozen[T]` and `mem.freeze`, and `par.map`,
+  `par.update`, `par.chunks` with a pthread pool, in both backends. The worker
+  count never changes output, and kernels are pure with pointer-free results.
+- Library tier A: `str.scan`, `str.trim`, `str.lines`, `str.split`, and the
+  `byte` module, each with corpus cases and a spec row.
+- Debugging: a trap prints up to sixteen call frames, declaration line each.
+- Identity and trust: `--version`, a version key in `boofhead grammar`, an
+  honest `--target` that reads the ELF header before `-o`, and `tools/targets.py`.
+- Release: `docs/GUIDE.md` with a snippet checker, `CHANGELOG.md`, and
+  `tools/install.sh`, which installs one binary named `boofhead`.
+- SIMD: `boofhead_str_find` uses `memchr` for a one byte needle and an SSE2 two
+  byte filter under `__SSE2__`, with the scalar loop as the fallback and tail.
 
 ### Changed
 
-- Compiler source grew from 8,242 host lines to 21,846 Boofhead lines.
+- The C emitter drops a proven index bound and a proven arithmetic check; the
+  native optimiser strength-reduces a loop's running residues at `--opt=2`.
+- Corpus 117 to 148 cases, strict targets 85 to 91, compiler source 21846 lines
+  to 24106.
+- `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
+  `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
 ### Fixed
 
-- Host compiler deleted after the fixpoint; stage 0 is the committed C.
+- The former name is swept from every document, and `tools/speclint.py` now fails
+  on a re-introduced stale name.
+- `bench/rg/rg.bh` did not compile (a discarded `io.close` result); fixed.
+- A warm artifact cache could hand a build a stale runtime object after a
+  compiler change; the gate run clears the cache first.
 
 ### Measured
 
-- G9 authoring record: model opencode-go/deepseek-v4.1-flash, 2026-12-14, 118 of 120 first attempts (98.3%), 17034 tokens per solved task, 62 seconds per solved task.
-- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs on this host, 2026-12-14: arith 2.61x (RSS 0.95), array_access 1.96x (1.00), map_ops 1.59x (0.91), map_random 1.35x (0.98), region_churn 1.84x (1.00), small_regions 2.35x (0.97), string_scan 4.37x (1.00).
-- G6 loop budget: self-compile 1.01s / 2.0s, edit rebuild 1.28s / 3.0s, corpus 9.02s / 10.0s, source 21846 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 1 to 3 byte identical, 69218 C lines identical from stages 0, 1 and 2.
-- G7 native parity: all 75 programs match C backend output at opt 0, 1 and 2.
+- G9 authoring record: model opencode-go/deepseek-v4.1-flash, 2026-12-14, 118 of
+  120 first attempts (98.3%), 17034 tokens per solved task, 62 seconds per task.
+- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.70x,
+  array_access 1.94x, map_ops 1.60x, map_random 1.37x, region_churn 1.85x,
+  small_regions 2.12x, string_scan 3.89x; RSS ratio 0.91 to 1.00.
+- C table, default `--emit=c`: ratios 1.04x to 1.46x on the same seven pairs.
+- G6 loop budget: self-compile 1.14s / 2.0s, edit rebuild 1.45s / 3.0s, full
+  corpus 13.31s / 15.0s, source 24106 / 25000 lines. Four of four met.
+- G5 fixpoint: stages 2 and 3 byte identical, 78476 C lines identical from
+  stages 0, 1 and 2.
+- G7 native parity: 91 of 91 programs agree at opt 0, 1 and 2, zero unsupported,
+  and the three native self-host stages are byte identical at every level.
+- G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers,
+  and chunk bounds are a source function. G15: the native backend covers par.
+  G17: Frozen has no write path. X1: the target label is honest.
+- `boofhead_str_find`: 7.5 GiB/s on the SSE2 two byte filter and 1.7 GiB/s on
+  `memchr`, against 268 MiB/s for a memcmp per byte.
+- DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus
+  cases with no difference.

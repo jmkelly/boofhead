@@ -11,7 +11,8 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - No null exists. `Opt[T]` carries a value or `None`.
 - No exceptions exist. `Res[T, E]` carries a value or an error.
 - There is no `unsafe` escape hatch.
-- There are no closures and no threads.
+- There are no closures and no thread handles. `par.*` spreads work over the CPUs
+  behind a call and joins it before returning, so no thread is nameable in source.
 - Every trap is specified. A trap writes one line to stderr and exits 101.
 - The same source and flags give the same output.
 - `fn main() -> i32` defines the program. Its return value is the exit code.

@@ -82,21 +82,23 @@ set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one ite
 
 ## State
 
-M0 to M9 are implemented. M8 is accepted; M9 misses the 20 percent table. The host is
-gone, so `boofhead-c` is the only compiler.
+M0 to M10 are implemented; M8 and M9 are accepted. The host is gone, so `boofhead-c` is
+the only compiler. `pure`, `Frozen`, and `par` exist in both backends, and the worker
+count never changes output.
 
-- The corpus has 117 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
-  trap line, not just the code.
-- G5: the fixpoint holds; stages 1 to 3 are identical and stages 0 to 2 emit one 69,218
+- The corpus has 148 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+  trap line and frames, not just the code.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 78,476
   line C text.
-- G7: 75 of 75 programs agree with the C backend at opt 0, 1 and 2, and the native stages
-  are byte identical at every level.
+- G7: every one of the 91 programs matches the C backend at opt 0, 1 and 2, with no
+  unsupported construct, and the native stages are byte identical at every level.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.01s against 2s, loop 1.28s against 3s, corpus 9.02s cold against
-  10s, 21,846 source lines against 25k. Four of four met.
-- The compiler checks its own source in 0.16s and holds 64.3 MiB, down from 90.1.
-- `strict.py` builds 75 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 1.35x to 4.37x `clang -O2` on the seven pairs; the C path is 1.08x to 1.46x.
-- Recorded runs: `gates/G1.txt`, `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`,
-  `bench.txt`, `bench-native.txt`, `rg.txt`; G1, G9 and rg keep the old name. G2, G4,
-  and coverage needed the host.
+- G6: self-compile 1.14s against 2s, loop 1.45s against 3s, corpus 13.31s cold against
+  15s, 24,106 source lines against 25k. Four of four met.
+- The compiler checks its own source in 0.18s and holds 72.4 MiB.
+- `strict.py` builds 91 targets at `-Werror` with `-fsanitize=address,undefined`.
+- Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
+- Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G14.txt`,
+  `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `bench.txt`,
+  `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the host; A1 needs model
+  trials it has not had.

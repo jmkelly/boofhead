@@ -27,7 +27,7 @@ expensive.
 ## The language
 
 Twenty seven keywords. Eleven statement forms. No null, no exceptions, no `unsafe`, no
-macros, no closures, no threads, no generics, no package manager, and no undefined
+macros, no closures, no thread handles, no generics, no package manager, and no undefined
 behaviour. The scalars are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, and
 `unit`.
 

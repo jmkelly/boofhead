@@ -15,7 +15,8 @@ Keywords MUST, MUST NOT, SHOULD, MAY follow RFC 2119.
 
 ## 1. What Boofhead is
 
-Boofhead is a statically typed, garbage-free, single-threaded systems language whose
+Boofhead is a statically typed, garbage-free systems language with no observable
+thread whose
 primary author is a language model and whose primary reader is another language model
 or a compiler.
 
@@ -43,7 +44,7 @@ rejection list with reasons.
 
 Generics, traits, interfaces, inheritance, operator overloading, macros, compile time
 evaluation, closures, exceptions, destructors, `unsafe`, null, implicit conversions,
-type inference, threads, async, a package manager, build scripts, and FFI.
+type inference, thread handles, async, a package manager, build scripts, and FFI.
 
 ### 1.2 Who this is for
 
@@ -485,7 +486,7 @@ Each hazard has exactly one mechanism that removes it.
 | Null dereference | No null exists |
 | Uninitialised read | Every binding requires an initialiser |
 | Out of bounds | Checked index, trap, elided only when proven (11) |
-| Data race | No threads, no shared mutable memory across calls (5.6) |
+| Data race | No mutable location is reachable from two live workers; kernels are `pure` and results carry no pointer (9.1, 10.2) |
 | Aliased mutation | Statement scoped `mut`, one root per statement (5.6) |
 | Stale view of mutable bytes | `str` points only at immutable memory, and bytes are copied out of a `Buf` (10.3) |
 | Undefined behaviour | No `unsafe`, no pointer arithmetic, every trap specified (11) |
@@ -948,7 +949,7 @@ which gives `0.1`, `1`, `1e300`, and `5e-324`. The values with no digits print `
 
 ### 10.6 Out of scope for version 1
 
-Networking, threads, processes, signals, terminal control, decimal numbers,
+Networking, thread handles, processes, signals, terminal control, decimal numbers,
 `i128` arithmetic, and regular expressions. `io` covers the three standard streams and
 whole-file reads and writes.
 

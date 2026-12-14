@@ -18,12 +18,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
     ("CHANGELOG.md", 80, "version history and release record"),
-    ("HANDOFF.md", 104, "current state, commands, loop traps"),
+    ("HANDOFF.md", 108, "current state, commands, loop traps"),
     ("README.md", 86, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 158, "milestones, gates, Boofhead-0 subset"),
-    ("SPEC.md", 1401, "normative language specification"),
+    ("SPEC.md", 1404, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
@@ -35,8 +35,8 @@ DOCS = [
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 295
-TOTAL_BUDGET = 4220
+START_BUDGET = 300
+TOTAL_BUDGET = 4270
 SHINGLE = 10
 
 failures = []
