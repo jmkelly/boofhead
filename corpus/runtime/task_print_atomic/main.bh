@@ -1,0 +1,31 @@
+use io;
+use task;
+
+const chunk: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789abcdefghijklmnopqrstuvwxyz";
+
+fn work(seed: i64) -> i64 {
+  let big: i64 = 1234567890123;
+  let x: f64 = 1.25;
+  let y: f64 = -3.5;
+  let i: i64 = 0;
+  while i < 12 {
+    let spin: i64 = seed;
+    let stop: i64 = seed + 20000;
+    while spin < stop {
+      set spin = spin + 1;
+    }
+    call io.print("line ", chunk, chunk, chunk, chunk, chunk, chunk, chunk, chunk, " ", big, " ", true, " ", x, " ", y, "\n");
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let seed: i64 = 7;
+  let a: Task[i64] = task.spawn(work, seed);
+  let b: Task[i64] = task.spawn(work, seed);
+  let ra: i64 = task.join(a);
+  let rb: i64 = task.join(b);
+  call io.print("done ", ra, " ", rb, "\n");
+  ret 0;
+}
