@@ -42,6 +42,7 @@ const ty_opt: u32 = 11;
 const ty_res: u32 = 12;
 const ty_view: u32 = 13;
 const ty_frozen: u32 = 14;
+const ty_task: u32 = 15;
 
 const unit_id: u32 = 0;
 
@@ -163,6 +164,11 @@ fn frozen_inner(t: view Types, id: u32) -> u32 {
 // frozen container. Only a `Vec` can be frozen, so the other kinds are moot.
 fn frozen_elem(t: view Types, id: u32) -> u32 {
   ret elem(t, frozen_inner(t, id));
+}
+
+// The result type carried by a `Task[T]` handle.
+fn task_inner(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
 }
 
 fn is_mut_view(t: view Types, id: u32) -> bool {
@@ -332,6 +338,17 @@ fn frozen_ty(t: mut Types, inner: u32) -> u32 {
   }, buf.str(out));
 }
 
+// A task handle: an opaque pointer-sized value, affine and pointer carrying.
+fn task_ty(t: mut Types, inner: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Task[");
+  call disp(t, inner, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_task, name: "", a: inner, b: 0, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
 fn display(t: view Types, id: u32) -> str {
   let out: Buf = buf.init();
   call disp(t, id, mut out);
@@ -398,6 +415,10 @@ fn disp(t: view Types, id: u32, out: mut Buf) -> unit {
     call disp(t, r.a, mut out);
   } else if r.kind == ty_frozen {
     call buf.push_str(mut out, "Frozen[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, "]");
+  } else if r.kind == ty_task {
+    call buf.push_str(mut out, "Task[");
     call disp(t, r.a, mut out);
     call buf.push_str(mut out, "]");
   }
@@ -510,4 +531,8 @@ fn is_view(t: view Types, id: u32) -> bool {
 
 fn is_frozen(t: view Types, id: u32) -> bool {
   ret t.recs[id as u64].kind == ty_frozen;
+}
+
+fn is_task(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_task;
 }

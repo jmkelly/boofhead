@@ -309,6 +309,66 @@ fn resolve(t: mut Types, module: str, name: str, args: []Hint, expected: Hint) -
   if str.eq(module, "par") {
     ret resolve_par(mut t, name, args);
   }
+  if str.eq(module, "task") {
+    ret resolve_task(mut t, name, args, expected);
+  }
+  ret unresolved();
+}
+
+// The three task calls (SPEC.md 10.2 and CONCURRENCY.md 6). The function value
+// carries its single argument's type, so a literal needs no annotation, and the
+// handle's element is the function's result.
+fn resolve_task(t: mut Types, name: str, args: []Hint, _expected: Hint) -> Sig {
+  let key: str = qualified("task", name);
+  if str.eq(name, "spawn") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let kty: u32 = 0;
+    if args[0].has and types.is_fnptr(t, args[0].ty) {
+      set kty = args[0].ty;
+    }
+    if kty == 0 {
+      ret reject("E0101", ticked(key, " needs a function value"));
+    }
+    if types.fn_param_count(t, kty) != 1 {
+      ret reject("E0101", ticked(key, " function takes one argument"));
+    }
+    let arg_ty: u32 = types.fn_param(t, kty, 0);
+    let ret_ty: u32 = types.fn_ret(t, kty);
+    let task_ty: u32 = types.task_ty(mut t, ret_ty);
+    let s: Sig = ok_sig(task_ty);
+    call put(mut s, kty, arg_none);
+    call put(mut s, arg_ty, arg_none);
+    call inst1(mut s, kty);
+    call copies_of(mut s, arg_ty);
+    ret s;
+  }
+  if str.eq(name, "join") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    if not args[0].has or not types.is_task(t, args[0].ty) {
+      ret reject("E0101", ticked(key, " needs a Task handle"));
+    }
+    let tt: u32 = args[0].ty;
+    let s: Sig = ok_sig(types.task_inner(t, tt));
+    call put(mut s, tt, arg_none);
+    call inst1(mut s, tt);
+    ret s;
+  }
+  if str.eq(name, "join_all") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    if not args[0].has or not types.is_vec(t, args[0].ty) {
+      ret reject("E0101", ticked(key, " needs a Vec of Task handles"));
+    }
+    let vt: u32 = args[0].ty;
+    let elem: u32 = types.elem(t, vt);
+    if not types.is_task(t, elem) {
+      ret reject("E0101", ticked(key, " needs a Vec of Task handles"));
+    }
+    let out: u32 = types.vec_ty(mut t, types.task_inner(t, elem));
+    let s: Sig = ok_sig(out);
+    call put(mut s, vt, arg_none);
+    call inst1(mut s, vt);
+    ret s;
+  }
   ret unresolved();
 }
 
@@ -1248,6 +1308,7 @@ fn is_builtin_container(name: str) -> bool {
   if str.eq(name, "Opt") { ret true; }
   if str.eq(name, "Res") { ret true; }
   if str.eq(name, "Frozen") { ret true; }
+  if str.eq(name, "Task") { ret true; }
   ret false;
 }
 
@@ -1262,6 +1323,7 @@ fn is_builtin_module(name: str) -> bool {
   if str.eq(name, "mem") { ret true; }
   if str.eq(name, "sort") { ret true; }
   if str.eq(name, "par") { ret true; }
+  if str.eq(name, "task") { ret true; }
   if str.eq(name, "math") { ret true; }
   if str.eq(name, "time") { ret true; }
   if str.eq(name, "rand") { ret true; }

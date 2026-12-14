@@ -60,6 +60,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `par` work distribution | one atomic chunk counter and a mutex and condition around the job handoff, not a work-stealing deque. The output does not depend on it either way, and `hcf.9`'s overhead gate decides whether stealing earns its place |
 | the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it, so it cannot reach the compiler or the cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
 | `par` in the native backend | covered: one assembly thunk per call site with the C signature the runtime expects, which copies the context and the element into its own frame and calls the kernel with the backend's convention. Copying by size is what removes the SysV aggregate classes from the boundary, so a kernel may take and return any type the checker allows, including a struct of prims over sixteen bytes and an `f64` |
+| `Task[T]` and `task` calls | An affine, pointer-carrying, pointer-sized handle. `task.spawn` takes one function value whose single argument is copy-shaped (else `E0412`) and consumes that argument; the result may be any type. `join` consumes the handle and adopts the task region into the caller's region so pointer-carrying results stay valid, and `join_all` joins in index order. |
+| task execution | One native thread per spawn, or inline when `BOOFHEAD_WORKERS` clamps to 1; a second join is `E0410` through the ordinary move rule. Structured region exit and per-task stack guards are later M11 work. |
 
 ## Known limitations
 
