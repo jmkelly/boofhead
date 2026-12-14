@@ -1,0 +1,13 @@
+use io;
+
+const base: u8 = 200;
+
+fn main() -> i32 {
+  let a: u8 = base + 55;
+  let b: i8 = 1 << 7;
+  let c: u64 = 7 % 3;
+  let d: i64 = (2 + 3) * 4;
+  let e: i64 = -9223372036854775808;
+  call io.print(a, " ", b, " ", c, " ", d, " ", e, "\n");
+  ret 0;
+}

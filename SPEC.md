@@ -512,7 +512,9 @@ observable effect across another.
 overflow (`T0002`). Integer `/` and `%` trap on a zero divisor and on
 `min_value / -1` (`T0003`). Float division follows IEEE-754 and does not trap.
 
-`+% -% *%` are wrapping integer arithmetic and never trap.
+`+% -% *%` are wrapping integer arithmetic and never trap. An integer expression
+whose operands are all literals or `const` values is evaluated at check time, and the
+program is rejected (`E0108`) if it would trap. Code generation is unchanged.
 
 `~` is bitwise not on integers. `<<` and `>>` shift; a shift amount greater than or
 equal to the bit width traps (`T0006`). `>>` on a signed value is arithmetic.
@@ -643,9 +645,9 @@ its upper bound and traps nothing; `a..b` with `a > b` iterates zero times.
 
 ### 7.4 call
 
-`call f(a, b);` evaluates the call and discards its value. A value returned by a
-function that is not `unit` and is discarded is allowed; the formatter does not
-introduce a binding for it.
+`call f(a, b);` evaluates the call and discards its value. A `Res` or `Opt` result is
+`E0109`; bind it, match it, or bind it to a `_` name. Any other value may be discarded,
+and the formatter does not introduce a binding for it.
 
 ### 7.5 region
 
@@ -1242,6 +1244,8 @@ change the grouping.
 | E0105 | missing type annotation |
 | E0106 | `unit` used where a value is required |
 | E0107 | function pointer arity or type mismatch |
+| E0108 | constant expression traps |
+| E0109 | `Res` or `Opt` result discarded |
 
 ### Names
 

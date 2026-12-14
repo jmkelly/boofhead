@@ -1,0 +1,7 @@
+use io;
+
+fn main() -> i32 {
+  let c: i64 = 10 / 0;
+  call io.print(c, "\n");
+  ret 0;
+}

@@ -42,6 +42,8 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0105", "missing type annotation");
   call rows_push(mut codes, "E0106", "`unit` used where a value is required");
   call rows_push(mut codes, "E0107", "function pointer arity or type mismatch");
+  call rows_push(mut codes, "E0108", "constant expression traps");
+  call rows_push(mut codes, "E0109", "`Res` or `Opt` result discarded");
   call rows_push(mut codes, "E0201", "unresolved name");
   call rows_push(mut codes, "E0203", "module used without `use`");
   call rows_push(mut codes, "E0204", "duplicate module leaf name in one program");

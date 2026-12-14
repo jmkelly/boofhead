@@ -1,0 +1,1 @@
+{"code":"E0108","severity":"error","file":"main.crn","line":4,"col":16,"start":43,"end":57,"message":"constant expression traps T0006 shift amount too large (amount 64, width 64)"}

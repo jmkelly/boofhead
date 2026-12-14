@@ -1,0 +1,1 @@
+{"code":"E0109","severity":"error","file":"main.crn","line":5,"col":3,"start":63,"end":83,"message":"a Opt[i64] result must be bound or matched"}

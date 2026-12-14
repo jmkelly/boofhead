@@ -1,0 +1,1 @@
+{"code":"E0108","severity":"error","file":"main.crn","line":4,"col":16,"start":43,"end":49,"message":"constant expression traps T0003 division by zero (op div_i64)"}
