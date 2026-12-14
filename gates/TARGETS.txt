@@ -1,0 +1,19 @@
+TARGETS X1 checked artifact
+target x86_64-linux (real cc): exit 0, EI_CLASS=2 EI_DATA=1 e_machine=62
+target aarch64-linux (stub cc, no cross toolchain here): exit 0, EI_CLASS=2 EI_DATA=1 e_machine=183
+mismatch aarch64-linux (host cc produces x86-64): exit 1, B0003, no -o
+  error[B0003] /home/james/Work/cairn/corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmp0vtz_ojm/hello is EI_CLASS=2 EI_DATA=1 e_machine=62
+mismatch x86_64-linux (stub cc produces aarch64): exit 1, B0003, no -o
+  error[B0003] /home/james/Work/cairn/corpus/runtime/hello/main.bh:1:1: `--target=x86_64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=62, but -o /tmp/tmpd3fiz_0x/hello is EI_CLASS=2 EI_DATA=1 e_machine=183
+mismatch aarch64-linux (cc=true links nothing): exit 1, B0003, no -o
+  error[B0003] /home/james/Work/cairn/corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmpuwh24tk4/hello is not an ELF header
+refused --emit=asm --target: exit 1, B0003
+refused run --target: exit 1, B0003
+refused test --target: exit 1, B0003
+refused check --target: exit 1, B0003
+refused unknown target: exit 1, B0003
+refused unknown flag: exit 1, B0003
+cache: two targets, one cc, one directory: exit 0/0, 2 entries, repeat build ran the toolchain 0 time(s)
+plain build: toolchain ran 1 time(s), second build 0 time(s), fields (2, 1, 62)
+checks: 8 of 8 passed
+verdict: the label is honest
