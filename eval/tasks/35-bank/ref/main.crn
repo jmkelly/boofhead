@@ -1,0 +1,135 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn number(s: str, a: u64, b: u64) -> u64 {
+  let value: u64 = 0;
+  match str.parse_u64(str.sub(s, a, b)) {
+    Ok(n) => { set value = n; },
+    Err(_) => { set value = 0; }
+  }
+  ret value;
+}
+
+fn balance(accounts: view Map[u64, i64], id: u64) -> i64 {
+  let value: i64 = 0;
+  match map.get(accounts, id) {
+    Some(n) => { set value = n; },
+    None => { set value = 0; }
+  }
+  ret value;
+}
+
+fn report(accounts: view Map[u64, i64], last: bool) -> unit {
+  let ids: Vec[u64] = map.keys(accounts);
+  call sort.u64(mut ids);
+  let total: i64 = 0;
+  let i: u64 = 0;
+  while i < ids.len {
+    let value: i64 = balance(accounts, ids[i]);
+    call io.print(ids[i], " ", value, "\n");
+    set total = total + value;
+    set i = i + 1;
+  }
+  if last {
+    call io.print("end total ", total, " accounts ", ids.len, "\n");
+  } else {
+    call io.print("report total ", total, " accounts ", ids.len, "\n");
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = number(text, 0, first);
+  let accounts: Map[u64, i64] = map.init();
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let verb: str = str.sub(text, at, a);
+    if str.eq(verb, "report") {
+      call report(accounts, false);
+    } else if a >= end {
+      call io.print("error ", i + 1, " unknown\n");
+    } else {
+      let b: u64 = field_end(text, a + 1, end);
+      let id: u64 = number(text, a + 1, b);
+      let open: bool = map.has(accounts, id);
+      if str.eq(verb, "open") {
+        if open {
+          call io.print("error ", i + 1, " exists\n");
+        } else {
+          call map.set(mut accounts, id, 0);
+        }
+      } else if str.eq(verb, "deposit") and b < end {
+        let amount: u64 = number(text, b + 1, end);
+        if not open {
+          call io.print("error ", i + 1, " noacct\n");
+        } else {
+          let current: i64 = balance(accounts, id);
+          call map.set(mut accounts, id, current + amount as i64);
+        }
+      } else if str.eq(verb, "withdraw") and b < end {
+        let amount: i64 = number(text, b + 1, end) as i64;
+        if not open {
+          call io.print("error ", i + 1, " noacct\n");
+        } else if balance(accounts, id) < amount {
+          call io.print("error ", i + 1, " funds\n");
+        } else {
+          let current: i64 = balance(accounts, id);
+          call map.set(mut accounts, id, current - amount);
+        }
+      } else if str.eq(verb, "transfer") and b < end {
+        let c: u64 = field_end(text, b + 1, end);
+        let to: u64 = number(text, b + 1, c);
+        let amount: i64 = number(text, c + 1, end) as i64;
+        if not open or not map.has(accounts, to) {
+          call io.print("error ", i + 1, " noacct\n");
+        } else if balance(accounts, id) < amount {
+          call io.print("error ", i + 1, " funds\n");
+        } else {
+          let from_now: i64 = balance(accounts, id);
+          let to_now: i64 = balance(accounts, to);
+          call map.set(mut accounts, id, from_now - amount);
+          call map.set(mut accounts, to, to_now + amount);
+        }
+      } else if str.eq(verb, "close") {
+        if not open {
+          call io.print("error ", i + 1, " noacct\n");
+        } else if balance(accounts, id) != 0 {
+          call io.print("error ", i + 1, " balance\n");
+        } else {
+          call map.del(mut accounts, id);
+        }
+      } else {
+        call io.print("error ", i + 1, " unknown\n");
+      }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call report(accounts, true);
+  ret 0;
+}

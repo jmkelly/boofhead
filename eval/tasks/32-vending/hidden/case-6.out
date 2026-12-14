@@ -1,0 +1,8 @@
+credit 100
+credit 200
+stock A 1
+vend A 125
+credit 0
+stock A 0
+stock B 0
+stock C 0

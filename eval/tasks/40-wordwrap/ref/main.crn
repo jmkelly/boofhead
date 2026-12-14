@@ -1,0 +1,96 @@
+use buf;
+use io;
+use str;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn trim_end(s: str, a: u64, b: u64) -> u64 {
+  let i: u64 = b;
+  while i > a and (s[i - 1] == 32 or s[i - 1] == 9) {
+    set i = i - 1;
+  }
+  ret i;
+}
+
+fn trim_start(s: str, a: u64, b: u64) -> u64 {
+  let i: u64 = a;
+  while i < b and (s[i] == 32 or s[i] == 9) {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 and s[i] != 9 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let width: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set width = n; },
+    Err(_) => { set width = 10; }
+  }
+  let out: Buf = buf.init();
+  let any_printed: bool = false;
+  let pending_break: bool = false;
+  let at: u64 = first + 1;
+  while at <= text.len and at < text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = trim_start(text, at, end);
+    let b: u64 = trim_end(text, a, end);
+    if a == b {
+      if out.len > 0 {
+        call io.print(buf.str(out), "\n");
+        call buf.clear(mut out);
+        set any_printed = true;
+      }
+      if any_printed {
+        set pending_break = true;
+      }
+    } else {
+      let p: u64 = a;
+      while p < b {
+        set p = trim_start(text, p, b);
+        if p >= b {
+          break;
+        }
+        let q: u64 = field_end(text, p, b);
+        let word: str = str.sub(text, p, q);
+        if out.len == 0 {
+          if pending_break {
+            call io.print("\n");
+            set pending_break = false;
+          }
+          call buf.push_str(mut out, word);
+        } else if out.len + 1 + word.len <= width {
+          call buf.push(mut out, 32);
+          call buf.push_str(mut out, word);
+        } else {
+          call io.print(buf.str(out), "\n");
+          call buf.clear(mut out);
+          call buf.push_str(mut out, word);
+          set any_printed = true;
+        }
+        set p = q;
+      }
+    }
+    set at = end + 1;
+  }
+  if out.len > 0 {
+    call io.print(buf.str(out), "\n");
+  }
+  ret 0;
+}

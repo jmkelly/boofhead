@@ -1,0 +1,64 @@
+use buf;
+use io;
+use str;
+
+struct Pair {
+  a: u64,
+  b: u64
+}
+
+fn fib(n: u64, m: u64) -> Pair {
+  if n == 0 {
+    ret Pair { a: 0, b: 1 % m };
+  }
+  let half: Pair = fib(n / 2, m);
+  let twice_b: u64 = (2 * half.b) % m;
+  let f2k: u64 = (half.a * ((twice_b + m - half.a) % m)) % m;
+  let f2k1: u64 = ((half.a * half.a) % m + (half.b * half.b) % m) % m;
+  if n % 2 == 0 {
+    ret Pair { a: f2k, b: f2k1 };
+  }
+  ret Pair { a: f2k1, b: (f2k + f2k1) % m };
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let space: u64 = at;
+    while space < end and text[space] != 32 {
+      set space = space + 1;
+    }
+    let n: u64 = 0;
+    let m: u64 = 1;
+    match str.parse_u64(str.sub(text, at, space)) {
+      Ok(v) => { set n = v; },
+      Err(_) => { set n = 0; }
+    }
+    match str.parse_u64(str.sub(text, space + 1, end)) {
+      Ok(v) => { set m = v; },
+      Err(_) => { set m = 1; }
+    }
+    call io.print(fib(n, m).a, "\n");
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

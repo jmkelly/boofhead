@@ -1,0 +1,96 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+use vec;
+
+struct Entry {
+  word: str,
+  count: u64
+}
+
+fn cmp(a: Entry, b: Entry) -> i32 {
+  if a.count > b.count {
+    ret -1;
+  }
+  if a.count < b.count {
+    ret 1;
+  }
+  ret str.cmp(a.word, b.word);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let total: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set total = n; },
+    Err(_) => { set total = 0; }
+  }
+  let counts: Map[str, u64] = map.init();
+  let order: Vec[str] = vec.with_cap(total);
+  let firsts: Vec[u64] = vec.with_cap(total);
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < total and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let word: str = str.sub(text, at, end);
+    match map.get(counts, word) {
+      Some(n) => { call map.set(mut counts, word, n + 1); },
+      None => {
+        call map.set(mut counts, word, 1);
+        call vec.push(mut order, word);
+        call vec.push(mut firsts, i + 1);
+      }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  let d: u64 = 0;
+  while d < order.len {
+    match map.get(counts, order[d]) {
+      Some(n) => { call io.print(firsts[d], " ", order[d], "\n"); },
+      None => { }
+    }
+    set d = d + 1;
+  }
+  let repeats: u64 = 0;
+  if total > order.len {
+    set repeats = total - order.len;
+  }
+  call io.print("unique ", order.len, " total ", total, " repeats ", repeats, "\n");
+  let entries: Vec[Entry] = vec.with_cap(order.len);
+  let k: u64 = 0;
+  while k < order.len {
+    match map.get(counts, order[k]) {
+      Some(n) => {
+        if n >= 2 {
+          call vec.push(mut entries, Entry { word: order[k], count: n });
+        }
+      },
+      None => { }
+    }
+    set k = k + 1;
+  }
+  if entries.len == 0 {
+    call io.print("none\n");
+  } else {
+    call sort.by(mut entries, cmp);
+    let e: u64 = 0;
+    while e < entries.len {
+      call io.print(entries[e].word, " ", entries[e].count, "\n");
+      set e = e + 1;
+    }
+  }
+  ret 0;
+}

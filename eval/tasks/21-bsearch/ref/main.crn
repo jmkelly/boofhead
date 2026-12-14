@@ -1,0 +1,92 @@
+use buf;
+use io;
+use str;
+use vec;
+
+struct Found {
+  index: u64,
+  probes: u64
+}
+
+fn lower_bound(a: []i64, x: i64) -> Found {
+  let lo: u64 = 0;
+  let hi: u64 = a.len;
+  let probes: u64 = 0;
+  while lo < hi {
+    let mid: u64 = lo + (hi - lo) / 2;
+    set probes = probes + 1;
+    if a[mid] < x {
+      set lo = mid + 1;
+    } else {
+      set hi = mid;
+    }
+  }
+  ret Found { index: lo, probes: probes };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and s[i] == 32 {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and s[i] != 32 {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let header: Vec[i64] = parse_ints(str.sub(text, 0, first));
+  if header.len < 2 {
+    ret 0;
+  }
+  let queries: u64 = header[1] as u64;
+  let second: u64 = line_end(text, first + 1);
+  let array: Vec[i64] = parse_ints(str.sub(text, first + 1, second));
+  let found: u64 = 0;
+  let total: u64 = 0;
+  let at: u64 = second + 1;
+  let i: u64 = 0;
+  while i < queries and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let x: i64 = 0;
+    match str.parse_i64(str.sub(text, at, end)) {
+      Ok(n) => { set x = n; },
+      Err(_) => { set x = 0; }
+    }
+    let result: Found = lower_bound(array, x);
+    if result.index < array.len and array[result.index] == x {
+      call io.print("found ", result.index, " probes ", result.probes, "\n");
+      set found = found + 1;
+    } else {
+      call io.print("insert ", result.index, " probes ", result.probes, "\n");
+    }
+    set total = total + result.probes;
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call io.print("queries ", queries, " found ", found, " probes_total ", total, "\n");
+  ret 0;
+}

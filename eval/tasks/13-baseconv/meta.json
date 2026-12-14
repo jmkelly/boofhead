@@ -1,0 +1,5 @@
+{
+  "id": "13-baseconv",
+  "difficulty": "medium",
+  "constructs": ["radix parsing", "radix formatting", "digit validation", "u64 boundary", "digit reversal"]
+}

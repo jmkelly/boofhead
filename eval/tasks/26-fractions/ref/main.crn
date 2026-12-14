@@ -1,0 +1,111 @@
+use buf;
+use io;
+use str;
+
+struct Frac {
+  num: i64,
+  den: i64
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+  let x: i64 = a;
+  let y: i64 = b;
+  if x < 0 {
+    set x = -x;
+  }
+  if y < 0 {
+    set y = -y;
+  }
+  while y != 0 {
+    let t: i64 = x % y;
+    set x = y;
+    set y = t;
+  }
+  ret x;
+}
+
+fn reduce(num: i64, den: i64) -> Frac {
+  let g: i64 = gcd(num, den);
+  let n: i64 = num;
+  let d: i64 = den;
+  if g != 0 {
+    set n = num / g;
+    set d = den / g;
+  }
+  if d < 0 {
+    set n = -n;
+    set d = -d;
+  }
+  ret Frac { num: n, den: d };
+}
+
+fn parse_fraction(s: str) -> Frac {
+  let slash: u64 = 0;
+  while slash < s.len and s[slash] != 47 {
+    set slash = slash + 1;
+  }
+  let n: i64 = 0;
+  let d: i64 = 1;
+  match str.parse_u64(str.sub(s, 0, slash)) {
+    Ok(v) => { set n = v as i64; },
+    Err(_) => { set n = 0; }
+  }
+  match str.parse_u64(str.sub(s, slash + 1, s.len)) {
+    Ok(v) => { set d = v as i64; },
+    Err(_) => { set d = 1; }
+  }
+  ret Frac { num: n, den: d };
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let b: u64 = field_end(text, a + 1, end);
+    let left: Frac = parse_fraction(str.sub(text, at, a));
+    let op: u8 = text[a + 1];
+    let right: Frac = parse_fraction(str.sub(text, b + 1, end));
+    let result: Frac = Frac { num: 0, den: 1 };
+    if op == 43 {
+      set result = reduce(left.num * right.den + right.num * left.den,
+        left.den * right.den);
+    } else if op == 45 {
+      set result = reduce(left.num * right.den - right.num * left.den,
+        left.den * right.den);
+    } else if op == 42 {
+      set result = reduce(left.num * right.num, left.den * right.den);
+    } else {
+      set result = reduce(left.num * right.den, left.den * right.num);
+    }
+    call io.print(result.num, "/", result.den, "\n");
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

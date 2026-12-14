@@ -1,0 +1,62 @@
+use buf;
+use io;
+use str;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_u64(s: str, a: u64, b: u64) -> u64 {
+  let value: u64 = 0;
+  match str.parse_u64(str.sub(s, a, b)) {
+    Ok(n) => { set value = n; },
+    Err(_) => { set value = 0; }
+  }
+  ret value;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = field_u64(text, 0, first);
+  let free: u64 = 0;
+  let total_wait: u64 = 0;
+  let max_wait: u64 = 0;
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let arrival: u64 = field_u64(text, at, a);
+    let service: u64 = field_u64(text, a + 1, end);
+    let start: u64 = free;
+    if arrival > start {
+      set start = arrival;
+    }
+    let done: u64 = start + service;
+    let wait: u64 = start - arrival;
+    set free = done;
+    set total_wait = total_wait + wait;
+    if wait > max_wait {
+      set max_wait = wait;
+    }
+    call io.print(i + 1, " ", start, " ", done, " ", wait, "\n");
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call io.print("end ", free, " total_wait ", total_wait, " max_wait ", max_wait, "\n");
+  ret 0;
+}

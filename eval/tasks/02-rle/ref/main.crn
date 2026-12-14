@@ -1,0 +1,69 @@
+use buf;
+use io;
+use str;
+
+fn find_newline(s: str) -> u64 {
+  let i: u64 = 0;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn is_digit(b: u8) -> bool {
+  ret b >= 48 and b <= 57;
+}
+
+fn encode(payload: str) -> Buf {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < payload.len {
+    let b: u8 = payload[i];
+    let j: u64 = i;
+    while j < payload.len and payload[j] == b {
+      set j = j + 1;
+    }
+    call buf.push_u64(mut out, j - i);
+    call buf.push(mut out, b);
+    set i = j;
+  }
+  ret out;
+}
+
+fn decode(payload: str) -> Buf {
+  let out: Buf = buf.init();
+  let i: u64 = 0;
+  while i < payload.len {
+    let n: u64 = 0;
+    while i < payload.len and is_digit(payload[i]) {
+      set n = n * 10 + ((payload[i] as u64) - 48);
+      set i = i + 1;
+    }
+    if i < payload.len {
+      let b: u8 = payload[i];
+      set i = i + 1;
+      let c: u64 = 0;
+      while c < n {
+        call buf.push(mut out, b);
+        set c = c + 1;
+      }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let nl: u64 = find_newline(text);
+  let mode: str = str.sub(text, 0, nl);
+  let payload: str = str.sub(text, nl + 1, text.len);
+  let out: Buf = buf.init();
+  if str.eq(mode, "enc") {
+    set out = encode(payload);
+  } else {
+    set out = decode(payload);
+  }
+  call io.print(buf.str(out));
+  ret 0;
+}

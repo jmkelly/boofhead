@@ -1,0 +1,9 @@
+stock A 1
+credit 100
+vend A 25
+credit 5
+error 5 code
+credit 5
+stock A 0
+stock B 0
+stock C 0

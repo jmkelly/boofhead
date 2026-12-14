@@ -1,0 +1,5 @@
+{
+  "id": "30-stats",
+  "difficulty": "medium",
+  "constructs": ["sorting", "mean rounding", "median halves", "run based mode", "signed formatting"]
+}

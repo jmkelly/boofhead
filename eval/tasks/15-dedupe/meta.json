@@ -1,0 +1,5 @@
+{
+  "id": "15-dedupe",
+  "difficulty": "easy",
+  "constructs": ["first occurrence order", "map counting", "stable reporting", "sort.by comparator", "case sensitivity"]
+}

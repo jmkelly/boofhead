@@ -1,0 +1,9 @@
+KW let
+ID x
+OP =
+INT 1
+OP +
+INT 2
+OP *
+INT 3
+END

@@ -1,0 +1,96 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+use vec;
+
+struct Entry {
+  pair: str,
+  count: u64
+}
+
+fn cmp(a: Entry, b: Entry) -> i32 {
+  if a.count > b.count {
+    ret -1;
+  }
+  if a.count < b.count {
+    ret 1;
+  }
+  ret str.cmp(a.pair, b.pair);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn word_at(s: str, line: u64) -> str {
+  let at: u64 = line_end(s, 0) + 1;
+  let i: u64 = 0;
+  while i < line and at <= s.len {
+    set at = line_end(s, at) + 1;
+    set i = i + 1;
+  }
+  ret str.sub(s, at, line_end(s, at));
+}
+
+fn make_pair(a: str, b: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push(mut out, 32);
+  call buf.push_str(mut out, b);
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let total: u64 = 0;
+  let first: u64 = line_end(text, 0);
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set total = n; },
+    Err(_) => { set total = 0; }
+  }
+  let counts: Map[str, u64] = map.init();
+  let previous: str = word_at(text, 0);
+  let i: u64 = 1;
+  while i < total {
+    let word: str = word_at(text, i);
+    let pair: str = make_pair(previous, word);
+    match map.get(counts, pair) {
+      Some(n) => { call map.set(mut counts, pair, n + 1); },
+      None => { call map.set(mut counts, pair, 1); }
+    }
+    set previous = word;
+    set i = i + 1;
+  }
+  let keys: Vec[str] = map.keys(counts);
+  let entries: Vec[Entry] = vec.with_cap(keys.len);
+  let k: u64 = 0;
+  while k < keys.len {
+    match map.get(counts, keys[k]) {
+      Some(n) => { call vec.push(mut entries, Entry { pair: keys[k], count: n }); },
+      None => { }
+    }
+    set k = k + 1;
+  }
+  call sort.by(mut entries, cmp);
+  let repeats: u64 = 0;
+  let e: u64 = 0;
+  while e < entries.len {
+    if entries[e].count >= 2 {
+      call io.print(entries[e].pair, " ", entries[e].count, "\n");
+      set repeats = repeats + 1;
+    }
+    set e = e + 1;
+  }
+  if repeats == 0 {
+    call io.print("none\n");
+  }
+  call io.print("pairs ", entries.len, " repeats ", repeats, "\n");
+  ret 0;
+}

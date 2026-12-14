@@ -1,0 +1,6 @@
+error 4 noacct
+10 300
+report total 300 accounts 1
+error 6 balance
+10 300
+end total 300 accounts 1

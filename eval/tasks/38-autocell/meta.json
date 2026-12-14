@@ -1,0 +1,5 @@
+{
+  "id": "38-autocell",
+  "difficulty": "easy",
+  "constructs": ["cellular automaton", "bit extraction", "row buffers", "edge zeros", "generation loop"]
+}

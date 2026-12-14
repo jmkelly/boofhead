@@ -1,0 +1,5 @@
+{
+  "id": "01-wordfreq",
+  "difficulty": "medium",
+  "constructs": ["text splitting", "map counting", "sort.by", "struct comparator", "exact formatting"]
+}

@@ -1,0 +1,100 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and s[i] == 32 {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and s[i] != 32 {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn line_at(s: str, n: u64) -> str {
+  let at: u64 = 0;
+  let i: u64 = 0;
+  while i < n and at <= s.len {
+    set at = line_end(s, at) + 1;
+    set i = i + 1;
+  }
+  ret str.sub(s, at, line_end(s, at));
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let left: Vec[i64] = parse_ints(line_at(text, 1));
+  let right: Vec[i64] = parse_ints(line_at(text, 3));
+  let union: Vec[i64] = vec.with_cap(left.len + right.len);
+  let i: u64 = 0;
+  let j: u64 = 0;
+  let common: u64 = 0;
+  while i < left.len or j < right.len {
+    let take_left: bool = false;
+    let take_right: bool = false;
+    if i >= left.len {
+      set take_right = true;
+    } else if j >= right.len {
+      set take_left = true;
+    } else if left[i] < right[j] {
+      set take_left = true;
+    } else if left[i] > right[j] {
+      set take_right = true;
+    } else {
+      set common = common + 1;
+      set take_left = true;
+      set take_right = true;
+    }
+    if take_left {
+      if union.len == 0 or union[union.len - 1] != left[i] {
+        call vec.push(mut union, left[i]);
+      }
+      set i = i + 1;
+      if take_right {
+        set j = j + 1;
+      }
+    } else {
+      call vec.push(mut union, right[j]);
+      set j = j + 1;
+    }
+  }
+  if union.len == 0 {
+    call io.print("empty\n");
+  } else {
+    let u: u64 = 0;
+    while u < union.len {
+      if u > 0 {
+        call io.print(" ");
+      }
+      call io.print(union[u]);
+      set u = u + 1;
+    }
+    call io.print("\n");
+  }
+  call io.print("union ", union.len, " intersection ", common,
+    " left ", left.len, " right ", right.len, "\n");
+  ret 0;
+}

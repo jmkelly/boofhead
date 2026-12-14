@@ -1,0 +1,5 @@
+{
+  "id": "07-minijson",
+  "difficulty": "hard",
+  "constructs": ["recursive descent", "JSON subset", "nesting depth", "value census", "string scanning"]
+}

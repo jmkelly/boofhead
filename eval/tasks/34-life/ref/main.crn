@@ -1,0 +1,125 @@
+use buf;
+use io;
+use mem;
+use str;
+use vec;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn neighbours(cells: []u8, rows: u64, cols: u64, r: i64, c: i64) -> u64 {
+  let count: u64 = 0;
+  let dr: i64 = -1;
+  while dr <= 1 {
+    let dc: i64 = -1;
+    while dc <= 1 {
+      if dr != 0 or dc != 0 {
+        let nr: i64 = r + dr;
+        let nc: i64 = c + dc;
+        if nr >= 0 and nc >= 0 and (nr as u64) < rows and (nc as u64) < cols {
+          if cells[(nr as u64) * cols + (nc as u64)] == 1 {
+            set count = count + 1;
+          }
+        }
+      }
+      set dc = dc + 1;
+    }
+    set dr = dr + 1;
+  }
+  ret count;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let header: [u64; 3] = [0; 3];
+  let field: u64 = 0;
+  let i: u64 = 0;
+  while i < 3 {
+    while field < first and text[field] == 32 {
+      set field = field + 1;
+    }
+    let start: u64 = field;
+    while field < first and text[field] != 32 {
+      set field = field + 1;
+    }
+    match str.parse_u64(str.sub(text, start, field)) {
+      Ok(n) => { set header[i] = n; },
+      Err(_) => { set header[i] = 0; }
+    }
+    set i = i + 1;
+  }
+  let rows: u64 = header[0];
+  let cols: u64 = header[1];
+  let generations: u64 = header[2];
+  let size: u64 = rows * cols;
+  let cur: Vec[u8] = vec.with_cap(size);
+  let next: Vec[u8] = vec.with_cap(size);
+  let z: u64 = 0;
+  while z < size {
+    call vec.push(mut cur, 0);
+    call vec.push(mut next, 0);
+    set z = z + 1;
+  }
+  let at: u64 = first + 1;
+  let r: u64 = 0;
+  while r < rows and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let c: u64 = 0;
+    while c < cols and at + c < end {
+      if text[at + c] == 35 {
+        set cur[r * cols + c] = 1;
+      }
+      set c = c + 1;
+    }
+    set at = end + 1;
+    set r = r + 1;
+  }
+  let g: u64 = 0;
+  while g < generations {
+    let y: u64 = 0;
+    while y < rows {
+      let x: u64 = 0;
+      while x < cols {
+        let live: u64 = neighbours(cur, rows, cols, y as i64, x as i64);
+        let alive: u8 = 0;
+        if cur[y * cols + x] == 1 {
+          if live == 2 or live == 3 {
+            set alive = 1;
+          }
+        } else if live == 3 {
+          set alive = 1;
+        }
+        set next[y * cols + x] = alive;
+        set x = x + 1;
+      }
+      set y = y + 1;
+    }
+    call mem.swap(mut cur, mut next);
+    set g = g + 1;
+  }
+  let population: u64 = 0;
+  let y: u64 = 0;
+  while y < rows {
+    let x: u64 = 0;
+    while x < cols {
+      if cur[y * cols + x] == 1 {
+        call io.print("#");
+        set population = population + 1;
+      } else {
+        call io.print(".");
+      }
+      set x = x + 1;
+    }
+    call io.print("\n");
+    set y = y + 1;
+  }
+  call io.print("population ", population, "\n");
+  ret 0;
+}

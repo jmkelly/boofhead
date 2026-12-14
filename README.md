@@ -68,18 +68,18 @@ while running {
 
 ## The repository
 
-- `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the
-  plan.
+- `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the plan.
 - `selfhost/` is `cairn-c`, the compiler written in Cairn. `./cairn` builds it from
-  `bootstrap/cairn-c.c` and runs it. `--emit=asm` selects its own x86-64 backend.
+  `bootstrap/cairn-c.c`; `--emit=asm` selects its x86-64 backend.
 - `compiler/` is the interface and decision documents that outlive the deleted Python
   host.
-- `corpus/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases,
-  sample programs, machine readable grammar, recorded gates, and scripts.
+- `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance
+  cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `HANDOFF.md` is the brief for the next agent.
 ## Numbers
 
-The compiler checks its own 19,195 lines in 0.163s and builds itself natively in 0.94s; a
+The compiler checks its own 20,835 lines in 0.15s and builds itself natively in 1.04s; a
 warm artifact cache makes a repeat build free. `gates/G6.txt` holds the loop budget,
-`gates/bench.txt` seven benchmark pairs against C, `gates/rg.txt` a search tool against
-ripgrep, and `gates/G8.txt` the v1 surface check.
+`gates/bench.txt` seven benchmark pairs against C, `gates/bench-native.txt` those pairs
+against clang, `gates/rg.txt` a search tool against ripgrep, `gates/G9.txt` the authoring
+evaluation, and `gates/G8.txt` the v1 surface check.

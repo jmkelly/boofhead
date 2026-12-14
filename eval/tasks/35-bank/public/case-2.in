@@ -1,0 +1,6 @@
+5
+open 1
+open 1
+deposit 2 50
+close 1
+withdraw 1 1

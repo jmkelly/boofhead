@@ -1,0 +1,89 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and s[i] == 32 {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and s[i] != 32 {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn read_matrix(text: str, at: mut u64, rows: u64) -> Vec[Vec[i64]] {
+  let out: Vec[Vec[i64]] = vec.with_cap(rows);
+  let r: u64 = 0;
+  while r < rows and at <= text.len {
+    let end: u64 = line_end(text, at);
+    call vec.push(mut out, parse_ints(str.sub(text, at, end)));
+    set at = end + 1;
+    set r = r + 1;
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let header: Vec[i64] = parse_ints(str.sub(text, 0, first));
+  if header.len < 3 {
+    ret 0;
+  }
+  let rows: u64 = header[0] as u64;
+  let inner: u64 = header[1] as u64;
+  let cols: u64 = header[2] as u64;
+  let at: u64 = first + 1;
+  let a: Vec[Vec[i64]] = read_matrix(text, mut at, rows);
+  let b: Vec[Vec[i64]] = read_matrix(text, mut at, inner);
+  let largest: i64 = 0;
+  let total: i64 = 0;
+  let i: u64 = 0;
+  while i < rows {
+    let j: u64 = 0;
+    while j < cols {
+      let value: i64 = 0;
+      let t: u64 = 0;
+      while t < inner {
+        set value = value + a[i][t] * b[t][j];
+        set t = t + 1;
+      }
+      if (i == 0 and j == 0) or value > largest {
+        set largest = value;
+      }
+      set total = total + value;
+      if j > 0 {
+        call io.print(" ");
+      }
+      call io.print(value);
+      set j = j + 1;
+    }
+    call io.print("\n");
+    set i = i + 1;
+  }
+  call io.print("max ", largest, " sum ", total, "\n");
+  ret 0;
+}

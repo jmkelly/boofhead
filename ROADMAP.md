@@ -52,29 +52,26 @@ compiler change that compiles itself.
 ### M5. Loop budget
 
 Done. Gate G6, `python3 tools/g6.py --record`, `gates/G6.txt`, five runs with spread
-and peak RSS; it split the compiler's time from cc's, which named the limiter. Two of
-four budgets were met: the corpus at 7.93s
-against 10 and the source at 14,548 lines against 25k. The self-compile at 20.6s and the
-loop at 28.4s missed, 94 percent of both `cc -O2`; M6 re-records it on the native path.
+and peak RSS. Two of four budgets were met: corpus 7.93s against 10 and 14,548 lines
+against 25k; the self-compile at 20.6s and the loop at 28.4s missed, 94 percent `cc -O2`,
+so M6 re-records it on the native path.
 
 ### M6. Native backend
 
 Done. `--emit=asm`: x86-64 System V assembly text, assembled and linked by the system
-toolchain, with the C runtime compiled once per program text into an object file. The C
-backend stays the release path, as Zig keeps LLVM for release and its own backend for
-development, because `gcc -O2` is the performance ceiling.
+toolchain, with the C runtime compiled once per program text into an object. The C backend
+stays the release path, as Zig keeps LLVM for release and its own backend for development,
+because `gcc -O2` is the performance ceiling.
 
-Measured before choosing it. Assembling and linking 220,302 lines of assembly took
-0.61s, where `gcc -O2` took 19.44s and `gcc -O0` 3.58s on the same program as one C
-translation unit, against a 1.13s front end. Only a native backend reaches 2 seconds.
+Measured first. Assembling and linking 220,302 lines took 0.61s, where `gcc -O2` took
+19.44s and `gcc -O0` 3.58s on the same program as one C translation unit, against a 1.13s
+front end. Only a native backend reaches 2 seconds.
 
-A stack slot per value, and semantics that follow the C backend through the runtime's
-helpers. Anything outside the subset is refused and counted, never silently miscompiled.
-Gate G7, `python3 tools/g7.py --require-all --self-host`, recorded in `gates/G7.txt`:
-stdout, exit status, and trap code agree with the C backend on all 74 programs, and the
-three native stages are byte identical with every stage running the examples. G6 records
-the loop. Register carrying and the benchmark table are M9, because one milestone cannot
-own both correctness and speed.
+A stack slot per value, following the C backend through the runtime's helpers. Anything
+outside the subset is refused and counted, never silently miscompiled. Gate G7,
+`tools/g7.py --require-all --self-host`, `gates/G7.txt`: stdout, exit status, and trap
+code agree on all 74 programs, and the three native stages are byte identical with every
+stage running the examples. Register carrying and the table are M9.
 
 ### M7. Full language
 
@@ -92,12 +89,15 @@ and two builds of one program are byte identical under both backends.
 
 ### M8. Authoring evaluation
 
-Forty tasks with hidden tests, drawn from work an agent does. Every task in Cairn and
-Rust, same model, prompt, and repair budget, at least three trials. Metrics are first
-attempt pass rate, pass rate after five repairs, repairs to green, tokens and seconds
-per solved task, and failure classification. Gate G9. Recorded results with trials,
-spread, and a named limiter. The design is accepted if Cairn's solved-task cost does not
-exceed Rust's.
+Forty tasks with hidden tests, in Cairn and Rust, same model, prompt, and five-repair
+budget, three trials. Gate G9.
+
+Done. `eval/` holds the 40 tasks with 120 public and 316 hidden cases; `tools/g9.py`
+runs both arms in a bwrap sandbox that mounts no repository. `gates/G9.txt`: Cairn
+passes 14 of 120 first attempts to Rust's 120, solves 119 of 120 after repairs to Rust's
+120, and costs 112,067 tokens and 325s per solved task to Rust's 4,533 and 14s. That is
+24.7x on tokens and 23.2x on seconds, and the design is not accepted. The limiter is the
+model's time under the 180s call cap, which 170 Cairn attempts hit, not compiles.
 
 ### M9. Optimiser and version 2 candidates
 

@@ -1,0 +1,5 @@
+{
+  "id": "08-tokenizer",
+  "difficulty": "hard",
+  "constructs": ["lexer state machine", "keyword recognition", "two byte operators", "string scanning", "token formatting"]
+}

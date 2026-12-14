@@ -1,0 +1,5 @@
+{
+  "id": "16-rotate",
+  "difficulty": "easy",
+  "constructs": ["matrix parsing", "modular index", "row rotation", "column sums", "nested vec"]
+}

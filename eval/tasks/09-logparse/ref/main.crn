@@ -1,0 +1,127 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn level_index(name: str) -> u64 {
+  if str.eq(name, "INFO") {
+    ret 0;
+  }
+  if str.eq(name, "WARN") {
+    ret 1;
+  }
+  ret 2;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first_end: u64 = line_end(text, 0);
+  let total: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first_end)) {
+    Ok(n) => { set total = n; },
+    Err(_) => { set total = 0; }
+  }
+  let counts: [u64; 3] = [0; 3];
+  let first: [u64; 3] = [0; 3];
+  let last: [u64; 3] = [0; 3];
+  let codes: Map[str, u64] = map.init();
+  let min: u64 = 0;
+  let max: u64 = 0;
+  let seen: bool = false;
+  let at: u64 = first_end + 1;
+  let i: u64 = 0;
+  while i < total and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let line: str = str.sub(text, at, end);
+    let p: u64 = 0;
+    while p < line.len and line[p] != 32 {
+      set p = p + 1;
+    }
+    let q: u64 = p + 1;
+    while q < line.len and line[q] != 32 {
+      set q = q + 1;
+    }
+    let secs: u64 = 0;
+    match str.parse_u64(str.sub(line, 0, p)) {
+      Ok(n) => { set secs = n; },
+      Err(_) => { set secs = 0; }
+    }
+    let lv: u64 = level_index(str.sub(line, p + 1, q));
+    if counts[lv] == 0 {
+      set first[lv] = secs;
+      set last[lv] = secs;
+    } else {
+      if secs < first[lv] {
+        set first[lv] = secs;
+      }
+      if secs > last[lv] {
+        set last[lv] = secs;
+      }
+    }
+    set counts[lv] = counts[lv] + 1;
+    if not seen {
+      set min = secs;
+      set max = secs;
+      set seen = true;
+    } else {
+      if secs < min {
+        set min = secs;
+      }
+      if secs > max {
+        set max = secs;
+      }
+    }
+    let code: str = str.sub(line, q + 1, line.len);
+    match map.get(codes, code) {
+      Some(n) => { call map.set(mut codes, code, n + 1); },
+      None => { call map.set(mut codes, code, 1); }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  let names: [str; 3] = ["INFO", "WARN", "ERROR"];
+  let l: u64 = 0;
+  while l < 3 {
+    call io.print(names[l], " count=", counts[l]);
+    if counts[l] == 0 {
+      call io.print(" first=- last=-\n");
+    } else {
+      call io.print(" first=", first[l], " last=", last[l], "\n");
+    }
+    set l = l + 1;
+  }
+  let span: u64 = 0;
+  if seen {
+    set span = max - min;
+  }
+  call io.print("total=", total, " span=", span, "\n");
+  let keys: Vec[str] = map.keys(codes);
+  call sort.str(mut keys);
+  let best: str = "-";
+  let best_n: u64 = 0;
+  let k: u64 = 0;
+  while k < keys.len {
+    match map.get(codes, keys[k]) {
+      Some(n) => {
+        if n > best_n {
+          set best = keys[k];
+          set best_n = n;
+        }
+      },
+      None => { }
+    }
+    set k = k + 1;
+  }
+  call io.print("top=", best, " ", best_n, "\n");
+  ret 0;
+}

@@ -1,0 +1,5 @@
+{
+  "id": "29-bigmul",
+  "difficulty": "hard",
+  "constructs": ["digit vectors", "schoolbook multiply", "carry propagation", "leading zero strip", "arbitrary precision output"]
+}

@@ -1,0 +1,128 @@
+use buf;
+use io;
+use str;
+
+struct Parser {
+  src: str,
+  pos: u64
+}
+
+fn is_digit(b: u8) -> bool {
+  ret b >= 48 and b <= 57;
+}
+
+fn skip(p: mut Parser) -> unit {
+  while p.pos < p.src.len and (p.src[p.pos] == 32 or p.src[p.pos] == 9) {
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn parse_int(p: mut Parser) -> i64 {
+  call skip(mut p);
+  let start: u64 = p.pos;
+  while p.pos < p.src.len and is_digit(p.src[p.pos]) {
+    set p.pos = p.pos + 1;
+  }
+  let digits: str = str.sub(p.src, start, p.pos);
+  match str.parse_i64(digits) {
+    Ok(n) => { ret n; },
+    Err(_) => { ret 0; }
+  }
+}
+
+fn parse_primary(p: mut Parser) -> i64 {
+  call skip(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == 40 {
+    set p.pos = p.pos + 1;
+    let v: i64 = parse_expr(mut p);
+    call skip(mut p);
+    set p.pos = p.pos + 1;
+    ret v;
+  }
+  ret parse_int(mut p);
+}
+
+fn parse_unary(p: mut Parser) -> i64 {
+  call skip(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == 45 {
+    set p.pos = p.pos + 1;
+    ret -parse_unary(mut p);
+  }
+  ret parse_primary(mut p);
+}
+
+fn parse_term(p: mut Parser) -> i64 {
+  let v: i64 = parse_unary(mut p);
+  while true {
+    call skip(mut p);
+    if p.pos >= p.src.len {
+      break;
+    }
+    let op: u8 = p.src[p.pos];
+    if op != 42 and op != 47 and op != 37 {
+      break;
+    }
+    set p.pos = p.pos + 1;
+    let r: i64 = parse_unary(mut p);
+    if op == 42 {
+      set v = v * r;
+    } else if op == 47 {
+      set v = v / r;
+    } else {
+      set v = v % r;
+    }
+  }
+  ret v;
+}
+
+fn parse_expr(p: mut Parser) -> i64 {
+  let v: i64 = parse_term(mut p);
+  while true {
+    call skip(mut p);
+    if p.pos >= p.src.len {
+      break;
+    }
+    let op: u8 = p.src[p.pos];
+    if op != 43 and op != 45 {
+      break;
+    }
+    set p.pos = p.pos + 1;
+    let r: i64 = parse_term(mut p);
+    if op == 43 {
+      set v = v + r;
+    } else {
+      set v = v - r;
+    }
+  }
+  ret v;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let p: Parser = Parser { src: str.sub(text, at, end), pos: 0 };
+    call io.print(parse_expr(mut p), "\n");
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

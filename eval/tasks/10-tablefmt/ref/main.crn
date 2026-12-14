@@ -1,0 +1,146 @@
+use buf;
+use io;
+use str;
+use vec;
+
+struct Row {
+  name: str,
+  qty: u64,
+  price: u64
+}
+
+fn pad(s: str, width: u64, left: bool) -> str {
+  let out: Buf = buf.init();
+  let gap: u64 = 0;
+  if width > s.len {
+    set gap = width - s.len;
+  }
+  if left {
+    call buf.push_str(mut out, s);
+  }
+  let i: u64 = 0;
+  while i < gap {
+    call buf.push(mut out, 32);
+    set i = i + 1;
+  }
+  if not left {
+    call buf.push_str(mut out, s);
+  }
+  ret buf.str(out);
+}
+
+fn number(n: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_u64(mut out, n);
+  ret buf.str(out);
+}
+
+fn price(cents: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_u64(mut out, cents / 100);
+  call buf.push(mut out, 46);
+  let rest: u64 = cents % 100;
+  if rest < 10 {
+    call buf.push(mut out, 48);
+  }
+  call buf.push_u64(mut out, rest);
+  ret buf.str(out);
+}
+
+fn border(a: u64, b: u64, c: u64) -> str {
+  let out: Buf = buf.init();
+  let widths: [u64; 3] = [a, b, c];
+  let i: u64 = 0;
+  while i < 3 {
+    call buf.push(mut out, 43);
+    let n: u64 = 0;
+    while n < widths[i] + 2 {
+      call buf.push(mut out, 45);
+      set n = n + 1;
+    }
+    set i = i + 1;
+  }
+  call buf.push(mut out, 43);
+  call buf.push(mut out, 10);
+  ret buf.str(out);
+}
+
+fn row(a: str, b: str, c: str, wa: u64, wb: u64, wc: u64) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "| ");
+  call buf.push_str(mut out, pad(a, wa, true));
+  call buf.push_str(mut out, " | ");
+  call buf.push_str(mut out, pad(b, wb, false));
+  call buf.push_str(mut out, " | ");
+  call buf.push_str(mut out, pad(c, wc, false));
+  call buf.push_str(mut out, " |\n");
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let at: u64 = 0;
+  while at < text.len and text[at] != 10 {
+    set at = at + 1;
+  }
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, at)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  set at = at + 1;
+  let rows: Vec[Row] = vec.with_cap(count);
+  let name_w: u64 = 5;
+  let qty_w: u64 = 3;
+  let price_w: u64 = 5;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = at;
+    while end < text.len and text[end] != 10 {
+      set end = end + 1;
+    }
+    let a: u64 = at;
+    while a < end and text[a] != 44 {
+      set a = a + 1;
+    }
+    let b: u64 = a + 1;
+    while b < end and text[b] != 44 {
+      set b = b + 1;
+    }
+    let name: str = str.sub(text, at, a);
+    let qty: u64 = 0;
+    let cents: u64 = 0;
+    match str.parse_u64(str.sub(text, a + 1, b)) {
+      Ok(n) => { set qty = n; },
+      Err(_) => { set qty = 0; }
+    }
+    match str.parse_u64(str.sub(text, b + 1, end)) {
+      Ok(n) => { set cents = n; },
+      Err(_) => { set cents = 0; }
+    }
+    call vec.push(mut rows, Row { name: name, qty: qty, price: cents });
+    if name.len > name_w {
+      set name_w = name.len;
+    }
+    if number(qty).len > qty_w {
+      set qty_w = number(qty).len;
+    }
+    if price(cents).len > price_w {
+      set price_w = price(cents).len;
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call io.print(border(name_w, qty_w, price_w));
+  call io.print(row("Item", "Qty", "Price", name_w, qty_w, price_w));
+  call io.print(border(name_w, qty_w, price_w));
+  let r: u64 = 0;
+  while r < rows.len {
+    call io.print(row(rows[r].name, number(rows[r].qty), price(rows[r].price),
+      name_w, qty_w, price_w));
+    set r = r + 1;
+  }
+  call io.print(border(name_w, qty_w, price_w));
+  ret 0;
+}

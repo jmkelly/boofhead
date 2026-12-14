@@ -1,0 +1,101 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn report(stock: view Map[str, i64], final_block: bool) -> unit {
+  let keys: Vec[str] = map.keys(stock);
+  call sort.str(mut keys);
+  let total: i64 = 0;
+  let i: u64 = 0;
+  while i < keys.len {
+    match map.get(stock, keys[i]) {
+      Some(n) => {
+        call io.print(keys[i], " ", n, "\n");
+        set total = total + n;
+      },
+      None => { }
+    }
+    set i = i + 1;
+  }
+  if final_block {
+    call io.print("end total ", total, " items ", keys.len, "\n");
+  } else {
+    call io.print("report total ", total, "\n");
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let stock: Map[str, i64] = map.init();
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let verb: str = str.sub(text, at, a);
+    if str.eq(verb, "report") {
+      call report(stock, false);
+    } else if a >= end {
+      call io.print("error ", i + 1, " unknown\n");
+    } else {
+      let b: u64 = field_end(text, a + 1, end);
+      let item: str = str.sub(text, a + 1, b);
+      let qty: i64 = 0;
+      match str.parse_i64(str.sub(text, b + 1, end)) {
+        Ok(n) => { set qty = n; },
+        Err(_) => { set qty = 0; }
+      }
+      if str.eq(verb, "add") {
+        match map.get(stock, item) {
+          Some(n) => { call map.set(mut stock, item, n + qty); },
+          None => { call map.set(mut stock, item, qty); }
+        }
+      } else if str.eq(verb, "remove") {
+        let current: i64 = 0;
+        match map.get(stock, item) {
+          Some(n) => { set current = n; },
+          None => { set current = 0; }
+        }
+        if current >= qty {
+          call map.set(mut stock, item, current - qty);
+        } else {
+          call io.print("error ", i + 1, " short\n");
+        }
+      } else if str.eq(verb, "set") {
+        call map.set(mut stock, item, qty);
+      } else {
+        call io.print("error ", i + 1, " unknown\n");
+      }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call report(stock, true);
+  ret 0;
+}

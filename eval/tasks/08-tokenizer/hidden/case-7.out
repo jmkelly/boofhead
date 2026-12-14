@@ -1,0 +1,10 @@
+KW while
+ID x
+OP {
+ID x
+OP =
+ID x
+OP -
+INT 1
+OP }
+END

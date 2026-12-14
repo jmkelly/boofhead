@@ -1,0 +1,5 @@
+{
+  "id": "11-moneyfmt",
+  "difficulty": "hard",
+  "constructs": ["fixed point parsing", "thousands grouping", "rounded mean", "signed formatting", "min max"]
+}

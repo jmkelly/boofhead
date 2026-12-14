@@ -1,0 +1,98 @@
+use buf;
+use io;
+use str;
+
+fn two_digits(n: u64) -> str {
+  let out: Buf = buf.init();
+  if n < 10 {
+    call buf.push(mut out, 48);
+  }
+  call buf.push_u64(mut out, n);
+  ret buf.str(out);
+}
+
+fn format_duration(secs: u64) -> str {
+  let out: Buf = buf.init();
+  let days: u64 = secs / 86400;
+  let rem: u64 = secs % 86400;
+  let hours: u64 = rem / 3600;
+  let minutes: u64 = (rem % 3600) / 60;
+  let seconds: u64 = rem % 60;
+  if days > 0 {
+    call buf.push_u64(mut out, days);
+    call buf.push_str(mut out, "d ");
+  }
+  call buf.push_str(mut out, two_digits(hours));
+  call buf.push(mut out, 58);
+  call buf.push_str(mut out, two_digits(minutes));
+  call buf.push(mut out, 58);
+  call buf.push_str(mut out, two_digits(seconds));
+  ret buf.str(out);
+}
+
+fn two_at(s: str, at: u64) -> u64 {
+  ret ((s[at] as u64) - 48) * 10 + ((s[at + 1] as u64) - 48);
+}
+
+fn parse_duration(s: str) -> u64 {
+  let days: u64 = 0;
+  let time_at: u64 = 0;
+  let i: u64 = 0;
+  while i < s.len and s[i] != 32 {
+    if s[i] == 100 {
+      set time_at = i + 2;
+      break;
+    }
+    set i = i + 1;
+  }
+  if time_at > 0 {
+    match str.parse_u64(str.sub(s, 0, time_at - 2)) {
+      Ok(n) => { set days = n; },
+      Err(_) => { set days = 0; }
+    }
+  }
+  let hours: u64 = two_at(s, time_at);
+  let minutes: u64 = two_at(s, time_at + 3);
+  let seconds: u64 = two_at(s, time_at + 6);
+  ret days * 86400 + hours * 3600 + minutes * 60 + seconds;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let second: u64 = line_end(text, first + 1);
+  let mode: str = str.sub(text, 0, first);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, first + 1, second)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = second + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let line: str = str.sub(text, at, end);
+    if str.eq(mode, "fmt") {
+      let secs: u64 = 0;
+      match str.parse_u64(line) {
+        Ok(n) => { set secs = n; },
+        Err(_) => { set secs = 0; }
+      }
+      call io.print(format_duration(secs), "\n");
+    } else {
+      call io.print(parse_duration(line), "\n");
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

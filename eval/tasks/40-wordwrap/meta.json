@@ -1,0 +1,5 @@
+{
+  "id": "40-wordwrap",
+  "difficulty": "medium",
+  "constructs": ["greedy wrapping", "paragraph state", "whitespace trimming", "buffer reuse", "exact line breaks"]
+}

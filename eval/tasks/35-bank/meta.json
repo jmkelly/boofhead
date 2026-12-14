@@ -1,0 +1,5 @@
+{
+  "id": "35-bank",
+  "difficulty": "hard",
+  "constructs": ["ledger state machine", "map mutation", "error precedence", "transfer atomicity", "sorted report"]
+}

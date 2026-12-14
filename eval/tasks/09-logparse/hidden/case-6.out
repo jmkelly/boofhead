@@ -1,0 +1,5 @@
+INFO count=0 first=- last=-
+WARN count=2 first=7 last=8
+ERROR count=0 first=- last=-
+total=2 span=1
+top=code-1 1

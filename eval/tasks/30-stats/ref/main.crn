@@ -1,0 +1,126 @@
+use buf;
+use io;
+use sort;
+use str;
+use vec;
+
+fn pad3(n: u64) -> str {
+  let out: Buf = buf.init();
+  if n < 10 {
+    call buf.push_str(mut out, "00");
+  } else if n < 100 {
+    call buf.push(mut out, 48);
+  }
+  call buf.push_u64(mut out, n);
+  ret buf.str(out);
+}
+
+fn show_mean(sum: i64, count: u64) -> str {
+  let out: Buf = buf.init();
+  let negative: bool = sum < 0;
+  let magnitude: i64 = sum;
+  if negative {
+    set magnitude = -magnitude;
+    call buf.push(mut out, 45);
+  }
+  let scaled: i64 = magnitude * 1000;
+  let n: i64 = count as i64;
+  let mut_value: i64 = scaled / n;
+  if (scaled % n) * 2 >= n {
+    set mut_value = mut_value + 1;
+  }
+  call buf.push_u64(mut out, mut_value as u64 / 1000);
+  call buf.push(mut out, 46);
+  call buf.push_str(mut out, pad3(mut_value as u64 % 1000));
+  ret buf.str(out);
+}
+
+fn show_median(values: []i64) -> str {
+  let n: u64 = values.len;
+  if n % 2 == 1 {
+    let out: Buf = buf.init();
+    call buf.push_i64(mut out, values[n / 2]);
+    ret buf.str(out);
+  }
+  let sum: i64 = values[n / 2 - 1] + values[n / 2];
+  let out: Buf = buf.init();
+  if sum % 2 == 0 {
+    call buf.push_i64(mut out, sum / 2);
+  } else {
+    let half: i64 = sum;
+    if half < 0 {
+      call buf.push(mut out, 45);
+      set half = -half;
+    }
+    call buf.push_i64(mut out, half / 2);
+    call buf.push_str(mut out, ".5");
+  }
+  ret buf.str(out);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let values: Vec[i64] = vec.with_cap(count);
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    match str.parse_i64(str.sub(text, at, end)) {
+      Ok(n) => { call vec.push(mut values, n); },
+      Err(_) => { call vec.push(mut values, 0); }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  let sum: i64 = 0;
+  let min: i64 = 0;
+  let max: i64 = 0;
+  let v: u64 = 0;
+  while v < values.len {
+    set sum = sum + values[v];
+    if v == 0 or values[v] < min {
+      set min = values[v];
+    }
+    if v == 0 or values[v] > max {
+      set max = values[v];
+    }
+    set v = v + 1;
+  }
+  let mode: i64 = 0;
+  let frequency: u64 = 0;
+  let sortable: Vec[i64] = values;
+  call sort.i64(mut sortable);
+  let run: u64 = 0;
+  let r: u64 = 0;
+  while r < sortable.len {
+    set run = run + 1;
+    if r + 1 == sortable.len or sortable[r + 1] != sortable[r] {
+      if run > frequency {
+        set frequency = run;
+        set mode = sortable[r];
+      }
+      set run = 0;
+    }
+    set r = r + 1;
+  }
+  call io.print("count ", sortable.len, " sum ", sum, " min ", min, " max ", max, "\n");
+  call io.print("mean ", show_mean(sum, sortable.len), "\n");
+  call io.print("median ", show_median(sortable), "\n");
+  call io.print("mode ", mode, " ", frequency, "\n");
+  ret 0;
+}

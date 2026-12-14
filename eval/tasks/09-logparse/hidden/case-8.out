@@ -1,0 +1,5 @@
+INFO count=2 first=10 last=50
+WARN count=1 first=90 last=90
+ERROR count=1 first=10 last=10
+total=4 span=80
+top=high 1

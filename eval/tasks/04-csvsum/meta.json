@@ -1,0 +1,5 @@
+{
+  "id": "04-csvsum",
+  "difficulty": "hard",
+  "constructs": ["CSV quoted field parser", "map aggregation", "i64 sums", "sort.str", "multi-pass"]
+}

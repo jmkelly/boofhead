@@ -1,0 +1,8 @@
+7
+restock A 2
+coin 100
+buy A
+coin 25
+buy A
+restock B 2
+buy B

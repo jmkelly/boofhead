@@ -1,0 +1,5 @@
+{
+  "id": "05-inimerge",
+  "difficulty": "medium",
+  "constructs": ["INI parsing", "trimming", "flattened map keys", "section grouping", "sorting"]
+}

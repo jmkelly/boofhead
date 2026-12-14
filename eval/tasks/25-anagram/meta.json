@@ -1,0 +1,5 @@
+{
+  "id": "25-anagram",
+  "difficulty": "hard",
+  "constructs": ["anagram signatures", "map to group index", "nested vec mutation", "sorting heads", "group ordering"]
+}

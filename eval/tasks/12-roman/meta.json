@@ -1,0 +1,5 @@
+{
+  "id": "12-roman",
+  "difficulty": "medium",
+  "constructs": ["greedy formatting", "subtractive parsing", "canonical round trip", "table driven output", "byte classification"]
+}

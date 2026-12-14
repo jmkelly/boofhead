@@ -1,0 +1,5 @@
+{
+  "id": "33-elevator",
+  "difficulty": "medium",
+  "constructs": ["queue simulation", "time arithmetic", "absolute distance", "arrival order", "accumulated wait"]
+}

@@ -5,8 +5,9 @@ unsupported: 0
 difference: 0
 broken: 0
 coverage: 74 of 74 programs
+native optimiser level: 2
 self-host: 3 native stages built
 self-host: stages 1, 2 and 3 are byte identical
 self-host: every stage runs examples/hello.crn
-elapsed 3.97s
+elapsed 2.22s
 verdict: agreement

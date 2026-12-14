@@ -1,0 +1,5 @@
+{
+  "id": "28-fibmod",
+  "difficulty": "hard",
+  "constructs": ["fast doubling", "recursion", "modular arithmetic", "u64 bounds", "large exponents"]
+}

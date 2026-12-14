@@ -1,0 +1,79 @@
+use buf;
+use io;
+use str;
+
+fn is_letter(b: u8) -> bool {
+  ret (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95;
+}
+
+fn is_digit(b: u8) -> bool {
+  ret b >= 48 and b <= 57;
+}
+
+fn is_word(b: u8) -> bool {
+  ret is_letter(b) or is_digit(b);
+}
+
+fn is_keyword(word: str) -> bool {
+  ret str.eq(word, "let") or str.eq(word, "if") or str.eq(word, "else")
+    or str.eq(word, "while") or str.eq(word, "print");
+}
+
+fn is_space(b: u8) -> bool {
+  ret b == 32 or b == 9 or b == 10;
+}
+
+fn two_char(a: u8, b: u8) -> bool {
+  if a == 60 and b == 61 { ret true; }
+  if a == 62 and b == 61 { ret true; }
+  if a == 61 and b == 61 { ret true; }
+  if a == 33 and b == 61 { ret true; }
+  ret false;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let s: str = buf.str(raw);
+  let i: u64 = 0;
+  while i < s.len {
+    let b: u8 = s[i];
+    if is_space(b) {
+      set i = i + 1;
+    } else if is_letter(b) {
+      let start: u64 = i;
+      while i < s.len and is_word(s[i]) {
+        set i = i + 1;
+      }
+      let word: str = str.sub(s, start, i);
+      if is_keyword(word) {
+        call io.print("KW ", word, "\n");
+      } else {
+        call io.print("ID ", word, "\n");
+      }
+    } else if is_digit(b) {
+      let start: u64 = i;
+      while i < s.len and is_digit(s[i]) {
+        set i = i + 1;
+      }
+      call io.print("INT ", str.sub(s, start, i), "\n");
+    } else if b == 34 {
+      set i = i + 1;
+      let start: u64 = i;
+      while i < s.len and s[i] != 34 {
+        set i = i + 1;
+      }
+      call io.print("STR ", str.sub(s, start, i), "\n");
+      set i = i + 1;
+    } else {
+      if i + 1 < s.len and two_char(s[i], s[i + 1]) {
+        call io.print("OP ", str.sub(s, i, i + 2), "\n");
+        set i = i + 2;
+      } else {
+        call io.print("OP ", str.sub(s, i, i + 1), "\n");
+        set i = i + 1;
+      }
+    }
+  }
+  call io.print("END\n");
+  ret 0;
+}

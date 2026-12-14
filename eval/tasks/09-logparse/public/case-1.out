@@ -1,0 +1,5 @@
+INFO count=3 first=100 last=120
+WARN count=1 first=105 last=105
+ERROR count=1 first=110 last=110
+total=5 span=20
+top=crash 1

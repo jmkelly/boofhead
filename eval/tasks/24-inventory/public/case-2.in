@@ -1,0 +1,5 @@
+4
+add b 1
+add a 2
+set b 0
+report

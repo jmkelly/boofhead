@@ -1,0 +1,5 @@
+{
+  "id": "10-tablefmt",
+  "difficulty": "hard",
+  "constructs": ["column width computation", "padding", "money formatting", "table layout", "totals"]
+}

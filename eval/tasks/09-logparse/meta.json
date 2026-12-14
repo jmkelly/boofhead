@@ -1,0 +1,5 @@
+{
+  "id": "09-logparse",
+  "difficulty": "medium",
+  "constructs": ["fixed field parsing", "per level statistics", "map counting", "tie breaking", "numeric formatting"]
+}

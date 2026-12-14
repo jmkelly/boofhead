@@ -1,0 +1,94 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_u64(s: str, a: u64, b: u64) -> u64 {
+  let value: u64 = 0;
+  match str.parse_u64(str.sub(s, a, b)) {
+    Ok(n) => { set value = n; },
+    Err(_) => { set value = 0; }
+  }
+  ret value;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let a: u64 = field_end(text, 0, first);
+  let b: u64 = field_end(text, a + 1, first);
+  let rule: u64 = field_u64(text, 0, a);
+  let width: u64 = field_u64(text, a + 1, b);
+  let generations: u64 = field_u64(text, b + 1, first);
+  let row: Vec[u8] = vec.with_cap(width);
+  let next: Vec[u8] = vec.with_cap(width);
+  let start: u64 = first + 1;
+  let c: u64 = 0;
+  while c < width and start + c < text.len {
+    if text[start + c] == 35 {
+      call vec.push(mut row, 1);
+    } else {
+      call vec.push(mut row, 0);
+    }
+    call vec.push(mut next, 0);
+    set c = c + 1;
+  }
+  let g: u64 = 0;
+  while g <= generations {
+    let alive: u64 = 0;
+    let i: u64 = 0;
+    while i < row.len {
+      if row[i] == 1 {
+        call io.print("#");
+        set alive = alive + 1;
+      } else {
+        call io.print(".");
+      }
+      set i = i + 1;
+    }
+    call io.print("\n");
+    if g == generations {
+      call io.print("alive ", alive, " rule ", rule, "\n");
+    }
+    let j: u64 = 0;
+    while j < width {
+      let left: u64 = 0;
+      let self_: u64 = row[j] as u64;
+      let right: u64 = 0;
+      if j > 0 {
+        set left = row[j - 1] as u64;
+      }
+      if j + 1 < width {
+        set right = row[j + 1] as u64;
+      }
+      let index: u64 = left * 4 + self_ * 2 + right;
+      let bit: u64 = (rule >> index) & (1 as u64);
+      set next[j] = bit as u8;
+      set j = j + 1;
+    }
+    let k: u64 = 0;
+    while k < width {
+      set row[k] = next[k];
+      set k = k + 1;
+    }
+    set g = g + 1;
+  }
+  ret 0;
+}

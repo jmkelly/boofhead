@@ -1,0 +1,5 @@
+{
+  "id": "31-collatz",
+  "difficulty": "easy",
+  "constructs": ["Collatz iteration", "step and peak tracking", "u64 arithmetic", "tie break", "summary"]
+}

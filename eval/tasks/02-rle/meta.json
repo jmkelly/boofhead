@@ -1,0 +1,5 @@
+{
+  "id": "02-rle",
+  "difficulty": "easy",
+  "constructs": ["buf", "byte scan", "decimal formatting", "run encoding", "digit parsing"]
+}

@@ -1,0 +1,5 @@
+{
+  "id": "26-fractions",
+  "difficulty": "medium",
+  "constructs": ["gcd", "fraction reduction", "sign normalization", "operator dispatch", "i64 products"]
+}

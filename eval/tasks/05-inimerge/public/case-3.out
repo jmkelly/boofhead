@@ -1,0 +1,4 @@
+[paths]
+cmd=a=b=c
+empty=
+sections 1 keys 2

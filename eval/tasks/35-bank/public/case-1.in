@@ -1,0 +1,7 @@
+6
+open 10
+deposit 10 500
+withdraw 10 200
+transfer 10 20 100
+report
+close 10

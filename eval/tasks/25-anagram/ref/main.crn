@@ -1,0 +1,109 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+use vec;
+
+struct Head {
+  size: u64,
+  first: str,
+  index: u64
+}
+
+fn cmp(a: Head, b: Head) -> i32 {
+  if a.size > b.size {
+    ret -1;
+  }
+  if a.size < b.size {
+    ret 1;
+  }
+  ret str.cmp(a.first, b.first);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn signature(word: str) -> str {
+  let counts: [u64; 26] = [0; 26];
+  let i: u64 = 0;
+  while i < word.len {
+    let at: u64 = (word[i] as u64) - 97;
+    set counts[at] = counts[at] + 1;
+    set i = i + 1;
+  }
+  let out: Buf = buf.init();
+  let c: u64 = 0;
+  while c < 26 {
+    let n: u64 = 0;
+    while n < counts[c] {
+      call buf.push(mut out, 97 + c as u8);
+      set n = n + 1;
+    }
+    set c = c + 1;
+  }
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let slots: Map[str, u64] = map.init();
+  let groups: Vec[Vec[str]] = vec.init();
+  let heads: Vec[Head] = vec.init();
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let word: str = str.sub(text, at, end);
+    let sig: str = signature(word);
+    match map.get(slots, sig) {
+      Some(index) => { call vec.push(mut groups[index], word); },
+      None => {
+        let index: u64 = groups.len;
+        call map.set(mut slots, sig, index);
+        let fresh: Vec[str] = vec.init();
+        call vec.push(mut fresh, word);
+        call vec.push(mut groups, fresh);
+        call vec.push(mut heads, Head { size: 0, first: "", index: index });
+      }
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  let g: u64 = 0;
+  while g < groups.len {
+    call sort.str(mut groups[g]);
+    set heads[g].size = groups[g].len;
+    set heads[g].first = groups[g][0];
+    set g = g + 1;
+  }
+  call sort.by(mut heads, cmp);
+  let h: u64 = 0;
+  while h < heads.len {
+    let index: u64 = heads[h].index;
+    let w: u64 = 0;
+    while w < groups[index].len {
+      if w > 0 {
+        call io.print(" ");
+      }
+      call io.print(groups[index][w]);
+      set w = w + 1;
+    }
+    call io.print("\n");
+    set h = h + 1;
+  }
+  call io.print("groups ", groups.len, " words ", count, "\n");
+  ret 0;
+}

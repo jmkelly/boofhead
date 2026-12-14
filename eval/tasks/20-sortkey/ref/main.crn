@@ -1,0 +1,87 @@
+use buf;
+use io;
+use sort;
+use str;
+use vec;
+
+struct Record {
+  name: str,
+  score: i64,
+  time: u64
+}
+
+fn cmp(a: Record, b: Record) -> i32 {
+  if a.score > b.score {
+    ret -1;
+  }
+  if a.score < b.score {
+    ret 1;
+  }
+  if a.time < b.time {
+    ret -1;
+  }
+  if a.time > b.time {
+    ret 1;
+  }
+  ret str.cmp(a.name, b.name);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let records: Vec[Record] = vec.with_cap(count);
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let b: u64 = field_end(text, a + 1, end);
+    let name: str = str.sub(text, at, a);
+    let score: i64 = 0;
+    let time: u64 = 0;
+    match str.parse_i64(str.sub(text, a + 1, b)) {
+      Ok(n) => { set score = n; },
+      Err(_) => { set score = 0; }
+    }
+    match str.parse_u64(str.sub(text, b + 1, end)) {
+      Ok(n) => { set time = n; },
+      Err(_) => { set time = 0; }
+    }
+    call vec.push(mut records, Record { name: name, score: score, time: time });
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call sort.by(mut records, cmp);
+  let total: i64 = 0;
+  let r: u64 = 0;
+  while r < records.len {
+    call io.print(records[r].name, " ", records[r].score, " ", records[r].time, "\n");
+    set total = total + records[r].score;
+    set r = r + 1;
+  }
+  call io.print("first ", records[0].name, " last ", records[records.len - 1].name,
+    " sumscore ", total, "\n");
+  ret 0;
+}

@@ -1,0 +1,10 @@
+; top comment
+[app]
+retry=1
+  # indented comment
+
+retry = 3
+[database]
+host=db
+[app]
+mode = fast

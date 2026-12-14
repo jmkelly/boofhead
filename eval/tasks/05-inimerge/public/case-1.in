@@ -1,0 +1,9 @@
+; settings
+[server]
+port = 8080
+name = main
+[database]
+host = localhost
+port=5432
+[server]
+name = backup

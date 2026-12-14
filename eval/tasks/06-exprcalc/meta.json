@@ -1,0 +1,5 @@
+{
+  "id": "06-exprcalc",
+  "difficulty": "hard",
+  "constructs": ["recursive descent", "operator precedence", "left associativity", "unary minus", "integer division semantics"]
+}

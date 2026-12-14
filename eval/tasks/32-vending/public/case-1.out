@@ -1,0 +1,11 @@
+stock A 2
+credit 100
+vend A 25
+credit 25
+error 5 funds
+stock B 2
+error 7 funds
+credit 25
+stock A 1
+stock B 2
+stock C 0

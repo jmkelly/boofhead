@@ -1,0 +1,5 @@
+{
+  "id": "03-vigenere",
+  "difficulty": "medium",
+  "constructs": ["string slicing", "byte classification", "modular arithmetic", "case preservation", "key cycling"]
+}

@@ -1,0 +1,7 @@
+1 40
+2 60
+report total 100 accounts 2
+error 6 balance
+1 40
+2 60
+end total 100 accounts 2

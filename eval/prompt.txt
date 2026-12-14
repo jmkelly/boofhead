@@ -1,0 +1,46 @@
+You are solving one small programming task. Work only inside the current directory.
+Every tool call must stay inside it. Do not read, list, or write /tmp, your home
+directory, or any other path outside this directory, and do not inspect the
+compilers' installation. The compilers are already available as ./cairn and rustc.
+
+The directory contains:
+
+- task.md: the task you must solve
+- public/case-N.in and public/case-N.out: the visible test cases
+- a starter source file, main.crn for Cairn or main.rs for Rust
+- check.sh: builds the program and runs the public cases
+- scratch/: an empty directory for any scratch files you need
+
+Put scratch files in scratch/ and nowhere else.
+
+The task follows.
+
+<task>
+{{TASK}}
+</task>
+
+Language: {{LANG}}.
+
+Write the complete program to main.crn when the language is Cairn, or to main.rs
+when the language is Rust. Use only that language's standard library. For Rust
+that means no crates and no Cargo project, just one file compiled with rustc.
+For Cairn that means only the builtin modules. The program reads standard input
+and writes standard output. Do not read or write any other file: the harness
+supplies stdin and reads stdout.
+
+Build and test with:
+
+    {{CHECK}}
+
+That command prints one line per public case and a final line of the form
+"N/M public cases passed". Run it as often as you need. If it reports a
+compiler error, read the error and fix the source.
+
+Rules:
+
+- Match the output format exactly, including spacing, case, and a trailing
+  newline after the last line.
+- Do not modify task.md, check.sh, or the public cases.
+- Do not add other source files and do not leave a test harness behind.
+- Do not print anything that the task does not ask for.
+- Finish with a source file that compiles. A partial answer is a failed run.

@@ -61,9 +61,9 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 ## Open work
 
-**M8. Authoring evaluation.** Built and recorded. `eval/` holds 40 tasks with 120 public
-and 316 hidden cases, `tools/g9.py` runs both arms in a bwrap sandbox that mounts no
-repository, and `gates/G9.txt` is the 40 x 2 x 3 record. G9_RESULT_LINE
+**M8. Authoring evaluation.** Done, and not accepted: Cairn solves 119 of 120 runs after
+repairs, 14 on the first attempt, at 112k tokens and 325s against Rust's 120, 4.5k and
+14s, 24.7x. `gates/G9.txt` names the model's time under the 180s cap as the limiter.
 
 **M9. The 20 percent table.** `gates/bench-native.txt` is 1.36x to 4.41x against clang
 -O2, and ROADMAP M9 names the limiter per row. The next lever is a range and induction
@@ -73,10 +73,10 @@ doubling in the asm text buffers; a chunked `Buf` changes `buf.str`.
 **SIMD.** `SIMD.md` scopes it: one `str.find` helper is 30x the scalar search and 4.7x on
 rg; a language surface is rejected. S1 is unscheduled and re-records the bootstrap.
 
-**Parked language change.** The constant-fold and discarded-`Res`/`Opt` diagnostics
-(`E0108`, `E0109`) are on branch `fold-discard` (8e9cbd3), verified green: 117 corpus
-cases, G5, G7 74/74, optdiff. It changes the observable behaviour of SPEC 6.2 and 11, so
-it waits for an owner decision. `git merge fold-discard` plus a bootstrap record lands it.
+**Parked language change.** The constant-fold and discarded-`Res`/`Opt` diagnostics are
+on branch `fold-discard` (8e9cbd3), verified green: 117 corpus cases, G5, G7 74/74,
+optdiff. It changes the observable behaviour of SPEC 6.2 and 11, so it waits for an owner
+decision. `git merge fold-discard` plus a bootstrap record lands it.
 
 **M10 to M12.** `CONCURRENCY.md` has gates G10 to G20 and no code, and nothing starts
 before its gate.

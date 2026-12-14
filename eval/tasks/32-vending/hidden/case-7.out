@@ -1,0 +1,8 @@
+stock B 1
+credit 100
+vend B 0
+error 4 stock
+credit 0
+stock A 0
+stock B 0
+stock C 0

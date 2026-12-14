@@ -1,0 +1,5 @@
+{
+  "id": "20-sortkey",
+  "difficulty": "medium",
+  "constructs": ["three key comparator", "sort.by", "stable tie breaking", "record parsing", "ascending byte order"]
+}

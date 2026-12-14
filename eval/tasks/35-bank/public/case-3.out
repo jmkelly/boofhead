@@ -1,0 +1,7 @@
+error 5 funds
+1 60
+2 40
+report total 100 accounts 2
+1 60
+2 40
+end total 100 accounts 2

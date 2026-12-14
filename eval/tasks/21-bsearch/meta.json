@@ -1,0 +1,5 @@
+{
+  "id": "21-bsearch",
+  "difficulty": "medium",
+  "constructs": ["lower bound loop", "probe accounting", "found versus insert", "fixed algorithm contract", "sorted input"]
+}

@@ -1,0 +1,5 @@
+{
+  "id": "14-durationfmt",
+  "difficulty": "medium",
+  "constructs": ["duration formatting", "duration parsing", "zero padding", "day boundary", "mode dispatch"]
+}

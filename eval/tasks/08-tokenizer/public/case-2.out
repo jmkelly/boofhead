@@ -1,0 +1,9 @@
+KW if
+ID x
+OP <=
+INT 10
+OP {
+KW print
+STR hi
+OP }
+END

@@ -1,0 +1,5 @@
+{
+  "id": "22-topk",
+  "difficulty": "medium",
+  "constructs": ["map counting", "sort.by", "top K cut", "rank formatting", "byte order tie break"]
+}

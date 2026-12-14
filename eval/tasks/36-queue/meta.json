@@ -1,0 +1,5 @@
+{
+  "id": "36-queue",
+  "difficulty": "medium",
+  "constructs": ["queue simulation", "server free time", "wait accumulation", "arrival order", "summary extremes"]
+}

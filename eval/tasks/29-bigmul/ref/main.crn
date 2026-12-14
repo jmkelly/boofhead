@@ -1,0 +1,95 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn parse_digits(s: str) -> Vec[u32] {
+  let out: Vec[u32] = vec.with_cap(s.len);
+  let i: u64 = s.len;
+  while i > 0 {
+    set i = i - 1;
+    call vec.push(mut out, ((s[i] as u32) - 48));
+  }
+  ret out;
+}
+
+fn multiply(a: []u32, b: []u32) -> Vec[u32] {
+  let width: u64 = a.len + b.len + 1;
+  let out: Vec[u32] = vec.with_cap(width);
+  let z: u64 = 0;
+  while z < width {
+    call vec.push(mut out, 0);
+    set z = z + 1;
+  }
+  let i: u64 = 0;
+  while i < a.len {
+    let j: u64 = 0;
+    while j < b.len {
+      set out[i + j] = out[i + j] + a[i] * b[j];
+      set j = j + 1;
+    }
+    set i = i + 1;
+  }
+  let carry: u64 = 0;
+  let k: u64 = 0;
+  while k < out.len {
+    let v: u64 = (out[k] as u64) + carry;
+    let digit: u64 = v % 10;
+    set out[k] = digit as u32;
+    set carry = v / 10;
+    set k = k + 1;
+  }
+  ret out;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn show(digits: []u32) -> str {
+  let top: u64 = digits.len;
+  while top > 0 and digits[top - 1] == 0 {
+    set top = top - 1;
+  }
+  if top == 0 {
+    ret "0";
+  }
+  let out: Buf = buf.init();
+  let i: u64 = top;
+  while i > 0 {
+    set i = i - 1;
+    call buf.push_u64(mut out, (digits[i] as u64));
+  }
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let space: u64 = at;
+    while space < end and text[space] != 32 {
+      set space = space + 1;
+    }
+    let a: Vec[u32] = parse_digits(str.sub(text, at, space));
+    let b: Vec[u32] = parse_digits(str.sub(text, space + 1, end));
+    let product: Vec[u32] = multiply(a, b);
+    call io.print(show(product), "\n");
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

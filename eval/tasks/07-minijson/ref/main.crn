@@ -1,0 +1,150 @@
+use buf;
+use io;
+
+struct Parser {
+  src: str,
+  pos: u64
+}
+
+struct Stats {
+  objects: u64,
+  arrays: u64,
+  strings: u64,
+  numbers: u64,
+  bools: u64,
+  nulls: u64,
+  depth: u64,
+  strbytes: u64
+}
+
+fn is_space(b: u8) -> bool {
+  ret b == 32 or b == 9 or b == 10 or b == 13;
+}
+
+fn is_digit(b: u8) -> bool {
+  ret b >= 48 and b <= 57;
+}
+
+fn skip(p: mut Parser) -> unit {
+  while p.pos < p.src.len and is_space(p.src[p.pos]) {
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn note(st: mut Stats, depth: u64) -> unit {
+  if depth > st.depth {
+    set st.depth = depth;
+  }
+  ret ();
+}
+
+fn parse_string(p: mut Parser) -> u64 {
+  call skip(mut p);
+  set p.pos = p.pos + 1;
+  let start: u64 = p.pos;
+  while p.pos < p.src.len and p.src[p.pos] != 34 {
+    set p.pos = p.pos + 1;
+  }
+  let len: u64 = p.pos - start;
+  set p.pos = p.pos + 1;
+  ret len;
+}
+
+fn expect(p: mut Parser, b: u8) -> unit {
+  call skip(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == b {
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn parse_value(p: mut Parser, st: mut Stats, depth: u64) -> unit {
+  call skip(mut p);
+  call note(mut st, depth);
+  let b: u8 = p.src[p.pos];
+  if b == 123 {
+    set st.objects = st.objects + 1;
+    set p.pos = p.pos + 1;
+    call skip(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 125 {
+      set p.pos = p.pos + 1;
+      ret ();
+    }
+    while true {
+      call parse_string(mut p);
+      call expect(mut p, 58);
+      call parse_value(mut p, mut st, depth + 1);
+      call skip(mut p);
+      if p.pos < p.src.len and p.src[p.pos] == 44 {
+        set p.pos = p.pos + 1;
+      } else {
+        break;
+      }
+    }
+    call expect(mut p, 125);
+    ret ();
+  }
+  if b == 91 {
+    set st.arrays = st.arrays + 1;
+    set p.pos = p.pos + 1;
+    call skip(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 93 {
+      set p.pos = p.pos + 1;
+      ret ();
+    }
+    while true {
+      call parse_value(mut p, mut st, depth + 1);
+      call skip(mut p);
+      if p.pos < p.src.len and p.src[p.pos] == 44 {
+        set p.pos = p.pos + 1;
+      } else {
+        break;
+      }
+    }
+    call expect(mut p, 93);
+    ret ();
+  }
+  if b == 34 {
+    let len: u64 = parse_string(mut p);
+    set st.strings = st.strings + 1;
+    set st.strbytes = st.strbytes + len;
+    ret ();
+  }
+  if b == 116 or b == 102 {
+    while p.pos < p.src.len and p.src[p.pos] >= 97 and p.src[p.pos] <= 122 {
+      set p.pos = p.pos + 1;
+    }
+    set st.bools = st.bools + 1;
+    ret ();
+  }
+  if b == 110 {
+    while p.pos < p.src.len and p.src[p.pos] >= 97 and p.src[p.pos] <= 122 {
+      set p.pos = p.pos + 1;
+    }
+    set st.nulls = st.nulls + 1;
+    ret ();
+  }
+  if b == 45 {
+    set p.pos = p.pos + 1;
+  }
+  while p.pos < p.src.len and is_digit(p.src[p.pos]) {
+    set p.pos = p.pos + 1;
+  }
+  set st.numbers = st.numbers + 1;
+  ret ();
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let p: Parser = Parser { src: buf.str(raw), pos: 0 };
+  let st: Stats = Stats {
+    objects: 0, arrays: 0, strings: 0, numbers: 0,
+    bools: 0, nulls: 0, depth: 0, strbytes: 0
+  };
+  call parse_value(mut p, mut st, 0);
+  call io.print("ok objects=", st.objects, " arrays=", st.arrays,
+    " strings=", st.strings, " numbers=", st.numbers, " bools=", st.bools,
+    " nulls=", st.nulls, " depth=", st.depth, " strbytes=", st.strbytes, "\n");
+  ret 0;
+}

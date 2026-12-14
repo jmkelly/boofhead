@@ -1,0 +1,5 @@
+{
+  "id": "32-vending",
+  "difficulty": "hard",
+  "constructs": ["command state machine", "credit and stock", "priced purchase rules", "error classes", "final report"]
+}

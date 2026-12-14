@@ -1,0 +1,5 @@
+{
+  "id": "23-bigram",
+  "difficulty": "medium",
+  "constructs": ["adjacent pair keys", "map counting", "sort.by", "pair ordering", "summary counts"]
+}

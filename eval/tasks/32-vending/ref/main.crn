@@ -1,0 +1,116 @@
+use buf;
+use io;
+use map;
+use str;
+
+fn price(code: str) -> u64 {
+  if str.eq(code, "A") {
+    ret 75;
+  }
+  if str.eq(code, "B") {
+    ret 100;
+  }
+  if str.eq(code, "C") {
+    ret 150;
+  }
+  ret 0;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let stock: Map[str, u64] = map.init();
+  call map.set(mut stock, "A", 0);
+  call map.set(mut stock, "B", 0);
+  call map.set(mut stock, "C", 0);
+  let credit: u64 = 0;
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let verb: str = str.sub(text, at, a);
+    if str.eq(verb, "coin") and a < end {
+      let amount: u64 = 0;
+      match str.parse_u64(str.sub(text, a + 1, end)) {
+        Ok(n) => { set amount = n; },
+        Err(_) => { set amount = 0; }
+      }
+      set credit = credit + amount;
+      call io.print("credit ", credit, "\n");
+    } else if str.eq(verb, "restock") and a < end {
+      let b: u64 = field_end(text, a + 1, end);
+      let code: str = str.sub(text, a + 1, b);
+      let qty: u64 = 0;
+      match str.parse_u64(str.sub(text, b + 1, end)) {
+        Ok(n) => { set qty = n; },
+        Err(_) => { set qty = 0; }
+      }
+      let before: u64 = 0;
+      match map.get(stock, code) {
+        Some(n) => { set before = n; },
+        None => { set before = 0; }
+      }
+      call map.set(mut stock, code, before + qty);
+      call io.print("stock ", code, " ", before + qty, "\n");
+    } else if str.eq(verb, "buy") and a < end {
+      let code: str = str.sub(text, a + 1, end);
+      let cost: u64 = price(code);
+      let have: u64 = 0;
+      match map.get(stock, code) {
+        Some(n) => { set have = n; },
+        None => { set have = 0; }
+      }
+      if cost == 0 {
+        call io.print("error ", i + 1, " code\n");
+      } else if have == 0 {
+        call io.print("error ", i + 1, " stock\n");
+      } else if credit < cost {
+        call io.print("error ", i + 1, " funds\n");
+      } else {
+        call map.set(mut stock, code, have - 1);
+        call io.print("vend ", code, " ", credit - cost, "\n");
+        set credit = 0;
+      }
+    } else {
+      call io.print("error ", i + 1, " unknown\n");
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call io.print("credit ", credit, "\n");
+  let codes: [str; 3] = ["A", "B", "C"];
+  let c: u64 = 0;
+  while c < 3 {
+    let have: u64 = 0;
+    match map.get(stock, codes[c]) {
+      Some(n) => { set have = n; },
+      None => { set have = 0; }
+    }
+    call io.print("stock ", codes[c], " ", have, "\n");
+    set c = c + 1;
+  }
+  ret 0;
+}

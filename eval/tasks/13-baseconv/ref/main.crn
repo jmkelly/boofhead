@@ -1,0 +1,111 @@
+use buf;
+use io;
+use str;
+use vec;
+
+struct Parsed {
+  ok: bool,
+  value: u64
+}
+
+fn digit_value(b: u8) -> u64 {
+  if b >= 48 and b <= 57 {
+    ret (b as u64) - 48;
+  }
+  if b >= 97 and b <= 122 {
+    ret (b as u64) - 87;
+  }
+  ret 100;
+}
+
+fn parse_base(s: str, base: u64) -> Parsed {
+  let acc: u64 = 0;
+  let i: u64 = 0;
+  while i < s.len {
+    let d: u64 = digit_value(s[i]);
+    if d >= base {
+      ret Parsed { ok: false, value: 0 };
+    }
+    set acc = acc * base + d;
+    set i = i + 1;
+  }
+  ret Parsed { ok: true, value: acc };
+}
+
+fn format_base(value: u64, base: u64) -> str {
+  if value == 0 {
+    ret "0";
+  }
+  let digits: Vec[u8] = vec.with_cap(64);
+  let x: u64 = value;
+  while x > 0 {
+    let d: u64 = x % base;
+    if d < 10 {
+      call vec.push(mut digits, 48 + d as u8);
+    } else {
+      call vec.push(mut digits, 87 + d as u8);
+    }
+    set x = x / base;
+  }
+  let out: Buf = buf.init();
+  let i: u64 = digits.len;
+  while i > 0 {
+    set i = i - 1;
+    call buf.push(mut out, digits[i]);
+  }
+  ret buf.str(out);
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, first)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  let at: u64 = first + 1;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = field_end(text, at, end);
+    let b: u64 = field_end(text, a + 1, end);
+    let value: str = str.sub(text, at, a);
+    let from_base: u64 = 0;
+    let to_base: u64 = 0;
+    match str.parse_u64(str.sub(text, a + 1, b)) {
+      Ok(n) => { set from_base = n; },
+      Err(_) => { set from_base = 10; }
+    }
+    match str.parse_u64(str.sub(text, b + 1, end)) {
+      Ok(n) => { set to_base = n; },
+      Err(_) => { set to_base = 10; }
+    }
+    let parsed: Parsed = parse_base(value, from_base);
+    if parsed.ok {
+      call io.print(format_base(parsed.value, to_base), "\n");
+    } else {
+      call io.print("invalid\n");
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  ret 0;
+}

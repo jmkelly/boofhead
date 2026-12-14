@@ -1,0 +1,105 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+use vec;
+
+struct Entry {
+  word: str,
+  count: u64
+}
+
+fn is_letter(b: u8) -> bool {
+  ret (b >= 65 and b <= 90) or (b >= 97 and b <= 122);
+}
+
+fn lower(b: u8) -> u8 {
+  if b >= 65 and b <= 90 {
+    ret b + 32;
+  }
+  ret b;
+}
+
+fn flush(word: mut Buf, counts: mut Map[str, u64]) -> unit {
+  if word.len == 0 {
+    ret ();
+  }
+  let key: str = buf.str(word);
+  match map.get(counts, key) {
+    Some(n) => { call map.set(mut counts, key, n + 1); },
+    None => { call map.set(mut counts, key, 1); }
+  }
+  call buf.clear(mut word);
+  ret ();
+}
+
+fn cmp(a: Entry, b: Entry) -> i32 {
+  if a.count > b.count {
+    ret -1;
+  }
+  if a.count < b.count {
+    ret 1;
+  }
+  ret str.cmp(a.word, b.word);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let word: Buf = buf.init();
+  let counts: Map[str, u64] = map.init();
+  let i: u64 = 0;
+  while i < text.len {
+    let b: u8 = text[i];
+    if is_letter(b) {
+      call buf.push(mut word, lower(b));
+    } else {
+      call flush(mut word, mut counts);
+    }
+    set i = i + 1;
+  }
+  call flush(mut word, mut counts);
+
+  let entries: Vec[Entry] = vec.with_cap(16);
+  let keys: Vec[str] = map.keys(counts);
+  let k: u64 = 0;
+  while k < keys.len {
+    match map.get(counts, keys[k]) {
+      Some(n) => { call vec.push(mut entries, Entry { word: keys[k], count: n }); },
+      None => { }
+    }
+    set k = k + 1;
+  }
+  call sort.by(mut entries, cmp);
+
+  let total: u64 = 0;
+  let shown: u64 = 0;
+  let longest: str = "";
+  let longest_len: u64 = 0;
+  let e: u64 = 0;
+  while e < entries.len {
+    set total = total + entries[e].count;
+    if entries[e].count >= 2 {
+      call io.print(entries[e].word, " ", entries[e].count, "\n");
+      set shown = shown + 1;
+    }
+    if entries[e].word.len > longest_len
+      or (entries[e].word.len == longest_len and str.cmp(entries[e].word, longest) < 0)
+    {
+      set longest = entries[e].word;
+      set longest_len = entries[e].word.len;
+    }
+    set e = e + 1;
+  }
+  if shown == 0 {
+    call io.print("none\n");
+  }
+  if entries.len == 0 {
+    set longest = "-";
+    set longest_len = 0;
+  }
+  call io.print("total ", total, " distinct ", entries.len,
+    " longest ", longest, " ", longest_len, "\n");
+  ret 0;
+}

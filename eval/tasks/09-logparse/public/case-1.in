@@ -1,0 +1,6 @@
+5
+100 INFO start
+105 WARN slow
+110 ERROR crash
+115 INFO retry
+120 INFO done

@@ -1,0 +1,5 @@
+{
+  "id": "27-sieve",
+  "difficulty": "easy",
+  "constructs": ["sieve of eratosthenes", "row formatting", "prime sum", "twin pairs", "vec of bool"]
+}

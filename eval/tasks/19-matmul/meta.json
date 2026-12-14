@@ -1,0 +1,5 @@
+{
+  "id": "19-matmul",
+  "difficulty": "medium",
+  "constructs": ["matrix parsing", "triple loop product", "row formatting", "max and sum", "nested vec"]
+}

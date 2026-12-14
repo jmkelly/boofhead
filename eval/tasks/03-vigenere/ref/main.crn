@@ -1,0 +1,70 @@
+use buf;
+use io;
+use str;
+
+fn is_upper(b: u8) -> bool {
+  ret b >= 65 and b <= 90;
+}
+
+fn is_lower(b: u8) -> bool {
+  ret b >= 97 and b <= 122;
+}
+
+fn is_letter(b: u8) -> bool {
+  ret is_upper(b) or is_lower(b);
+}
+
+fn shift_of(b: u8) -> u64 {
+  ret (b as u64) - 97;
+}
+
+fn turn(b: u8, shift: u64, encrypt: bool) -> u8 {
+  let base: u8 = 97;
+  if is_upper(b) {
+    set base = 65;
+  }
+  let x: u64 = (b - base) as u64;
+  let s: u64 = shift % 26;
+  let y: u64 = 0;
+  if encrypt {
+    set y = (x + s) % 26;
+  } else {
+    set y = (x + 26 - s) % 26;
+  }
+  ret base + y as u8;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let second: u64 = line_end(text, first + 1);
+  let mode: str = str.sub(text, 0, first);
+  let key: str = str.sub(text, first + 1, second);
+  let payload: str = str.sub(text, second + 1, text.len);
+  let encrypt: bool = str.eq(mode, "enc");
+  let out: Buf = buf.init();
+  let k: u64 = 0;
+  let i: u64 = 0;
+  while i < payload.len {
+    let b: u8 = payload[i];
+    if is_letter(b) and key.len > 0 {
+      let s: u64 = shift_of(key[k % key.len]);
+      call buf.push(mut out, turn(b, s, encrypt));
+      set k = k + 1;
+    } else {
+      call buf.push(mut out, b);
+    }
+    set i = i + 1;
+  }
+  call io.print(buf.str(out));
+  ret 0;
+}

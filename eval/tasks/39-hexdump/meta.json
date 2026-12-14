@@ -1,0 +1,5 @@
+{
+  "id": "39-hexdump",
+  "difficulty": "easy",
+  "constructs": ["byte scanning", "hex formatting", "fixed width columns", "printable filter", "offsets"]
+}

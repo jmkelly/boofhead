@@ -1,0 +1,60 @@
+use buf;
+use io;
+
+fn printable(b: u8) -> bool {
+  ret b >= 32 and b <= 126;
+}
+
+fn hex_digit(n: u8) -> u8 {
+  if n < 10 {
+    ret 48 + n;
+  }
+  ret 87 + n;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let data: str = buf.str(raw);
+  let offset: u64 = 0;
+  while offset < data.len {
+    let line: Buf = buf.init();
+    let shift: u64 = 28;
+    while shift > 0 {
+      call buf.push(mut line, hex_digit(((offset >> shift) & (15 as u64)) as u8));
+      set shift = shift - 4;
+    }
+    call buf.push(mut line, hex_digit((offset & (15 as u64)) as u8));
+    call buf.push_str(mut line, "  ");
+    let i: u64 = 0;
+    while i < 16 {
+      if i == 8 {
+        call buf.push(mut line, 32);
+      }
+      if offset + i < data.len {
+        let b: u8 = data[offset + i];
+        call buf.push(mut line, hex_digit(b >> 4));
+        call buf.push(mut line, hex_digit(b & 15));
+        call buf.push(mut line, 32);
+      } else {
+        call buf.push_str(mut line, "   ");
+      }
+      set i = i + 1;
+    }
+    call buf.push(mut line, 124);
+    let j: u64 = 0;
+    while j < 16 and offset + j < data.len {
+      let b: u8 = data[offset + j];
+      if printable(b) {
+        call buf.push(mut line, b);
+      } else {
+        call buf.push(mut line, 46);
+      }
+      set j = j + 1;
+    }
+    call buf.push_str(mut line, "|\n");
+    call io.print(buf.str(line));
+    set offset = offset + 16;
+  }
+  call io.print("total ", data.len, " bytes\n");
+  ret 0;
+}

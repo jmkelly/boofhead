@@ -1,0 +1,146 @@
+use buf;
+use io;
+use str;
+
+fn parse_money(s: str) -> i64 {
+  let i: u64 = 0;
+  let neg: bool = false;
+  if i < s.len and s[i] == 45 {
+    set neg = true;
+    set i = i + 1;
+  }
+  let whole: u64 = 0;
+  while i < s.len and s[i] >= 48 and s[i] <= 57 {
+    set whole = whole * 10 + ((s[i] as u64) - 48);
+    set i = i + 1;
+  }
+  let cents: u64 = whole * 100;
+  if i < s.len and s[i] == 46 {
+    set i = i + 1;
+    let first: u64 = 0;
+    if i < s.len and s[i] >= 48 and s[i] <= 57 {
+      set first = (s[i] as u64) - 48;
+      set i = i + 1;
+    }
+    let second: u64 = 0;
+    if i < s.len and s[i] >= 48 and s[i] <= 57 {
+      set second = (s[i] as u64) - 48;
+      set i = i + 1;
+    }
+    set cents = cents + first * 10 + second;
+  }
+  if neg {
+    ret -(cents as i64);
+  }
+  ret cents as i64;
+}
+
+fn format_money(cents: i64) -> str {
+  let out: Buf = buf.init();
+  let value: u64 = cents as u64;
+  if cents < 0 {
+    call buf.push(mut out, 45);
+    set value = (-cents) as u64;
+  }
+  let dollars: u64 = value / 100;
+  let rest: u64 = value % 100;
+  let div: u64 = 1;
+  while div * 1000 <= dollars {
+    set div = div * 1000;
+  }
+  let first: bool = true;
+  while div > 0 {
+    let part: u64 = (dollars / div) % 1000;
+    if first {
+      call buf.push_u64(mut out, part);
+      set first = false;
+    } else if part < 10 {
+      call buf.push_str(mut out, "00");
+      call buf.push_u64(mut out, part);
+    } else if part < 100 {
+      call buf.push(mut out, 48);
+      call buf.push_u64(mut out, part);
+    } else {
+      call buf.push_u64(mut out, part);
+    }
+    if div > 1 {
+      call buf.push(mut out, 44);
+    }
+    set div = div / 1000;
+  }
+  call buf.push(mut out, 46);
+  if rest < 10 {
+    call buf.push(mut out, 48);
+  }
+  call buf.push_u64(mut out, rest);
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let at: u64 = 0;
+  while at < text.len and text[at] != 10 {
+    set at = at + 1;
+  }
+  let count: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, at)) {
+    Ok(n) => { set count = n; },
+    Err(_) => { set count = 0; }
+  }
+  set at = at + 1;
+  let total: i64 = 0;
+  let neg: u64 = 0;
+  let zero: u64 = 0;
+  let pos: u64 = 0;
+  let max: i64 = 0;
+  let min: i64 = 0;
+  let i: u64 = 0;
+  while i < count and at <= text.len {
+    let end: u64 = at;
+    while end < text.len and text[end] != 10 {
+      set end = end + 1;
+    }
+    let amount: i64 = parse_money(str.sub(text, at, end));
+    set total = total + amount;
+    if amount < 0 {
+      set neg = neg + 1;
+    } else if amount == 0 {
+      set zero = zero + 1;
+    } else {
+      set pos = pos + 1;
+    }
+    if i == 0 or amount > max {
+      set max = amount;
+    }
+    if i == 0 or amount < min {
+      set min = amount;
+    }
+    set at = end + 1;
+    set i = i + 1;
+  }
+  call io.print("total ", format_money(total), "\n");
+  call io.print("count ", count, " negative ", neg, " zero ", zero,
+    " positive ", pos, "\n");
+  if count == 0 {
+    call io.print("max - min -\nmean -\n");
+  } else {
+    let magnitude: i64 = total;
+    if magnitude < 0 {
+      set magnitude = -magnitude;
+    }
+    let n: i64 = count as i64;
+    let mean: i64 = magnitude / n;
+    let rem: i64 = magnitude % n;
+    let rounded: i64 = mean;
+    if rem * 2 >= n {
+      set rounded = mean + 1;
+    }
+    if total < 0 {
+      set rounded = -rounded;
+    }
+    call io.print("max ", format_money(max), " min ", format_money(min), "\n");
+    call io.print("mean ", format_money(rounded), "\n");
+  }
+  ret 0;
+}

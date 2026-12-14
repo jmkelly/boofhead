@@ -1,0 +1,86 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and s[i] == 32 {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and s[i] != 32 {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let header: Vec[i64] = parse_ints(str.sub(text, 0, first));
+  if header.len < 3 {
+    ret 0;
+  }
+  let rows_n: u64 = header[0] as u64;
+  let cols: u64 = header[1] as u64;
+  let turns: u64 = header[2] as u64;
+  let shift: u64 = turns % cols;
+  let rows: Vec[Vec[i64]] = vec.with_cap(rows_n);
+  let at: u64 = first + 1;
+  let r: u64 = 0;
+  while r < rows_n and at <= text.len {
+    let end: u64 = line_end(text, at);
+    call vec.push(mut rows, parse_ints(str.sub(text, at, end)));
+    set at = end + 1;
+    set r = r + 1;
+  }
+  let sums: Vec[i64] = vec.with_cap(cols);
+  let c: u64 = 0;
+  while c < cols {
+    call vec.push(mut sums, 0);
+    set c = c + 1;
+  }
+  let i: u64 = 0;
+  while i < rows.len {
+    let j: u64 = 0;
+    while j < cols {
+      let source: u64 = (j + cols - shift) % cols;
+      call io.print(rows[i][source]);
+      if j + 1 < cols {
+        call io.print(" ");
+      }
+      set sums[j] = sums[j] + rows[i][source];
+      set j = j + 1;
+    }
+    call io.print("\n");
+    set i = i + 1;
+  }
+  call io.print("colsum");
+  let k: u64 = 0;
+  while k < cols {
+    call io.print(" ", sums[k]);
+    set k = k + 1;
+  }
+  call io.print("\n");
+  ret 0;
+}

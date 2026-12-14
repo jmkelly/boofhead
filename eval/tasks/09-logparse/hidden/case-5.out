@@ -1,0 +1,5 @@
+INFO count=0 first=- last=-
+WARN count=0 first=- last=-
+ERROR count=3 first=100 last=300
+total=3 span=200
+top=disk 2

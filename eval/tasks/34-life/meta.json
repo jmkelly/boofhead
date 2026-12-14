@@ -1,0 +1,5 @@
+{
+  "id": "34-life",
+  "difficulty": "medium",
+  "constructs": ["grid simulation", "neighbour counting", "double buffering", "mem.swap", "generation loop"]
+}

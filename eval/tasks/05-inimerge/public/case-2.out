@@ -1,0 +1,6 @@
+[app]
+mode=fast
+retry=3
+[database]
+host=db
+sections 2 keys 3

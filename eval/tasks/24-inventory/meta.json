@@ -1,0 +1,5 @@
+{
+  "id": "24-inventory",
+  "difficulty": "medium",
+  "constructs": ["command state machine", "map mutation", "error reporting", "sorted report", "totals"]
+}

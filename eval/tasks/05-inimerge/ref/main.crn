@@ -1,0 +1,107 @@
+use buf;
+use io;
+use map;
+use sort;
+use str;
+
+const sep: u8 = 31;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn trim_start(s: str, a: u64, b: u64) -> u64 {
+  let i: u64 = a;
+  while i < b and (s[i] == 32 or s[i] == 9) {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn trim_end(s: str, a: u64, b: u64) -> u64 {
+  let i: u64 = b;
+  while i > a and (s[i - 1] == 32 or s[i - 1] == 9) {
+    set i = i - 1;
+  }
+  ret i;
+}
+
+fn is_comment(s: str, a: u64, b: u64) -> bool {
+  if a >= b {
+    ret false;
+  }
+  ret s[a] == 59 or s[a] == 35;
+}
+
+fn join(section: str, key: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, section);
+  call buf.push(mut out, sep);
+  call buf.push_str(mut out, key);
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let section: Buf = buf.init();
+  call buf.push_str(mut section, "global");
+  let entries: Map[str, str] = map.init();
+  let at: u64 = 0;
+  while at < text.len {
+    let end: u64 = line_end(text, at);
+    let a: u64 = trim_start(text, at, end);
+    let b: u64 = trim_end(text, a, end);
+    if a < b and not is_comment(text, a, b) {
+      if text[a] == 91 {
+        let j: u64 = a + 1;
+        while j < b and text[j] != 93 {
+          set j = j + 1;
+        }
+        call buf.clear(mut section);
+        call buf.push_str(mut section, str.sub(text, a + 1, j));
+      } else {
+        let j: u64 = a;
+        while j < b and text[j] != 61 {
+          set j = j + 1;
+        }
+        if j < b {
+          let key: str = str.sub(text, a, trim_end(text, a, j));
+          let value: str = str.sub(text, trim_start(text, j + 1, b), b);
+          call map.set(mut entries, join(buf.str(section), key), value);
+        }
+      }
+    }
+    set at = end + 1;
+  }
+  let keys: Vec[str] = map.keys(entries);
+  call sort.str(mut keys);
+  let sections: u64 = 0;
+  let current: str = "";
+  let i: u64 = 0;
+  while i < keys.len {
+    let full: str = keys[i];
+    let p: u64 = 0;
+    while p < full.len and full[p] != sep {
+      set p = p + 1;
+    }
+    let name: str = str.sub(full, 0, p);
+    if not str.eq(name, current) {
+      call io.print("[", name, "]\n");
+      set current = name;
+      set sections = sections + 1;
+    }
+    call io.print(str.sub(full, p + 1, full.len), "=");
+    match map.get(entries, full) {
+      Some(v) => { call io.print(v, "\n"); },
+      None => { call io.print("\n"); }
+    }
+    set i = i + 1;
+  }
+  call io.print("sections ", sections, " keys ", keys.len, "\n");
+  ret 0;
+}

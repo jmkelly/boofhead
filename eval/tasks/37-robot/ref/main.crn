@@ -1,0 +1,98 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn line_end(s: str, from: u64) -> u64 {
+  let i: u64 = from;
+  while i < s.len and s[i] != 10 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_end(s: str, from: u64, end: u64) -> u64 {
+  let i: u64 = from;
+  while i < end and s[i] != 32 {
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn field_u64(s: str, a: u64, b: u64) -> u64 {
+  let value: u64 = 0;
+  match str.parse_u64(str.sub(s, a, b)) {
+    Ok(n) => { set value = n; },
+    Err(_) => { set value = 0; }
+  }
+  ret value;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let first: u64 = line_end(text, 0);
+  let space: u64 = field_end(text, 0, first);
+  let rows: u64 = field_u64(text, 0, space);
+  let cols: u64 = field_u64(text, space + 1, first);
+  let grid: Vec[u8] = vec.with_cap(rows * cols);
+  let seen: Vec[u8] = vec.with_cap(rows * cols);
+  let z: u64 = 0;
+  while z < rows * cols {
+    call vec.push(mut grid, 0);
+    call vec.push(mut seen, 0);
+    set z = z + 1;
+  }
+  let at: u64 = first + 1;
+  let r: u64 = 0;
+  while r < rows and at <= text.len {
+    let end: u64 = line_end(text, at);
+    let c: u64 = 0;
+    while c < cols and at + c < end {
+      if text[at + c] == 35 {
+        set grid[r * cols + c] = 1;
+      }
+      set c = c + 1;
+    }
+    set at = end + 1;
+    set r = r + 1;
+  }
+  let commands: str = str.sub(text, at, line_end(text, at));
+  let dirs: [str; 4] = ["N", "E", "S", "W"];
+  let dr: [i64; 4] = [-1, 0, 1, 0];
+  let dc: [i64; 4] = [0, 1, 0, -1];
+  let row: u64 = 0;
+  let col: u64 = 0;
+  let face: u64 = 0;
+  let blocked: u64 = 0;
+  let visited: u64 = 1;
+  set seen[0] = 1;
+  let k: u64 = 0;
+  while k < commands.len {
+    let move_cmd: u8 = commands[k];
+    if move_cmd == 76 {
+      set face = (face + 3) % 4;
+    } else if move_cmd == 82 {
+      set face = (face + 1) % 4;
+    } else if move_cmd == 70 {
+      let nr: i64 = row as i64 + dr[face];
+      let nc: i64 = col as i64 + dc[face];
+      if nr >= 0 and nc >= 0 and (nr as u64) < rows and (nc as u64) < cols
+        and grid[(nr as u64) * cols + (nc as u64)] == 0
+      {
+        set row = nr as u64;
+        set col = nc as u64;
+        if seen[row * cols + col] == 0 {
+          set seen[row * cols + col] = 1;
+          set visited = visited + 1;
+        }
+      } else {
+        set blocked = blocked + 1;
+      }
+    }
+    set k = k + 1;
+  }
+  call io.print("pos ", row, " ", col, " dir ", dirs[face], "\n");
+  call io.print("blocked ", blocked, " visited ", visited, "\n");
+  ret 0;
+}

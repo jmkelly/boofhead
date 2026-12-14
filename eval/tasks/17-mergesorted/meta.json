@@ -1,0 +1,5 @@
+{
+  "id": "17-mergesorted",
+  "difficulty": "easy",
+  "constructs": ["two pointer merge", "set union", "intersection count", "line based input", "spaced output"]
+}

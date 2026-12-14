@@ -1,0 +1,68 @@
+use buf;
+use io;
+use str;
+use vec;
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let end: u64 = 0;
+  while end < text.len and text[end] != 10 {
+    set end = end + 1;
+  }
+  let limit: u64 = 0;
+  match str.parse_u64(str.sub(text, 0, end)) {
+    Ok(n) => { set limit = n; },
+    Err(_) => { set limit = 2; }
+  }
+  let prime: Vec[bool] = vec.with_cap(limit + 1);
+  let i: u64 = 0;
+  while i <= limit {
+    call vec.push(mut prime, true);
+    set i = i + 1;
+  }
+  set prime[0] = false;
+  set prime[1] = false;
+  let p: u64 = 2;
+  while p * p <= limit {
+    if prime[p] {
+      let m: u64 = p * p;
+      while m <= limit {
+        set prime[m] = false;
+        set m = m + p;
+      }
+    }
+    set p = p + 1;
+  }
+  let count: u64 = 0;
+  let sum: u64 = 0;
+  let last: u64 = 0;
+  let twins: u64 = 0;
+  let column: u64 = 0;
+  let n: u64 = 2;
+  while n <= limit {
+    if prime[n] {
+      if column > 0 {
+        call io.print(" ");
+      }
+      call io.print(n);
+      set column = column + 1;
+      if column == 10 {
+        call io.print("\n");
+        set column = 0;
+      }
+      set count = count + 1;
+      set sum = sum + n;
+      set last = n;
+      if n + 2 <= limit and prime[n + 2] {
+        set twins = twins + 1;
+      }
+    }
+    set n = n + 1;
+  }
+  if column != 0 {
+    call io.print("\n");
+  }
+  call io.print("count ", count, " sum ", sum, " last ", last, " twins ", twins, "\n");
+  ret 0;
+}

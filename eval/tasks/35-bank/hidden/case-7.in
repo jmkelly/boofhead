@@ -1,0 +1,8 @@
+7
+open 9
+open 2
+open 5
+deposit 9 1
+deposit 2 2
+deposit 5 3
+report

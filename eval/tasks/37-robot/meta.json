@@ -1,0 +1,5 @@
+{
+  "id": "37-robot",
+  "difficulty": "medium",
+  "constructs": ["grid walking", "direction state", "bounds checks", "obstacles", "distinct visitation"]
+}
