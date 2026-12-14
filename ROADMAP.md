@@ -113,8 +113,8 @@ and walks a pointer (`array_access` 1.88x), keeps `i % c` as an induction variab
 (`string_scan` 4.41x), and Cairn pays a mandatory trap or bounds check where the loop
 bound is not the container length. Closing it needs value-range and induction analysis,
 not more register work. The stack depth check stays T0005 at entry. Beyond M9, not
-scheduled: generics, synchronous networking, `--emit=wasm`, and the concurrency
-sequence, each behind its own gate.
+scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
+and SIMD's S1 to S4, each behind its own gate.
 
 ## Cairn-0 subset
 

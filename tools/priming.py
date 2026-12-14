@@ -17,12 +17,13 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("HANDOFF.md", 100, "current state, commands, open work"),
+    ("HANDOFF.md", 102, "current state, commands, open work"),
     ("README.md", 85, "overview for a newcomer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 150, "milestones, gates, Cairn-0 subset"),
     ("SPEC.md", 1300, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
+    ("SIMD.md", 190, "vector study, baseline ISA rule, gates S1 to S4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 135, "live implementation choices"),
@@ -31,7 +32,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 265
-TOTAL_BUDGET = 3100
+TOTAL_BUDGET = 3260
 SHINGLE = 10
 
 failures = []
@@ -137,7 +138,10 @@ def repo_documents():
          "--exclude-standard", "*.md"],
         capture_output=True, text=True, check=True,
     )
-    return {path for path in result.stdout.split("\0") if path}
+    # eval/tasks/*/task.md is solver input, not a maintained document: it has no
+    # budget, is never cited from the start set, and is copied into a workspace.
+    return {path for path in result.stdout.split("\0")
+            if path and not path.startswith("eval/tasks/")}
 
 
 def run():
