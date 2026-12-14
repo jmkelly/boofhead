@@ -8,10 +8,12 @@ language is good, and it does not parse Boofhead.
 Limits, stated so the gate is not overread:
   - block braces and match arm lists are not checked for canonical commas
   - the example checks are structural, not a parse
+  - the former name scan covers tracked markdown only, and skips gates/
   - a passing run means the documents agree, nothing more
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +34,7 @@ REJECTED_WORDS = {
     "self", "Self", "static", "extern", "macro", "gen", "var",
 }
 CLOSERS = {")": "(", "]": "[", "}": "{"}
+STALE_NAME = re.compile(r"cairn|\.crn\b", re.IGNORECASE)
 
 failures = []
 checks = [0]
@@ -173,6 +176,24 @@ def check_subset():
             check(name in modules, "subset module is declared", name)
 
 
+def tracked_markdown():
+    """Tracked markdown outside gates/, which holds recorded output, not documents."""
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "*.md"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return [p for p in listed.split("\0") if p and not p.startswith("gates/")]
+
+
+def check_stale_names():
+    hits = []
+    for rel in tracked_markdown():
+        for lineno, line in enumerate(read(rel).splitlines(), 1):
+            for match in STALE_NAME.finditer(line):
+                hits.append(f"{rel}:{lineno}: {match.group(0)}")
+    check(not hits, "no stale former name", "; ".join(hits))
+
+
 def check_examples(modules):
     files = sorted((ROOT / "examples").glob("*.bh"))
     check(bool(files), "examples exist", "")
@@ -267,6 +288,7 @@ def run():
     modules = module_table(spec)
     check(len(modules) >= 10, "module table parsed", str(sorted(modules)))
     check_examples(modules)
+    check_stale_names()
 
     for name, text in texts.items():
         check("\u2014" not in text, f"{name} has no em dash")
@@ -290,6 +312,8 @@ def selftest():
         ("README.md", "# Boofhead", "# Boofhead \u2014 a language", "em dash"),
         ("ROADMAP.md", "Included. Everything in Sections 4 through 11",
          "See B0999. Included. Everything in Sections 4 through 11", "subset code"),
+        ("STDLIB.md", "# Boofhead library study", "# Cairn library study", "Cairn"),
+        ("STDLIB.md", "`selfhost/lexer.bh`", "`selfhost/lexer.crn`", ".crn"),
     ]
     missed = 0
     for path, old, new, needle in cases:

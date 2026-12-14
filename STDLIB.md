@@ -1,11 +1,11 @@
-# Cairn library study
+# Boofhead library study
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
 one function the measured corpus asks for, a boundary for everything else, and four
 gates. No part of it is scheduled before its gate exists.
 
-The consumer is a Cairn author, human or model, who has to recall the library inside one
-attempt. The maintainer inherits a scope rule and the evidence under it, not a longer
+The consumer is a Boofhead author, human or model, who has to recall the library inside
+one attempt. The maintainer inherits a scope rule and the evidence under it, not a longer
 function table.
 
 ## 1. The question
@@ -25,9 +25,9 @@ a line in the manual a solver must read inside its attempt.
 ## 2. What exists
 
 Twelve builtin modules and 79 functions, all of them C text in
-`selfhost/runtime_text.crn` pasted into the one translation unit.
-`compiler/CONTRACT.md` holds the signatures and `selfhost/library.crn` resolves a call
-from a name table. The runtime holds 112 `cairn_*` symbols, and 83 of them are the
+`selfhost/runtime_text.bh` pasted into the one translation unit.
+`compiler/CONTRACT.md` holds the signatures and `selfhost/library.bh` resolves a call
+from a name table. The runtime holds 112 `boofhead_*` symbols, and 83 of them are the
 library. The rest is core, which is allocation, traps, checked arithmetic, and number
 text.
 
@@ -76,7 +76,7 @@ lines, and those six lines hash to one value across all thirty two. The eleven
 `field_end` files are a subset of them, so the two shapes are 43 loops in 32 of 40
 programs.
 
-```cairn
+```boofhead
 fn line_end(s: str, from: u64) -> u64 {
   let i: u64 = from;
   while i < s.len and s[i] != 10 {
@@ -95,7 +95,7 @@ The compiler is the second consumer and the largest program, and its calls are t
 small set. `buf.push_str` 2,673, `str.eq` 813, `vec.push` 269, `vec.with_cap` 180,
 `buf.str` 141, `buf.init` 137, `map.get` 59, `map.set` 52, `os.spawn` 10. It writes
 twelve byte level helpers of its own, and `is_ident_start` exists twice, in
-`selfhost/lexer.crn` and `selfhost/checker.crn`.
+`selfhost/lexer.bh` and `selfhost/checker.bh`.
 
 The third number is the delivery surface. `eval/manual.md` is 240 lines with a hard
 budget, and its library table is 9 rows and 14 lines. The primed pilot solved 10 of 10 on
@@ -111,7 +111,7 @@ Four tiers, priced by what they cost after they land.
 | --- | --- | --- | --- |
 | A | a function in an existing module | a spec row, a corpus case, a coverage row, a manual line | the ones with callers |
 | B | a new builtin type | checker, codegen, ABI, both backends, layout, spec, ten corpus cases | no type today |
-| C | a module written in Cairn | a search path rule, a reserved namespace, whole program compile | no |
+| C | a module written in Boofhead | a search path rule, a reserved namespace, whole program compile | no |
 | D | package manager, registry, versions | the program stops being the author's source | no |
 
 Tier A, in the order the evidence puts them.
@@ -145,10 +145,10 @@ Rejected.
   make one program print differently across builds.
 - `Reader` and `Writer` objects. Views last one statement, so a stream cannot hold a
   borrow, and forty of forty programs read to EOF.
-- A Cairn written standard library with a stdlib root. It needs a resolution rule and a
-  namespace the user cannot use, because `E0204` makes leaf names unique across a
-  program, and it puts source the author did not write into the program, which is the
-  rejection already recorded for a package manager.
+- A Boofhead written standard library with a stdlib root. It needs a resolution rule and a
+  namespace the user cannot use, because `E0204` makes leaf names unique across a program,
+  and it puts source the author did not write into the program, which is the rejection
+  already recorded for a package manager.
 - Generics, closures, iterators, `?`, and format strings. They are the library's largest
   wishes and they are language changes, each rejected in `DESIGN.md` for a reasoning
   cost, which is not a cost that time buys down.
@@ -217,7 +217,7 @@ exactly that function today.
 | --- | --- | --- |
 | A1 | the repeated loop leaves authoring | land `str.scan` and the `byte` module, then re-run the ten primed tasks at three trials; first attempt stays 10 of 10 and tokens per solved task do not rise above the recorded 17,384 |
 | A2 | the surface stays tested | each new function has a `corpus/runtime/` case with exact stdout, G8's coverage stays complete, `strict.py` is clean, and the two backends agree byte for byte |
-| A3 | the fixpoint and the loop budget hold | re-record `bootstrap/cairn-c.c` and G5, and keep G6's source lines and self compile inside their budgets |
+| A3 | the fixpoint and the loop budget hold | re-record `bootstrap/boofhead-c.c` and G5, and keep G6's source lines and self compile inside their budgets |
 | A4 | a builtin type needs evidence | three or more programs in `eval/`, `examples/`, `selfhost/`, or `bench/` write the same container by hand, and the proposal names the checker, codegen, ABI, and asm sections it touches |
 
 Sequence. A1 and A2 are one change, because a function without its case is untested. A3
@@ -239,14 +239,14 @@ already links, and the front end never reads its body.
 | `eval/manual.md` | the library table gains the calls inside its 240 line budget, and the ten errors keep their lines |
 | `ROADMAP.md` | M9's unscheduled list names the tier rule, and A1 is recorded beside the authoring record |
 | `HANDOFF.md` | the open work names the batch as one item |
-| `DESIGN.md` | the rejected table gains the Cairn written standard library and its reason |
+| `DESIGN.md` | the rejected table gains the Boofhead written standard library and its reason |
 
 ## 9. The open decision
 
-Whether the library should meet Rust's names or keep Cairn's. `str.scan` is a Cairn name
-with no Rust twin, and it is the one the data asks for. `str.lines` and `str.split` are
-Rust names with Rust shapes, and the split rule they need is a spec paragraph Rust does
-not pay because its split is lazy and Cairn's cannot be. The question is whether the
-second kind buys recall or buys drift. A1 is the instrument, because a task solved in
+Whether the library should meet Rust's names or keep Boofhead's. `str.scan` is a Boofhead
+name with no Rust twin, and it is the one the data asks for. `str.lines` and `str.split`
+are Rust names with Rust shapes, and the split rule they need is a spec paragraph Rust
+does not pay because its split is lazy and Boofhead's cannot be. The question is whether
+the second kind buys recall or buys drift. A1 is the instrument, because a task solved in
 fewer tokens is a name that helped, and a compile error on a predicted method is a name
 that did not.
