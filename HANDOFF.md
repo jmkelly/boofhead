@@ -101,5 +101,5 @@ count never changes output.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G14.txt`,
   `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `bench.txt`,
-  `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the host; A1 needs model
+  `bench-native.txt`, `rg.txt`, `SIMD-AVX2.txt`. G2, G4, and coverage needed the host; A1 needs model
   trials it has not had.

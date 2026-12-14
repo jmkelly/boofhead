@@ -122,7 +122,7 @@ landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needl
 two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing against
 249 MiB/s for the scalar loop, with rgbench output unchanged. Beyond M9, not
 scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
-the target axis's X1 to X4, and SIMD's S2 to S4, each behind its own gate.
+the target axis's X1 to X4, and SIMD's S3 to S4, each behind its own gate.
 
 ## Boofhead-0 subset
 
