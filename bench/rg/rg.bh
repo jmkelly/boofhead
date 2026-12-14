@@ -132,7 +132,7 @@ fn read_file(path: str, pat: str, mode: str) -> FileStat {
     Ok(f) => {
       match io.read_all(f) {
         Ok(bytes) => {
-          call io.close(f);
+          let _closed: Res[unit, IoErr] = io.close(f);
           set out.bytes = bytes.len;
           if not str.eq(mode, "io") {
             let data: str = str.from_bytes(bytes);
@@ -143,7 +143,7 @@ fn read_file(path: str, pat: str, mode: str) -> FileStat {
             }
           }
         },
-        Err(e) => { call io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+        Err(e) => { let _closed: Res[unit, IoErr] = io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
       }
     },
     Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
@@ -156,8 +156,8 @@ fn read_text(path: str) -> str {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
-        Ok(bytes) => { call io.close(f); set out = str.from_bytes(bytes); },
-        Err(e) => { call io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+        Ok(bytes) => { let _closed: Res[unit, IoErr] = io.close(f); set out = str.from_bytes(bytes); },
+        Err(e) => { let _closed: Res[unit, IoErr] = io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
       }
     },
     Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }

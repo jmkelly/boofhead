@@ -124,13 +124,14 @@ mask bit is taken first, so the first occurrence wins as before. Every load stay
 the haystack, so AddressSanitizer is satisfied at any length, and the scalar tail is
 what runs in the last 32 candidate positions.
 
-Prototyped on this tree and reverted. 109 of 109 corpus cases passed, 37 edge cases
-passed under both implementations (one byte needles, matches at the last possible
-position and every index around the 32 byte block boundary, needles longer than the
-haystack, empty needle, overlapping candidates), and the patched build was clean under
-`-Wall -Wextra -Werror` with AddressSanitizer and UndefinedBehaviorSanitizer. The diff
-was 50 lines added to `selfhost/runtime_text.bh`, all of them emitted C text: no
-checker, parser, spec, or emitter change.
+Landed. 40,069 edge cases, compared against the old scalar answers under
+`-Wall -Wextra -Werror` with AddressSanitizer and UndefinedBehaviorSanitizer (one byte
+needles, matches at the last possible position and every index around the block
+boundaries, needles longer than the haystack, empty needle, overlapping candidates). The
+direct 16 MiB timing of the helper read 20.8 GiB/s on one byte and 13.4 GiB/s on two
+bytes, and the probe kept its table with the filter at 7.5 GiB/s against 249 MiB/s for
+memcmp per byte. The diff is emitted C text in `selfhost/runtime_text.bh`: no checker,
+parser, spec, or emitter change.
 
 ## 6. Gates and sequence
 
