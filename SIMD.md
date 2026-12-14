@@ -113,6 +113,15 @@ every guard, because a constant bounds its walks and not a length.
 So the largest SIMD win is still code generation, but the guard is not what a walk pays
 for while the arithmetic trap stays in the body. The next lever is arithmetic, not bounds.
 
+S3b deleted the counter's checked adds in the C emitter, from the same proven interval,
+and measured the answer one level deeper. `bench/array_access` gained one vectorised
+runtime loop and no `boofhead_main` loop, and `bench/string_scan` kept its 14. The
+reduction accumulator (`acc + v[k].x`) is unprovable by construction, because a sum of a
+million `i64`s can overflow, so the trap cannot be dropped without lying. The remaining
+lever is source level: a writer who knows the sum cannot overflow writes `+%`, and then
+the C twin's unchecked add and the Boofhead add are the same instruction and the loop
+vectorises. No compiler change can close that gap without weakening T0002.
+
 ## 5. The candidate helper
 
 `boofhead_str_find` keeps its signature and its first-occurrence contract. Three paths, in

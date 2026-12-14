@@ -25,7 +25,7 @@ DOCS = [
     ("ROADMAP.md", 158, "milestones, gates, Boofhead-0 subset"),
     ("SPEC.md", 1370, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
-    ("SIMD.md", 192, "vector study, baseline ISA rule, gates S1 to S4"),
+    ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
     ("STDLIB.md", 255, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
@@ -36,7 +36,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 285
-TOTAL_BUDGET = 4131
+TOTAL_BUDGET = 4140
 SHINGLE = 10
 
 failures = []
