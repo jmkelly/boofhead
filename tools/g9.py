@@ -1047,8 +1047,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--jobs", type=int, default=6, help="parallel runs (default 6)")
     parser.add_argument("--trials", type=int, default=3, help="trials per task and arm")
     parser.add_argument("--repairs", type=int, default=5, help="repairs per run (default 5)")
-    parser.add_argument("--timeout", type=float, default=180.0,
-                        help="seconds for one solver call (default 180)")
+    parser.add_argument("--timeout", type=float, default=600.0,
+                        help="seconds for one solver call (default 600); the cap must be "
+                             "out of reach, or a killed attempt measures the wall "
+                             "instead of the language (ROADMAP M8)")
     parser.add_argument("--model", default="opencode-go/deepseek-v4.1-flash")
     parser.add_argument("--thinking", default="high")
     parser.add_argument("--record", dest="record", action="store_true", default=True,
