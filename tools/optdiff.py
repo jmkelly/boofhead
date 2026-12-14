@@ -4,6 +4,9 @@
 The division matrix is every dividend of every type against constant divisors on
 both sides of the 2^31 bound. The bounds matrix is a loop that proves its index and
 a loop that cannot, plus a trap where a call cleared the vector the condition read.
+The ranges matrix is one add, one sub and one multiply at every width's boundary,
+twice: once where the provable interval fits the type and the trap must go, and
+once where it does not and the trap must stay and must still fire.
 
 The division source divides every dividend a type has, or a pseudo-random sample
 plus the edge values, by constant divisors on both sides of the 2^31 bound. The
@@ -212,6 +215,58 @@ fn main() -> i32 {
 }
 """
 
+# An unrelated write between the two accesses. The fact names `i` and `v`, and
+# nothing here writes either, so both accesses keep their proof and level 2 must
+# check neither. One epoch for the whole function proves neither.
+BOUNDS_SET = """\
+use io;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 10);
+  call vec.push(mut v, 20);
+  call vec.push(mut v, 30);
+  let s: i64 = 0;
+  let k: u64 = 0;
+  let i: u64 = 0;
+  while i < v.len {
+    set s = s + v[i];
+    set k = k + 1;
+    set s = s + v[i];
+    set i = i + 1;
+  }
+  call io.print(s, " ", k, "\\n");
+  ret 0;
+}
+"""
+
+# The `if` proved the index, but the loop it encloses is entered again from its
+# own back edge, and the body writes `i` after the access. The proof is about the
+# first arrival only, so the access inside the loop must keep its check.
+BOUNDS_CROSSED = """\
+use io;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut v, 10);
+  call vec.push(mut v, 20);
+  let s: i64 = 0;
+  let i: u64 = 0;
+  let n: u64 = 0;
+  if i < v.len {
+    while n < 4 {
+      set s = s + v[i];
+      set i = 1;
+      set n = n + 1;
+    }
+  }
+  call io.print(s, "\\n");
+  ret 0;
+}
+"""
+
 # The call clears the vector, so the length the condition proved is gone and the
 # access must check again. Without the epoch rule this reads past the buffer.
 BOUNDS_TRAP = """\
@@ -288,11 +343,357 @@ def bounds_phase(compiler: Path) -> list[str]:
     if first[0] != 101 or b"T0001" not in first[1]:
         raise Failure(f"expected a T0001 trap, got exit {first[0]}: "
                       f"{first[1].decode(errors='replace')[:200]}")
+    # The fact life, in two directions. An unrelated write must not end a fact,
+    # and a fact proved before a loop head must not survive the back edge.
+    for name, text, want in (("bounds_set", BOUNDS_SET, (2, 0)),
+                             ("bounds_crossed", BOUNDS_CROSSED, (1, 1))):
+        source = WORK / f"{name}.bh"
+        source.write_text(text, encoding="utf-8")
+        got = {level: bounds_checks(emit_asm(compiler, source, level, name))
+               for level in ("0", "2")}
+        if (got["0"], got["2"]) != want:
+            raise Failure(f"{name}: checks per level {got['0']}/0/{got['2']}, "
+                          f"expected {want[0]} at level 0 and {want[1]} at level 2")
+        runs = {level: execute(build(compiler, source, level, "asm", level, name))
+                for level in ("0", "2")}
+        runs["c"] = execute(build(compiler, source, "c", "c", None, name))
+        base = runs["0"]
+        for level, value in runs.items():
+            if value != base:
+                raise Failure(f"{name}: level {level} differs from level 0: "
+                              f"{value[0]} {value[1][:80]!r}")
+
     return [
         f"bounds: checks per level {checks['0']}/{checks['1']}/{checks['2']} for "
         f"a proven and an unproven loop, the proven one gone at level 2",
         "bounds: every level agrees on output, and the cleared-vector access "
         "still traps T0001 at level 2",
+        "facts: an unrelated write keeps the index proof (2 checks at level 0, "
+        "none at level 2), and the same program with one epoch would keep one",
+        "facts: a proof made before a loop head does not cross its back edge; "
+        "the access inside that loop keeps its check at level 2",
+    ]
+
+
+
+# The ranges tier. A bound a dominating comparison proved lets an arithmetic
+# result interval be computed, and an interval that fits the type removes the
+# overflow branch. Every width gets twins: `elide`, whose result lands exactly on
+# the type's boundary, and `keep`, whose result is one step past it, so the write
+# and the check cannot drift apart.
+#
+# u64 has no band at its top because 2^63 does not fit i64, so its keep twins
+# carry no band at all and its elide twins constrain a small value instead.
+
+# name, signed, low, high
+WIDTHS = [
+    ("i8", True, -128, 127),
+    ("u8", False, 0, 255),
+    ("i16", True, -32768, 32767),
+    ("u16", False, 0, 65535),
+    ("i32", True, -2147483648, 2147483647),
+    ("u32", False, 0, 4294967295),
+    ("i64", True, -9223372036854775808, 9223372036854775807),
+    ("u64", False, 0, 18446744073709551615),
+]
+
+MUL = 7
+U64_SMALL = 1000
+
+
+def cases() -> list[dict]:
+    out = []
+    for name, signed, low, high in WIDTHS:
+        if name == "u64":
+            bodies = {
+                ("add", True): [f"if n < {U64_SMALL} {{", "  set r = n + 1;", "}"],
+                ("add", False): ["ret n + 1;"],
+                ("sub", True): [f"if n >= 1 {{", f"  if n < {U64_SMALL} {{",
+                                "    set r = n - 1;", "  }", "}"],
+                ("sub", False): ["ret n - 1;"],
+                ("mul", True): [f"if n < {U64_SMALL} {{", f"  set r = n * {MUL};", "}"],
+                ("mul", False): [f"ret n * {MUL};"],
+            }
+            at = {"add": high, "sub": 0, "mul": (2**64 - 1) // MUL + 1}
+            safe = {"add": U64_SMALL - 1, "sub": 500, "mul": 100}
+        elif signed:
+            bodies = {
+                ("add", True): ["if n >= 0 {", f"  if n < {high} {{",
+                                "    set r = n + 1;", "  }", "}"],
+                ("add", False): ["if n >= 0 {", "  set r = n + 1;", "}"],
+                ("sub", True): [f"if n > {low} {{", "  if n <= 0 {",
+                                "    set r = n - 1;", "  }", "}"],
+                ("sub", False): ["if n <= 0 {", "  set r = n - 1;", "}"],
+                ("mul", True): ["if n >= 0 {", f"  if n <= {high // MUL} {{",
+                                f"    set r = n * {MUL};", "  }", "}"],
+                ("mul", False): ["if n >= 0 {", f"  if n <= {high // MUL + 1} {{",
+                                 f"    set r = n * {MUL};", "  }", "}"],
+            }
+            at = {"add": high, "sub": low, "mul": high // MUL + 1}
+            safe = {"add": high - 1, "sub": low + 1, "mul": high // MUL}
+        else:
+            bodies = {
+                ("add", True): [f"if n < {high} {{", "  set r = n + 1;", "}"],
+                ("add", False): [f"if n <= {high} {{", "  set r = n + 1;", "}"],
+                ("sub", True): ["if n >= 1 {", "  set r = n - 1;", "}"],
+                ("sub", False): [f"if n <= {high} {{", "  set r = n - 1;", "}"],
+                ("mul", True): [f"if n <= {high // MUL} {{", f"  set r = n * {MUL};", "}"],
+                ("mul", False): [f"if n <= {high // MUL + 1} {{",
+                                 f"  set r = n * {MUL};", "}"],
+            }
+            at = {"add": high, "sub": 0, "mul": high // MUL + 1}
+            safe = {"add": high - 1, "sub": 2, "mul": 1}
+        for op in ("add", "sub", "mul"):
+            for elide in (True, False):
+                body = bodies[(op, elide)]
+                fn = f"{name}_{op}_{'elide' if elide else 'keep'}"
+                if body == [f"ret n + 1;"] or body == [f"ret n - 1;"] \
+                        or body == [f"ret n * {MUL};"]:
+                    src = f"fn {fn}(n: {name}) -> {name} {{\n  {body[0]}\n}}"
+                else:
+                    inner = "\n".join("  " + line for line in body)
+                    src = (f"fn {fn}(n: {name}) -> {name} {{\n"
+                           f"  let r: {name} = 0;\n{inner}\n  ret r;\n}}")
+                out.append({"fn": fn, "type": name, "op": op, "elide": elide,
+                            "source": src, "safe": safe[op],
+                            "trap_value": at[op], "traps": not elide})
+    return out
+
+
+CASES = cases()
+
+# The signed divide by a constant takes the sign off the dividend and puts it
+# back, and corrects the magic multiply when its result is one too high. A
+# dividend proven to lie in [0, hi] needs none of that, but only where the magic
+# multiply is exact over [0, hi]: `div_wide` has a non-negative band that is too
+# wide for it, so its correction must stay.
+DIVIDEND = """\
+fn div_neg(n: i64) -> i64 {
+  ret n / 7;
+}
+
+fn div_pos(n: i64) -> i64 {
+  let r: i64 = 0;
+  if n >= 0 {
+    if n < 1000000 {
+      set r = n / 7;
+    }
+  }
+  ret r;
+}
+
+fn rem_pos(n: i64) -> i64 {
+  let r: i64 = 0;
+  if n >= 0 {
+    if n < 1000000 {
+      set r = n % 7;
+    }
+  }
+  ret r;
+}
+
+fn div_pow2_pos(n: i64) -> i64 {
+  let r: i64 = 0;
+  if n >= 0 {
+    if n < 1000000 {
+      set r = n / 8;
+    }
+  }
+  ret r;
+}
+
+fn div_wide(n: i64) -> i64 {
+  let r: i64 = 0;
+  if n >= 0 {
+    if n <= 4000000000000000000 {
+      set r = n / 7;
+    }
+  }
+  ret r;
+}
+"""
+
+
+def ranges_lib() -> str:
+    out = [
+        "// Generated by tools/optdiff.py. Do not edit.",
+        "",
+        "// One negative bound written as a named constant, so a case goes through",
+        "// the constant table and not only the literal path.",
+        "const i8_sub_floor: i8 = -127;",
+        "",
+    ]
+    for case in CASES:
+        src = case["source"]
+        if case["fn"] == "i8_sub_elide":
+            src = src.replace("if n > -128 {", "if n >= i8_sub_floor {")
+        out.append(src)
+        out.append("")
+    out.append(DIVIDEND)
+    return "\n".join(out)
+
+
+def ranges_main() -> str:
+    out = ["// Generated by tools/optdiff.py. Do not edit.", "use io;",
+           "use ranges_lib;", "", "fn main() -> i32 {", "  let s: i64 = 0;"]
+    # The accumulator wraps: a boundary case returns the largest value its type
+    # holds, and a checked add of those would trap in the driver.
+    for case in CASES:
+        out.append(f"  set s = s +% (ranges_lib.{case['fn']}"
+                   f"({case['safe']}) as i64);")
+    out += [
+        "  set s = s +% ranges_lib.div_neg(-1000);",
+        "  set s = s +% ranges_lib.div_pos(1000);",
+        "  set s = s +% ranges_lib.rem_pos(1000);",
+        "  set s = s +% ranges_lib.div_pow2_pos(1000);",
+        "  set s = s +% ranges_lib.div_wide(1000);",
+        '  call io.print("ranges ", s, "\\n");',
+        "  ret 0;",
+        "}",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def ranges_trap() -> str:
+    out = ["// Generated by tools/optdiff.py. Do not edit.", "use io;", "use os;",
+           "use str;", "use ranges_lib;", "", "fn main() -> i32 {",
+           "  let a: Vec[str] = os.args();", "  if a.len == 0 {",
+           '    call io.print("no case\\n");', "    ret 1;", "  }",
+           "  let k: str = a[0];"]
+    for case in CASES:
+        if not case["traps"]:
+            continue
+        out.append(f'  if str.eq(k, "{case["fn"]}") {{ '
+                   f'call io.print(ranges_lib.{case["fn"]}'
+                   f'({case["trap_value"]}) as i64, "\\n"); }}')
+    out += ['  call io.print("unknown ", k, "\\n");', "  ret 2;", "}",
+            ""]
+    return "\n".join(out)
+
+
+def overflow_traps(text: str) -> int:
+    return len(re.findall(r"^\s+call boofhead_overflow$", text, re.M))
+
+
+def function_body(text: str, module: str, name: str) -> str:
+    """The emitted text of one function, up to the next function's label."""
+    start = re.search(rf"^F_{module}_{name}:$", text, re.M)
+    if not start:
+        raise Failure(f"no F_{module}_{name} in the emitted assembly")
+    rest = text[start.end():]
+    end = re.search(r"^F_", rest, re.M)
+    return rest[:end.start()] if end else rest
+
+
+def ranges_phase(compiler: Path) -> list[str]:
+    lib = WORK / "ranges_lib.bh"
+    lib.write_text(ranges_lib(), encoding="utf-8")
+    main_src = WORK / "ranges.bh"
+    main_src.write_text(ranges_main(), encoding="utf-8")
+    trap_src = WORK / "ranges_trap.bh"
+    trap_src.write_text(ranges_trap(), encoding="utf-8")
+
+    texts = {level: emit_asm(compiler, main_src, level, "ranges")
+             for level in ("0", "1", "2")}
+    if texts["0"] == texts["2"]:
+        raise Failure("--opt=2 emitted the same text as --opt=0; nothing ran")
+    counts = {level: {c["fn"]: overflow_traps(function_body(texts[level],
+                                                          "ranges_lib", c["fn"]))
+                      for c in CASES}
+              for level in ("0", "1", "2")}
+    for level in ("0", "1"):
+        wide = [fn for fn, n in counts[level].items() if n != 1]
+        if wide:
+            raise Failure(f"--opt={level} has {len(wide)} cases without exactly "
+                          f"one overflow trap: {wide[:4]}")
+    kept = [c["fn"] for c in CASES if not c["elide"]]
+    elided = [c["fn"] for c in CASES if c["elide"]]
+    still = [fn for fn in elided if counts["2"][fn] != 0]
+    if still:
+        raise Failure(f"--opt=2 keeps the overflow trap at {len(still)} cases "
+                      f"whose interval fits the type: {still[:4]}")
+    gone = [fn for fn in kept if counts["2"][fn] != 1]
+    if gone:
+        raise Failure(f"--opt=2 dropped the overflow trap at {len(gone)} cases "
+                      f"whose interval does not fit the type: {gone[:4]}")
+    # The narrow widths trap through the range check, not through `jo`, so the
+    # boundary is pinned twice: the trap block for every kept case, and `jo` for
+    # the 64-bit multiply that has no room left.
+    for fn in ("i64_mul_keep", "u64_mul_keep"):
+        body = function_body(texts["2"], "ranges_lib", fn)
+        if "jo" not in body and "jc" not in body:
+            raise Failure(f"--opt=2 dropped the overflow branch at {fn}, whose "
+                          "product leaves the type")
+
+    signed = function_body(texts["2"], "ranges_lib", "div_neg")
+    if "sarq $63" not in signed or "jns" not in signed:
+        raise Failure("--opt=2 took the unsigned divide for a dividend with no "
+                      "band, where the sign of the dividend is unknown")
+    for fn in ("div_pos", "div_pow2_pos"):
+        body = function_body(texts["2"], "ranges_lib", fn)
+        if "sarq $63" in body or "jns" in body:
+            raise Failure(f"--opt=2 kept the signed fixup at {fn}, where the "
+                          "dividend is proven non-negative and the magic "
+                          "multiply is exact over its interval")
+    if "imulq $7" in function_body(texts["2"], "ranges_lib", "div_pos"):
+        raise Failure("--opt=2 computed a remainder for a `/` whose correction "
+                      "it dropped")
+    if "imulq $7" not in function_body(texts["2"], "ranges_lib", "rem_pos"):
+        raise Failure("--opt=2 dropped the remainder computation for a `%`")
+    wide = function_body(texts["2"], "ranges_lib", "div_wide")
+    if "jns" not in wide:
+        raise Failure("--opt=2 dropped the magic-multiply correction over an "
+                      "interval too wide for it to be exact")
+
+    runs = {level: execute(build(compiler, main_src, level, "asm", level,
+                                 "ranges"))
+            for level in ("0", "1", "2")}
+    reference = execute(build(compiler, main_src, "c", "c", None, "ranges"))
+    base = runs["0"][1]
+    for name, (code, out, err) in list(runs.items()) + [("c", reference)]:
+        if code != 0:
+            raise Failure(f"ranges {name} exited {code}: "
+                          f"{err.decode(errors='replace')[:200]}")
+        if out != base:
+            raise Failure(f"ranges {name} printed different bytes than --opt=0: "
+                          f"{out[:120]!r} vs {base[:120]!r}")
+
+    # Every kept case must still trap, with the same exit code and the same
+    # text, at every level and in the C backend.
+    trapped = {"0": build(compiler, trap_src, "0", "asm", "0", "ranges_trap"),
+               "1": build(compiler, trap_src, "1", "asm", "1", "ranges_trap"),
+               "2": build(compiler, trap_src, "2", "asm", "2", "ranges_trap"),
+               "c": build(compiler, trap_src, "c", "c", None, "ranges_trap")}
+    for case in CASES:
+        if not case["traps"]:
+            continue
+        first = None
+        for name, binary in trapped.items():
+            got = run([binary, case["fn"]])
+            value = (got.returncode, got.stdout, got.stderr)
+            if first is None:
+                first = (name, value)
+                continue
+            if value != first[1]:
+                raise Failure(f"the trap at {case['fn']} differs between "
+                              f"{first[0]} and {name}: {value[0]} vs "
+                              f"{first[1][0]}\n"
+                              f"  {first[0]}: {first[1][2][:160]!r}\n"
+                              f"  {name}: {value[2][:160]!r}")
+        code, _out, err = first[1]
+        if code != 101 or b"T0002" not in err:
+            raise Failure(f"{case['fn']} did not trap T0002: exit {code}, "
+                          f"{err[:160]!r}")
+    return [
+        f"ranges: {len(CASES)} cases, {len(elided)} elided, {len(kept)} trapped",
+        "ranges: levels 0 and 1 keep every trap, level 2 keeps exactly the ones "
+        "whose interval does not fit the type",
+        "ranges: the signed constant divide keeps its fixup with no band and "
+        "with a band too wide for the magic multiply, and loses it otherwise",
+        "ranges: levels 0, 1, 2 and the C backend print the same bytes",
+        f"ranges: {len(kept)} boundary cases trap T0002 with identical text at "
+        "every level and in the C backend",
     ]
 
 
@@ -357,6 +758,8 @@ def main(argv):
           f"hardware path, all with a divisor at or over 2^31; --opt=0 keeps all")
     print("output: opt0, opt2 and the C backend agree byte for byte")
     for line in bounds_phase(BOOFHEAD):
+        print(line)
+    for line in ranges_phase(BOOFHEAD):
         print(line)
     if not args.keep:
         for path in WORK.glob("matrix-*"):
