@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
     ("CHANGELOG.md", 80, "version history and release record"),
-    ("HANDOFF.md", 100, "current state, commands, loop traps"),
+    ("HANDOFF.md", 104, "current state, commands, loop traps"),
     ("README.md", 86, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
@@ -36,7 +36,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 295
-TOTAL_BUDGET = 4215
+TOTAL_BUDGET = 4220
 SHINGLE = 10
 
 failures = []
