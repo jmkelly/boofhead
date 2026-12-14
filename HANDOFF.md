@@ -71,8 +71,8 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 ## Current focus
 
-- `boofhead-lms` M9 levers: arith induction, the C emitter's bound proof (S3), and the
-  build peak.
+- `boofhead-lms` M9 levers: arith induction and the build peak; S3's SIMD evidence is
+  recorded in `gates/SIMD-S3.txt`.
 - `boofhead-hcf` M10: `pure` and `Frozen` are ready, then `par` and its gates.
 - `boofhead-d7c` tier A library batch, then the fixpoint and A1.
 
@@ -100,6 +100,5 @@ count never changes output.
 - `strict.py` builds 91 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G14.txt`,
-  `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `bench.txt`,
-  `bench-native.txt`, `rg.txt`, `SIMD-AVX2.txt`. G2, G4, and coverage needed the host; A1 needs model
-  trials it has not had.
+  `G15.txt`, `G17.txt`, `G18.txt`, `DDC.txt`, `TARGETS.txt`, `bench.txt`, `bench-native.txt`,
+  `rg.txt`, `SIMD-AVX2.txt`, `SIMD-S1.txt`, `SIMD-S3.txt`, `SIMD-S4.txt`. G2, G4, and coverage needed the host; A1 needs model trials it has not had.

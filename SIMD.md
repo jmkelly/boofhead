@@ -2,7 +2,7 @@
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
 one helper in the C runtime, one rule for the baseline instruction set, and a gate for
-each load-bearing claim. Nothing here is scheduled until its gate exists.
+each load-bearing claim. S1 and S3 are accepted, S2 is refused, and S4 waits for a program.
 
 The consumer is a Boofhead program that scans text, which today means `str.find` and the
 `bench/rg` tool. The maintainer inherits one rewritten helper, an ISA rule, and a
@@ -151,15 +151,15 @@ parser, spec, or emitter change.
 | S3 | unguarded loops vectorise | reuse the native `range_ok` in the C emitter, then count `-fopt-info-vec` reports and time `bench/array_access`; this is M9's bounds item and S3 is only its SIMD evidence |
 | S4 | a second helper earns its place | a Boofhead program that spends its time in a byte class scan, in `bench/`, with the library-shaped call beside a source loop |
 
-Sequence. S1 lands alone. S2 is closed by `gates/SIMD-AVX2.txt`: qemu TCG measured a 1.6x
-emulated gap, but that is not hardware timing, the reference CPU has no AVX2, and S1
-leaves the scan read and copy bound, so S3 rides M9 and S4 still waits for a program.
+Sequence. `gates/SIMD-S1.txt` and `gates/SIMD-S3.txt` record S1 and S3. `gates/SIMD-AVX2.txt`
+refuses S2 because qemu TCG is not hardware timing and the reference CPU has no AVX2.
+`gates/SIMD-S4.txt` refuses S4 until a program exists. S3 is M9's SIMD evidence.
 
 ## 7. What it costs
 
 A runtime change is part of the fixpoint, so it re-records `bootstrap/boofhead-c.c` and G5,
-and every measurement after it needs the new bootstrap. Per change that is the 25.7s
-release build, the corpus at 25s cold, `strict.py` over 74 targets, `g7 --require-all`,
+and every measurement after it needs the new bootstrap. Per change that is the release
+build, the corpus at 58s cold, `strict.py` over 91 targets, `g7 --require-all`,
 and the G8 pairs. The helper itself adds no pass, no type, and no diagnostic, so compile
 time is unchanged: the runtime text grows by 50 lines of C in a file the compiler already
 carries as string data.
@@ -191,10 +191,10 @@ lands before S1.
 | `ROADMAP.md` | M9's item list names the C emitter's bound reuse as the vectorisation route, and S1 is recorded beside the benchmark table |
 | `SPEC.md` | nothing; `str.find` is defined by its result, and S1 keeps the result |
 
-## 10. The open decision
+## 10. The closed decision
 
-Does SIMD earn a place past S1. No for S2: `gates/SIMD-AVX2.txt` refused dispatch because
-the only AVX2 measurement is qemu emulation, the reference machine has no AVX2, and S1
-leaves the search a small share of a read and copy bound scan. The classify win has no
-caller, and the two larger wins on this machine are a compiler change and a data
-structure change this study did not need a vector instruction to find.
+SIMD earned one place past the study, S1's `boofhead_str_find`; `gates/SIMD-S1.txt`
+records it. S3 is M9's evidence in `gates/SIMD-S3.txt`, with `bench/simd/s3.bh` showing a
+bound-free +% loop vectorises and the checked accumulator as the remaining limiter. S2 is
+refused in `gates/SIMD-AVX2.txt` and S4 is refused in `gates/SIMD-S4.txt` until a real
+byte class program exists. The larger wins are compiler and data structure changes.

@@ -1,0 +1,18 @@
+SIMD S4: a second helper earns its place
+decision: refused for now; no second runtime helper added and S4 waits for a real program
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical cores, x86_64
+kernel: 7.3.6-11-omarchy
+recorded: 2026-12-15
+
+caller search
+command: grep -rn "\bbyte\." bench eval examples selfhost
+result: selfhost/checker.bh (byte.is_alpha, byte.is_digit) and selfhost/lexer.bh (byte.is_alpha) call scalar predicates inside the front end; no library-shaped class scan sits beside a source loop in bench/, eval/, or examples/
+command: grep -rn "str\.scan" bench eval examples selfhost
+result: no source call; only eval/manual.md documents it
+A1 record: gates/G9-A1.txt says no source called str.scan and no source imported byte across the ten primed tasks
+bench pairs: arith, array_access, map_ops, map_random, region_churn, small_regions, string_scan
+bench/string_scan has a classify loop but it is not a byte-class scan benchmark with a library-shaped call beside a source loop; it also generates the 16 MiB buffer and searches it
+timing context: taskset -c 6 python3 tools/bench.py --filter string_scan --runs 7, load 0.47, output matched, boofhead median 201.3 ms against c 227.4 ms (7 runs, pinned)
+
+decision
+S4 needs a real program whose time is dominated by a byte class scan and that places a library-shaped call beside a source loop. None exists, so the classify win measured in bench/simd/probe.c has no caller. Do not add a runtime helper or invent a caller. Reopen S4 only when such a program lands and a gate declares its threshold before measurement.
