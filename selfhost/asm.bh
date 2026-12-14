@@ -84,7 +84,7 @@ struct Asm {
   p: Program,
   srcs: Vec[FileRef],
   marks: Vec[u64],
-  out: Vec[str],
+  out: Buf,
   data: Vec[str],
   cold: Vec[str],
   vars: Vec[str],
@@ -136,6 +136,7 @@ struct Asm {
   c_keep_a: str,
   c_keep_b: str,
   c_tight: bool,
+  text: Buf,
   why: str
 }
 
@@ -151,7 +152,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     p: q,
     srcs: srcs,
     marks: marks,
-    out: vec.with_cap(256),
+    out: buf.init(),
     data: vec.with_cap(32),
     cold: vec.with_cap(16),
     vars: vec.with_cap(4),
@@ -203,6 +204,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     c_keep_a: "",
     c_keep_b: "",
     c_tight: false,
+    text: buf.init(),
     why: "",
   };
 }
@@ -240,7 +242,8 @@ fn raw(a: mut Asm, text: str) -> unit {
 }
 
 fn emit_out(a: mut Asm, text: str) -> unit {
-  call vec.push(mut a.out, text);
+  call buf.push_str(mut a.out, text);
+  call buf.push(mut a.out, 10);
   ret ();
 }
 
@@ -786,7 +789,12 @@ fn ins(a: mut Asm, op: str, operands: str) -> unit {
   if operands.len == 0 {
     call raw(mut a, codegen.cat2("  ", op));
   } else {
-    call raw(mut a, codegen.cat3("  ", op, codegen.cat3(" ", operands, "")));
+    call buf.clear(mut a.text);
+    call buf.push_str(mut a.text, "  ");
+    call buf.push_str(mut a.text, op);
+    call buf.push_str(mut a.text, " ");
+    call buf.push_str(mut a.text, operands);
+    call raw(mut a, buf.str(a.text));
   }
   ret ();
 }
@@ -6859,6 +6867,7 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
   let a: Asm = asm_init(q, srcs, marks, opt);
+  call emit_out(mut a, ".text");
   let i: u64 = 0;
   while i < a.p.funcs.len {
     let f: FuncRec = program.func_at(a.p, i as u32);
@@ -6885,32 +6894,25 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
   call emit_out(mut a, "  leave");
   call emit_out(mut a, "  ret");
 
-  let parts: Vec[str] = vec.with_cap(64);
-  call vec.push(mut parts, ".text");
-  set i = 0;
-  while i < a.out.len {
-    call vec.push(mut parts, a.out[i]);
-    set i = i + 1;
-  }
   set i = 0;
   while i < a.thunk_body.len {
-    call vec.push(mut parts, a.thunk_body[i]);
+    call emit_out(mut a, a.thunk_body[i]);
     set i = i + 1;
   }
   if a.vars.len > 0 {
-    call vec.push(mut parts, ".data");
+    call emit_out(mut a, ".data");
     set i = 0;
     while i < a.vars.len {
-      call vec.push(mut parts, a.vars[i]);
+      call emit_out(mut a, a.vars[i]);
       set i = i + 1;
     }
   }
-  call vec.push(mut parts, ".section .rodata");
+  call emit_out(mut a, ".section .rodata");
   set i = 0;
   while i < a.data.len {
-    call vec.push(mut parts, a.data[i]);
+    call emit_out(mut a, a.data[i]);
     set i = i + 1;
   }
-  call vec.push(mut parts, ".section .note.GNU-stack,\"\",@progbits");
-  ret codegen.cat2(codegen.join(parts, "\n"), "\n");
+  call emit_out(mut a, ".section .note.GNU-stack,\"\",@progbits");
+  ret buf.str(a.out);
 }
