@@ -1,0 +1,20 @@
+G19 the handoff orders memory
+date: 2026-12-15
+compiler: boofhead 0.1.0, built from selfhost/main.bh with --emit=asm
+source: bench/par/task_handoff.bh
+handoffs per run: 10000
+worker counts: 1 2 3 5 8
+joined handoffs across the matrix: 50000
+handoff: the task writes an affine Vec[i64] in its own region and returns it; the join adopts that region and copies the result out before the parent reads the moved storage
+compared: stdout, stderr, exit at every worker count, pinned to the sequential reference 'handoffs=10000 checksum=3199960000 mismatches=0'
+w1: exit 0, stderr empty, stdout handoffs=10000 checksum=3199960000 mismatches=0 (pinned, equal to every count) [0.03s]
+w2: exit 0, stderr empty, stdout handoffs=10000 checksum=3199960000 mismatches=0 (pinned, equal to every count) [0.54s]
+w3: exit 0, stderr empty, stdout handoffs=10000 checksum=3199960000 mismatches=0 (pinned, equal to every count) [0.54s]
+w5: exit 0, stderr empty, stdout handoffs=10000 checksum=3199960000 mismatches=0 (pinned, equal to every count) [0.55s]
+w8: exit 0, stderr empty, stdout handoffs=10000 checksum=3199960000 mismatches=0 (pinned, equal to every count) [0.53s]
+differences: 0
+ordering: spawn copies the function value and argument before pthread_create, and join waits at pthread_join before adopting the task region and copying st->result out; those are the only two handoffs in the language
+tso: on x86-64 TSO stores are not reordered with earlier stores and loads are not reordered with earlier loads (only a store followed by a load may pass), so a plain store publishing the handoff and a plain load observing it order the task's writes before the parent's reads; no fence is emitted on this target and pthread_create/pthread_join already supply the release/acquire edges here
+weaker target: aarch64 permits store-store and load-load reordering without release/acquire; the release fence goes where the task's writes are published (boofhead_task_exec completion / boofhead_task_spawn handoff) and the acquire fence goes in boofhead_task_join_one before it reads st->result and adopts st->region, as the comment in the gate source names
+elapsed 5.76s
+verdict: ordered
