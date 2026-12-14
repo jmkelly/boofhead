@@ -2,15 +2,13 @@
 
 This file governs agents working in this checkout, and nowhere else.
 
-Work in **Kelso mode** for the whole session. Read
-`/home/james/.agents/skills/kelso-mode/SKILL.md`
+Work in **Kelso mode** for the whole session. Read `/home/james/.agents/skills/kelso-mode/SKILL.md`
 
 `tools/priming.py` holds the line budgets and the duplication check; register new documents there.
 
 ## Documents
 
-- `HANDOFF.md` is the brief: measured state, commands, loop traps, and rules. The
-  backlog is beads: `bd ready` and `bd graph --all --open`.
+- `HANDOFF.md` is the brief: measured state, commands, loop traps, and rules. The backlog is beads: `bd ready` and `bd graph --all --open`.
 - `README.md` is the overview for a newcomer.
 - `CHANGELOG.md` is the version history and release record.
 - `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the eval subset.
@@ -26,10 +24,15 @@ Work in **Kelso mode** for the whole session. Read
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
 - `MODEL-ACCESS.md` is the delegation models, in preferred order, and the re-probe script.
 
-Beads owns the backlog and its execution order. `HANDOFF.md` does not list tasks;
-`ROADMAP.md` owns milestone intent and gate definitions.
+Beads owns the backlog and its execution order. `HANDOFF.md` does not list tasks; `ROADMAP.md` owns milestone intent and gate definitions.
+
+## Beads sync
+
+Run `bd sync` in the repository before `bd ready`, after every bead change, and on a short
+timer. A new host runs `bd bootstrap` once. Exit 2 halts the sync; inspect and resolve
+with `bd conflicts`. Keep one host claiming at a time because replicas can both claim the
+same ready bead between syncs.
 
 ## Brand
 
-`brand/sheet.html` holds the mark, palette, type, and plates, and is the only place the
-brand is decided. `cd brand && npm run build` regenerates every asset from one seed.
+`brand/sheet.html` holds the mark, palette, type, and plates, and is the only place the brand is decided. `cd brand && npm run build` regenerates every asset from one seed.
