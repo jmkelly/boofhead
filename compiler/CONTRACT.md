@@ -267,12 +267,12 @@ static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *
 }
 ```
 
-Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the
-function value, argument bytes, and result slot; `join` waits for one handle, adopts the
-task region into the caller's region so pointer-carrying results stay valid, and copies
-the result out; `join_all` joins handles in index order into one vector. With
-`BOOFHEAD_WORKERS` clamped to 1 a spawn runs inline, otherwise one native thread
-runs it. Codegen emits one thunk per spawn call site on each backend.
+Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the function
+value, argument bytes, and result slot; `join` waits, adopts the task region into its spawn
+region so pointer-carrying results stay valid, and copies the result out; `join_all` joins
+handles in index order. A region exit joins remaining tasks before closing resources or
+freeing memory. With `BOOFHEAD_WORKERS` clamped to 1 a spawn runs inline, otherwise one
+native thread runs it; codegen emits one thunk per spawn call site on each backend.
 
 ```c
 typedef void (*boofhead_task_fn)(const void *fn, const void *arg, void *out);
@@ -282,11 +282,10 @@ void boofhead_task_join(boofhead_task t, void *out, uint64_t rsize);
 boofhead_vec boofhead_task_join_all(const void *tasks, uint64_t len, uint64_t rsize);
 ```
 
-Thread rule. Emitted C is pthread based. `boofhead_call_depth`, the frame chain, and
-`boofhead_region_current` are `_Thread_local`, so a worker's trap chain and arena are
-its own; the program region stays process wide and a worker never allocates in it. The
-pool and task spawn are the only thread creation in the runtime, a program cannot reach
-them, and the driver passes `-pthread` at compile and link. The asm backend emits the
+Thread rule. Emitted C is pthread based. `boofhead_call_depth`, `boofhead_stack_limit`,
+`boofhead_task_stack_limit`, the frame chain, and `boofhead_region_current` are
+`_Thread_local`, so a worker's trap chain, stack guard, and arena are its own; the program
+region stays process wide and a worker never allocates in it. The pool and task spawn are the only thread creation in the runtime, a program cannot reach them, and the driver passes `-pthread` at compile and link. The asm backend emits the
 same kernel thunk as assembly: it copies the context and the element into its own frame
 and calls the kernel with its own convention, so the runtime sees the C signature on
 both paths and `boofhead-c` itself uses no `par` or `task`.

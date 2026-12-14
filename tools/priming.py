@@ -22,7 +22,7 @@ DOCS = [
     ("README.md", 86, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
-    ("ROADMAP.md", 158, "milestones, gates, Boofhead-0 subset"),
+    ("ROADMAP.md", 191, "milestones, gates, Boofhead-0 subset"),
     ("SPEC.md", 1414, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
@@ -36,7 +36,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 300
-TOTAL_BUDGET = 4300
+TOTAL_BUDGET = 4334
 SHINGLE = 10
 
 failures = []

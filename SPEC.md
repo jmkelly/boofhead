@@ -869,8 +869,8 @@ describes the program.
 The three task calls move work across a task boundary. `task.spawn(f, arg)` starts
 `f(arg)` on another task and returns `Task[U]`, where `f: fn(A) -> U` and `A` is
 copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `U`.
-`task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and
-returns `Vec[U]` in the same order.
+`task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and returns
+`Vec[U]` in the same order. A depth-0 handle MUST be joined or moved onward; abandoning it is `E0412`, and a handle inside a `region` is joined when the region exits.
 
 A builtin module is imported like any other: `use sort;`.
 
@@ -1058,14 +1058,16 @@ mechanism.
 | Worker count | `BOOFHEAD_WORKERS` or the CPU affinity count, clamped to 1 to 256; it never changes results, traps, or the generated text |
 | Locale | Does not exist |
 
-Threads exist but are not observable. The worker count comes from the environment or
-the CPU affinity mask and is never settable from a program, the partition of work is
-fixed by the source, and result slots are private to their chunk, so neither the
-output nor a trap line depends on the schedule. `W=1` runs every chunk inline on the
-calling thread and is the reference. Wall clock, monotonic clock, process arguments,
-environment, stdin, and child processes are the only nondeterministic inputs. They are
-confined to `os`, `time`, `io.stdin_bytes`, and `os.spawn`, and `boofhead test
---deny=nondet` rejects any program that imports them.
+A program that imports none of `io`, `os`, `time`, or `rand` is L0: `par` calls, task
+trees, and joined results give the same output and trap at every worker count. Importing
+one of those modules makes it L1, where schedule-visible variation stays inside that
+module's calls. `W=1` runs every chunk and task inline on the calling thread as the
+reference. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `os`, `time`, and `rand` and calls to `io.stdin_bytes`.
+
+`task.spawn` and `task.join` are the only cross-task ordering edges. Spawn publishes the
+copied argument with a release and join acquires the result, so a write before spawn is
+visible in the task and a task's finished writes are visible to the caller after join. On
+x86-64 thread create and join order the handoff without a fence; a weaker target needs an explicit release/acquire fence, and no weaker ordering is expressible.
 
 The executable is reproducible. Two builds of the same sources with the same compiler
 version and the same flags produce byte identical output. This is a target with a gate
@@ -1377,7 +1379,7 @@ change the grouping.
 | E0402 | `mut` and a view of one root in one call |
 | E0410 | use of a moved value |
 | E0411 | move out of a field or element |
-| E0412 | copy or iteration of an affine value, an affine `par` kernel result, or an affine `task.spawn` argument |
+| E0412 | copy or iteration of an affine value, an affine `par` kernel result, an affine `task.spawn` argument, or an abandoned task handle |
 
 ### Control flow
 
