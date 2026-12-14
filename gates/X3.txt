@@ -1,0 +1,12 @@
+TARGETS X3 cross-built compiler
+host: x86_64-linux, cc (GCC) 16.2.1 20260810
+toolchain: boofhead-x2-aarch64:3.25 image=sha256:490cfd10d89c645d0973d2cedf90cb02bb55c48c56df5dcd2d32d0e36a3cff0b; Alpine 3.25.0; binutils-2.45.1-r1, gcc-15.2.0-r9, musl-1.2.6-r7, musl-dev-1.2.6-r7, musl-utils-1.2.6-r7; gcc (Alpine 15.2.0) 15.2.0
+qemu: /usr/bin/qemu-aarch64-static, qemu-aarch64 version 11.1.3
+source: bootstrap/boofhead-c.c (3341068 bytes, 80206 lines)
+cross build: 623.20s, gcc -std=gnu11 -O2 -fno-strict-aliasing -Werror -lm, ELF EI_CLASS=2 EI_DATA=1 e_machine=183, 1055624 bytes
+x86_64 stage 0 emit: 3341068 bytes, 80206 lines, sha256 15404e316a4f6176, 0.37s
+self-check: exit 0, 2.36s
+aarch64 emit: 3341068 bytes, 80206 lines, sha256 15404e316a4f6176, 3.85s
+comparison: byte identical
+elapsed: 635.61s
+verdict: the compiler is the same

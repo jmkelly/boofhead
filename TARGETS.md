@@ -116,13 +116,13 @@ paths stay byte for byte as they are. The flag is additive.
 - One compiler change re-records `bootstrap/boofhead-c.c`, G5, and the G8 pairs, because
   the compiler is its own first program. That is the usual price, not a target one.
 - Cross acceptance is the C release path. The float example built and ran in 24s under
-  qemu, and the compiler itself in 414s. A real aarch64 machine should land near the
-  host number (a guess), so the gate is recorded where the hardware is, never in the
-  loop.
-- A third toolchain and qemu enter the recording environment (aarch64 and riscv64
-  Alpine images). `strict.py` stays a host gate. The cross gcc 15.2 build of the emitted C
-  fails `-Werror` on a false `-Wstringop-overflow` in `boofhead_u64_decimal` (measured),
-  so the warning or that loop is settled before a cross strict gate exists.
+  qemu, and `tools/x3.py` records the compiler C cross build (623s on this host) in
+  `gates/X3.txt`. A real aarch64 machine should land near the host number (a guess), so
+  the gate is recorded where the hardware is, never in the loop.
+- A third toolchain and qemu (aarch64 and riscv64 Alpine images) enter the recording
+  environment. `strict.py` stays a host gate. The cross gcc 15.2 false
+  `-Wstringop-overflow` in `boofhead_u64_decimal` is fixed by filling the output from the
+  tail, and the X3 build compiles with `-Werror`.
 - `SPEC.md` Section 12 names the target C library's libm through `-lm`: one
   implementation per target, with X2 as the cross-target check. Thirty sampled values
   and X2's 148 corpus cases and nine examples agree under qemu, which is evidence and
