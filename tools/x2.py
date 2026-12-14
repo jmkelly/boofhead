@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Gate X2. Every corpus case and example matches on aarch64 under qemu.
+"""Gate X2/X4. Every corpus case and example matches on a cross target under qemu.
 
-`TARGETS.md` X2 says the program is the same on both gated targets. The compiler
-runs on the host, emits C, and links it for `--target` with the paired `--cc`; the
-aarch64 artifact runs under `qemu-aarch64-static` with a musl sysroot taken from
-the Alpine arm64 container that holds gcc 15.2.0 and musl 1.2.6.
+`TARGETS.md` X2 says the program is the same on each gated target, and X4 adds a
+third table row. The compiler runs on the host, emits C, and links it for
+`--target` with the paired `--cc`; the cross artifact runs under the target's
+`qemu-*-static` with a musl sysroot taken from its Alpine container. The target
+table below is the one place a new row is added: `aarch64-linux` is X2 (default),
+and `riscv64-linux` is X4.
 
 For every corpus case and example the runner records the x86_64-linux result and
-the aarch64-linux result, then compares them:
+the selected cross target's result, then compares them:
 
 - acceptance, warning, and example programs are built for both targets and run;
   stdout, stderr, and exit status must match byte for byte.
@@ -17,18 +19,19 @@ the aarch64-linux result, then compares them:
 - `deny_nondet` and `build_flags` are target-independent rejections, so their
   command output and exit status are compared byte for byte.
 
-`strict.py` stays a host gate. The aarch64 gcc 15.2 build fails `-Werror` on a
+`strict.py` stays a host gate. The cross gcc 15.2 build fails `-Werror` on a
 false stringop-overflow warning in the runtime, which is recorded in TARGETS.md.
 
 The container image is built from `tools/x2.Dockerfile` once and reused. The
-aarch64 compiler wrapper is cached under `/tmp` by image id so a smoke run can
+cross compiler wrapper is cached under `/tmp` by image id so a smoke run can
 warm the artifact cache; point `BOOFHEAD_CACHE` at an isolated directory to keep
 manual runs away from the default cache.
 
 Run from the repository root:
 
-  python3 tools/x2.py --filter hello          # smoke a few cases
-  python3 tools/x2.py --record                # full run, write gates/X2.txt
+  python3 tools/x2.py --filter hello          # smoke a few cases on aarch64
+  python3 tools/x2.py --record                # full aarch64 run, gates/X2.txt
+  python3 tools/x2.py --target=riscv64-linux --record  # full X4 run, gates/X4.txt
 
 Exit codes: 0 no difference, 1 a difference, 3 a tooling failure.
 """
@@ -53,10 +56,7 @@ TOOLS = ROOT / "tools"
 CORPUS = ROOT / "corpus"
 EXAMPLES_DIR = ROOT / "examples"
 COMPILER = ROOT / "boofhead"
-GATE = ROOT / "gates" / "X2.txt"
 DOCKERFILE = TOOLS / "x2.Dockerfile"
-IMAGE = "boofhead-x2-aarch64:3.25"
-QEMU_NAME = "qemu-aarch64-static"
 BUILD_TIMEOUT = 600
 RUN_TIMEOUT = 300
 
@@ -88,6 +88,28 @@ class Outcome:
     run: tuple[int, bytes, bytes] | None = None
 
 
+@dataclass(frozen=True)
+class CrossTarget:
+    name: str
+    platform: str
+    image: str
+    qemu: str
+    gate: Path
+
+
+TARGETS = {
+    "aarch64-linux": CrossTarget(
+        "aarch64-linux", "linux/arm64", "boofhead-x2-aarch64:3.25",
+        "qemu-aarch64-static", ROOT / "gates" / "X2.txt",
+    ),
+    "riscv64-linux": CrossTarget(
+        "riscv64-linux", "linux/riscv64", "boofhead-x2-riscv64:3.25",
+        "qemu-riscv64-static", ROOT / "gates" / "X4.txt",
+    ),
+}
+DEFAULT_TARGET = "aarch64-linux"
+
+
 def invoke(argv: list, cwd: Path = ROOT, env: dict | None = None,
            stdin: bytes | None = None, timeout: int = BUILD_TIMEOUT):
     try:
@@ -110,15 +132,15 @@ def first_line(data: bytes) -> str:
     return lines[0] if lines else ""
 
 
-def ensure_image() -> str:
-    """Build the arm64 toolchain image when absent, then return its image id."""
+def ensure_image(target: CrossTarget) -> str:
+    """Build the target's toolchain image when absent, then return its image id."""
     if shutil.which("docker") is None:
-        raise Failure("docker is required for the aarch64 toolchain")
-    found = invoke(["docker", "image", "inspect", IMAGE], timeout=60)
+        raise Failure(f"docker is required for the {target.name} toolchain")
+    found = invoke(["docker", "image", "inspect", target.image], timeout=60)
     if found.returncode != 0:
         built = invoke(
-            ["docker", "build", "--platform", "linux/arm64", "-t", IMAGE,
-             "-f", str(DOCKERFILE), str(TOOLS)],
+            ["docker", "build", "--platform", target.platform,
+             "-t", target.image, "-f", str(DOCKERFILE), str(TOOLS)],
             timeout=1200,
         )
         if built.returncode != 0:
@@ -127,36 +149,36 @@ def ensure_image() -> str:
                 (built.stdout + built.stderr).decode("utf-8", "replace").strip()
             )
     info = invoke(
-        ["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"],
+        ["docker", "image", "inspect", target.image, "--format", "{{.Id}}"],
         timeout=60,
     )
     if info.returncode != 0:
-        raise Failure(f"docker image inspect {IMAGE} failed")
+        raise Failure(f"docker image inspect {target.image} failed")
     return info.stdout.decode().strip()
 
 
-def toolchain_record(image_id: str) -> tuple[str, str]:
+def toolchain_record(target: CrossTarget, image_id: str) -> tuple[str, str]:
     done = invoke(
-        ["docker", "run", "--rm", "--platform", "linux/arm64", IMAGE,
+        ["docker", "run", "--rm", "--platform", target.platform, target.image,
          "sh", "-c",
          "gcc --version | head -1; head -1 /etc/alpine-release; "
          "apk info -v | grep -E '^(gcc|musl|binutils)-' | sort"],
         timeout=120,
     )
     if done.returncode != 0:
-        raise Failure("cannot query the arm64 toolchain\n" +
+        raise Failure(f"cannot query the {target.name} toolchain\n" +
                       done.stderr.decode("utf-8", "replace"))
     lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
     gcc = lines[0] if lines else "gcc unknown"
     versions = [line for line in lines[1:] if line]
     alpine = next((v for v in versions if v[0].isdigit()), "alpine unknown")
     packages = [v for v in versions if "-" in v and v[0].isalpha()]
-    return gcc, f"{IMAGE} image={image_id}; Alpine {alpine}; " + ", ".join(packages)
+    return gcc, f"{target.image} image={image_id}; Alpine {alpine}; " + ", ".join(packages)
 
 
-def extract_sysroot(dest: Path) -> None:
+def extract_sysroot(dest: Path, target: CrossTarget) -> None:
     created = invoke(
-        ["docker", "create", "--platform", "linux/arm64", IMAGE, "true"],
+        ["docker", "create", "--platform", target.platform, target.image, "true"],
         timeout=60,
     )
     if created.returncode != 0:
@@ -176,15 +198,15 @@ def extract_sysroot(dest: Path) -> None:
         invoke(["docker", "rm", "-f", container], timeout=60)
 
 
-def make_cross_cc(image_id: str, image: str) -> Path:
+def make_cross_cc(image_id: str, target: CrossTarget) -> Path:
     """A stable cc path per image id, so the artifact cache is keyed by it."""
     tag = image_id.split(":")[-1][:16]
     path = Path("/tmp") / f"boofhead-x2-cc-{tag}"
     text = (
         "#!/bin/sh\n"
-        "exec docker run --rm --platform linux/arm64 --network none "
+        f"exec docker run --rm --platform {target.platform} --network none "
         '--user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp:/tmp '
-        f"{image} gcc \"$@\"\n"
+        f"{target.image} gcc \"$@\"\n"
     )
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return path
@@ -259,7 +281,7 @@ def discover(filter_text: str) -> list[Case]:
 def program_env(case: Case, target: str, sysroot: Path) -> dict[str, str]:
     env = corpus_mod.run_env(case.cwd) if case.kind != "example" else dict(os.environ)
     env.pop("QEMU_LD_PREFIX", None)
-    if target == "aarch64-linux":
+    if target != "x86_64-linux":
         env["QEMU_LD_PREFIX"] = str(sysroot)
     return env
 
@@ -297,7 +319,7 @@ def observe(case: Case, target: str, compiler: Path, cache: Path,
         out.build = (built.returncode, built.stdout, built.stderr)
         if built.returncode == 0 and case.kind in ("accept", "warning", "example"):
             ran = invoke(
-                ([qemu, str(out_path)] if target == "aarch64-linux"
+                ([qemu, str(out_path)] if target != "x86_64-linux"
                  else [str(out_path)]) + case.args,
                 cwd=case.cwd,
                 env=program_env(case, target, sysroot),
@@ -323,10 +345,10 @@ def observe(case: Case, target: str, compiler: Path, cache: Path,
 
 
 def compare_diagnostics(name: str, left: tuple[int, Counter],
-                        right: tuple[int, Counter]) -> list[str]:
+                        right: tuple[int, Counter], cross: str) -> list[str]:
     diffs: list[str] = []
     if left[0] != right[0]:
-        diffs.append(f"{name}: check exit x86_64={left[0]} aarch64={right[0]}")
+        diffs.append(f"{name}: check exit x86_64={left[0]} {cross}={right[0]}")
     want, have = left[1], right[1]
     for key, count in sorted((want - have).items()):
         diffs.append(
@@ -335,26 +357,26 @@ def compare_diagnostics(name: str, left: tuple[int, Counter],
         )
     for key, count in sorted((have - want).items()):
         diffs.append(
-            f"{name}: aarch64-only diagnostic {count}x {key[0]} {key[1]} "
+            f"{name}: {cross}-only diagnostic {count}x {key[0]} {key[1]} "
             f"{key[2]}..{key[3]}"
         )
     return diffs
 
 
 def compare_bytes(name: str, field_name: str, left: bytes,
-                  right: bytes) -> list[str]:
+                  right: bytes, cross: str) -> list[str]:
     if left == right:
         return []
-    return [f"{name}: {field_name} x86_64={left!r} aarch64={right!r}"]
+    return [f"{name}: {field_name} x86_64={left!r} {cross}={right!r}"]
 
 
-def compare_case(case: Case, left: Outcome, right: Outcome) -> list[str]:
+def compare_case(case: Case, left: Outcome, right: Outcome, cross: str) -> list[str]:
     diffs: list[str] = []
     if left.check is not None or right.check is not None:
         if left.check is None or right.check is None:
             diffs.append(f"{case.name}: check missing on one target")
         else:
-            diffs.extend(compare_diagnostics(case.name, left.check, right.check))
+            diffs.extend(compare_diagnostics(case.name, left.check, right.check, cross))
     for field_name in ("build", "test", "run"):
         lv = getattr(left, field_name)
         rv = getattr(right, field_name)
@@ -365,17 +387,19 @@ def compare_case(case: Case, left: Outcome, right: Outcome) -> list[str]:
             continue
         if lv[0] != rv[0]:
             diffs.append(
-                f"{case.name}: {field_name} exit x86_64={lv[0]} aarch64={rv[0]}"
+                f"{case.name}: {field_name} exit x86_64={lv[0]} {cross}={rv[0]}"
             )
         # A successful build's warnings are the C toolchain's, not the program's;
         # the cross gcc 15.2 false stringop-overflow warning is recorded in TARGETS.
         if field_name == "build" and case.kind in ("accept", "warning", "example") \
                 and lv[0] == 0 and rv[0] == 0:
             continue
-        diffs.extend(compare_bytes(case.name, f"{field_name} stdout", lv[1], rv[1]))
-        diffs.extend(compare_bytes(case.name, f"{field_name} stderr", lv[2], rv[2]))
+        diffs.extend(compare_bytes(case.name, f"{field_name} stdout", lv[1], rv[1],
+                                   cross))
+        diffs.extend(compare_bytes(case.name, f"{field_name} stderr", lv[2], rv[2],
+                                   cross))
     if case.kind in ("accept", "warning", "example"):
-        for target, obs in (("x86_64-linux", left), ("aarch64-linux", right)):
+        for target, obs in (("x86_64-linux", left), (cross, right)):
             if obs.build is None or obs.build[0] != 0:
                 diffs.append(
                     f"{case.name}: {target} build failed with exit "
@@ -389,7 +413,9 @@ def compare_case(case: Case, left: Outcome, right: Outcome) -> list[str]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="x2.py", description=__doc__.splitlines()[0])
     parser.add_argument("--record", action="store_true",
-                        help="write gates/X2.txt")
+                        help="write the target's gate file under gates/")
+    parser.add_argument("--target", default=DEFAULT_TARGET, choices=sorted(TARGETS),
+                        help=f"cross target to check (default: {DEFAULT_TARGET})")
     parser.add_argument("--filter", default="", metavar="SUBSTR",
                         help="only run cases whose name contains SUBSTR")
     parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
@@ -405,16 +431,17 @@ def main(argv: list[str]) -> int:
     if not compiler.exists():
         sys.stderr.write(f"x2: no compiler at {compiler}\n")
         return 3
-    qemu = shutil.which(QEMU_NAME)
+    target = TARGETS[opts.target]
+    qemu = shutil.which(target.qemu)
     if qemu is None:
-        sys.stderr.write(f"x2: no {QEMU_NAME} on PATH\n")
+        sys.stderr.write(f"x2: no {target.qemu} on PATH\n")
         return 3
 
     started = time.monotonic()
     work: Path | None = None
     try:
-        image_id = ensure_image()
-        gcc_line, toolchain_line = toolchain_record(image_id)
+        image_id = ensure_image(target)
+        gcc_line, toolchain_line = toolchain_record(target, image_id)
         qemu_version = first_line(invoke([qemu, "--version"], timeout=60).stdout)
         host_cc = shutil.which("cc") or "cc"
         host_version = first_line(invoke([host_cc, "--version"], timeout=60).stdout)
@@ -428,8 +455,8 @@ def main(argv: list[str]) -> int:
 
         work = Path(tempfile.mkdtemp(prefix="boofhead-x2-", dir="/tmp"))
         sysroot = work / "sysroot"
-        extract_sysroot(sysroot)
-        cross_cc = make_cross_cc(image_id, IMAGE)
+        extract_sysroot(sysroot, target)
+        cross_cc = make_cross_cc(image_id, target)
         cache = Path(os.environ["BOOFHEAD_CACHE"]) if os.environ.get("BOOFHEAD_CACHE") \
             else work / "cache"
         cache = cache.resolve()
@@ -438,9 +465,9 @@ def main(argv: list[str]) -> int:
         def run_one(case: Case):
             left = observe(case, "x86_64-linux", compiler, cache, Path(host_cc),
                            qemu, sysroot, work)
-            right = observe(case, "aarch64-linux", compiler, cache, cross_cc,
+            right = observe(case, target.name, compiler, cache, cross_cc,
                             qemu, sysroot, work)
-            return case, compare_case(case, left, right)
+            return case, compare_case(case, left, right, target.name)
 
         jobs = opts.jobs if opts.jobs > 0 else min(12, os.cpu_count() or 1)
         differences: list[str] = []
@@ -460,8 +487,10 @@ def main(argv: list[str]) -> int:
         example_cases = [c for c in cases if c.kind == "example"]
         counts = Counter(c.kind for c in cases)
         elapsed = time.monotonic() - started
+        gate_name = target.gate.stem.upper()
         lines = [
-            "TARGETS X2 cross-target conformance",
+            f"TARGETS {gate_name} cross-target conformance",
+            f"target: {target.name}",
             f"host: x86_64-linux, {host_version}",
             f"toolchain: {toolchain_line}; {gcc_line}",
             f"qemu: {qemu}, {qemu_version}",
@@ -484,8 +513,8 @@ def main(argv: list[str]) -> int:
         lines.append(f"verdict: {verdict}")
         text = "\n".join(lines) + "\n"
         if opts.record:
-            GATE.write_text(text, encoding="utf-8")
-            print(f"recorded {GATE.relative_to(ROOT)}")
+            target.gate.write_text(text, encoding="utf-8")
+            print(f"recorded {target.gate.relative_to(ROOT)}")
         print(text, end="")
         return 1 if differences else 0
     except Failure as exc:

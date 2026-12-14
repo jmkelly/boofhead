@@ -1154,7 +1154,7 @@ boofhead --version
 Exit codes. 0 success, 1 diagnostics, 2 usage error, 3 internal error.
 
 `--version` prints `boofhead <version>` on one line and builds nothing. `--target` names
-the artifact `build` asks `--cc` for: only `x86_64-linux` and `aarch64-linux` are
+the artifact `build` asks `--cc` for: only `x86_64-linux`, `aarch64-linux`, and `riscv64-linux` are
 accepted, the linked output's ELF class, data, and machine MUST agree with it, and a
 mismatch is `B0003` with nothing written to `-o`. The target joins the cache key, and
 `run`, `test`, and `--emit=asm` take none.
