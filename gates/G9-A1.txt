@@ -1,0 +1,192 @@
+G9 authoring evaluation (PILOT)
+recorded: 2026-12-14T13:43:24Z
+corpus: 10 tasks (0 easy, 8 medium, 2 hard), 30 public and 77 hidden cases
+task set: subset
+model: opencode-go/deepseek-v4.1-flash, thinking high
+pi: 1.9.1  rustc: rustc 1.100.1 (20ddd0171 2026-11-25)  python: 3.14.10
+boofhead: f69c98703e6effd2 launcher, workspace ./boofhead sha256:8ce30f8237e0f3ad2e9be757bcc8b0effabfc82ddb387a936d7d51778fdf6b65 (1071600 bytes)
+sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are not mounted
+check: ./check.sh (b07f981f58f0982f), prompt 8d96e7d89efb20d6, manual ff8f02bb4caed0ef
+run: 10 tasks x 2 arms x 3 trial(s), repairs 5, timeout 600s, jobs 6
+outside paths named: 1 (all visible: toolchain and scratch)
+unmounted paths named: 0
+
+arm results
+  boofhead: 30 runs
+    first attempt hidden pass: 30/30 (100.0%)
+    solved after 5 repair(s): 30/30 (100.0%)
+    mean repairs to green on solved: 0.00
+    tokens per solved task: 20472 (11563..37318) [p25 15833, p75 25017]
+    seconds per solved task: 72 (23..130) [p25 46.3, p75 91.9]
+    totals: 622410 tokens (451913 in, 170497 out), 2147.2s model, 2151.2s run wall, 30 attempts
+  rust: 30 runs
+    first attempt hidden pass: 30/30 (100.0%)
+    solved after 5 repair(s): 30/30 (100.0%)
+    mean repairs to green on solved: 0.00
+    tokens per solved task: 5249 (3610..8730) [p25 4350, p75 6626]
+    seconds per solved task: 17 (12..36) [p25 14.6, p75 25.3]
+    totals: 167164 tokens (128777 in, 38387 out), 599.0s model, 609.6s run wall, 30 attempts
+
+failure classes
+  arm    compile_error trap          wrong_output  timeout       no_answer     solved
+  boofhead0             0             0             0             0             30
+  rust   0             0             0             0             0             30
+
+attempt classes (every attempt, including repaired ones)
+  arm    compile_error trap          wrong_output  timeout       no_answer     solved
+  boofhead0             0             0             0             0             30
+  rust   0             0             0             0             0             30
+
+per run
+  task                         arm    trial first solved repairs    in    out seconds wall outside unm class
+  01-wordfreq                  boofhead     1     T      T       0  12106   3715      42.2 42.2       0   0 -
+  01-wordfreq                  boofhead     2     T      T       0  14622   5630      74.9 75.0       0   0 -
+  01-wordfreq                  boofhead     3     T      T       0  13327   4402      56.7 56.8       0   0 -
+  03-vigenere                  boofhead     1     T      T       0  10176   1640      22.8 22.8       0   0 -
+  03-vigenere                  boofhead     2     T      T       0  10110   1453      30.4 30.5       0   0 -
+  03-vigenere                  boofhead     3     T      T       0  12649   3009      47.3 47.4       0   0 -
+  05-inimerge                  boofhead     1     T      T       0  16920   7772      91.9 92.0       0   0 -
+  05-inimerge                  boofhead     2     T      T       0  17620   8309     105.3 105.4       0   0 -
+  05-inimerge                  boofhead     3     T      T       0  17377   9028      83.7 83.8       1   0 -
+  08-tokenizer                 boofhead     1     T      T       0  11878   3341      32.4 32.5       0   0 -
+  08-tokenizer                 boofhead     2     T      T       0  11750   3204      41.0 41.1       0   0 -
+  08-tokenizer                 boofhead     3     T      T       0  10708   2438      35.8 35.8       0   0 -
+  09-logparse                  boofhead     1     T      T       0  21350   8965     130.1 132.2       0   0 -
+  09-logparse                  boofhead     2     T      T       0  14919   5774      69.0 69.0       0   0 -
+  09-logparse                  boofhead     3     T      T       0  12176   3693      50.2 50.2       0   0 -
+  12-roman                     boofhead     1     T      T       0  13649   4728      45.9 46.0       0   0 -
+  12-roman                     boofhead     2     T      T       0  19305   8253     115.9 115.9       0   0 -
+  12-roman                     boofhead     3     T      T       0  14908   6026      77.0 77.1       0   0 -
+  22-topk                      boofhead     1     T      T       0  10276   2639      40.5 40.5       0   0 -
+  22-topk                      boofhead     2     T      T       0  13791   4953      48.2 48.3       0   0 -
+  22-topk                      boofhead     3     T      T       0  12290   3859      60.8 60.9       0   0 -
+  24-inventory                 boofhead     1     T      T       0  14711   6169      76.5 76.5       0   0 -
+  24-inventory                 boofhead     2     T      T       0  19539  10061     125.2 125.3       0   0 -
+  24-inventory                 boofhead     3     T      T       0  29641   7677      97.5 97.5       0   0 -
+  25-anagram                   boofhead     1     T      T       0  16372   7547      91.8 91.9       0   0 -
+  25-anagram                   boofhead     2     T      T       0  16898   8227     104.4 104.5       0   0 -
+  25-anagram                   boofhead     3     T      T       0  17059   8937     115.4 115.5       0   0 -
+  30-stats                     boofhead     1     T      T       0  15690   6814      78.9 79.0       0   0 -
+  30-stats                     boofhead     2     T      T       0  16398   7250      88.8 88.9       0   0 -
+  30-stats                     boofhead     3     T      T       0  13698   4984      66.7 66.7       0   0 -
+  01-wordfreq                  rust       1     T      T       0   4386   1079      14.0 14.4       0   0 -
+  01-wordfreq                  rust       2     T      T       0   4579   1382      19.2 19.7       0   0 -
+  01-wordfreq                  rust       3     T      T       0   4471   1563      21.6 21.9       0   0 -
+  03-vigenere                  rust       1     T      T       0   2945    665      11.7 11.9       0   0 -
+  03-vigenere                  rust       2     T      T       0   3209    639      11.9 12.0       0   0 -
+  03-vigenere                  rust       3     T      T       0   3348    638      14.5 14.7       0   0 -
+  05-inimerge                  rust       1     T      T       0   4853   1630      22.7 23.3       0   0 -
+  05-inimerge                  rust       2     T      T       0   5418   2107      28.6 29.0       0   0 -
+  05-inimerge                  rust       3     T      T       0   6186   2394      34.8 35.3       0   0 -
+  08-tokenizer                 rust       1     T      T       0   5132   1841      29.8 30.0       0   0 -
+  08-tokenizer                 rust       2     T      T       0   3788   1026      14.7 14.9       0   0 -
+  08-tokenizer                 rust       3     T      T       0   4119   1092      20.7 20.9       0   0 -
+  09-logparse                  rust       1     T      T       0   5268   1541      26.1 26.5       0   0 -
+  09-logparse                  rust       2     T      T       0   3934    904      11.8 12.2       0   0 -
+  09-logparse                  rust       3     T      T       0   4111   1113      17.6 17.9       0   0 -
+  12-roman                     rust       1     T      T       0   4098   1176      18.8 19.1       0   0 -
+  12-roman                     rust       2     T      T       0   4971   1858      28.2 28.5       0   0 -
+  12-roman                     rust       3     T      T       0   3108   1041      15.7 16.0       0   0 -
+  22-topk                      rust       1     T      T       0   3639    769      13.3 13.7       0   0 -
+  22-topk                      rust       2     T      T       0   3404    559      15.0 15.4       0   0 -
+  22-topk                      rust       3     T      T       0   3722    621      12.9 13.3       0   0 -
+  24-inventory                 rust       1     T      T       0   4462   1203      19.5 19.8       0   0 -
+  24-inventory                 rust       2     T      T       0   4870   1804      28.7 29.1       0   0 -
+  24-inventory                 rust       3     T      T       0   4234    973      15.7 16.1       0   0 -
+  25-anagram                   rust       1     T      T       0   3591    779      16.9 17.4       0   0 -
+  25-anagram                   rust       2     T      T       0   3348    639      15.0 15.4       0   0 -
+  25-anagram                   rust       3     T      T       0   3381    632      13.3 13.7       0   0 -
+  30-stats                     rust       1     T      T       0   4048   1707      15.7 16.0       0   0 -
+  30-stats                     rust       2     T      T       0   6008   2428      34.3 34.8       0   0 -
+  30-stats                     rust       3     T      T       0   6146   2584      36.2 36.6       0   0 -
+
+commands
+  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:8d96e7d89efb20d6>
+  boofhead:  ./boofhead build main.bh --opt=2 -o prog
+  rust:   /home/james/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
+  check:  ./check.sh (public cases only)
+
+wall: 482.3s, summed run wall 2760.8s, model calls 2746.2s (99.5% of run wall), parallelism 5.72x
+limiter: the model, 99.5% of wall in pi calls; boofhead costs 3.90x rust's tokens per solved task (20472 against 5249); 1.00 attempts per run
+verdict: PILOT only (10 tasks, 3 trial(s)); not a G9 result
+
+A1 analysis (hand-written; every line above this heading is the tool's)
+bead: boofhead-d7c.7, the ten primed tasks re-run at three trials after str.scan and the byte
+      module landed and the manual named them
+note: the title and verdict above say PILOT because tools/g9.py labels any --record-file run
+      that way; this run is the bead's 10 tasks x 2 arms x 3 trials, not a pilot selection
+
+claim, boofhead arm
+  first attempt hidden pass: 30/30 runs, which is 10 of 10 tasks in each of the three trials, so
+    the first half of the claim holds
+  tokens per solved task: 20472 median, above the recorded 17384, so the second half does not hold
+  the rise is 3088 tokens, 17.8%
+
+boofhead arm, 30 runs
+  tokens per solved task           mean 20747, median 20472, p25 15833, p75 25017, min 11563,
+                                   max 37318
+  seconds per solved task          mean 71.6, median 71.9, p25 46.3, p75 91.9
+  repairs used                     0
+  compile errors, traps            0, 0
+  median 95% interval              16939..23784, 20000 resamples of the 30 runs
+  the tool prints the median, p25, p75, min and max; the two means and the interval are mine
+
+diff against the recorded baselines
+  statistic                         G9-PRIMED  G9-A1   delta   G9 (40 tasks)  delta
+  boofhead tokens per task, median  17384      20472   +3088   17034          +3438
+                                                    +17.8%                 +20.2%
+  boofhead tokens per task, mean    20286      20747   +461
+                                                    +2.3%
+  boofhead seconds per task, median 49         71.9    +22.9
+                                                    +46.7%
+  boofhead seconds per task, mean   68.3       71.6    +3.3
+                                                    +4.8%
+  rust control tokens, median       5020       5249    +229    4556           +693
+                                                    +4.6%                  +15.2%
+  rust control tokens, mean         5319       5572    +253
+                                                    +4.8%
+  rust control seconds, median      15         17      +2
+  first attempt hidden pass         10/10      30/30   30/30
+
+  G9-PRIMED solved 10 of 10 runs, so its means are its totals over 10. G9 (40 tasks) solved 118
+  of 120, so only its printed median and p25, p75 are comparable, and its mean over all 120 runs
+  is 18118. G9 is a different task mix and is a cross-check, not the comparator.
+
+per task, tokens, the primed trial against the three new trials
+  task           primed   t1     t2     t3     delta of median
+  01-wordfreq     15984  15821  20252  17729   +1745
+  03-vigenere     13973  11816  11563  15658   -2157
+  05-inimerge     30402  24692  25929  26405   -4473
+  08-tokenizer    14232  15219  14954  13146    +722
+  09-logparse     17412  30315  20693  15869   +3281
+  12-roman        17474  18377  27558  20934   +3460
+  22-topk         12140  12915  18744  16149   +4009
+  24-inventory    17357  20880  29600  37318  +12243
+  25-anagram      40619  23919  25125  25996  -15494
+  30-stats        23267  22504  23648  18682    -763
+
+where the tokens went
+  measured: no attempt used a repair, and no attempt produced a compile error or a trap, so the
+    rise is not retry cost or compiler error text
+  measured: the manual did not grow. It is 239 lines against the baseline's 240, and the two rows
+    that name str.scan, str.trim, str.lines, str.split and byte are paid for by merging two
+    paragraph breaks. Mean input per run moved 14616 to 15064, +3%
+  measured: the control arm moved the same way. Rust costs 4.6% more on the median and 4.8% more
+    on the mean with its task set, prompt and reference unchanged, so part of the drift is on the
+    solver side and not in the language
+  measured: 6 of 10 tasks rose and 4 fell, and one task spreads 1.8x across three trials
+    (24-inventory 20880, 29600, 37318), which is wider than the 3088 token shift in the median
+  measured on three kept workspaces (24-inventory, 22-topk, 25-anagram, one trial each, run
+    separately with --no-record, so these are not part of the 30 runs above): every source called
+    str.lines, 24-inventory also called str.trim and str.split, no source called str.scan, and no
+    source imported byte and no transcript contains a byte. call. The new calls replaced the line
+    splitting and trimming loops and left the scan loops alone
+  not measured: the recorded run kept no workspaces, so there is no transcript for those 30
+    attempts, and a cause read from them is not available. --keep is the fix for the next
+    recording
+
+verdict: the first attempt half of the claim holds at 10 of 10 tasks, the cost half does not. The
+  median tokens per solved task rose 3088 above the recorded 17384 and 3438 above the full-corpus
+  17034. The mean rose 2.3%, less than the control arm's 4.8%, and the median's 95% interval
+  straddles the baseline, so this run does not separate the library change from solver-side drift.
+  What it does not show is the change paying for itself in authoring cost.

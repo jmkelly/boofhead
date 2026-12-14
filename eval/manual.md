@@ -121,20 +121,20 @@ fn main() -> i32 {
 ```
 
 ## str
-`str` is immutable bytes plus a length. `s.len` is `u64`; `s[i]` is a `u8` and the index must be `u64`. There is no `+`, no interpolation, and no `==`. Use `str.eq`, `str.cmp`, `str.sub`, `str.find`.
+`str` is immutable bytes plus a length. `s.len` is `u64`; `s[i]` is a `u8` and the index must be `u64`. There is no `+`, no interpolation, and no `==`. Use `str.eq`, `str.cmp`, `str.sub`, `str.find`, `str.scan`.
 
 | Call | Result |
 | --- | --- |
 | `str.eq(a, b)`, `str.cmp(a, b)` | `bool`; `i32` negative, zero or positive |
 | `str.sub(s, a, b)` | `str` over the same bytes; traps T0001 unless `a <= b <= s.len` |
+| `str.scan(s, from, end, stop)` | `u64`, the first index in `[from, end)` whose byte is `stop`, else `end`; traps T0001 unless `from <= end <= s.len` |
+| `str.trim(s)`, `str.lines(s)`, `str.split(s, sep)` | `str` without surrounding space, tab, CR or LF; `Vec[str]` on `\n` with one trailing `\r` dropped and a last empty piece dropped; `Vec[str]` between `sep`, empty pieces kept; each piece is a view |
 | `str.find(hay, needle)` | `Opt[u64]`, first byte offset; empty needle gives 0 |
 | `str.from_bytes([]u8)`, `str.hash(s)`, `str.utf8_valid([]u8)` | `str` (array or `Vec[u8]` place converts); `u64`; `bool` |
 | `str.parse_i64/u64/f64(s)` | `Res[T, ParseErr]`; rejects `+`, spaces, `_` |
 
 ## Printing and formatting
-`io.print(a, b, ...)` writes each argument with no separator and no padding; `io.eprint` does the same on stderr. Arguments may be `str`, every integer width, `bool`, and floats; `Vec`, `Map`, `Opt`, `Res` and `unit` are rejected (E0101). There is no format string and no width control.
-
-Every argument needs a type from context, floats included: `call io.print(42);` and `call io.print(0.1);` are E0101, while `call io.print(42 as i64, 0.1 as f64);` works. `bool` prints `true`/`false`. Floats print shortest round-trip text: `0.1`, `1`, `1e300`, `nan`, `inf`, `-inf`, `-0`. To format a line, build a `Buf` and print it once with `buf.str(b)`.
+`io.print(a, b, ...)` writes each argument with no separator and no padding; `io.eprint` does the same on stderr. Arguments may be `str`, every integer width, `bool`, and floats; `Vec`, `Map`, `Opt`, `Res` and `unit` are rejected (E0101). There is no format string and no width control. Every argument needs a type from context, floats included: `call io.print(42);` and `call io.print(0.1);` are E0101, while `call io.print(42 as i64, 0.1 as f64);` works. `bool` prints `true`/`false`. Floats print shortest round-trip text: `0.1`, `1`, `1e300`, `nan`, `inf`, `-inf`, `-0`. To format a line, build a `Buf` and print it once with `buf.str(b)`.
 
 ```boofhead
 use io;
@@ -184,9 +184,7 @@ fn main() -> i32 {
 The `i == s.len` test comes first because `or` short-circuits, so `s[i]` is never evaluated at the end. `str.sub` traps on an inverted range, so check `i > start` before slicing an empty token.
 
 ## Regions, moves and views
-Allocation goes to the innermost region: a `region { }` block, otherwise the current call's region, which lives until the caller's region ends. Leaving a `region` block frees everything in it, even through `ret` or `break`. Region memory cannot escape (E0301/E0302).
-
-A `mut` argument must live at the caller's depth, so a `Vec` declared outside a `region` cannot be pushed inside it (E0302). Declare and fill the vector inside the region if it dies there, or move the push outside the block. A scalar `set` from inside is fine, and `mem.swap` is exempt.
+Allocation goes to the innermost region: a `region { }` block, otherwise the current call's region, which lives until the caller's region ends. Leaving a `region` block frees everything in it, even through `ret` or `break`. Region memory cannot escape (E0301/E0302). A `mut` argument must live at the caller's depth, so a `Vec` declared outside a `region` cannot be pushed inside it (E0302). Declare and fill the vector inside the region if it dies there, or move the push outside the block. A scalar `set` from inside is fine, and `mem.swap` is exempt.
 
 ```boofhead
 use vec;
@@ -216,6 +214,7 @@ A `str` from `buf.str` inside a region has that region's depth and cannot be sto
 | `math` | `abs min max` on any integer, `f32`, `f64`; `sqrt floor ceil trunc sin cos tan ln exp` on floats; `fmod(a, b)` |
 | `sort` | `by(mut v, fn(T, T) -> i32)` stable; `u64(mut v)` `i64(mut v)` `str(mut v)` |
 | `mem` | `swap(mut a, mut b)` `copy(mut dst, src)` (equal lengths) `fill(mut dst, value)` `eq_bytes(a, b) -> bool` |
+| `byte` | `is_digit is_alpha is_alnum is_space is_upper is_lower(b: u8) -> bool`; `to_lower to_upper(b: u8) -> u8`; `hex_value(b: u8) -> Opt[u8]`; ASCII only |
 | `time`, `rand` | `mono() -> u64`, `wall() -> u64` in nanoseconds; `pcg32(seed: u64, inc: u64) -> Rng`, `next(mut r) -> u64` |
 | `test` | `assert(cond, msg)` `eq_i64(a, b)` `eq_u64(a, b)` `eq_str(a, b)` `eq_bytes(a, b)` `fail(msg)` |
 
