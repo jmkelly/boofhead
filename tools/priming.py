@@ -28,13 +28,13 @@ DOCS = [
     ("STDLIB.md", 255, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 138, "live implementation choices"),
+    ("compiler/DECISIONS.md", 148, "live implementation choices"),
     ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 275
-TOTAL_BUDGET = 3750
+START_BUDGET = 285
+TOTAL_BUDGET = 3760
 SHINGLE = 10
 
 failures = []

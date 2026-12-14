@@ -527,6 +527,9 @@ fn mang(g: mut Gen, t: u32) -> str {
     }
     ret cat2(inner, "_view");
   }
+  if r.kind == ty_frozen {
+    ret cat2("frozen_", mang(mut g, r.a));
+  }
   ret "unknown";
 }
 
@@ -555,6 +558,9 @@ fn ctype(g: mut Gen, t: u32) -> str {
   }
   if r.kind == ty_view {
     ret ctype(mut g, r.a);
+  }
+  if r.kind == ty_frozen {
+    ret "boofhead_frozen";
   }
   call need(mut g, t);
   let name: str = mang(mut g, t);
@@ -1156,7 +1162,7 @@ fn place_lvalue(g: mut Gen, id: u32) -> str {
     let bt: u32 = expr_type(mut g, base, unit_id);
     let run: bool = types.is_vec(g.p.types, bt) or types.is_buf(g.p.types, bt)
       or types.is_slice(g.p.types, bt) or types.is_str(g.p.types, bt)
-      or types.is_map(g.p.types, bt);
+      or types.is_map(g.p.types, bt) or types.is_frozen(g.p.types, bt);
     if run and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
       let inner: str = container_ref(mut g, base);
       ret cat3(inner, ".", n.text);
@@ -1331,6 +1337,18 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
   }
   if types.is_buf(g.p.types, bt) {
     ret cat4("((uint8_t *)(", base, ").data)[", cat2(idx, "]"));
+  }
+  if types.is_frozen(g.p.types, bt) {
+    let elem: str = ctype(mut g, types.frozen_elem(g.p.types, bt));
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "((const ");
+    call buf.push_str(mut out, elem);
+    call buf.push_str(mut out, " *)(");
+    call buf.push_str(mut out, base);
+    call buf.push_str(mut out, ").data)[");
+    call buf.push_str(mut out, idx);
+    call buf.push_str(mut out, "]");
+    ret buf.str(out);
   }
   ret cat4("((", base, ").data[", cat2(idx, "])"));
 }
@@ -2693,6 +2711,12 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
 }
 
 fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
+  if str.eq(t.name, "freeze") {
+    let fz: u32 = t.inst[0];
+    let vty: u32 = types.frozen_inner(g.p.types, fz);
+    let v: str = value_arg(mut g, arg_at(mut g, call_id, 0), vty);
+    ret cat3("boofhead_mem_freeze(", v, ")");
+  }
   let et: u32 = t.inst[0];
   if t.ninst == 0 {
     let u8_ty: u32 = prim_id(mut g, "u8");

@@ -507,7 +507,7 @@ fn size_align(p: view Program, t: u32) -> Size {
     let e: Size = size_align(p, r.a);
     ret Size { size: e.size * r.n, align: e.align };
   }
-  if r.kind == ty_slice or r.kind == ty_str {
+  if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
     ret Size { size: 16, align: 8 };
   }
   if r.kind == ty_fnptr or r.kind == ty_view {
@@ -574,6 +574,7 @@ fn copy_shaped(p: view Program, t: u32) -> bool {
 fn copy_shaped_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_prim or r.kind == ty_fnptr or r.kind == ty_str
+    or r.kind == ty_frozen
   {
     ret true;
   }
@@ -664,7 +665,7 @@ fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
     ret out;
   }
   if r.kind == ty_vec or r.kind == ty_buf or r.kind == ty_map
-    or r.kind == ty_slice or r.kind == ty_view
+    or r.kind == ty_slice or r.kind == ty_view or r.kind == ty_frozen
   {
     ret true;
   }
@@ -1179,7 +1180,7 @@ fn named_type(
     ret types.buf_ty(mut p.types);
   }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res")
+    or str.eq(name, "Res") or str.eq(name, "Frozen")
   {
     call err_at(mut d, "E0101", s, cat(bq(name), " needs type arguments"));
     ret unit_id;
@@ -1258,8 +1259,11 @@ fn generic_type(
   if str.eq(name, "Res") and count == 2 {
     ret types.res_ty(mut p.types, args[0], args[1]);
   }
+  if str.eq(name, "Frozen") and count == 1 {
+    ret types.frozen_ty(mut p.types, args[0]);
+  }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res")
+    or str.eq(name, "Res") or str.eq(name, "Frozen")
   {
     call err_at(mut d, "E0101", sp(n), cat3(
       bq(name), " takes a different number of arguments", ""
@@ -2814,7 +2818,7 @@ fn place_mutable(st: mut Chk, p: mut Program, id: u32) -> bool {
       unit_id);
     let readable: bool = types.is_vec(p.types, base) or types.is_buf(p.types, base)
       or types.is_slice(p.types, base) or types.is_str(p.types, base)
-      or types.is_map(p.types, base);
+      or types.is_map(p.types, base) or types.is_frozen(p.types, base);
     if readable and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
       ret false;
     }
@@ -3809,9 +3813,11 @@ fn check_field(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   }
   let readable: bool = types.is_vec(p.types, base) or types.is_buf(p.types, base)
     or types.is_slice(p.types, base) or types.is_str(p.types, base)
-    or types.is_map(p.types, base);
+    or types.is_map(p.types, base) or types.is_frozen(p.types, base);
   if readable {
-    if str.eq(n.text, "len") or str.eq(n.text, "cap") {
+    // A Frozen handle is a pointer and a length, so it has no capacity.
+    if str.eq(n.text, "len")
+      or (str.eq(n.text, "cap") and not types.is_frozen(p.types, base)) {
       ret record(mut st, mut p, id, u64_ty, 0);
     }
     call no_field(mut d, p, s, base, n.text);
@@ -3837,6 +3843,10 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
     set found = true;
   } else if types.is_str(p.types, base) or types.is_buf(p.types, base) {
     set elem = prim_id(p, "u8");
+    set found = true;
+  } else if types.is_frozen(p.types, base) {
+    // A frozen element is a read, never a place, so no address of it is handed out.
+    set elem = types.frozen_elem(p.types, base);
     set found = true;
   }
   if not found {
@@ -4087,10 +4097,17 @@ fn check_builtin(
       " is not `pure`, so a `pure` function cannot call it", ""));
   }
   if sig.has_copies and not copy_shaped(p, sig.copies) {
-    call err_at(mut d, "E0412", sp(n), cat4(
-      bq(cat(module, cat(".", n.text2))), " copies ",
-      cat(types.display(p.types, sig.copies), ", which is affine"), ""
-    ));
+    let key: str = cat(module, cat(".", n.text2));
+    if str.eq(key, "mem.freeze") {
+      call err_at(mut d, "E0606", sp(n), cat4(
+        bq(key), " needs a copy-shaped element, found ",
+        types.display(p.types, sig.copies), ""));
+    } else {
+      call err_at(mut d, "E0412", sp(n), cat4(
+        bq(key), " copies ",
+        cat(types.display(p.types, sig.copies), ", which is affine"), ""
+      ));
+    }
   }
   let roots: Vec[Root] = vec.with_cap(4);
   let allocating: bool = library.is_allocating_mut(cat(module, cat(".", n.text2)));
@@ -4965,8 +4982,13 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
     }
     let readable: bool = types.is_vec(p.types, base.ty)
       or types.is_buf(p.types, base.ty) or types.is_slice(p.types, base.ty)
-      or types.is_str(p.types, base.ty) or types.is_map(p.types, base.ty);
-    if readable and (str.eq(n.text, "len") or str.eq(n.text, "cap")) {
+      or types.is_str(p.types, base.ty) or types.is_map(p.types, base.ty)
+      or types.is_frozen(p.types, base.ty);
+    if readable and str.eq(n.text, "len") {
+      ret library.hint(prim_id(p, "u64"));
+    }
+    if readable and str.eq(n.text, "cap")
+      and not types.is_frozen(p.types, base.ty) {
       ret library.hint(prim_id(p, "u64"));
     }
     ret library.no_hint();
@@ -4983,6 +5005,9 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
     }
     if types.is_str(p.types, base.ty) or types.is_buf(p.types, base.ty) {
       ret library.hint(prim_id(p, "u8"));
+    }
+    if types.is_frozen(p.types, base.ty) {
+      ret library.hint(types.frozen_elem(p.types, base.ty));
     }
     ret library.no_hint();
   }

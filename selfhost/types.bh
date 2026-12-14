@@ -26,6 +26,7 @@ use vec;
 //   ty_opt     a = element
 //   ty_res     a = ok, b = err
 //   ty_view    a = inner, flags bit 0 = mutable
+//   ty_frozen  a = inner container
 
 const ty_prim: u32 = 1;
 const ty_array: u32 = 2;
@@ -40,6 +41,7 @@ const ty_map: u32 = 10;
 const ty_opt: u32 = 11;
 const ty_res: u32 = 12;
 const ty_view: u32 = 13;
+const ty_frozen: u32 = 14;
 
 const unit_id: u32 = 0;
 
@@ -150,6 +152,17 @@ fn res_err(t: view Types, id: u32) -> u32 {
 
 fn view_inner(t: view Types, id: u32) -> u32 {
   ret t.recs[id as u64].a;
+}
+
+// The container a `Frozen[T]` handle reads.
+fn frozen_inner(t: view Types, id: u32) -> u32 {
+  ret t.recs[id as u64].a;
+}
+
+// The element an index of a `Frozen[T]` yields, which is the element of the
+// frozen container. Only a `Vec` can be frozen, so the other kinds are moot.
+fn frozen_elem(t: view Types, id: u32) -> u32 {
+  ret elem(t, frozen_inner(t, id));
 }
 
 fn is_mut_view(t: view Types, id: u32) -> bool {
@@ -308,6 +321,17 @@ fn view_ty(t: mut Types, inner: u32, mutable: bool) -> u32 {
   }, buf.str(out));
 }
 
+// A frozen handle: a pointer to the frozen container's storage and a length.
+fn frozen_ty(t: mut Types, inner: u32) -> u32 {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "Frozen[");
+  call disp(t, inner, mut out);
+  call buf.push_str(mut out, "]");
+  ret intern_text(mut t, TypeRec {
+    kind: ty_frozen, name: "", a: inner, b: 0, n: 0, flags: 0,
+  }, buf.str(out));
+}
+
 fn display(t: view Types, id: u32) -> str {
   let out: Buf = buf.init();
   call disp(t, id, mut out);
@@ -372,6 +396,10 @@ fn disp(t: view Types, id: u32, out: mut Buf) -> unit {
       call buf.push_str(mut out, "view ");
     }
     call disp(t, r.a, mut out);
+  } else if r.kind == ty_frozen {
+    call buf.push_str(mut out, "Frozen[");
+    call disp(t, r.a, mut out);
+    call buf.push_str(mut out, "]");
   }
   ret ();
 }
@@ -478,4 +506,8 @@ fn is_res(t: view Types, id: u32) -> bool {
 
 fn is_view(t: view Types, id: u32) -> bool {
   ret t.recs[id as u64].kind == ty_view;
+}
+
+fn is_frozen(t: view Types, id: u32) -> bool {
+  ret t.recs[id as u64].kind == ty_frozen;
 }

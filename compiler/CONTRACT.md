@@ -135,6 +135,7 @@ mem.swap(mut a: T, mut b: T) -> unit
 mem.copy(mut dst: []T, src: []T) -> unit
 mem.fill(mut dst: []T, value: T) -> unit
 mem.eq_bytes(a: []u8, b: []u8) -> bool
+mem.freeze(v: Vec[T]) -> Frozen[T]             # T copy-shaped
 
 math.abs(v: T) -> T            # T is any integer width, f32, or f64
 math.min(a: T, b: T) -> T
