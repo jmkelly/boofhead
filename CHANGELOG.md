@@ -37,7 +37,7 @@ code needs a minor version bump; removing or reusing one never happens.
 - The C emitter drops a proven index bound and a proven arithmetic check; the
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
 - Corpus 117 to 148 cases, strict targets 85 to 91, compiler source 21846 lines
-  to 24106.
+  to 24117.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
@@ -57,9 +57,9 @@ code needs a minor version bump; removing or reusing one never happens.
   array_access 1.94x, map_ops 1.60x, map_random 1.37x, region_churn 1.85x,
   small_regions 2.12x, string_scan 3.89x; RSS ratio 0.91 to 1.00.
 - C table, default `--emit=c`: ratios 1.04x to 1.46x on the same seven pairs.
-- G6 loop budget: self-compile 1.14s / 2.0s, edit rebuild 1.45s / 3.0s, full
-  corpus 13.31s / 15.0s, source 24106 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 2 and 3 byte identical, 78476 C lines identical from
+- G6 loop budget: self-compile 1.12s / 2.0s, edit rebuild 1.42s / 3.0s, full
+  corpus 13.29s / 15.0s, source 24117 / 25000 lines. Four of four met.
+- G5 fixpoint: stages 2 and 3 byte identical, 78508 C lines identical from
   stages 0, 1 and 2.
 - G7 native parity: 91 of 91 programs agree at opt 0, 1 and 2, zero unsupported,
   and the three native self-host stages are byte identical at every level.
@@ -70,3 +70,7 @@ code needs a minor version bump; removing or reusing one never happens.
   `memchr`, against 268 MiB/s for a memcmp per byte.
 - DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus
   cases with no difference.
+- The native build peak fell from 239 MiB to 167 MiB when the emitter's line
+  buffers are reused, with identical emitted text; a `.file`/`.loc` line table
+  costs 0.9 percent of the compiler object and no loop time, and gdb breaks on a
+  source line.

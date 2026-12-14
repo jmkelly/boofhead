@@ -88,14 +88,15 @@ count never changes output.
 
 - The corpus has 148 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 78,476
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 78,508
   line C text.
 - G7: every one of the 91 programs matches the C backend at opt 0, 1 and 2, with no
   unsupported construct, and the native stages are byte identical at every level.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.14s against 2s, loop 1.45s against 3s, corpus 13.31s cold against
-  15s, 24,106 source lines against 25k. Four of four met.
-- The compiler checks its own source in 0.18s and holds 72.4 MiB.
+- G6: self-compile 1.12s against 2s, loop 1.42s against 3s, corpus 13.29s cold against
+  15s, 24,117 source lines against 25k. Four of four met.
+- The compiler checks its own source in 0.18s and holds 72.4 MiB; a native build peaks at
+  167 MiB, down from 239, after the emitter's line buffers were reused.
 - `strict.py` builds 91 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G14.txt`,
