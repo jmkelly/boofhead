@@ -21,13 +21,13 @@ expensive.
 | Lifetimes and borrows across blocks | Views are parameter modes that last one statement | No iterator that yields borrowed elements |
 | Region inference and ownership graphs | One integer depth per binding, one comparison per store | A value cannot outlive its allocating region |
 | Type inference | Every binding is annotated | More tokens, fewer repair loops |
-| Traits and monomorphisation | Function pointers and seven builtin containers | No generic abstraction |
+| Traits and monomorphisation | Function pointers and eight builtin containers | No generic abstraction |
 | LLVM by default | An x86-64 backend for development, a C emitter for the ceiling | Some peak performance |
 
 ## The language
 
 Twenty seven keywords. Eleven statement forms. No null, no exceptions, no `unsafe`, no
-macros, no closures, no thread handles, no generics, no package manager, and no undefined
+macros, no closures, no detached tasks, no generics, no package manager, and no undefined
 behaviour. The scalars are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, and
 `unit`.
 

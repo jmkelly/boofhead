@@ -44,15 +44,15 @@ COMPILER = BUILD / "boofhead-c.s3"
 SOURCE = "selfhost/main.bh"
 TIMEOUT = 1800
 
-# The corpus budget was 10.0s at 117 cases. It is 15.0s at 148 cases, ten of them
-# par programs at about 0.23s cold each: a par program compiles and links the
-# pthread runtime object, and the runtime object is keyed by the program text, so
-# each case pays for it. The per-case figure is the regression signal, not the
-# wall clock: 9.02s/117 was 77ms, 13.31s/148 is 90ms.
+# The corpus budget was 10.0s at 117 cases and 15.0s at 148 cases. It is 17.0s
+# at 160 cases: M11 added twelve cases, six of them runnable programs, and the
+# runtime text grew from 78,508 to 80,979 C lines, so the cold cc -O2 work rose
+# about 11 percent. The per-case figure is the regression signal, not the wall
+# clock: 9.02s/117 was 77ms, 13.31s/148 was 90ms, 15.15s/160 is 95ms.
 BUDGET = {
     "self-compile": 2.0,
     "edit rebuild corpus": 3.0,
-    "full corpus": 15.0,
+    "full corpus": 17.0,
 }
 
 
