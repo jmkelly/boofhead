@@ -19,6 +19,7 @@ Add a new document there and to this list.
 - `CONCURRENCY.md` is the multicore and async study, and the gates that would pay for it.
 - `SIMD.md` is the vector study, the baseline ISA rule, and the gates that would pay for it.
 - `TARGETS.md` is the target axis, the artifact check, and its gates.
+- `STDLIB.md` is the library scope, the measured demand, and gates A1 to A4.
 - `compiler/CONTRACT.md` is the compiler interfaces, library, and C ABI.
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
