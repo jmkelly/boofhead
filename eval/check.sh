@@ -2,10 +2,10 @@
 # Build the program in this directory and run the public cases.
 # Written into each solver workspace by tools/g9.py, never edited by a solver.
 set -u
-CAIRN=${CAIRN:-./cairn}
+BOOFHEAD=${BOOFHEAD:-./boofhead}
 
-if [ -f main.crn ]; then
-  if ! "$CAIRN" build main.crn --opt=2 -o prog; then
+if [ -f main.bh ]; then
+  if ! "$BOOFHEAD" build main.bh --opt=2 -o prog; then
     echo "build: FAIL"
     exit 1
   fi
@@ -15,7 +15,7 @@ elif [ -f main.rs ]; then
     exit 1
   fi
 else
-  echo "build: no main.crn or main.rs"
+  echo "build: no main.bh or main.rs"
   exit 1
 fi
 echo "build: OK"

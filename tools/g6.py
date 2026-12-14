@@ -9,7 +9,7 @@ native toolchain's, because that split is what names the limiter when a budget i
 missed.
 
 The artifact cache makes a repeated build of unchanged text free, so every sample that
-must measure real work clears `CAIRN_CACHE` first. The corpus is measured cold, which
+must measure real work clears `BOOFHEAD_CACHE` first. The corpus is measured cold, which
 is the gate, and warm, which is the loop a developer with unchanged cases pays.
 
 Run from the repository root:
@@ -40,8 +40,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 BUILD = ROOT / "build"
 GATE = ROOT / "gates" / "G6.txt"
-COMPILER = BUILD / "cairn-c.s3"
-SOURCE = "selfhost/main.crn"
+COMPILER = BUILD / "boofhead-c.s3"
+SOURCE = "selfhost/main.bh"
 TIMEOUT = 1800
 
 BUDGET = {
@@ -89,7 +89,7 @@ def emitted_c(compiler: Path) -> str:
     """The path of the C the compiler emits for its own source."""
     done = run(
         [compiler, "build", SOURCE, "-o", BUILD / "g6-unused"],
-        {"CAIRN_KEEP_C": "1", "CC": "true"},
+        {"BOOFHEAD_KEEP_C": "1", "CC": "true"},
     )
     printed = done.stdout.split()
     if done.returncode != 0 or len(printed) != 1:
@@ -98,7 +98,7 @@ def emitted_c(compiler: Path) -> str:
 
 
 def fresh_cache(label: str, index: int) -> str:
-    """An empty CAIRN_CACHE directory, so a sampled build cannot hit a cache."""
+    """An empty BOOFHEAD_CACHE directory, so a sampled build cannot hit a cache."""
     slug = "".join(ch if ch.isalnum() else "-" for ch in label)[:40]
     path = BUILD / "g6-cache" / f"{slug}-{index}"
     shutil.rmtree(path, ignore_errors=True)
@@ -111,7 +111,7 @@ def samples(label: str, runs: int, argv: list[str], extra: dict | None = None,
     for index in range(runs):
         env = dict(extra or {})
         if cold:
-            env["CAIRN_CACHE"] = fresh_cache(label, index)
+            env["BOOFHEAD_CACHE"] = fresh_cache(label, index)
         times.append(timed(argv, env))
     return {
         "label": label,
@@ -130,8 +130,8 @@ def corpus_samples(label: str, runs: int, compiler: Path, warm: bool) -> dict:
     is what a developer with unchanged cases actually pays.
     """
     cache = BUILD / "g6-cache" / ("corpus-warm" if warm else "corpus-cold")
-    env = {"CAIRN_CACHE": str(cache)}
-    argv = [sys.executable, str(TOOLS / "corpus.py"), "--cairn", str(compiler)]
+    env = {"BOOFHEAD_CACHE": str(cache)}
+    argv = [sys.executable, str(TOOLS / "corpus.py"), "--boofhead", str(compiler)]
     times = []
     for index in range(runs):
         if warm:
@@ -174,7 +174,7 @@ def prepare() -> Path:
     g5 = TOOLS / "g5.py"
     done = run([sys.executable, g5])
     if done.returncode != 0 or not COMPILER.exists():
-        raise Failure("no build/cairn-c.s3 and tools/g5.py did not produce one")
+        raise Failure("no build/boofhead-c.s3 and tools/g5.py did not produce one")
     return COMPILER
 
 
@@ -183,9 +183,9 @@ def edited_copy() -> Path:
     work = BUILD / "g6-edit"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    for path in sorted((ROOT / "selfhost").glob("*.crn")):
+    for path in sorted((ROOT / "selfhost").glob("*.bh")):
         shutil.copy2(path, work / path.name)
-    target = work / "diag.crn"
+    target = work / "diag.bh"
     text = target.read_text(encoding="utf-8")
     marker = "fn diag_init() -> Diags {"
     if marker not in text:
@@ -198,8 +198,8 @@ def edited_copy() -> Path:
 
 def source_lines() -> int:
     total = 0
-    for path in sorted((ROOT / "selfhost").glob("*.crn")):
-        if path.name in ("runtime_text.crn", "grammar_text.crn"):
+    for path in sorted((ROOT / "selfhost").glob("*.bh")):
+        if path.name in ("runtime_text.bh", "grammar_text.bh"):
             continue
         if path.name.startswith("probe_"):
             continue
@@ -228,7 +228,7 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
         "front end and asm emit, no toolchain",
         runs,
         [compiler, "build", SOURCE, "--emit=asm", "-o", BUILD / "g6-unused"],
-        {"CAIRN_KEEP_C": "1", "CC": "true"},
+        {"BOOFHEAD_KEEP_C": "1", "CC": "true"},
     )
     lines.append(line_for(front, runs))
     lines.append(line_for(emit, runs))
@@ -256,7 +256,7 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     work = edited_copy()
     edited = samples(
         "edit rebuild, asm", runs,
-        [compiler, "build", str(work / "main.crn"), "--emit=asm", "-o", out],
+        [compiler, "build", str(work / "main.bh"), "--emit=asm", "-o", out],
         cold=True
     )
     corpus = corpus_samples("corpus, cold artifacts", runs, out, warm=False)

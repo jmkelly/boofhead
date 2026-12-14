@@ -1,1 +1,1 @@
-trap: T0003 division by zero at main.crn:5:16 (op div_i64)
+trap: T0003 division by zero at main.bh:5:16 (op div_i64)

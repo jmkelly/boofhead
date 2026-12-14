@@ -14,7 +14,7 @@ must differ, and the optimised one must contain no `idivq` or `divq`, because a
 leftover hardware divide would mean the strength reduction did not fire.
 
     python3 tools/optdiff.py
-    python3 tools/optdiff.py --compiler build/cairn-c
+    python3 tools/optdiff.py --compiler build/boofhead-c
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "build" / "optdiff"
-CAIRN = ROOT / "cairn"
+BOOFHEAD = ROOT / "boofhead"
 
 # Divisors that the optimiser handles (2 <= d < 2^31) and two that it does not:
 # 1 and 2^31 fall back to the hardware divide.
@@ -166,7 +166,7 @@ def emit_asm(compiler: Path, source: Path, opt: str, stem: str = "matrix") -> st
     import os
     done = run([compiler, "build", source, "-o", WORK / f"{stem}-unused",
                 "--emit=asm", f"--opt={opt}"],
-               env={**os.environ, "CAIRN_KEEP_C": "1"})
+               env={**os.environ, "BOOFHEAD_KEEP_C": "1"})
     if done.returncode != 0:
         raise Failure(f"emit asm at --opt={opt} failed\n"
                       f"{done.stderr.decode(errors='replace')}")
@@ -235,13 +235,13 @@ fn main() -> i32 {
 
 
 def bounds_checks(text: str) -> int:
-    return len(re.findall(r"^\s+call cairn_bounds$", text, re.M))
+    return len(re.findall(r"^\s+call boofhead_bounds$", text, re.M))
 
 
 def bounds_phase(compiler: Path) -> list[str]:
-    source = WORK / "bounds.crn"
+    source = WORK / "bounds.bh"
     source.write_text(BOUNDS, encoding="utf-8")
-    trap = WORK / "bounds_trap.crn"
+    trap = WORK / "bounds_trap.bh"
     trap.write_text(BOUNDS_TRAP, encoding="utf-8")
 
     texts = {level: emit_asm(compiler, source, level, "bounds")
@@ -297,25 +297,25 @@ def bounds_phase(compiler: Path) -> list[str]:
 
 
 def main(argv):
-    global CAIRN
+    global BOOFHEAD
     parser = argparse.ArgumentParser(
         description="Compare the optimiser's numbers with the plain emitter.")
-    parser.add_argument("--compiler", default=str(CAIRN), metavar="PATH")
+    parser.add_argument("--compiler", default=str(BOOFHEAD), metavar="PATH")
     parser.add_argument("--keep", action="store_true",
                         help="leave build/optdiff in place")
     args = parser.parse_args(argv)
-    CAIRN = Path(args.compiler).resolve()
-    if not CAIRN.exists():
-        raise Failure(f"{CAIRN} is missing")
+    BOOFHEAD = Path(args.compiler).resolve()
+    if not BOOFHEAD.exists():
+        raise Failure(f"{BOOFHEAD} is missing")
     WORK.mkdir(parents=True, exist_ok=True)
-    source = WORK / "matrix.crn"
+    source = WORK / "matrix.bh"
     source.write_text(matrix_source(), encoding="utf-8")
 
-    plain = build(CAIRN, source, "opt0", "asm", "0")
-    fast = build(CAIRN, source, "opt2", "asm", "2")
-    reference = build(CAIRN, source, "c", "c", None)
+    plain = build(BOOFHEAD, source, "opt0", "asm", "0")
+    fast = build(BOOFHEAD, source, "opt2", "asm", "2")
+    reference = build(BOOFHEAD, source, "c", "c", None)
 
-    texts = {"opt0": emit_asm(CAIRN, source, "0"), "opt2": emit_asm(CAIRN, source, "2")}
+    texts = {"opt0": emit_asm(BOOFHEAD, source, "0"), "opt2": emit_asm(BOOFHEAD, source, "2")}
     if texts["opt0"] == texts["opt2"]:
         raise Failure("--opt=2 emitted the same text as --opt=0; nothing ran")
 
@@ -356,7 +356,7 @@ def main(argv):
     print(f"asm: {hardware_divides(texts['opt2'])} of {total} divides stay on the "
           f"hardware path, all with a divisor at or over 2^31; --opt=0 keeps all")
     print("output: opt0, opt2 and the C backend agree byte for byte")
-    for line in bounds_phase(CAIRN):
+    for line in bounds_phase(BOOFHEAD):
         print(line)
     if not args.keep:
         for path in WORK.glob("matrix-*"):

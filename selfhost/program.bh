@@ -4,11 +4,11 @@ use map;
 use types;
 use vec;
 
-// The checked program, filled by checker.crn and read by codegen.crn. Every
+// The checked program, filled by checker.bh and read by codegen.bh. Every
 // record is copy-shaped, so a Map value can be a record and a Vec element can be
 // copied out. Ordered data lives in Vecs; Maps are lookups only.
 //
-// Node ids are the AST arena ids. Type ids are interned ids from types.crn.
+// Node ids are the AST arena ids. Type ids are interned ids from types.bh.
 // Binding uids are assigned in the host checker's order because codegen names
 // locals `v{uid}`.
 

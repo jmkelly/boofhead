@@ -17,11 +17,11 @@ use str;
 use tokens;
 use vec;
 
-// cairn-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
-// the two diagnostic destinations. compiler/cairn/driver.py, the host this mirrors
+// boofhead-c command line. SPEC.md Section 14 owns the commands, the exit codes, and
+// the two diagnostic destinations. compiler/boofhead/driver.py, the host this mirrors
 // until M4 deletes it, is the reference for each command's behaviour.
 
-const usage_text: str = "usage:\n  cairn-c check <root.crn> [--format=json]\n  cairn-c build <root.crn> [-o PATH] [--emit=c|asm|native] [--cc CC]\n  cairn-c run   <root.crn> [--emit=c|asm|native] [-- ARGS...]\n  cairn-c test  <root.crn> [--deny=nondet]\n  cairn-c fmt   <root.crn> [--check]\n  cairn-c grammar\n";
+const usage_text: str = "usage:\n  boofhead-c check <root.bh> [--format=json]\n  boofhead-c build <root.bh> [-o PATH] [--emit=c|asm|native] [--cc CC]\n  boofhead-c run   <root.bh> [--emit=c|asm|native] [-- ARGS...]\n  boofhead-c test  <root.bh> [--deny=nondet]\n  boofhead-c fmt   <root.bh> [--check]\n  boofhead-c grammar\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -40,7 +40,7 @@ fn usage_stderr() -> unit {
 }
 
 fn fail_usage(message: str) -> i32 {
-  call io.eprint("cairn-c: ", message, "\n");
+  call io.eprint("boofhead-c: ", message, "\n");
   call usage_stderr();
   ret 2;
 }
@@ -172,11 +172,11 @@ fn push_hex16(out: mut Buf, value: u64) -> unit {
   ret ();
 }
 
-// /tmp/cairn-<hash of the C text><suffix>. There is no unlink in Cairn-0, so these
+// /tmp/boofhead-<hash of the C text><suffix>. There is no unlink in Boofhead-0, so these
 // persist; a hash of the bytes keeps rebuilds idempotent.
 fn temp_path(text: str, suffix: str) -> str {
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "/tmp/cairn-");
+  call buf.push_str(mut out, "/tmp/boofhead-");
   call push_hex16(mut out, str.hash(text));
   call buf.push_str(mut out, suffix);
   ret buf.str(out);
@@ -187,10 +187,10 @@ fn temp_path(text: str, suffix: str) -> str {
 // Artifacts are content addressed from the generated text and the compiler
 // driver. A hit means that exact program was already assembled and linked with
 // that `cc`, so the artifact is reused instead of running the toolchain again.
-// `CAIRN_CACHE` names the directory, as SPEC.md Section 12 says; the default is
-// under /tmp because Cairn-0 cannot remove a file.
+// `BOOFHEAD_CACHE` names the directory, as SPEC.md Section 12 says; the default is
+// under /tmp because Boofhead-0 cannot remove a file.
 fn cache_dir() -> str {
-  match os.env("CAIRN_CACHE") {
+  match os.env("BOOFHEAD_CACHE") {
     Some(v) => {
       if v.len > 0 {
         ret v;
@@ -198,7 +198,7 @@ fn cache_dir() -> str {
     },
     None => {}
   }
-  ret "/tmp/cairn-cache";
+  ret "/tmp/boofhead-cache";
 }
 
 // FNV-1a of the generated text mixed with FNV-1a of the driver. The 64 bit hash
@@ -267,7 +267,7 @@ fn cached_binary(text: str, cc: str) -> str {
   ret "";
 }
 
-// The default output is the root's basename without `.crn`, in the root's
+// The default output is the root's basename without `.bh`, in the root's
 // directory.
 fn default_out(root: str) -> str {
   let last: u64 = 0;
@@ -286,8 +286,8 @@ fn default_out(root: str) -> str {
   }
   let base_len: u64 = root.len - base_start;
   let stem: u64 = base_len;
-  if base_len >= 4 and ends_with(root, ".crn") {
-    set stem = base_len - 4;
+  if base_len >= 3 and ends_with(root, ".bh") {
+    set stem = base_len - 3;
   }
   ret str.sub(root, 0, base_start + stem);
 }
@@ -296,7 +296,7 @@ fn emit_message(emit: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "`--emit=");
   call buf.push_str(mut out, emit);
-  call buf.push_str(mut out, "` is not in Cairn-0");
+  call buf.push_str(mut out, "` is not in Boofhead-0");
   ret buf.str(out);
 }
 
@@ -351,12 +351,12 @@ fn emit_diagnostics(d: view Diags, as_json: bool) -> unit {
   ret ();
 }
 
-// A flag outside Cairn-0 has no source span. The host renders it through
+// A flag outside Boofhead-0 has no source span. The host renders it through
 // `Diagnostics.text` with no source registered, so there is no code frame. A
 // zero-length source cannot take that route: `diag.text` computes
 // `line.len - col + 2` and traps on the underflow, and it draws a gutter a
 // source-less span does not have. The line is written here in the host's shape
-// until diag.crn can carry a source-less diagnostic.
+// until diag.bh can carry a source-less diagnostic.
 fn reject_flag(root: str, message: str) -> i32 {
   call flag_message(root, message);
   ret 1;
@@ -385,20 +385,20 @@ fn write_text(path: str, text: str) -> bool {
           match io.close(f) {
             Ok(_c) => { ret true; },
             Err(e) => {
-              call io.eprint("cairn-c: close ", path, ": ", e.kind, "\n");
+              call io.eprint("boofhead-c: close ", path, ": ", e.kind, "\n");
               ret false;
             }
           }
         },
         Err(e) => {
-          call io.eprint("cairn-c: write ", path, ": ", e.kind, "\n");
+          call io.eprint("boofhead-c: write ", path, ": ", e.kind, "\n");
           let _closed: Res[unit, IoErr] = io.close(f);
           ret false;
         }
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: open ", path, ": ", e.kind, "\n");
+      call io.eprint("boofhead-c: open ", path, ": ", e.kind, "\n");
       ret false;
     }
   }
@@ -421,7 +421,7 @@ fn choose_cc(from_flag: str) -> str {
 }
 
 fn keep_c() -> bool {
-  match os.env("CAIRN_KEEP_C") {
+  match os.env("BOOFHEAD_KEEP_C") {
     Some(v) => { ret str.eq(v, "1"); },
     None => {}
   }
@@ -563,7 +563,7 @@ fn line_number(s: str, at: u64) -> u64 {
 }
 
 // The line a --check run has to point at. The host prints a unified diff from
-// difflib, which is Python only; cairn-c names the first difference and the line
+// difflib, which is Python only; boofhead-c names the first difference and the line
 // it sits on. compiler/DECISIONS.md records the difference.
 fn print_diff(root: str, data: str, text: str) -> unit {
   let at: u64 = first_difference(data, text);
@@ -613,13 +613,13 @@ fn fmt_report(root: str, check_only: bool) -> i32 {
         },
         Err(e) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          call io.eprint("cairn-c: cannot read ", root, ": ", e.kind, "\n");
+          call io.eprint("boofhead-c: cannot read ", root, ": ", e.kind, "\n");
           ret 3;
         }
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: cannot open ", root, ": ", e.kind, "\n");
+      call io.eprint("boofhead-c: cannot open ", root, ": ", e.kind, "\n");
       ret 3;
     }
   }
@@ -680,7 +680,7 @@ fn compile_to_asm(root: str, why: mut str, opt: u32) -> Opt[str] {
   ret Some(text);
 }
 
-// True when `path` opens for reading. Cairn-0 has no stat or file test, so this is
+// True when `path` opens for reading. Boofhead-0 has no stat or file test, so this is
 // the existence check the runtime object cache uses.
 fn path_exists(path: str) -> bool {
   match io.open(path, Read) {
@@ -724,12 +724,12 @@ fn runtime_object(cc: str, key: str) -> Opt[str] {
   match os.spawn(argv) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("cairn-c: cc failed on the runtime at ", cpath, "\n");
+        call io.eprint("boofhead-c: cc failed on the runtime at ", cpath, "\n");
         ret None;
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
       ret None;
     }
   }
@@ -763,12 +763,12 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   match os.spawn(assemble) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("cairn-c: the assembler failed, kept ", spath, "\n");
+        call io.eprint("boofhead-c: the assembler failed, kept ", spath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -782,12 +782,12 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   match os.spawn(argv) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("cairn-c: the linker failed, kept ", spath, "\n");
+        call io.eprint("boofhead-c: the linker failed, kept ", spath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -805,7 +805,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
     Some(value) => { set body = value; },
     None => {
       if why.len > 0 {
-        call io.eprint("cairn-c: the asm backend does not cover ", why, "\n");
+        call io.eprint("boofhead-c: the asm backend does not cover ", why, "\n");
         ret 3;
       }
       ret 1;
@@ -897,12 +897,12 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   match os.spawn(cc_args) {
     Ok(status) => {
       if status != 0 {
-        call io.eprint("cairn-c: cc failed, generated C kept at ", cpath, "\n");
+        call io.eprint("boofhead-c: cc failed, generated C kept at ", cpath, "\n");
         ret 3;
       }
     },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -923,7 +923,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
     Some(value) => { set body = value; },
     None => {
       if why.len > 0 {
-        call io.eprint("cairn-c: the asm backend does not cover ", why, "\n");
+        call io.eprint("boofhead-c: the asm backend does not cover ", why, "\n");
         ret 3;
       }
       ret 1;
@@ -949,7 +949,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   match os.spawn(run_args) {
     Ok(code) => { ret code; },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", bin, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", bin, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -982,7 +982,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
         }
       },
       Err(e) => {
-        call io.eprint("cairn-c: cannot run `", cc, "` (", e.kind, ")\n");
+        call io.eprint("boofhead-c: cannot run `", cc, "` (", e.kind, ")\n");
         ret 3;
       }
     }
@@ -998,7 +998,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   match os.spawn(run_args) {
     Ok(status) => { ret status; },
     Err(e) => {
-      call io.eprint("cairn-c: cannot run `", bin, "` (", e.kind, ")\n");
+      call io.eprint("boofhead-c: cannot run `", bin, "` (", e.kind, ")\n");
       ret 3;
     }
   }
@@ -1096,7 +1096,7 @@ fn main() -> i32 {
     call grammar.print_grammar();
     ret 0;
   }
-  call io.eprint("cairn-c: unknown command `", command, "`\n");
+  call io.eprint("boofhead-c: unknown command `", command, "`\n");
   call usage_stderr();
   ret 2;
 }

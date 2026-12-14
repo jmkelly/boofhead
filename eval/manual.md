@@ -1,8 +1,8 @@
-# Cairn
+# Boofhead
 
 A small statically typed language with owned values and no GC. One file is one module; the root file defines `fn main() -> i32`, whose return is the exit code. Top-level items are only `use`, `const`, `struct`, `enum`, `fn`; there are no globals. No generics, closures, exceptions, tuples, `char`, `i128`, or implicit conversions. Comments are `//`, statements end in `;`, and a trailing comma is always optional.
 
-```cairn
+```boofhead
 use io;
 
 fn main() -> i32 {
@@ -11,7 +11,7 @@ fn main() -> i32 {
 }
 ```
 
-`use vec;` imports the builtin module `vec`, or a file `vec.crn` beside the root. Calls are qualified with the module leaf name (`vec.push(...)`); types are never qualified. An unused `use` is E0205. Case is checked: bindings, params, functions, consts, fields and modules start lowercase; types and variants start uppercase. Write `const size: u64 = 3;`, never `SIZE`.
+`use vec;` imports the builtin module `vec`, or a file `vec.bh` beside the root. Calls are qualified with the module leaf name (`vec.push(...)`); types are never qualified. An unused `use` is E0205. Case is checked: bindings, params, functions, consts, fields and modules start lowercase; types and variants start uppercase. Write `const size: u64 = 3;`, never `SIZE`.
 
 ## Types
 | Type | Meaning |
@@ -60,7 +60,7 @@ A trap writes one `trap: CODE ...` line to stderr and exits 101; it cannot be ca
 ## Functions
 `fn name(a: T, b: mut U, c: []V, d: view W) -> R { ... }`. The return type is mandatory and every path must `ret` (E0101). A value parameter copies or moves its argument and is read-only. `mut U` is exclusive access; the caller writes the marker, `call f(mut x)`. `view W` and `[]T` are read-only; callers pass no marker, and a view cannot be stored or returned (E0312, E0313). `mut Vec[T]` is how a function changes the caller's vector; `[]T` reads one. Recursion is allowed; there are no nested functions and no closures. A function name without a call is a function pointer.
 
-```cairn
+```boofhead
 fn desc(a: i64, b: i64) -> i32 {
   if a > b { ret -1; }
   if a < b { ret 1; }
@@ -94,7 +94,7 @@ fn main() -> i32 {
 
 Keys are integers, `str`, or `bool`. Iteration is exactly `map.keys(m)` plus `map.get`; there is no pair iteration and no `for (k, v)`. Order is by key, always.
 
-```cairn
+```boofhead
 use buf;
 use io;
 use map;
@@ -136,7 +136,7 @@ fn main() -> i32 {
 
 Every argument needs a type from context, floats included: `call io.print(42);` and `call io.print(0.1);` are E0101, while `call io.print(42 as i64, 0.1 as f64);` works. `bool` prints `true`/`false`. Floats print shortest round-trip text: `0.1`, `1`, `1e300`, `nan`, `inf`, `-inf`, `-0`. To format a line, build a `Buf` and print it once with `buf.str(b)`.
 
-```cairn
+```boofhead
 use io;
 
 fn main() -> i32 {
@@ -149,7 +149,7 @@ fn main() -> i32 {
 ## stdin to EOF
 `io.stdin_bytes()` returns one `Buf` holding all of stdin, empty at EOF. `buf.str(data)` gives a `str` over it; index it to split lines or tokens.
 
-```cairn
+```boofhead
 use buf;
 use io;
 use str;
@@ -188,7 +188,7 @@ Allocation goes to the innermost region: a `region { }` block, otherwise the cur
 
 A `mut` argument must live at the caller's depth, so a `Vec` declared outside a `region` cannot be pushed inside it (E0302). Declare and fill the vector inside the region if it dies there, or move the push outside the block. A scalar `set` from inside is fine, and `mem.swap` is exempt.
 
-```cairn
+```boofhead
 use vec;
 
 fn main() -> i32 {
@@ -237,4 +237,4 @@ A `str` from `buf.str` inside a region has that region's depth and cannot be sto
 
 Also: `E0101 function returning T can reach the end without a return` means a missing `ret`; `E0311 assignment to a read-only place` means you assigned a value parameter, a view, or `.len`; `E0101 '==' is not defined on str` means use `str.eq`.
 
-Build and run with `./cairn build main.crn -o prog && ./prog < in > out`, `./cairn run main.crn -- arg1 arg2`, or `./cairn check main.crn --format=json`. Name the file with an identifier-only stem (`main.crn`, not `my-task.crn`); the stem is the module name.
+Build and run with `./boofhead build main.bh -o prog && ./prog < in > out`, `./boofhead run main.bh -- arg1 arg2`, or `./boofhead check main.bh --format=json`. Name the file with an identifier-only stem (`main.bh`, not `my-task.bh`); the stem is the module name.

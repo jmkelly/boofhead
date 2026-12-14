@@ -6,8 +6,8 @@ use vec;
 
 // Fixed-table probe for the type arena and the builtin resolver. It prints one
 // line per type constructor, per intern check, per predicate, and per builtin
-// call, so a diff against the host can be one command. `/tmp/cairn-probe/
-// probe_types.py` is the counterpart, built on compiler/cairn/types.py and
+// call, so a diff against the host can be one command. `/tmp/boofhead-probe/
+// probe_types.py` is the counterpart, built on compiler/boofhead/types.py and
 // library.py.
 //
 // The call line prints at most three parameter entries, matching `Sig`: `n=` is

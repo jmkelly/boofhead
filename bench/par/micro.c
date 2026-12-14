@@ -1,4 +1,4 @@
-// Two runtime costs the Cairn concurrency design turns on.
+// Two runtime costs the Boofhead concurrency design turns on.
 //
 // 1. A stack switch for a stackful task, hand written, against ucontext
 //    (glibc's swapcontext calls sigprocmask, so it is not the floor).
@@ -29,14 +29,14 @@ static void *main_sp, *co_sp;
 static char *stack;
 static int switches;
 
-extern void cairn_switch(void **save, void *to);
+extern void boofhead_switch(void **save, void *to);
 
-__attribute__((noinline)) static void co_switch(void) { cairn_switch(&main_sp, co_sp); }
+__attribute__((noinline)) static void co_switch(void) { boofhead_switch(&main_sp, co_sp); }
 
 static void co_body(void) {
   for (;;) {
     switches++;
-    cairn_switch(&co_sp, main_sp);  // save the coroutine, resume main
+    boofhead_switch(&co_sp, main_sp);  // save the coroutine, resume main
   }
 }
 

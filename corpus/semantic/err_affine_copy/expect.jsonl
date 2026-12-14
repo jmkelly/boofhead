@@ -1,1 +1,1 @@
-{"code":"E0412","severity":"error","file":"main.crn","line":5,"col":21,"start":86,"end":90,"message":"copy of an affine value","text":"v[0]"}
+{"code":"E0412","severity":"error","file":"main.bh","line":5,"col":21,"start":86,"end":90,"message":"copy of an affine value","text":"v[0]"}

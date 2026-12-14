@@ -19,7 +19,7 @@ fn main() -> i32 {
   call io.print("kid ", ast.node(a, k).start, "\n");
 
   let d: Diags = diag.diag_init();
-  let f: u32 = diag.add_source(mut d, "t.crn", "abc\ndef\n");
+  let f: u32 = diag.add_source(mut d, "t.bh", "abc\ndef\n");
   let item: u32 = 0;
   call diag.error(mut d, "E0101", f, 4, 7, "bad `x`");
   call diag.add_note(mut d, "a note");

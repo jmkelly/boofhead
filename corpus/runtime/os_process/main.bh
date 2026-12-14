@@ -2,11 +2,11 @@ use io;
 use os;
 
 fn main() -> i32 {
-  match os.env("CAIRN_CASE_TOKEN") {
+  match os.env("BOOFHEAD_CASE_TOKEN") {
     Some(v) => { call io.print("env ", v, " ", v.len, "\n"); },
     None => { call io.print("env none\n"); }
   }
-  match os.env("CAIRN_CASE_ABSENT") {
+  match os.env("BOOFHEAD_CASE_ABSENT") {
     Some(v) => { call io.print("absent ", v, "\n"); },
     None => { call io.print("absent none\n"); }
   }

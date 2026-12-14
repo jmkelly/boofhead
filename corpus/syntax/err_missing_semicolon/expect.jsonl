@@ -1,1 +1,1 @@
-{"code":"E0002","severity":"error","file":"main.crn","line":3,"col":3,"start":38,"end":41,"message":"missing semicolon","text":"ret"}
+{"code":"E0002","severity":"error","file":"main.bh","line":3,"col":3,"start":38,"end":41,"message":"missing semicolon","text":"ret"}

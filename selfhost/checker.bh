@@ -13,7 +13,7 @@ use types;
 use vec;
 
 // Module loading, signature collection, and body checking, ported from
-// compiler/cairn/checker.py. SPEC.md owns the rules and selfhost/PORT.md owns
+// compiler/boofhead/checker.py. SPEC.md owns the rules and selfhost/PORT.md owns
 // the shape of `Program`.
 //
 // The checker keeps no state in `Program` that codegen does not read. Anything
@@ -24,7 +24,7 @@ use vec;
 // host does: `unit` where a type could not be resolved, `i64` for a bad
 // integer literal, and so on. Nothing here stops at the first error.
 
-// `program.crn` numbers the constant kinds; a float one carries the literal text,
+// `program.bh` numbers the constant kinds; a float one carries the literal text,
 // because the compiler does not parse it, the C compiler does.
 const const_float: u32 = 4;
 
@@ -752,8 +752,8 @@ fn stem(path: str) -> str {
     set at = at + 1;
   }
   let base: str = str.sub(path, cut, path.len);
-  if base.len > 4 and str.eq(str.sub(base, base.len - 4, base.len), ".crn") {
-    ret str.sub(base, 0, base.len - 4);
+  if base.len > 3 and str.eq(str.sub(base, base.len - 3, base.len), ".bh") {
+    ret str.sub(base, 0, base.len - 3);
   }
   let dot: u64 = base.len;
   let i: u64 = 1;
@@ -786,7 +786,7 @@ fn module_path(root_dir: str, dotted: str) -> str {
     }
     set i = i + 1;
   }
-  call buf.push_str(mut b, ".crn");
+  call buf.push_str(mut b, ".bh");
   ret buf.str(b);
 }
 
@@ -794,7 +794,7 @@ fn module_path(root_dir: str, dotted: str) -> str {
 // read, which is the host loader returning None.
 //
 // The source is registered under the path as given. The host rewrites an
-// absolute path to a cwd relative one before registering it; Cairn-0 has no
+// absolute path to a cwd relative one before registering it; Boofhead-0 has no
 // working-directory call, so an absolute root keeps its absolute path. A
 // relative root, which is what the driver and the corpus pass, is unchanged
 // either way.
@@ -4043,7 +4043,7 @@ fn check_builtin(
     expected);
   if not sig.found {
     call err_at(mut d, "E0201", ident_span_last(d, sp(n), n.text2), cat(
-      bq(cat(module, cat(".", n.text2))), " is not in the Cairn-0 library"));
+      bq(cat(module, cat(".", n.text2))), " is not in the Boofhead-0 library"));
     call check_args_plain(mut st, mut p, mut d, call_id);
     ret record(mut st, mut p, call_id, unit_id, 0);
   }

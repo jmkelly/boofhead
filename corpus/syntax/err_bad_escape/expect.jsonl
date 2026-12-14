@@ -1,1 +1,1 @@
-{"code":"E0007","severity":"error","file":"main.crn","line":4,"col":2,"start":31,"end":33,"message":"unknown string escape","text":"\\q"}
+{"code":"E0007","severity":"error","file":"main.bh","line":4,"col":2,"start":31,"end":33,"message":"unknown string escape","text":"\\q"}

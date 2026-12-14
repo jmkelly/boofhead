@@ -4,7 +4,7 @@ use types;
 use vec;
 
 // Builtin library signatures and resolution from argument and expected types.
-// This is the port of `compiler/cairn/library.py`. Every diagnostic code, every
+// This is the port of `compiler/boofhead/library.py`. Every diagnostic code, every
 // message, and every argument index is the host's.
 //
 // A no-hint argument is `Hint { has: false, ty: 0 }`, the port of Python's
@@ -18,7 +18,7 @@ use vec;
 // exceed the slots. A variadic parameter is its own argument type with mode
 // `arg_none`, so a caller types argument i from the argument itself.
 //
-// `SigParam.mode` uses the same values as `ast.crn`: 0 none, 1 view, 2 mut,
+// `SigParam.mode` uses the same values as `ast.bh`: 0 none, 1 view, 2 mut,
 // named `arg_none`, `arg_view`, and `arg_mut` here.
 //
 // `found` false means `module.name` is not a builtin, the port of Python's

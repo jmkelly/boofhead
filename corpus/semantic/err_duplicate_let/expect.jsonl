@@ -1,1 +1,1 @@
-{"code":"E0207","severity":"error","file":"main.crn","line":6,"col":7,"start":72,"end":73,"message":"duplicate definition","text":"x"}
+{"code":"E0207","severity":"error","file":"main.bh","line":6,"col":7,"start":72,"end":73,"message":"duplicate definition","text":"x"}

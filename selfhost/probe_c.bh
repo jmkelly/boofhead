@@ -6,7 +6,7 @@ use os;
 use program;
 
 // Emitter probe: the C for one root program on stdout, byte for byte. This is
-// the probe's half of the `CAIRN_KEEP_C` protocol, so a diff against the host's
+// the probe's half of the `BOOFHEAD_KEEP_C` protocol, so a diff against the host's
 // kept C file is the whole comparison. A checker error means there is no
 // meaningful C, so the probe reports the diagnostics on stderr and exits 1
 // instead of printing a partial file.
@@ -14,7 +14,7 @@ use program;
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len == 0 {
-    call io.eprint("usage: probe_c <root.crn>\n");
+    call io.eprint("usage: probe_c <root.bh>\n");
     ret 2;
   }
   let d: Diags = diag.diag_init();

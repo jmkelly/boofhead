@@ -3,14 +3,14 @@
  *   cc -std=gnu11 -O2 -o /tmp/simd-probe bench/simd/probe.c && /tmp/simd-probe
  *
  * The buffer is the one bench/string_scan generates, so a row here can be compared
- * with the recorded Cairn number for that benchmark. Build without -march: the point
+ * with the recorded Boofhead number for that benchmark. Build without -march: the point
  * is what the baseline x86-64 target can do, which is SSE2 and nothing wider.
  *
- * find: the four rungs of the ladder for cairn_str_find, which today runs a memcmp at
+ * find: the four rungs of the ladder for boofhead_str_find, which today runs a memcmp at
  * every byte. The two byte filter is the candidate that needs no libc extension.
  *
  * classify: the bench/string_scan scan loop, scalar against SSE2, as a measure of what
- * a vectorised library call would buy over a Cairn source loop.
+ * a vectorised library call would buy over a Boofhead source loop.
  */
 #include <emmintrin.h>
 #include <stdint.h>

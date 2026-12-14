@@ -1,4 +1,4 @@
-# Cairn compiler contract
+# Boofhead compiler contract
 
 `SPEC.md` is normative. `compiler/CONTRACT.md` owns the command line, the library, the C
 ABI, and the corpus format. This file owns the compiler's modules, its data model, and
@@ -9,7 +9,7 @@ M3's gate was G4, corpus parity plus identical emitted C against the host, recor
 
 ## Scope
 
-`cairn-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
+`boofhead-c` implements `check`, `build`, `run`, `test`, `fmt`, and `grammar`, and it is the
 only compiler after M4 deleted the host. `--emit=c` is the release backend, and
 `--emit=asm` and `--emit=native` are the x86-64 development backend. `--opt` selects
 the native optimiser level: 1 strength reduces division by a constant, 2 also drops a
@@ -17,48 +17,48 @@ proven index bound.
 
 ## Build shape
 
-One Cairn program, one binary, modules from `selfhost/`.
+One Boofhead program, one binary, modules from `selfhost/`.
 
 ```
-./cairn build selfhost/main.crn -o /tmp/cairn-c
-./cairn build examples/sum.crn --emit=asm -o /tmp/sum   # native backend
+./boofhead build selfhost/main.bh -o /tmp/boofhead-c
+./boofhead build examples/sum.bh --emit=asm -o /tmp/sum   # native backend
 python3 tools/g7.py              # native against C, on every program
 python3 tools/g5.py              # four stages, corpus, fmt and grammar
 python3 tools/bootstrap.py --check   # stage 0 C matches a fresh emit
 python3 tools/embed_grammar.py --check
 ```
 
-`./cairn` compiles `bootstrap/cairn-c.c` into `build/cairn-c` when it is missing or
+`./boofhead` compiles `bootstrap/boofhead-c.c` into `build/boofhead-c` when it is missing or
 older, then runs it, so a checkout needs a C compiler and nothing else.
 
-Two texts are embedded as Cairn string chunks. `selfhost/runtime_text.crn` is the
-runtime C, and `selfhost/grammar_text.crn` is `grammar/cairn.ebnf`. Generation was
+Two texts are embedded as Boofhead string chunks. `selfhost/runtime_text.bh` is the
+runtime C, and `selfhost/grammar_text.bh` is `grammar/boofhead.ebnf`. Generation was
 `tools/embed_runtime.py`'s until the host went; after that the runtime text is the
-source, and `selfhost/probe_grammar.crn` with `tools/embed_grammar.py --check` proves the
+source, and `selfhost/probe_grammar.bh` with `tools/embed_grammar.py --check` proves the
 grammar copy still matches the file.
 
 ## Modules
 
 | File | Owns |
 | --- | --- |
-| `main.crn` | CLI, module loading, build and run, exit codes |
-| `diag.crn` | sources, spans, diagnostics, text and JSON output |
-| `tokens.crn` | token kinds, keyword and reserved tables, `Tok` |
-| `lexer.crn` | source bytes to tokens |
-| `ast.crn` | node arena, node kinds, builders, accessors |
-| `parser.crn` | tokens to nodes |
-| `types.crn` | type arena, interning, display, layout, copy and pointer shape |
-| `library.crn` | builtin signatures and builtin module tables |
-| `checker.crn` | module graph, signature tables, body checking, `Program` |
-| `codegen.crn` | C text, byte identical to the host emitter |
-| `asm.crn` | x86-64 assembly, the native backend |
-| `fmt.crn` | canonical formatting, byte identical to the host |
-| `grammar.crn` | the `grammar` JSON, from the tables and the embedded EBNF |
-| `runtime_text.crn` | generated runtime C chunks |
-| `grammar_text.crn` | generated EBNF chunks |
+| `main.bh` | CLI, module loading, build and run, exit codes |
+| `diag.bh` | sources, spans, diagnostics, text and JSON output |
+| `tokens.bh` | token kinds, keyword and reserved tables, `Tok` |
+| `lexer.bh` | source bytes to tokens |
+| `ast.bh` | node arena, node kinds, builders, accessors |
+| `parser.bh` | tokens to nodes |
+| `types.bh` | type arena, interning, display, layout, copy and pointer shape |
+| `library.bh` | builtin signatures and builtin module tables |
+| `checker.bh` | module graph, signature tables, body checking, `Program` |
+| `codegen.bh` | C text, byte identical to the host emitter |
+| `asm.bh` | x86-64 assembly, the native backend |
+| `fmt.bh` | canonical formatting, byte identical to the host |
+| `grammar.bh` | the `grammar` JSON, from the tables and the embedded EBNF |
+| `runtime_text.bh` | generated runtime C chunks |
+| `grammar_text.bh` | generated EBNF chunks |
 
-Dependencies point down this list only. `checker.crn` defines `Program`, the record
-`codegen.crn` reads. `main.crn` owns process boundaries and nothing else.
+Dependencies point down this list only. `checker.bh` defines `Program`, the record
+`codegen.bh` reads. `main.bh` owns process boundaries and nothing else.
 
 ## Data model
 
@@ -86,7 +86,7 @@ unambiguous because identifiers cannot contain a dot.
 
 ### The AST arena
 
-`ast.crn` owns the exact node kind constants and field meanings. Read it before
+`ast.bh` owns the exact node kind constants and field meanings. Read it before
 writing the parser, checker, or emitter. It provides `node()`, `kid()`, `kid_count()`,
 `span()`, builders, and the place helpers that mirror `ast.as_place` and
 `ast.place_root`. The node and id arenas are 4096 element chunks found by shift and
@@ -94,16 +94,16 @@ mask, so a grow allocates one chunk and copies nothing.
 
 ### The type arena
 
-`types.crn` provides interned ids for `Prim`, `Array`, `Slice`, `FnPtr`, `Struct`,
+`types.bh` provides interned ids for `Prim`, `Array`, `Slice`, `FnPtr`, `Struct`,
 `Enum`, `Vec`, `Buf`, `str`, `Map`, `Opt`, `Res`, and `View`, plus `display` and the
 kind predicates. Layout, copy shape, and pointer reachability need the program's
-struct and enum tables, so `checker.crn` provides `size_align`, `copy_shaped`, and
+struct and enum tables, so `checker.bh` provides `size_align`, `copy_shaped`, and
 `contains_pointer`. The fixed ids are `UNIT` 0, then the prims interned in this order:
 `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit`.
 
 ### `Program`
 
-`checker.crn` defines and fills `Program`. `codegen.crn` reads it and must not need
+`checker.bh` defines and fills `Program`. `codegen.bh` reads it and must not need
 anything else. The fields, in contract terms:
 
 - `ast`, `types`.
@@ -137,7 +137,7 @@ traversal order exactly:
 - Constants likewise.
 - String interning walks `module_order`, then each module's functions in declaration
   order, then its constants, then `Program.consts`, in that order, descending the
-  arena fields in the order `ast.crn` documents.
+  arena fields in the order `ast.bh` documents.
 - Type declarations are emitted in first-`need` order over `expr_types` values sorted
   by `display`, then function parameters and returns in `funcs` order.
 - Diagnostics sort by `(file, start, code)` with a stable sort.
@@ -148,7 +148,7 @@ order. The C names are `v1..vN`, so this order is output.
 `sN` numbering is output.
 - Type declarations are emitted in first-`need` order, which follows the sorted
 `expr_types` values by display text and then function parameters and returns.
-- The header line says the host compiler. cairn-c emits it unchanged, because the
+- The header line says the host compiler. boofhead-c emits it unchanged, because the
 gate compares whole files.
 
 Any table whose order reaches the output is a `Vec`. Any dedup that must not reorder
@@ -167,7 +167,7 @@ same constant.
 modules import exports at least one function or type those modules use, and
 the constants ride along.
 
-## Cairn rules for this tree
+## Boofhead rules for this tree
 
 - No globals. Context structs are threaded as `mut`.
 - Every function that mutates a context takes it as the first parameter, `mut`.
@@ -197,23 +197,23 @@ host, and `tools/g5.py` holds the same ground now.
 | 4 | types, library | 163-line byte comparison of types and builtin resolution |
 | 5 | checker | 96 of 96 corpus cases on code, file, start, and end |
 | 6 | codegen | `tools/g4.py --c`, 63 of 63 byte identical |
-| 7 | driver | `tools/corpus.py --cairn /tmp/cairn-c`, 96 of 96 |
+| 7 | driver | `tools/corpus.py --boofhead /tmp/boofhead-c`, 96 of 96 |
 | 8 | gate | `gates/G4.txt`, docs and decisions updated |
 
 ## Result
 
 Recorded 2026-12-13. The gate is green.
 
-- Corpus through `cairn-c`: 109 of 109, through stages 0, 2 and 3.
+- Corpus through `boofhead-c`: 109 of 109, through stages 0, 2 and 3.
 - Byte identical C: stages 0, 1 and 2 emit the same 63,701 lines.
 - The nine examples print their recorded stdout under both backends.
-- `cairn-c` builds itself in 0.94 seconds natively, and native stages 1 to 3 are byte
+- `boofhead-c` builds itself in 0.94 seconds natively, and native stages 1 to 3 are byte
   identical. G5 records the C path from the committed bootstrap.
 - The compiler is 19,195 lines, excluding the generated text and the probes.
 
 ## Known limitations to record
 - Temp files persist under `/tmp`, keyed by an FNV hash of their text. The
-  `CAIRN_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
+  `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
 - Module paths are built from the root's directory string. Absolute roots stay
   absolute; relative roots stay relative. There is no canonicalising filesystem call.
 - Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt

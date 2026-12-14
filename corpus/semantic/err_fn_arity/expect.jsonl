@@ -1,1 +1,1 @@
-{"code":"E0107","severity":"error","file":"main.crn","line":6,"col":33,"start":87,"end":90,"message":"function pointer arity mismatch","text":"add"}
+{"code":"E0107","severity":"error","file":"main.bh","line":6,"col":33,"start":87,"end":90,"message":"function pointer arity mismatch","text":"add"}

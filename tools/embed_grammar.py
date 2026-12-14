@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Generate `selfhost/grammar_text.crn` from the machine readable grammar.
+"""Generate `selfhost/grammar_text.bh` from the machine readable grammar.
 
 Run from the repository root:
 
   python3 tools/embed_grammar.py           # regenerate the module
   python3 tools/embed_grammar.py --check   # verify it, then round trip the bytes
 
-`cairn-c grammar` prints the EBNF text, and `cairn-c` is one binary with no search
+`boofhead-c grammar` prints the EBNF text, and `boofhead-c` is one binary with no search
 path back to the repository, so the text is embedded the same way the runtime is.
 One `buf.push_str` per grammar line means the embedded bytes are the file's bytes by
 construction. `--check` proves it end to end: it regenerates the module in memory,
-fails if the copy on disk differs, runs `selfhost/probe_grammar.crn` through `./cairn
+fails if the copy on disk differs, runs `selfhost/probe_grammar.bh` through `./boofhead
 run`, and compares stdout byte for byte with the grammar file.
 
 `--target` and `--probe` exist so the check can be pointed at a deliberately edited
@@ -25,13 +25,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GRAMMAR = ROOT / "grammar" / "cairn.ebnf"
-TARGET = ROOT / "selfhost" / "grammar_text.crn"
-PROBE = ROOT / "selfhost" / "probe_grammar.crn"
-CAIRN = ROOT / "cairn"
+GRAMMAR = ROOT / "grammar" / "boofhead.ebnf"
+TARGET = ROOT / "selfhost" / "grammar_text.bh"
+PROBE = ROOT / "selfhost" / "probe_grammar.bh"
+BOOFHEAD = ROOT / "boofhead"
 
 HEADER = """\
-// Generated from grammar/cairn.ebnf by tools/embed_grammar.py; do not edit.
+// Generated from grammar/boofhead.ebnf by tools/embed_grammar.py; do not edit.
 
 use buf;
 
@@ -63,7 +63,7 @@ def escape(data: bytes) -> str:
             out.append("\\n")
         elif 0x7F <= byte <= 0xFF:
             raise ValueError(
-                f"grammar byte 0x{byte:02x} is non-ASCII; the Cairn lexer spells "
+                f"grammar byte 0x{byte:02x} is non-ASCII; the Boofhead lexer spells "
                 "`\\xHH` only below 0x80 and there is no other byte escape"
             )
         elif byte < 0x20 or byte == 0x7F:
@@ -100,7 +100,7 @@ def check(target: Path, probe: Path) -> int:
     print(f"{target}: current, {len(expected)} bytes, {expected.count(NEWLINE)} lines")
 
     run = subprocess.run(
-        [str(CAIRN), "run", str(probe)],
+        [str(BOOFHEAD), "run", str(probe)],
         cwd=str(ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

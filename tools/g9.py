@@ -7,7 +7,7 @@ This tool proves the corpus is well raised before spending a token: every
 reference builds and passes every case in its own language.
 
 A solver run gets a fresh directory with the prompt, an empty source file, the
-check script, and the public cases only. The Cairn arm also gets
+check script, and the public cases only. The Boofhead arm also gets
 `eval/manual.md`, the language reference, because a language nobody has been
 taught is a language nobody can author in. The solver is one `pi` process with
 tools, no session, no skills, and no MCP. A failed public run spends a repair
@@ -54,18 +54,18 @@ PROMPT_PATH = EVAL / "prompt.txt"
 MANUAL_PATH = EVAL / "manual.md"
 CHECK_PATH = EVAL / "check.sh"
 GATES = ROOT / "gates"
-CAIRN = ROOT / "cairn"
+BOOFHEAD = ROOT / "boofhead"
 FULL_GATE = GATES / "G9.txt"
 FULL_RESULTS = GATES / "g9-results.json"
 PILOT_GATE = GATES / "G9-PILOT.txt"
 PILOT_RESULTS = GATES / "g9-results-PILOT.json"
 
-ARMS = ("cairn", "rust")
-SOURCE = {"cairn": "main.crn", "rust": "main.rs"}
-LANG = {"cairn": "Cairn", "rust": "Rust"}
+ARMS = ("boofhead", "rust")
+SOURCE = {"boofhead": "main.bh", "rust": "main.rs"}
+LANG = {"boofhead": "Boofhead", "rust": "Rust"}
 # The manual line in the workspace listing. Rust is assumed known, so its arm gets
 # no manual and an empty replacement keeps the bullet list intact.
-DOCS = {"cairn": "- manual.md: the Cairn language reference. Read it before you "
+DOCS = {"boofhead": "- manual.md: the Boofhead language reference. Read it before you "
                  "write any code.\n",
         "rust": ""}
 PLACEHOLDERS = ("{{TASK}}", "{{LANG}}", "{{CHECK}}", "{{DOCS}}")
@@ -311,19 +311,19 @@ def check_sh() -> str:
 def pin_compiler() -> tuple[str, int]:
     """Freeze the stage 0 compiler and return its hash and size.
 
-    Every workspace gets this exact binary as ./cairn, so a concurrent rebuild
+    Every workspace gets this exact binary as ./boofhead, so a concurrent rebuild
     of the repository cannot change the treatment halfway through a run.
     """
     global PINNED_COMPILER, COMPILER_SHA, COMPILER_BYTES
-    stage = ROOT / "build" / "cairn-c"
+    stage = ROOT / "build" / "boofhead-c"
     if not stage.exists():
-        run([str(CAIRN), "grammar"], ROOT, timeout=BUILD_TIMEOUT)
+        run([str(BOOFHEAD), "grammar"], ROOT, timeout=BUILD_TIMEOUT)
     if not stage.exists():
-        raise Failure("build/cairn-c is missing and the launcher did not build it")
+        raise Failure("build/boofhead-c is missing and the launcher did not build it")
     COMPILER_SHA = sha256_full(stage)
     COMPILER_BYTES = stage.stat().st_size
     holder = Path(tempfile.mkdtemp(prefix="g9-compiler-"))
-    PINNED_COMPILER = holder / "cairn"
+    PINNED_COMPILER = holder / "boofhead"
     shutil.copyfile(stage, PINNED_COMPILER)
     PINNED_COMPILER.chmod(0o755)
     return COMPILER_SHA, COMPILER_BYTES
@@ -385,18 +385,18 @@ def write_workspace(task: Task, arm: str, where: Path) -> None:
     (where / "scratch").mkdir()
     (where / "task.md").write_text(task.brief, encoding="utf-8")
     (where / SOURCE[arm]).write_text("", encoding="utf-8")
-    if arm == "cairn":
-        compiler = PINNED_COMPILER or (ROOT / "build" / "cairn-c")
+    if arm == "boofhead":
+        compiler = PINNED_COMPILER or (ROOT / "build" / "boofhead-c")
         if not compiler.exists():
-            raise Failure("no pinned compiler for the Cairn workspace")
-        shutil.copyfile(compiler, where / "cairn")
-        (where / "cairn").chmod(0o755)
+            raise Failure("no pinned compiler for the Boofhead workspace")
+        shutil.copyfile(compiler, where / "boofhead")
+        (where / "boofhead").chmod(0o755)
         if not MANUAL_PATH.exists():
-            raise Failure(f"{MANUAL_PATH.relative_to(ROOT)} is missing; the Cairn arm "
+            raise Failure(f"{MANUAL_PATH.relative_to(ROOT)} is missing; the Boofhead arm "
                           f"cannot be run without the language reference")
         shutil.copyfile(MANUAL_PATH, where / "manual.md")
     else:
-        # Keep `rustc` a workspace-relative name, like ./cairn, so no home
+        # Keep `rustc` a workspace-relative name, like ./boofhead, so no home
         # directory path appears in the solver's PATH or its commands.
         wrapper = where / "rustc"
         wrapper.write_text(f"#!/bin/sh\nexec {find_rustc()} \"$@\"\n", encoding="utf-8")
@@ -410,14 +410,14 @@ def write_workspace(task: Task, arm: str, where: Path) -> None:
 
 
 def build_argv(arm: str, rustc: str) -> list:
-    if arm == "cairn":
-        return ["./cairn", "build", SOURCE["cairn"], "--opt=2", "-o", "prog"]
+    if arm == "boofhead":
+        return ["./boofhead", "build", SOURCE["boofhead"], "--opt=2", "-o", "prog"]
     return [rustc, "-O", SOURCE["rust"], "-o", "prog"]
 
 
 def build_env(where: Path, rustc_dir: str) -> dict:
     return {
-        "CAIRN_CACHE": str(where / ".cairn-cache"),
+        "BOOFHEAD_CACHE": str(where / ".boofhead-cache"),
         "PATH": (str(where) + os.pathsep + rustc_dir + os.pathsep
                  + os.environ.get("PATH", "")),
     }
@@ -582,7 +582,7 @@ def validate(tasks: list[Task], jobs: int, keep: bool, verify: bool) -> int:
     print(f"corpus: {len(tasks)} tasks ({counts['easy']} easy, {counts['medium']} medium, "
           f"{counts['hard']} hard), {public} public and {hidden} hidden cases")
     print(f"references: {len(tasks) * 2} build, every public and hidden case passes")
-    print(f"compiler: ./cairn sha256:{COMPILER_SHA} ({COMPILER_BYTES} bytes)")
+    print(f"compiler: ./boofhead sha256:{COMPILER_SHA} ({COMPILER_BYTES} bytes)")
     print(f"time: {one_line(time.monotonic() - started)}s")
     return 0
 
@@ -875,7 +875,7 @@ def report(title: str, tasks: list[Task], runs: list[dict], settings: Settings,
     lines.append(f"model: {settings.model}, thinking {settings.thinking}")
     lines.append(f"pi: {pi_version(pi)}  rustc: {rustc_version(rustc)}  python: "
                  f"{platform.python_version()}")
-    lines.append(f"cairn: {sha256(ROOT / 'cairn')} launcher, workspace ./cairn "
+    lines.append(f"boofhead: {sha256(ROOT / 'boofhead')} launcher, workspace ./boofhead "
                  f"sha256:{COMPILER_SHA} ({COMPILER_BYTES} bytes)")
     lines.append("sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are "
                  "not mounted")
@@ -948,7 +948,7 @@ def report(title: str, tasks: list[Task], runs: list[dict], settings: Settings,
     lines.append("")
     lines.append("commands")
     lines.append("  solver: " + solver_command(settings, pi, template))
-    lines.append("  cairn:  " + " ".join(map(str, build_argv("cairn", rustc))))
+    lines.append("  boofhead:  " + " ".join(map(str, build_argv("boofhead", rustc))))
     lines.append("  rust:   " + " ".join(map(str, build_argv("rust", rustc))))
     lines.append(f"  check:  {CHECK} (public cases only)")
     lines.append("")

@@ -1,1 +1,1 @@
-{"code":"E0313","severity":"error","file":"main.crn","line":2,"col":7,"start":34,"end":35,"message":"view returned from a function","text":"v"}
+{"code":"E0313","severity":"error","file":"main.bh","line":2,"col":7,"start":34,"end":35,"message":"view returned from a function","text":"v"}

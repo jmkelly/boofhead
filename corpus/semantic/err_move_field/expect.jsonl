@@ -1,1 +1,1 @@
-{"code":"E0411","severity":"error","file":"main.crn","line":9,"col":21,"start":116,"end":119,"message":"move out of a field","text":"p.v"}
+{"code":"E0411","severity":"error","file":"main.bh","line":9,"col":21,"start":116,"end":119,"message":"move out of a field","text":"p.v"}

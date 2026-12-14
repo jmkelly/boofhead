@@ -1,1 +1,1 @@
-trap: T0002 overflow at main.crn:6:15 (op add_u8)
+trap: T0002 overflow at main.bh:6:15 (op add_u8)

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Symbolise a CAIRN_PROF_OUT sample file against a -no-pie binary.
+"""Symbolise a BOOFHEAD_PROF_OUT sample file against a -no-pie binary.
 
     cc -O2 -g -no-pie -fno-omit-frame-pointer -fno-strict-aliasing -lm \
        -o /tmp/prof-bin emitted.c tools/prof.c
-    CAIRN_PROF_OUT=/tmp/prof.txt /tmp/prof-bin check selfhost/main.crn
+    BOOFHEAD_PROF_OUT=/tmp/prof.txt /tmp/prof-bin check selfhost/main.bh
     python3 tools/prof.py /tmp/prof-bin /tmp/prof.txt
 
 `tools/prof.c` is the sample producer: it installs SIGPROF on a 0.5 ms timer and

@@ -1,16 +1,16 @@
-# Cairn SIMD study
+# Boofhead SIMD study
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
 one helper in the C runtime, one rule for the baseline instruction set, and a gate for
 each load-bearing claim. Nothing here is scheduled until its gate exists.
 
-The consumer is a Cairn program that scans text, which today means `str.find` and the
+The consumer is a Boofhead program that scans text, which today means `str.find` and the
 `bench/rg` tool. The maintainer inherits one rewritten helper, an ISA rule, and a
 measured reason to leave the rest of the runtime alone.
 
 ## 1. The question
 
-Where can a vector instruction make a Cairn program faster, and what does it cost to
+Where can a vector instruction make a Boofhead program faster, and what does it cost to
 put one there.
 
 There are only two homes for one. The C runtime text, which is pasted into every
@@ -44,7 +44,7 @@ and the naive row between 244 and 265 MiB/s.
 
 | Candidate | MiB/s | Shape |
 | --- | --- | --- |
-| `memcmp` at every byte, what `cairn_str_find` does now | 265 | 32 MiB, 8 byte absent needle |
+| `memcmp` at every byte, what `boofhead_str_find` does now | 265 | 32 MiB, 8 byte absent needle |
 | `memchr` on the first byte, then `memcmp` | 1631 | one line of C, libc does the scan |
 | `memmem` | 6106 | GNU and BSD, not C11, quality varies by libc |
 | SSE2 two byte filter, 32 bytes a step | 7846 | 30 lines, no libc extension, baseline ISA |
@@ -52,7 +52,7 @@ and the naive row between 244 and 265 MiB/s.
 | classify, SSE2 | 1501 | what a vectorised library call would buy |
 
 The first row is the number to explain. It agrees with the recorded `gates/rg.txt`, which
-puts `str.find` search alone at 246 MiB/s, and with the same loop inside a Cairn binary,
+puts `str.find` search alone at 246 MiB/s, and with the same loop inside a Boofhead binary,
 which measured 311 MiB/s over 32 MiB with the needle taken from `argv`. The limiter is one
 `memcmp` call per byte, not memory bandwidth: the filter reads the same bytes 30x faster.
 
@@ -97,25 +97,25 @@ binary search over a sorted block would touch 14 percent of the compiler front e
 
 ## 4. The blocker on the release path
 
-Every index in emitted C carries a range check that calls `cairn_bounds`, so the system
+Every index in emitted C carries a range check that calls `boofhead_bounds`, so the system
 compiler cannot vectorise a loop that walks an array: the trap is a possible call in the
-body. `range_ok` in `selfhost/asm.crn` already proves the common case and drops the check
+body. `range_ok` in `selfhost/asm.bh` already proves the common case and drops the check
 at `--opt=2`, and that proof lives only in the native backend, so the release path keeps
 the check.
 
 Measured both ways on the same source. `cc -O2 -fopt-info-vec` vectorises
 `bench/string_scan/main.c` at 16 byte vectors with an unroll factor of 16, and reports
-nothing for the emitted Cairn text of the same program. Deleting the guard by hand from
+nothing for the emitted Boofhead text of the same program. Deleting the guard by hand from
 the emitted C unlocks six vectorised blocks at `-O2`, and adds nothing to that
 benchmark's wall time, because its generator dominates; the shape where it pays is a
 whole-array loop, which is M9's benchmark table and belongs there.
 
-So the largest SIMD win available to a Cairn author is not a vector instruction. It is
+So the largest SIMD win available to a Boofhead author is not a vector instruction. It is
 one line of code generation that already exists a few files away.
 
 ## 5. The candidate helper
 
-`cairn_str_find` keeps its signature and its first-occurrence contract. Three paths, in
+`boofhead_str_find` keeps its signature and its first-occurrence contract. Three paths, in
 this order: `memchr` for a one byte needle, a two byte SSE2 filter under
 `#if defined(__SSE2__)` for everything else, and the existing scalar loop for the tail
 and for targets without SSE2. Both filter bytes are compared per 16 byte block, so a
@@ -129,7 +129,7 @@ passed under both implementations (one byte needles, matches at the last possibl
 position and every index around the 32 byte block boundary, needles longer than the
 haystack, empty needle, overlapping candidates), and the patched build was clean under
 `-Wall -Wextra -Werror` with AddressSanitizer and UndefinedBehaviorSanitizer. The diff
-was 50 lines added to `selfhost/runtime_text.crn`, all of them emitted C text: no
+was 50 lines added to `selfhost/runtime_text.bh`, all of them emitted C text: no
 checker, parser, spec, or emitter change.
 
 ## 6. Gates and sequence
@@ -139,7 +139,7 @@ checker, parser, spec, or emitter change.
 | S1 | the search is no longer the limiter | record `bench/simd/probe.c` and `tools/rgbench.py`, with search alone at or above 2 GiB/s and no output change against ripgrep; `strict.py` and the corpus stay green |
 | S2 | a wider ISA pays, or it does not | SSE2 against dispatched AVX2 clones behind `__builtin_cpu_supports`, on the same buffer; lands only if the gap is a factor of 1.5 or more, because dispatch adds a resolver and a second code path to prove |
 | S3 | unguarded loops vectorise | reuse the native `range_ok` in the C emitter, then count `-fopt-info-vec` reports and time `bench/array_access`; this is M9's bounds item and S3 is only its SIMD evidence |
-| S4 | a second helper earns its place | a Cairn program that spends its time in a byte class scan, in `bench/`, with the library-shaped call beside a source loop |
+| S4 | a second helper earns its place | a Boofhead program that spends its time in a byte class scan, in `bench/`, with the library-shaped call beside a source loop |
 
 Sequence. S1 is one helper and no language surface, so it lands alone. S2 follows only if
 S1 leaves the scan memory bound. S3 rides M9 rather than this study. S4 waits for a
@@ -147,7 +147,7 @@ program, and without one the classify row stays a table entry.
 
 ## 7. What it costs
 
-A runtime change is part of the fixpoint, so it re-records `bootstrap/cairn-c.c` and G5,
+A runtime change is part of the fixpoint, so it re-records `bootstrap/boofhead-c.c` and G5,
 and every measurement after it needs the new bootstrap. Per change that is the 25.7s
 release build, the corpus at 25s cold, `strict.py` over 74 targets, `g7 --require-all`,
 and the G8 pairs. The helper itself adds no pass, no type, and no diagnostic, so compile

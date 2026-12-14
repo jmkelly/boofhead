@@ -1,1 +1,1 @@
-trap: T0007 float to integer out of range at main.crn:5:16 (value 1e300)
+trap: T0007 float to integer out of range at main.bh:5:16 (value 1e300)

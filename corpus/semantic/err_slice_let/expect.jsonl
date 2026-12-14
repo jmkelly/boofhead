@@ -1,1 +1,1 @@
-{"code":"E0312","severity":"error","file":"main.crn","line":2,"col":3,"start":34,"end":53,"message":"let of a view type","text":"let _s: []i64 = _v;"}
+{"code":"E0312","severity":"error","file":"main.bh","line":2,"col":3,"start":34,"end":53,"message":"let of a view type","text":"let _s: []i64 = _v;"}

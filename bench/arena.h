@@ -1,4 +1,4 @@
-/* Bulk free arena for the C twins. It follows the same policy as the Cairn
+/* Bulk free arena for the C twins. It follows the same policy as the Boofhead
    runtime: bump within 64 KiB chunks, free every chunk at region exit. The
    region twins use it so they compare implementations, not allocation
    strategies. */

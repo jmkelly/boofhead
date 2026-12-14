@@ -1,1 +1,1 @@
-{"code":"E0001","severity":"error","file":"main.crn","line":2,"col":3,"start":21,"end":22,"message":"unexpected token in statement position","text":"1"}
+{"code":"E0001","severity":"error","file":"main.bh","line":2,"col":3,"start":21,"end":22,"message":"unexpected token in statement position","text":"1"}

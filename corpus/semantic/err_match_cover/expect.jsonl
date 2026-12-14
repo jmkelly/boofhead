@@ -1,1 +1,1 @@
-{"code":"E0501","severity":"error","file":"main.crn","line":8,"col":3,"start":59,"end":85,"message":"non-exhaustive match","text":"match e {\n    A => { }\n  }"}
+{"code":"E0501","severity":"error","file":"main.bh","line":8,"col":3,"start":59,"end":85,"message":"non-exhaustive match","text":"match e {\n    A => { }\n  }"}

@@ -1,8 +1,8 @@
 // rdi = pointer to the slot that saves the old stack pointer
 // rsi = the stack pointer to resume
-.globl cairn_switch
-.type cairn_switch,@function
-cairn_switch:
+.globl boofhead_switch
+.type boofhead_switch,@function
+boofhead_switch:
   pushq %rbp
   pushq %rbx
   pushq %r12
@@ -18,4 +18,4 @@ cairn_switch:
   popq %rbx
   popq %rbp
   ret
-.size cairn_switch,.-cairn_switch
+.size boofhead_switch,.-boofhead_switch

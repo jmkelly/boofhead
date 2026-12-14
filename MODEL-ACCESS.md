@@ -1,4 +1,4 @@
-# OpenCode Go model access for Cairn
+# OpenCode Go model access for Boofhead
 
 Scope is this repo. Nothing here is a global Paseo or pi setting.
 

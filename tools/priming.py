@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Context priming check for the Cairn documents.
+"""Context priming check for the Boofhead documents.
 
 The priming load is what an agent reads before it can work. This tool keeps the
 start path small, gives every document a line budget, and fails on duplicated
@@ -20,7 +20,7 @@ DOCS = [
     ("HANDOFF.md", 115, "current state, commands, open work"),
     ("README.md", 85, "overview for a newcomer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
-    ("ROADMAP.md", 155, "milestones, gates, Cairn-0 subset"),
+    ("ROADMAP.md", 155, "milestones, gates, Boofhead-0 subset"),
     ("SPEC.md", 1300, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 190, "vector study, baseline ISA rule, gates S1 to S4"),
@@ -28,7 +28,7 @@ DOCS = [
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("compiler/CONTRACT.md", 460, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 135, "live implementation choices"),
-    ("selfhost/PORT.md", 220, "cairn-c interfaces and data model"),
+    ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]

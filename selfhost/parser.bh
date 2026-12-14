@@ -6,8 +6,8 @@ use tokens;
 use vec;
 
 // Recursive descent over the token vector, ported from
-// compiler/cairn/parser.py. SPEC.md Section 3 owns the grammar and
-// selfhost/ast.crn owns the node kinds and field meanings.
+// compiler/boofhead/parser.py. SPEC.md Section 3 owns the grammar and
+// selfhost/ast.bh owns the node kinds and field meanings.
 //
 // `ParseState.pos` never moves past the final token, so `peek` is always in
 // range. `last_end` mirrors the host parser's `self.last`: it is the end of
@@ -18,7 +18,7 @@ use vec;
 // the decoded bytes of a string literal, so a string node keeps the raw text
 // in Node.text2 and the decoded bytes in Node.text.
 // `count` is the token count, read once, so a cursor step is field reads and the
-// chunk index rather than two Cairn calls. A peek is 1.1M of the compiler's parse of
+// chunk index rather than two Boofhead calls. A peek is 1.1M of the compiler's parse of
 // its own source, and routing it through `tokens` accessors cost the check 34 ms of
 // its 325 ms.
 struct ParseState {

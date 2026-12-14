@@ -2,8 +2,8 @@ use io;
 use test;
 
 fn main() -> i32 {
-  let s: str = "cairn";
-  call test.eq_str(s, "cairn");
+  let s: str = "boofhead";
+  call test.eq_str(s, "boofhead");
   call test.eq_str("", "");
   call io.print("equal str passed\n");
   call test.eq_str(s, "caern");

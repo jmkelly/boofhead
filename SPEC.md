@@ -1,10 +1,10 @@
-# Cairn Language Specification
+# Boofhead Language Specification
 
 Version 0.1.0-draft
-Status: normative draft, M1 host compiler for the Cairn-0 subset exists
+Status: normative draft, M1 host compiler for the Boofhead-0 subset exists
 Editor: James
 
-This document is the single source of truth for Cairn. Where this document and any
+This document is the single source of truth for Boofhead. Where this document and any
 other artifact disagree, this document wins. Where this document is silent, the
 behaviour is unspecified and must be rejected by the conformance corpus rather than
 invented by an implementation.
@@ -13,13 +13,13 @@ Keywords MUST, MUST NOT, SHOULD, MAY follow RFC 2119.
 
 ---
 
-## 1. What Cairn is
+## 1. What Boofhead is
 
-Cairn is a statically typed, garbage-free, single-threaded systems language whose
+Boofhead is a statically typed, garbage-free, single-threaded systems language whose
 primary author is a language model and whose primary reader is another language model
 or a compiler.
 
-Cairn is built on one claim. Most of the complexity in a systems language exists to
+Boofhead is built on one claim. Most of the complexity in a systems language exists to
 serve a human writer reading their own code across time. A language model does not
 read code that way. It regenerates code. What a language model needs instead is a
 compiler whose answer is cheap, complete, and identical every time it is asked.
@@ -38,7 +38,7 @@ The language therefore keeps these promises, and only these.
 
 ### 1.1 Explicit non-goals
 
-Cairn does not have, and by policy never has, the following. Section 16.3 gives the
+Boofhead does not have, and by policy never has, the following. Section 16.3 gives the
 rejection list with reasons.
 
 Generics, traits, interfaces, inheritance, operator overloading, macros, compile time
@@ -52,14 +52,14 @@ makes compile latency part of the language's API. It also makes diagnostic stabi
 part of the API, because an agent's repair loop depends on identical input producing
 identical output.
 
-A human can read Cairn. A human will not enjoy writing it by hand. That trade is
+A human can read Boofhead. A human will not enjoy writing it by hand. That trade is
 taken deliberately.
 
 ---
 
 ## 2. Source text
 
-A program is one or more files with the extension `.crn`. Files are UTF-8 with no byte
+A program is one or more files with the extension `.bh`. Files are UTF-8 with no byte
 order mark. A file is rejected if it is not valid UTF-8 (`E0004`).
 
 ### 2.1 Characters and lines
@@ -139,7 +139,7 @@ name. Three points need one further token, and none needs backtracking.
 An implementation MUST reject input that the grammar does not derive. An implementation
 MUST NOT accept extensions. A module-qualified call may name a function that is also a
 keyword, which is how `map.set` is written. A call argument may carry a `mut` or `view`
-marker (Section 5.5). The machine readable copy of this grammar is `grammar/cairn.ebnf`.
+marker (Section 5.5). The machine readable copy of this grammar is `grammar/boofhead.ebnf`.
 
 ```ebnf
 program     = item* EOF .
@@ -234,8 +234,8 @@ Every block is a statement list. A block has no value. There is no ternary, no
 if-expression, no match-expression, and no tail expression. See Section 7.6 for why.
 
 A comma separated list uses commas as separators. A comma before the closing
-delimiter is permitted and ignored. The canonical form omits it, `cairn fmt` removes
-it, and `cairn check --format` reports a file that keeps it. Zero elements are legal
+delimiter is permitted and ignored. The canonical form omits it, `boofhead fmt` removes
+it, and `boofhead check --format` reports a file that keeps it. Zero elements are legal
 (`[]i64`, `()`, `struct S { }`). The parser accepts both spellings so that a generated
 trailing comma is never a syntax error. There is exactly one canonical shape, and it is
 the one a model already produces.
@@ -490,7 +490,7 @@ Each hazard has exactly one mechanism that removes it.
 | Undefined behaviour | No `unsafe`, no pointer arithmetic, every trap specified (11) |
 | Stack overflow | Defined trap (11) |
 
-There is no unsafe block. There is no FFI in version 1. Therefore every Cairn program
+There is no unsafe block. There is no FFI in version 1. Therefore every Boofhead program
 is memory safe, and this is not an aspiration but a consequence of the absence of a
 primitive that could break it.
 
@@ -744,13 +744,13 @@ which makes them stable across recompilation and safe to store.
 ### 9.3 Modules
 
 One file is one module. The module's name is the file stem. `use a.b;` makes module
-`a/b.crn` available, resolved from the directory of the root file.
+`a/b.bh` available, resolved from the directory of the root file.
 
 - A call is qualified by the module's leaf name. `use a.b;` makes `b.f(x)` the call
   form. There are no selective imports, no aliases, and no glob imports, and a full
   path is never valid in a call.
 - A module's leaf name MUST be unique across the program (`E0204`). Two files named
-  `vec.crn` in different directories cannot both be reachable.
+  `vec.bh` in different directories cannot both be reachable.
 - An unused `use` is an error (`E0205`).
 - Import cycles are an error (`E0206`). Modules form a DAG, which is what allows the
   compiler to type check files in parallel.
@@ -926,7 +926,7 @@ is specified, so no trap is undefined behaviour.
 Format on stderr, one line, then flush and exit code 101.
 
 ```
-trap: T0001 bounds at src/main.crn:42:9 (index 9, len 8)
+trap: T0001 bounds at src/main.bh:42:9 (index 9, len 8)
 ```
 
 | Code | Cause | Message tail |
@@ -967,13 +967,13 @@ mechanism.
 | Stack exhaustion | Trap, not a signal |
 | Diagnostics | Sorted by file, then offset, then code |
 | Compiler output | No timestamps, no random padding, no hash order in emitted artifacts |
-| Environment | Ignored except `CAIRN_CACHE` and `SOURCE_DATE_EPOCH` |
+| Environment | Ignored except `BOOFHEAD_CACHE` and `SOURCE_DATE_EPOCH` |
 | Locale | Does not exist |
 
 Threads are absent, so no scheduling nondeterminism exists. Wall clock, monotonic
 clock, process arguments, environment, stdin, and child processes are the only
 nondeterministic inputs. They are confined to `os`, `time`, `io.stdin_bytes`, and
-`os.spawn`, and `cairn test --deny=nondet` rejects any program that imports them.
+`os.spawn`, and `boofhead test --deny=nondet` rejects any program that imports them.
 
 The executable is reproducible. Two builds of the same sources with the same compiler
 version and the same flags produce byte identical output. This is a target with a gate
@@ -1018,7 +1018,7 @@ function.
 
 A conforming implementation MUST provide a native backend and a C emitter.
 
-- C emitter. `cairn build --emit=c` writes one portable C file for the program and invokes
+- C emitter. `boofhead build --emit=c` writes one portable C file for the program and invokes
   the system C compiler. This is the bootstrap path, so it is implemented first, before
   the native backend exists. It is also the ceiling path and the portability path, and
   it makes the compiler's correctness testable against a second, independent lowering.
@@ -1049,12 +1049,12 @@ is the fallback for hot modules.
 ## 14. Command line
 
 ```
-cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
-cairn run   <root.crn> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-cairn test  <root.crn> [--deny=nondet]
-cairn fmt   <root.crn> [--check]
-cairn grammar
+boofhead check <root.bh> [--format=json] [--format]
+boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
+boofhead test  <root.bh> [--deny=nondet]
+boofhead fmt   <root.bh> [--check]
+boofhead grammar
 ```
 
 Exit codes. 0 success, 1 diagnostics, 2 usage error, 3 internal error.
@@ -1065,15 +1065,15 @@ traps, or diagnostics. There is no `--release`; overflow traps at every level.
 one with `--emit=c` is `B0003`, since the C backend's level is `cc`'s. Level 0 is plain,
 1 strength reduces `/` and `%` by a constant, and 2 drops a proven index bound.
 
-`cairn grammar` prints the EBNF, the keyword table, the diagnostic code table, and the
+`boofhead grammar` prints the EBNF, the keyword table, the diagnostic code table, and the
 trap table as one JSON document, so a tool can be generated from the spec rather than
 transcribed from it.
 
-`cairn fmt` has exactly one output for a given syntax tree. There are no options. The
-canonical form is the only accepted form for a formatting check, and `cairn check
+`boofhead fmt` has exactly one output for a given syntax tree. There are no options. The
+canonical form is the only accepted form for a formatting check, and `boofhead check
 --format` reports a diff when a file is not canonical.
 
-`cairn test` runs the program's `main` once and treats exit code 0 as a pass. There is
+`boofhead test` runs the program's `main` once and treats exit code 0 as a pass. There is
 no test discovery, no attributes, and no test framework. `test.eq_i64` and its
 siblings trap with the file, line, and both values, which is the whole assertion
 mechanism. `--deny=nondet` rejects the program if it imports `os`, `time`, or `rand`,
@@ -1087,7 +1087,7 @@ with a zero-length span on the root file.
 ### 15.1 Text
 
 ```
-error[E0301] src/main.crn:12:9: value escapes its region
+error[E0301] src/main.bh:12:9: value escapes its region
   allocated at depth 2 (region block at 8:3), used at depth 1
   fix: move the allocation outside the region block, or return it from a function
   11 |   region {
@@ -1105,7 +1105,7 @@ sorted by span. The `fix` line is optional prose and MAY be absent.
 One object per diagnostic, newline delimited, stable key order, no trailing commas.
 
 ```json
-{"code":"E0301","severity":"error","file":"src/main.crn","line":12,"col":9,
+{"code":"E0301","severity":"error","file":"src/main.bh","line":12,"col":9,
  "start":214,"end":221,"message":"value escapes its region",
  "notes":["allocated at depth 2 (region block at 8:3), used at depth 1"],
  "fix":"move the allocation outside the region block"}
@@ -1160,7 +1160,7 @@ instantiation. Each one is rejected for version 1 in `DESIGN.md`.
 
 ### 16.5 Self-hosting
 
-The compiler MUST be written in Cairn once the Cairn-written compiler exists
+The compiler MUST be written in Boofhead once the Boofhead-written compiler exists
 (`ROADMAP.md` M3). The self-compiled build is then the primary conformance test, and
 the compiler is the largest program in the language.
 
@@ -1293,7 +1293,7 @@ change the grouping.
 
 ## Appendix D. Example
 
-`examples/parse.crn` walks the language end to end. The example set exercises every
+`examples/parse.bh` walks the language end to end. The example set exercises every
 statement form, every scalar family, every builtin container, function pointers,
 `region`, and the ownership restrictions. `tools/speclint.py` checks that the examples
 use only the keywords, modules, and forms defined here, and `tools/speclint.py

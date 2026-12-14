@@ -1,1 +1,1 @@
-trap: T0006 shift amount too large at main.crn:6:17 (amount 8, width 8)
+trap: T0006 shift amount too large at main.bh:6:17 (amount 8, width 8)

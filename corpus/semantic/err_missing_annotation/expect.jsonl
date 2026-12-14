@@ -1,1 +1,1 @@
-{"code":"E0105","severity":"error","file":"main.crn","line":4,"col":7,"start":34,"end":35,"message":"let requires a type annotation","text":"x"}
+{"code":"E0105","severity":"error","file":"main.bh","line":4,"col":7,"start":34,"end":35,"message":"let requires a type annotation","text":"x"}

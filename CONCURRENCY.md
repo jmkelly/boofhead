@@ -1,4 +1,4 @@
-# Cairn concurrency and async study
+# Boofhead concurrency and async study
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
 one keyword, two builtin type names, two library modules, and a gate for each
@@ -50,7 +50,7 @@ Rust then has to approximate whether a value is held across a suspension, which 
 written operation ([cancel safety](https://rfd.shared.oxide.computer/rfd/0400)). A
 synchronous mutex guard held across a suspension is a lint, not an error.
 
-Cairn already owns the pieces that make this easy, and it should spend them.
+Boofhead already owns the pieces that make this easy, and it should spend them.
 
 - A binding has an integer depth, so lifetime is one comparison.
 - A view lasts one statement, so no reference survives a call.
@@ -72,11 +72,11 @@ deterministic join order, and the answer is a function of the input alone, which
 DPJ proved and what a Cilk reducer relies on ([deterministic by default](https://www.usenix.org/legacy/event/hotpar09/tech/full_papers/bocchino/bocchino_html/)). The cores are not the problem. Unmarked
 sharing is.
 
-So Cairn keeps determinism as the default and makes the other thing visible.
+So Boofhead keeps determinism as the default and makes the other thing visible.
 
 | Level | Source of variation | Construct | Rule |
 | --- | --- | --- | --- |
-| L0 | none | `par`, task trees, joined results | the only form `cairn check` accepts without a marker |
+| L0 | none | `par`, task trees, joined results | the only form `boofhead check` accepts without a marker |
 | L1 | schedule, through I/O or a timeout | a task that imports `io`, `os`, `time`, or `rand` | allowed, named by the module the program already imports |
 | L2 | the world | clock, arguments, environment | already fenced by `--deny=nondet` |
 
@@ -142,7 +142,7 @@ Three diagnostics are all the boundary needs, and none of them is about sharing.
 E0604 is a kernel that is not `pure`, E0605 is an indirect call in a `pure` body, and
 E0606 is `mem.freeze` on an affine element. A `mut` argument at a task boundary is
 E0101, an escape is E0301 or E0302, and a second join is E0410, which the existing rules
-already produce. Those three behaviours were checked against `cairn-c` on the v1 tree, so
+already produce. Those three behaviours were checked against `boofhead-c` on the v1 tree, so
 the claim is that a boundary needs no new kind of check, not that it needs no new code.
 The native backend must cover all four constructs before M10 closes, because G7's rule
 is that an uncovered construct exits 3 with a named reason: a backend that half
@@ -158,7 +158,7 @@ bitwise reproducibility has the same shape plus a fixed summation
 so `Frozen[Vec[f64]]` is expressible and the kernel reads the same bits the sequential
 loop would.
 
-```cairn
+```boofhead
 use par;
 use vec;
 
@@ -274,7 +274,7 @@ rather than a convention.
 
 One pool for the process, sized from the CPU affinity mask, with a work-stealing deque per
 worker. `W=1` runs every task on the calling thread, which is the debugging mode and the
-gate's reference. The size comes from `--workers=N`, or from `CAIRN_WORKERS` for a
+gate's reference. The size comes from `--workers=N`, or from `BOOFHEAD_WORKERS` for a
 binary that is already built, so a gate can vary it and a program cannot.
 
 Region memory comes from one arena with a per-worker slab of 64 KiB. A task therefore
@@ -296,8 +296,8 @@ slot updated on every switch. The measured switch cost is in the table below.
 Worker count is a runtime setting, never a build setting. One binary runs at any count,
 so the artifact cache, keyed by the generated text and the driver, is unchanged by it,
 and a gate re-runs the same cached binary at one worker and at eight. That is what makes
-G10 and G14 cheap enough to run on every change. `CAIRN_WORKERS` therefore joins
-`CAIRN_CACHE` and `SOURCE_DATE_EPOCH` in the environment row of `SPEC.md` Section 12,
+G10 and G14 cheap enough to run on every change. `BOOFHEAD_WORKERS` therefore joins
+`BOOFHEAD_CACHE` and `SOURCE_DATE_EPOCH` in the environment row of `SPEC.md` Section 12,
 and the row keeps its force only if the count cannot change output.
 
 ## 9. Measured costs
@@ -366,7 +366,7 @@ design earns its place.
 | --- | --- | --- |
 | G10 | `par` is deterministic | every parallel corpus case at 1, 2, 3, 5, and 8 workers, comparing stdout, exit, and trap bytes |
 | G11 | isolation is total | a rejected-program corpus with one case per `E06xx` code, and no case that compiles and shares a mutable location |
-| G12 | the overhead is payable | eight Cairn kernels in `bench/par`, each beside a `clang -O2` OpenMP twin of the same algorithm, median within 20 percent, limiter named |
+| G12 | the overhead is payable | eight Boofhead kernels in `bench/par`, each beside a `clang -O2` OpenMP twin of the same algorithm, median within 20 percent, limiter named |
 | G13 | the loop budget holds | re-record G6 after each milestone; a regression fails rather than being reported |
 | G14 | the sequential path is untouched | the whole v1 corpus, the nine examples, and G6 at one worker, compared byte for byte against the v1 records |
 | G15 | the native backend covers it | `tools/g7.py --require-all` over the parallel corpus, and every uncovered construct exits 3 with a named reason |
@@ -396,7 +396,7 @@ unscheduled until a gate shows a program the current surface cannot express.
 | --- | --- |
 | Capabilities on every reference | the annotation and alias analysis a model cannot afford, for sharing this design does not need |
 | Region effect clauses and disjointness proofs | the DPJ annotation language, and a noninterference check per pair of tasks |
-| `Send` and `Sync` bounds | trait resolution Cairn does not have, plus inference over captured state |
+| `Send` and `Sync` bounds | trait resolution Boofhead does not have, plus inference over captured state |
 | `async` and `await` | a second dialect, colouring, and a borrow across a suspension that this language has no way to express |
 | A shared concurrent map behind a mutex | an atomic and lock surface, and a mutable location two tasks can reach |
 | Detached tasks | a leak the region rule removes for free |
@@ -417,12 +417,12 @@ with the milestone that needs it, in the same change as the code.
 | `SPEC.md` 4 | `Frozen[T]` and `Task[T]` join the builtin type names, and `Task` counts as pointer carrying for depth |
 | `SPEC.md` 10.2 | the library table gains `par.map`, `par.update`, `par.chunks`, `task.spawn`, `task.join`, `task.join_all`, and `mem.freeze` |
 | `SPEC.md` 11 | the T0005 row names the task's stack limit rather than the process's |
-| `SPEC.md` 12 | the threads-absent row becomes the L0 and L1 rule, and the environment row gains `CAIRN_WORKERS` with the note that the count cannot change output |
+| `SPEC.md` 12 | the threads-absent row becomes the L0 and L1 rule, and the environment row gains `BOOFHEAD_WORKERS` with the note that the count cannot change output |
 | `SPEC.md` 15 | `E0604`, `E0605`, and `E0606` join the code table |
 | `ROADMAP.md` | M10 to M12 and G10 to G20 join the milestone list when M9 closes |
 
 Two of those rows deserve the reader's suspicion. The keyword count is a number the
-compiler's own table, `cairn grammar`, `SPEC.md`, `README.md`, and `tools/speclint.py`
+compiler's own table, `boofhead grammar`, `SPEC.md`, `README.md`, and `tools/speclint.py`
 all quote, so `pure` is not a free keyword however small it looks.
 And a gate that varies the worker count is honest only if the environment row says the
 count cannot change output, which is the same claim G10 tests from the other side.

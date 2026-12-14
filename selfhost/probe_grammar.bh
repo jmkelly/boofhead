@@ -2,7 +2,7 @@ use grammar_text;
 use io;
 
 // Prints the embedded grammar text unchanged, so tools/embed_grammar.py --check can
-// compare it with grammar/cairn.ebnf byte for byte.
+// compare it with grammar/boofhead.ebnf byte for byte.
 
 fn main() -> i32 {
   call io.print(grammar_text.ebnf_text());

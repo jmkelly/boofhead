@@ -1,1 +1,1 @@
-{"code":"E0101","severity":"error","file":"main.crn","line":4,"col":16,"start":43,"end":47,"message":"expected i64, found bool","text":"true"}
+{"code":"E0101","severity":"error","file":"main.bh","line":4,"col":16,"start":43,"end":47,"message":"expected i64, found bool","text":"true"}

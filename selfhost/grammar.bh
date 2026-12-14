@@ -5,14 +5,14 @@ use io;
 use tokens;
 use vec;
 
-// `cairn-c grammar`: one JSON object on stdout, byte for byte the output of the
-// host's compiler/cairn/grammar.py. Key order, the 2-space indentation, and the
+// `boofhead-c grammar`: one JSON object on stdout, byte for byte the output of the
+// host's compiler/boofhead/grammar.py. Key order, the 2-space indentation, and the
 // keyword order are contract, and tools/g5.py compares the two outputs.
 //
-// The keyword set is the lexer's own table in tokens.crn, so this file cannot drift
+// The keyword set is the lexer's own table in tokens.bh, so this file cannot drift
 // from it. Nothing else reads the code and trap tables, so they live here.
 //
-// SPEC.md Section 14 owns `cairn grammar`. Clause level detail is in SPEC.md Section 15.
+// SPEC.md Section 14 owns `boofhead grammar`. Clause level detail is in SPEC.md Section 15.
 
 struct Row {
   key: str,

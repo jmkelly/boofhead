@@ -1,16 +1,16 @@
 #!/bin/sh
-# Cairn's entry point. The stage 0 compiler is the committed C at
-# bootstrap/cairn-c.c: build it once with the system C compiler, then run it.
+# Boofhead's entry point. The stage 0 compiler is the committed C at
+# bootstrap/boofhead-c.c: build it once with the system C compiler, then run it.
 # tools/g5.py owns the fixpoint checks this bootstrap has to satisfy, and
 # tools/bootstrap.py --check keeps the committed C in step with selfhost/.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-bin="$root/build/cairn-c"
-src="$root/bootstrap/cairn-c.c"
+bin="$root/build/boofhead-c"
+src="$root/bootstrap/boofhead-c.c"
 if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
   mkdir -p "$root/build"
   cc_path="${CC:-cc}"
-  # shellcheck disable=SC2086  # CC may carry flags, as it does for cairn build
+  # shellcheck disable=SC2086  # CC may carry flags, as it does for boofhead build
   $cc_path -std=gnu11 -O2 -fno-strict-aliasing -lm -o "$bin" "$src"
 fi
 exec "$bin" "$@"

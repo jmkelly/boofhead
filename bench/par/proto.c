@@ -1,4 +1,4 @@
-// Fork-join cost probe for the Cairn concurrency design.
+// Fork-join cost probe for the Boofhead concurrency design.
 //
 // Measures the numbers the design has to live with:
 //   1. OS thread create+join

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Run the Cairn conformance corpus.
+"""Run the Boofhead conformance corpus.
 
-A case is a directory holding `main.crn`. A case with `expect.jsonl` is a diagnostic
-case: `cairn check --format=json` must match the expected multiset of
+A case is a directory holding `main.bh`. A case with `expect.jsonl` is a diagnostic
+case: `boofhead check --format=json` must match the expected multiset of
 `(code, normalized file, start, end)`. When any expected code is not a warning it is a
 rejection and check must exit 1. When every expected code is a warning the case still
 accepts, so check must exit 0 and the program then runs like an acceptance case. That
 is the only way to assert a warning and the silence of a `_name` that must not warn. A
 case without `expect.jsonl` is an acceptance case: check must be clean, then
-`cairn run` must match `stdout` byte for
+`boofhead run` must match `stdout` byte for
 byte and `exit`. `stderr` is compared the same way when the file exists, and `stdin`
 is fed to the program, otherwise the program reads end of file. `env.json` is an
 object of variables added to the run environment, so a case that reads the
 environment does not depend on the host.
 
-A case carrying `build_flags` is a host-flag rejection: `cairn build main.crn <flags>`
-must exit 1 with a `B0003` diagnostic naming `main.crn`. Those flags have no source
-span, so the code and the file are the whole evidence. `--cairn` and `--corpus` exist
+A case carrying `build_flags` is a host-flag rejection: `boofhead build main.bh <flags>`
+must exit 1 with a `B0003` diagnostic naming `main.bh`. Those flags have no source
+span, so the code and the file are the whole evidence. `--boofhead` and `--corpus` exist
 so the runner can be tested against a fake compiler and a synthetic corpus.
 """
 
@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CORPUS = ROOT / "corpus"
-DEFAULT_CAIRN = ROOT / "cairn"
+DEFAULT_BOOFHEAD = ROOT / "boofhead"
 TIMEOUT = 300
 
 
@@ -110,8 +110,8 @@ def invoke(
 
 
 def check_json(case_dir: Path, compiler: Path) -> list[dict]:
-    """Run `cairn check --format=json`, returning the parsed diagnostics."""
-    argv = [str(compiler), "check", "--format=json", "main.crn"]
+    """Run `boofhead check --format=json`, returning the parsed diagnostics."""
+    argv = [str(compiler), "check", "--format=json", "main.bh"]
     done = invoke(argv, case_dir)
     if done.returncode not in (0, 1):
         raise Problem(
@@ -128,7 +128,7 @@ def check_json(case_dir: Path, compiler: Path) -> list[dict]:
 def expect_diagnostics(
     case_dir: Path, compiler: Path, expected: list[dict]
 ) -> list[str]:
-    argv = [str(compiler), "check", "--format=json", "main.crn"]
+    argv = [str(compiler), "check", "--format=json", "main.bh"]
     done = invoke(argv, case_dir)
     actual = read_jsonl(done.stdout.decode("utf-8", "replace"), "check output")
     problems: list[str] = []
@@ -160,7 +160,7 @@ def expect_acceptance(
 ) -> list[str]:
     problems: list[str] = []
     if clean:
-        argv = [str(compiler), "check", "--format=json", "main.crn"]
+        argv = [str(compiler), "check", "--format=json", "main.bh"]
         done = invoke(argv, case_dir)
         if done.returncode != 0:
             text = done.stdout.decode("utf-8", "replace").strip()
@@ -179,7 +179,7 @@ def expect_acceptance(
         if not isinstance(raw, list) or not all(isinstance(a, str) for a in raw):
             raise Problem("args.json must be an array of strings")
         args = raw
-    run_argv = [str(compiler), "run", "main.crn"]
+    run_argv = [str(compiler), "run", "main.bh"]
     if args:
         run_argv.append("--")
         run_argv.extend(args)
@@ -226,14 +226,14 @@ def run_env(case_dir: Path) -> dict[str, str]:
 def expect_nondet_denied(case_dir: Path, compiler: Path) -> list[str]:
     problems: list[str] = []
     # A crashing compiler also exits 1, so require the program to check clean.
-    done = invoke([str(compiler), "check", "--format=json", "main.crn"], case_dir)
+    done = invoke([str(compiler), "check", "--format=json", "main.bh"], case_dir)
     if done.returncode != 0 or done.stdout.strip():
         problems.append(
             f"check on a deny_nondet case exited {done.returncode} "
             "with diagnostics, expected a clean check"
         )
         return problems
-    argv = [str(compiler), "test", "main.crn", "--deny=nondet"]
+    argv = [str(compiler), "test", "main.bh", "--deny=nondet"]
     done = invoke(argv, case_dir)
     if done.returncode != 1:
         problems.append(f"test --deny=nondet exited {done.returncode}, expected 1")
@@ -241,11 +241,11 @@ def expect_nondet_denied(case_dir: Path, compiler: Path) -> list[str]:
 
 
 def expect_build_rejected(case_dir: Path, compiler: Path) -> list[str]:
-    """A host flag outside Cairn-0 is B0003. The span is the root file, not source."""
+    """A host flag outside Boofhead-0 is B0003. The span is the root file, not source."""
     flags = (case_dir / "build_flags").read_text(encoding="utf-8").split()
     if (case_dir / "expect.jsonl").exists():
         return ["build_flags and expect.jsonl are exclusive"]
-    argv = [str(compiler), "build", "main.crn", *flags]
+    argv = [str(compiler), "build", "main.bh", *flags]
     done = invoke(argv, case_dir)
     output = (done.stdout + done.stderr).decode("utf-8", "replace")
     problems: list[str] = []
@@ -254,8 +254,8 @@ def expect_build_rejected(case_dir: Path, compiler: Path) -> list[str]:
     codes = re.findall(r"\b([A-Z]\d{4})\b", output)
     if "B0003" not in codes:
         problems.append(f"expected B0003, got: {output.strip()[:200]!r}")
-    if "main.crn" not in output:
-        problems.append("B0003 diagnostic does not name main.crn")
+    if "main.bh" not in output:
+        problems.append("B0003 diagnostic does not name main.bh")
     return problems
 
 
@@ -279,7 +279,7 @@ def discover(corpus: Path, needle: str) -> list[Path]:
     cases: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(corpus):
         dirnames.sort()
-        if "main.crn" in filenames:
+        if "main.bh" in filenames:
             dirnames[:] = []
             case_dir = Path(dirpath)
             if needle in display_name(corpus, case_dir):
@@ -331,7 +331,7 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
         if not isinstance(raw, list) or not all(isinstance(a, str) for a in raw):
             raise Problem("args.json must be an array of strings")
         args = raw
-    run_argv = [str(compiler), "run", "main.crn"]
+    run_argv = [str(compiler), "run", "main.bh"]
     if args:
         run_argv.append("--")
         run_argv.extend(args)
@@ -359,14 +359,14 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Run the Cairn conformance corpus.")
+    parser = argparse.ArgumentParser(description="Run the Boofhead conformance corpus.")
     parser.add_argument("--filter", default="", metavar="SUBSTR",
                         help="only run cases whose name contains SUBSTR")
     parser.add_argument("--list", action="store_true", help="list case names and exit")
     parser.add_argument("--record", action="store_true",
                         help="rewrite expect.jsonl, stdout, stderr, and exit from the compiler")
-    parser.add_argument("--cairn", default=str(DEFAULT_CAIRN), metavar="PATH",
-                        help="compiler launcher, default ./cairn")
+    parser.add_argument("--boofhead", default=str(DEFAULT_BOOFHEAD), metavar="PATH",
+                        help="compiler launcher, default ./boofhead")
     parser.add_argument("--corpus", default=str(DEFAULT_CORPUS), metavar="PATH",
                         help="corpus root, default ./corpus")
     parser.add_argument("-j", "--jobs", type=int, default=0, metavar="N",
@@ -385,7 +385,7 @@ def main(argv: list[str]) -> int:
         for case_dir in cases:
             print(display_name(corpus, case_dir))
         return 0
-    compiler = Path(opts.cairn)
+    compiler = Path(opts.boofhead)
     if not compiler.is_absolute():
         compiler = (Path.cwd() / compiler).resolve()
     else:

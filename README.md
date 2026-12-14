@@ -1,4 +1,4 @@
-# Cairn
+# Boofhead
 
 A systems language for language models. Static safety, no garbage collector, fast
 compiles, near C performance, few semantics, and the same answer every time.
@@ -13,10 +13,10 @@ because four features cost the compiler its most expensive passes, and because a
 writer needs the expressiveness those features buy. A generated program does not need
 most of it.
 
-Cairn keeps the safety and pays for speed by removing the features that make checking
+Boofhead keeps the safety and pays for speed by removing the features that make checking
 expensive.
 
-| Rust feature | What Cairn does instead | What it costs |
+| Rust feature | What Boofhead does instead | What it costs |
 | --- | --- | --- |
 | Lifetimes and borrows across blocks | Views are parameter modes that last one statement | No iterator that yields borrowed elements |
 | Region inference and ownership graphs | One integer depth per binding, one comparison per store | A value cannot outlive its allocating region |
@@ -31,7 +31,7 @@ macros, no closures, no threads, no generics, no package manager, and no undefin
 behaviour. The scalars are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, and
 `unit`.
 
-```cairn
+```boofhead
 use io;
 use vec;
 
@@ -57,7 +57,7 @@ fn main() -> i32 {
 Memory is freed by scope. A `region` block frees everything allocated inside it at
 once, which is the only deallocation primitive in the language.
 
-```cairn
+```boofhead
 while running {
   region {
     let request: Vec[u8] = read_request();
@@ -69,8 +69,8 @@ while running {
 ## The repository
 
 - `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, the rationale, and the plan.
-- `selfhost/` is `cairn-c`, the compiler written in Cairn. `./cairn` builds it from
-  `bootstrap/cairn-c.c`; `--emit=asm` selects its x86-64 backend.
+- `selfhost/` is `boofhead-c`, the compiler written in Boofhead. `./boofhead` builds it from
+  `bootstrap/boofhead-c.c`; `--emit=asm` selects its x86-64 backend.
 - `compiler/` is the interface and decision documents that outlive the deleted Python
   host.
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance

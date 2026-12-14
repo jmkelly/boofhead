@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Cairn against C, the same algorithm and the same output in both.
+"""Boofhead against C, the same algorithm and the same output in both.
 
-Each benchmark is a pair: `bench/<name>/main.crn` and `bench/<name>/main.c`
-build the same way Cairn and C build anything here. The harness builds both,
+Each benchmark is a pair: `bench/<name>/main.bh` and `bench/<name>/main.c`
+build the same way Boofhead and C build anything here. The harness builds both,
 compares their stdout byte for byte, then times them in alternating rounds.
 
 Fairness contract:
 
-- Both sides use the same flag set and the same C compiler. Cairn goes through
-  `./cairn build` (the C emitter) and C through that compiler with
+- Both sides use the same flag set and the same C compiler. Boofhead goes through
+  `./boofhead build` (the C emitter) and C through that compiler with
   `-std=gnu11 -O2 -fno-strict-aliasing -lm`. `--cc` names the compiler for both
   sides, so the twin can be `clang` without tilting one side.
 - The C twin runs the same algorithm, not an easier one: the region twins use
   `bench/arena.h`, a bump arena with the runtime's 64 KiB chunk policy, and the
-  map twin uses the same 32-byte sorted-array node as the Cairn map runtime.
+  map twin uses the same 32-byte sorted-array node as the Boofhead map runtime.
   The one deliberate difference is checked integer arithmetic: the C twin does
   not check, because that check is the thing the `arith` row measures.
 - A run is one process. The number is the median of at least five runs after
@@ -48,7 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
 BUILD = ROOT / "build" / "bench"
-CAIRN = ROOT / "cairn"  # replaced by --compiler at startup
+BOOFHEAD = ROOT / "boofhead"  # replaced by --compiler at startup
 LAUNCHER = BUILD / "measure"
 SELFHOST = ROOT / "selfhost"
 CC_FLAGS = ["-std=gnu11", "-O2", "-fno-strict-aliasing"]
@@ -109,49 +109,49 @@ def build_launcher(cc):
              f"{done.stderr.decode()}")
 
 
-def build_pair(name, cc, emit="c", compiler=CAIRN, opt=""):
-    crn = BENCH / name / "main.crn"
+def build_pair(name, cc, emit="c", compiler=BOOFHEAD, opt=""):
+    crn = BENCH / name / "main.bh"
     c = BENCH / name / "main.c"
     if not c.exists():
         fail(f"{c.relative_to(ROOT)} is missing")
-    cairn_bin = BUILD / f"{name}-cairn"
+    boofhead_bin = BUILD / f"{name}-boofhead"
     c_bin = BUILD / f"{name}-c"
-    cairn_argv = [compiler, "build", crn, "-o", cairn_bin, f"--emit={emit}",
+    boofhead_argv = [compiler, "build", crn, "-o", boofhead_bin, f"--emit={emit}",
                   "--cc", cc]
     if opt:
-        cairn_argv.append(f"--opt={opt}")
-    done = run(cairn_argv)
+        boofhead_argv.append(f"--opt={opt}")
+    done = run(boofhead_argv)
     if done.returncode != 0:
-        fail(f"cairn build {crn.relative_to(ROOT)}:\n{done.stderr.decode()}")
+        fail(f"boofhead build {crn.relative_to(ROOT)}:\n{done.stderr.decode()}")
     done = run([cc, *CC_FLAGS, "-o", c_bin, c, "-lm"])
     if done.returncode != 0:
         fail(f"cc {c.relative_to(ROOT)}:\n{done.stderr.decode()}")
-    return cairn_bin, c_bin
+    return boofhead_bin, c_bin
 
 
 def pair_names():
-    names = sorted(p.parent.name for p in BENCH.glob("*/main.crn"))
+    names = sorted(p.parent.name for p in BENCH.glob("*/main.bh"))
     if not names:
-        fail("no bench/*/main.crn pairs found")
+        fail("no bench/*/main.bh pairs found")
     return names
 
 
-def verify(name, cairn_bin, c_bin):
+def verify(name, boofhead_bin, c_bin):
     sides = {}
-    for key, argv in (("cairn", cairn_bin), ("c", c_bin)):
+    for key, argv in (("boofhead", boofhead_bin), ("c", c_bin)):
         done = run([argv])
         if done.returncode != 0:
             fail(f"{name} {key} exited {done.returncode}:\n"
                  f"{done.stderr.decode(errors='replace')}")
         sides[key] = done.stdout
-    if sides["cairn"] != sides["c"]:
-        left, right = sides["cairn"], sides["c"]
+    if sides["boofhead"] != sides["c"]:
+        left, right = sides["boofhead"], sides["c"]
         at = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b),
                   min(len(left), len(right)))
         fail(f"{name}: output differs at byte {at}\n"
-             f"  cairn: {left[at:at + 120]!r}\n"
+             f"  boofhead: {left[at:at + 120]!r}\n"
              f"  c:     {right[at:at + 120]!r}")
-    return sides["cairn"].decode(errors="replace").strip()
+    return sides["boofhead"].decode(errors="replace").strip()
 
 
 # --------------------------------------------------------------- measuring
@@ -172,8 +172,8 @@ def one(argv):
     return elapsed, rss
 
 
-def timed_pair(cairn_bin, c_bin, runs):
-    sides = (("cairn", cairn_bin), ("c", c_bin))
+def timed_pair(boofhead_bin, c_bin, runs):
+    sides = (("boofhead", boofhead_bin), ("c", c_bin))
     for _, argv in sides:
         one([argv])
     seconds = {key: [] for key, _ in sides}
@@ -206,8 +206,8 @@ def mib(kib):
 # --------------------------------------------------------------- compiler
 
 
-def cairn_input_stats():
-    """Lines and bytes of the Cairn sources `cairn check selfhost/main.crn` reads."""
+def boofhead_input_stats():
+    """Lines and bytes of the Boofhead sources `boofhead check selfhost/main.bh` reads."""
     seen = set()
     todo = ["main"]
     lines = 0
@@ -216,7 +216,7 @@ def cairn_input_stats():
         name = todo.pop()
         if name in seen:
             continue
-        path = SELFHOST / f"{name}.crn"
+        path = SELFHOST / f"{name}.bh"
         if not path.exists():
             continue
         seen.add(name)
@@ -231,9 +231,9 @@ def emit_selfhost_c():
     """The C this compiler emits for its own source, without running cc."""
     target = BUILD / "selfhost.c"
     done = subprocess.run(
-        [str(CAIRN), "build", "selfhost/main.crn", "-o", str(BUILD / "unused")],
+        [str(BOOFHEAD), "build", "selfhost/main.bh", "-o", str(BUILD / "unused")],
         cwd=str(ROOT),
-        env={**os.environ, "CAIRN_KEEP_C": "1", "CC": "true"},
+        env={**os.environ, "BOOFHEAD_KEEP_C": "1", "CC": "true"},
         capture_output=True,
         text=True,
     )
@@ -241,7 +241,7 @@ def emit_selfhost_c():
         fail(f"cannot emit the compiler's C:\n{done.stderr}")
     printed = done.stdout.split()
     if len(printed) != 1:
-        fail(f"cairn build printed {len(printed)} paths, expected one")
+        fail(f"boofhead build printed {len(printed)} paths, expected one")
     path = Path(printed[0])
     try:
         target.write_bytes((path if path.is_absolute() else ROOT / path).read_bytes())
@@ -253,22 +253,22 @@ def emit_selfhost_c():
 
 def check_control():
     """Prove the check path runs: a broken source must be rejected."""
-    broken = BUILD / "broken.crn"
+    broken = BUILD / "broken.bh"
     broken.write_text("fn main() -> i32 {\n  let x: i64 = ;\n  ret 0;\n}\n")
-    done = run([CAIRN, "check", broken])
+    done = run([BOOFHEAD, "check", broken])
     text = done.stderr.decode(errors="replace")
     if done.returncode == 0 or "error[" not in text:
-        fail("cairn check accepted a broken source; the control failed")
+        fail("boofhead check accepted a broken source; the control failed")
     return text.splitlines()[0]
 
 
 def compiler_rows(args, runs, cc):
-    cairn_files, cairn_lines, cairn_bytes = cairn_input_stats()
+    boofhead_files, boofhead_lines, boofhead_bytes = boofhead_input_stats()
     c_path, c_lines, c_bytes = emit_selfhost_c()
     rows = [
-        ("compiler: cairn check selfhost/main.crn",
-         [str(CAIRN), "check", str(SELFHOST / "main.crn")],
-         cairn_lines, cairn_bytes, f"{cairn_files} files"),
+        ("compiler: boofhead check selfhost/main.bh",
+         [str(BOOFHEAD), "check", str(SELFHOST / "main.bh")],
+         boofhead_lines, boofhead_bytes, f"{boofhead_files} files"),
         ("compiler: cc -fsyntax-only generated C",
          [cc, *CC_FLAGS, "-fsyntax-only", str(c_path)],
          c_lines, c_bytes, "1 file"),
@@ -320,28 +320,28 @@ class Report:
 
 def table(report, rows, runs):
     width = max(len(name) for name in rows) + 2
-    header = (f"{'name':{width}}{'cairn ms':>10}{'c ms':>9}{'ratio':>8}"
-              f"{'cairn RSS MiB':>15}{'c RSS MiB':>11}{'RSS ratio':>11}")
+    header = (f"{'name':{width}}{'boofhead ms':>10}{'c ms':>9}{'ratio':>8}"
+              f"{'boofhead RSS MiB':>15}{'c RSS MiB':>11}{'RSS ratio':>11}")
     report.say(header)
     for name, row in rows.items():
-        ctime, cside = row["cairn"][0], row["c"][0]
-        crss, crss_c = row["cairn"][1], row["c"][1]
+        ctime, cside = row["boofhead"][0], row["c"][0]
+        crss, crss_c = row["boofhead"][1], row["c"][1]
         report.say(
             f"{name:{width}}{ms(ctime['median']):9.1f} "
             f"{ms(cside['median']):8.1f} {ctime['median'] / cside['median']:7.2f} "
             f"{mib(crss['median']):14.1f} {mib(crss_c['median']):10.1f} "
             f"{crss['median'] / crss_c['median']:10.2f}")
         report.keep(
-            f"{name}: {runs} runs, cairn {ms(ctime['min']):.1f} / "
+            f"{name}: {runs} runs, boofhead {ms(ctime['min']):.1f} / "
             f"{ms(ctime['median']):.1f} / {ms(ctime['max']):.1f} ms "
             f"(spread {ctime['spread']:.1f}%), c {ms(cside['min']):.1f} / "
             f"{ms(cside['median']):.1f} / {ms(cside['max']):.1f} ms "
-            f"(spread {cside['spread']:.1f}%), RSS cairn "
+            f"(spread {cside['spread']:.1f}%), RSS boofhead "
             f"{mib(crss['min']):.1f} / {mib(crss['median']):.1f} / "
             f"{mib(crss['max']):.1f} MiB, c {mib(crss_c['min']):.1f} / "
             f"{mib(crss_c['median']):.1f} / {mib(crss_c['max']):.1f} MiB")
-    report.say("ratio is cairn ms / c ms; RSS ratio is cairn / c. Above 1 means "
-               "Cairn costs more.")
+    report.say("ratio is boofhead ms / c ms; RSS ratio is boofhead / c. Above 1 means "
+               "Boofhead costs more.")
 
 
 def compiler_table(report, result, runs):
@@ -360,13 +360,13 @@ def compiler_table(report, result, runs):
                     f"(spread {t['spread']:.1f}%), RSS {mib(r['min']):.1f} / "
                     f"{mib(r['median']):.1f} / {mib(r['max']):.1f} MiB, "
                     f"{lines} lines and {nbytes} bytes in {files}")
-    report.say("cairn reads Cairn sources and stops before code generation; cc "
-               "parses the C cairn-c emits for the same program.")
+    report.say("boofhead reads Boofhead sources and stops before code generation; cc "
+               "parses the C boofhead-c emits for the same program.")
     report.say(f"check control: broken source rejected, {control}")
 
 
 def main(argv):
-    global CAIRN
+    global BOOFHEAD
     parser = argparse.ArgumentParser(
         description="Time each bench pair and check its output first.")
     parser.add_argument("--filter", default="", metavar="TEXT",
@@ -375,26 +375,26 @@ def main(argv):
                         help=f"runs per side (default {MIN_RUNS}, minimum "
                              f"{MIN_RUNS})")
     parser.add_argument("--emit", choices=("c", "asm", "native"), default="c",
-                        help="backend for the Cairn side, default c")
-    parser.add_argument("--compiler", default=str(CAIRN), metavar="PATH",
-                        help="Cairn compiler, default ./cairn")
+                        help="backend for the Boofhead side, default c")
+    parser.add_argument("--compiler", default=str(BOOFHEAD), metavar="PATH",
+                        help="Boofhead compiler, default ./boofhead")
     parser.add_argument("--cc", default="", metavar="PATH",
-                        help="C compiler for both the C twin and Cairn's own "
+                        help="C compiler for both the C twin and Boofhead's own "
                              "build, default cc on PATH")
     parser.add_argument("--opt", default="", metavar="LEVEL",
-                        help="pass --opt=LEVEL to the Cairn side")
+                        help="pass --opt=LEVEL to the Boofhead side")
     parser.add_argument("--record", action="store_true",
                         help="write gates/bench.txt")
     parser.add_argument("--record-file", default="bench.txt", metavar="NAME",
                         help="file to write under gates/ with --record")
     args = parser.parse_args(argv)
-    CAIRN = Path(args.compiler).resolve()
+    BOOFHEAD = Path(args.compiler).resolve()
     if args.runs < MIN_RUNS:
         parser.error(f"--runs must be at least {MIN_RUNS}")
     if args.record and args.filter:
         parser.error("--record writes the full suite; leave --filter off")
-    if not CAIRN.exists():
-        fail(f"{CAIRN} is missing")
+    if not BOOFHEAD.exists():
+        fail(f"{BOOFHEAD} is missing")
 
     BUILD.mkdir(parents=True, exist_ok=True)
     cc = args.cc or shutil.which("cc") or "cc"
@@ -415,7 +415,7 @@ def main(argv):
     report.say(f"bench: {len(names)} pairs, {args.runs} runs each, median, "
                f"1 warm-up, sides alternating")
     opt = f" --opt={args.opt}" if args.opt else ""
-    report.say(f"flags: cairn ./cairn build --emit={args.emit}{opt}; cc "
+    report.say(f"flags: boofhead ./boofhead build --emit={args.emit}{opt}; cc "
                f"{' '.join(CC_FLAGS)} -lm")
     for line in host:
         report.say(line)
@@ -423,11 +423,11 @@ def main(argv):
 
     rows = {}
     for name in names:
-        cairn_bin, c_bin = build_pair(name, cc, args.emit, CAIRN, args.opt)
-        line = verify(name, cairn_bin, c_bin)
-        seconds, rss = timed_pair(cairn_bin, c_bin, args.runs)
+        boofhead_bin, c_bin = build_pair(name, cc, args.emit, BOOFHEAD, args.opt)
+        line = verify(name, boofhead_bin, c_bin)
+        seconds, rss = timed_pair(boofhead_bin, c_bin, args.runs)
         rows[name] = {
-            "cairn": (stats(seconds["cairn"]), stats(rss["cairn"])),
+            "boofhead": (stats(seconds["boofhead"]), stats(rss["boofhead"])),
             "c": (stats(seconds["c"]), stats(rss["c"])),
         }
         report.keep(f"{name}: output {line}")

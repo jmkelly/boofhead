@@ -3,7 +3,7 @@
 
      cc -O2 -g -no-pie -fno-omit-frame-pointer -fno-strict-aliasing -lm \
         -o /tmp/prof-bin emitted.c tools/prof.c
-     CAIRN_PROF_OUT=/tmp/prof.txt /tmp/prof-bin check selfhost/main.crn
+     BOOFHEAD_PROF_OUT=/tmp/prof.txt /tmp/prof-bin check selfhost/main.bh
      python3 tools/prof.py /tmp/prof-bin /tmp/prof.txt
 
    At exit it writes one line per sample: the interrupted RIP, then up to six return
@@ -61,8 +61,8 @@ __attribute__((destructor)) static void dump_prof(void) {
   struct itimerval zero;
   memset(&zero, 0, sizeof zero);
   setitimer(ITIMER_PROF, &zero, 0);
-  const char *path = getenv("CAIRN_PROF_OUT");
-  if (!path) path = "/tmp/cairn-prof.samples";
+  const char *path = getenv("BOOFHEAD_PROF_OUT");
+  if (!path) path = "/tmp/boofhead-prof.samples";
   FILE *f = fopen(path, "w");
   if (!f) return;
   for (unsigned long i = 0; i < count; i++) {

@@ -1,1 +1,1 @@
-{"code":"E0001","severity":"error","file":"main.crn","line":3,"col":23,"start":59,"end":60,"message":"comparison is not associative","text":"<"}
+{"code":"E0001","severity":"error","file":"main.bh","line":3,"col":23,"start":59,"end":60,"message":"comparison is not associative","text":"<"}

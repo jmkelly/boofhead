@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check every task.md Example input against the Cairn reference.
+"""Check every task.md Example input against the Boofhead reference.
 
 The task prompt shows the example to a solver, so a wrong example is a corpus
 defect that the case files cannot catch. Each task's Example section must hold
@@ -12,7 +12,7 @@ import pathlib, subprocess, tempfile, shutil, os, sys, difflib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = ROOT / "eval/tasks"
-CAIRN = ROOT / "cairn"
+BOOFHEAD = ROOT / "boofhead"
 
 def blocks(text):
     lines = text.splitlines()
@@ -62,9 +62,9 @@ def main():
         data, want = pair
         d = work / task.name
         d.mkdir()
-        shutil.copyfile(task / "ref/main.crn", d / "main.crn")
-        build = subprocess.run([str(CAIRN), "build", "main.crn", "--opt=2", "-o", "prog"],
-                               cwd=d, env={**os.environ, "CAIRN_CACHE": str(d / ".cache")},
+        shutil.copyfile(task / "ref/main.bh", d / "main.bh")
+        build = subprocess.run([str(BOOFHEAD), "build", "main.bh", "--opt=2", "-o", "prog"],
+                               cwd=d, env={**os.environ, "BOOFHEAD_CACHE": str(d / ".cache")},
                                capture_output=True)
         if build.returncode != 0:
             print(f"BUILD FAIL {task.name}\n{build.stdout.decode()[:500]}")

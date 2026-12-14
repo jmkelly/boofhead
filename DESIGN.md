@@ -1,4 +1,4 @@
-# Cairn design notes
+# Boofhead design notes
 
 `SPEC.md` says what is true. This file says why, and what was rejected. It is not
 normative. `README.md` has the requirement to mechanism table.
@@ -87,14 +87,14 @@ T0005 rather than dying from a signal.
 - Predictable failure is worth a fallback. A fixed trap and exit code let a harness
   classify a failure without parsing output.
 
-The risk is that a model writes worse Cairn than Rust because its training
+The risk is that a model writes worse Boofhead than Rust because its training
 distribution is Rust. That is the open question G9 measures.
 
 ## Open risks
 
 | Risk | Gate |
 | --- | --- |
-| A model writes worse Cairn than Rust | G9 |
+| A model writes worse Boofhead than Rust | G9 |
 | Statement-scoped views are too restrictive | G9 |
 | Checked arithmetic and bounds cost more than 20 percent | M9 |
 | Region memory grows in long loops | G7, G9 |
@@ -104,6 +104,6 @@ distribution is Rust. That is the open question G9 measures.
 | The self-hosted compiler is too slow | G6 |
 | Self-hosting pressure corrupts the design | the B0 fence and the subset rule |
 
-If G9 shows a model writes Rust better than Cairn by a wide margin, the design loses.
+If G9 shows a model writes Rust better than Boofhead by a wide margin, the design loses.
 The response is to add a borrow region or closures and re-measure, not to defend the
 thesis.

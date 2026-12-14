@@ -1,1 +1,1 @@
-{"code":"E0103","severity":"error","file":"main.crn","line":5,"col":16,"start":63,"end":71,"message":"str is not castable","text":"s as i64"}
+{"code":"E0103","severity":"error","file":"main.bh","line":5,"col":16,"start":63,"end":71,"message":"str is not castable","text":"s as i64"}

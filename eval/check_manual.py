@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Enforce that the manual's Cairn snippets still compile.
+"""Enforce that the manual's Boofhead snippets still compile.
 
-`eval/manual.md` is the only language reference the Cairn arm of G9 gets, so a
+`eval/manual.md` is the only language reference the Boofhead arm of G9 gets, so a
 snippet that does not compile costs a solver its whole attempt budget chasing a
-defect in the manual. Every fenced block tagged `cairn` is built here. A block
+defect in the manual. Every fenced block tagged `boofhead` is built here. A block
 with no `fn main` is treated as a body fragment and built inside one.
 
 Run from the repository root: python3 eval/check_manual.py
@@ -18,11 +18,11 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "eval/manual.md"
-CAIRN = ROOT / "cairn"
+BOOFHEAD = ROOT / "boofhead"
 MODULES = ("io", "vec", "buf", "map", "str", "math", "sort", "mem", "time",
            "rand", "os", "test")
 MAX_LINES = 240
-TAG = re.compile(r"^```cairn\b")
+TAG = re.compile(r"^```boofhead\b")
 
 
 def blocks(text):
@@ -57,10 +57,10 @@ def render(body):
 
 
 def build(where, text):
-    (where / "main.crn").write_text(text, encoding="utf-8")
+    (where / "main.bh").write_text(text, encoding="utf-8")
     return subprocess.run(
-        [str(CAIRN), "build", "main.crn", "-o", "prog"], cwd=where,
-        env={**os.environ, "CAIRN_CACHE": str(where / ".cache")},
+        [str(BOOFHEAD), "build", "main.bh", "-o", "prog"], cwd=where,
+        env={**os.environ, "BOOFHEAD_CACHE": str(where / ".cache")},
         capture_output=True)
 
 
@@ -99,7 +99,7 @@ def main():
     print(f"manual: {len(found) - bad}/{len(found)} snippets build "
           f"({fragments} as fragments), {lines}/{MAX_LINES} lines")
     if not found:
-        print("manual: no ```cairn block to check; the check is vacuous")
+        print("manual: no ```boofhead block to check; the check is vacuous")
         return 1
     return 1 if bad else 0
 

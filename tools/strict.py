@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from examples import EXAMPLES  # noqa: E402
 
-COMPILER = ROOT / "cairn"
+COMPILER = ROOT / "boofhead"
 
 FLAGS = [
     "-std=gnu11",
@@ -98,7 +98,7 @@ def targets() -> list[Target]:
                 want_out.encode(), None, want_code, [], [], EXAMPLES_DIR, name,
             )
         )
-    for path in sorted(CORPUS.glob("**/main.crn")):
+    for path in sorted(CORPUS.glob("**/main.bh")):
         case = path.parent
         if (case / "expect.jsonl").exists() or (case / "build_flags").exists():
             continue
@@ -118,14 +118,14 @@ def targets() -> list[Target]:
                 if (case / "args.json").exists() else [],
                 (case / "cflags").read_text().split()
                 if (case / "cflags").exists() else [],
-                case, "main.crn",
+                case, "main.bh",
             )
         )
     return found
 
 
 def emit_c(compiler: Path, target: Target, workdir: Path) -> str:
-    """The C the compiler emits for a target, through its CAIRN_KEEP_C protocol.
+    """The C the compiler emits for a target, through its BOOFHEAD_KEEP_C protocol.
 
     The compiler is run from the target's own directory with the name the case
     records, so a trap string in the emitted C holds the same display path the
@@ -134,7 +134,7 @@ def emit_c(compiler: Path, target: Target, workdir: Path) -> str:
     done = subprocess.run(
         [str(compiler), "build", target.arg, "-o", str(workdir / "unused")],
         cwd=str(target.cwd),
-        env={**os.environ, "CAIRN_KEEP_C": "1", "CC": "true"},
+        env={**os.environ, "BOOFHEAD_KEEP_C": "1", "CC": "true"},
         capture_output=True,
         text=True,
     )
@@ -206,7 +206,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-j", "--jobs", type=int, default=0,
                         help="parallel targets, default min(8, cpu count)")
     parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
-                        help="Cairn compiler, default ./cairn")
+                        help="Boofhead compiler, default ./boofhead")
     opts = parser.parse_args(argv)
 
     if shutil.which(opts.cc) is None:
@@ -214,14 +214,14 @@ def main(argv: list[str]) -> int:
         return 2
     compiler = Path(opts.compiler)
     if not compiler.exists():
-        print(f"strict: no Cairn compiler {compiler}", file=sys.stderr)
+        print(f"strict: no Boofhead compiler {compiler}", file=sys.stderr)
         return 2
     chosen = [t for t in targets() if opts.filter in t.name]
     if not chosen:
         print("strict: no targets", file=sys.stderr)
         return 2
 
-    workdir = Path(tempfile.mkdtemp(prefix="cairn-strict-"))
+    workdir = Path(tempfile.mkdtemp(prefix="boofhead-strict-"))
     jobs = opts.jobs if opts.jobs > 0 else min(8, os.cpu_count() or 1)
     started = time.monotonic()
     failures = 0

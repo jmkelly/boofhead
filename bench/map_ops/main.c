@@ -7,7 +7,7 @@
 #define N 100000
 #define SWEEPS 12
 
-/* 32 bytes per node with the value at offset 16, the layout the Cairn map
+/* 32 bytes per node with the value at offset 16, the layout the Boofhead map
    runtime uses, so both sides move the same bytes per insert. */
 typedef struct {
     uint64_t key;

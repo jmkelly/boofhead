@@ -1,1 +1,1 @@
-{"code":"E0108","severity":"error","file":"main.crn","line":5,"col":16,"start":74,"end":82,"message":"constant expression traps T0001 bounds (index 6, len 3)"}
+{"code":"E0108","severity":"error","file":"main.bh","line":5,"col":16,"start":74,"end":82,"message":"constant expression traps T0001 bounds (index 6, len 3)"}

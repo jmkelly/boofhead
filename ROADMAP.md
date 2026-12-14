@@ -1,11 +1,11 @@
-# Cairn roadmap
+# Boofhead roadmap
 
 Each milestone ends in a gate with a number. A gate is a script or a recorded run, not
 an opinion, and its output is checked in under `gates/`. The order serves one outcome,
-a compiler in Cairn that rebuilds itself in a few seconds.
+a compiler in Boofhead that rebuilds itself in a few seconds.
 
 `SPEC.md` is normative, `DESIGN.md` is the rationale, and this file owns the sequence,
-the gates, the Cairn-0 subset, and the loop budgets.
+the gates, the Boofhead-0 subset, and the loop budgets.
 
 ## Milestones
 
@@ -18,8 +18,8 @@ start path, duplication, and document reachability.
 
 ### M1. Host compiler
 
-Done. `compiler/` is the throwaway Python host for Cairn-0: lexer, parser, checker, C
-emitter, driver, `cairn fmt`, and the `B0xxx` rejections. Gate G2. The corpus passes in
+Done. `compiler/` is the throwaway Python host for Boofhead-0: lexer, parser, checker, C
+emitter, driver, `boofhead fmt`, and the `B0xxx` rejections. Gate G2. The corpus passes in
 both directions and the examples print their recorded output. `gates/G2.txt`.
 
 ### M2. Corpus parity
@@ -29,9 +29,9 @@ Done. Every case has a recorded expectation and coverage is counted per construc
 parsed the corpus with the host front end, so it went with the host at M4 and the
 recorded run stands. The corpus still runs on every stage.
 
-### M3. The Cairn compiler
+### M3. The Boofhead compiler
 
-Done. `cairn-c` is written in Cairn for Cairn-0 and built by the host. It passes all 96
+Done. `boofhead-c` is written in Boofhead for Boofhead-0 and built by the host. It passes all 96
 corpus cases, and both compilers emit byte identical C on the 63 examples and accepting
 cases. Gate G4, `gates/G4.txt`. No generics, closures, or globals cost 13,128 lines
 against 8,242 host lines, a ratio of 1.6. The differential runner went with the host at
@@ -39,10 +39,10 @@ M4; G5 holds the later stages.
 
 ### M4. Fixpoint
 
-Done, and the host is deleted. Stage 0 is `bootstrap/cairn-c.c`, the C the compiler
+Done, and the host is deleted. Stage 0 is `bootstrap/boofhead-c.c`, the C the compiler
 emits for its own source, kept as text so the baseline outlives the host.
 `python3 tools/bootstrap.py --check` fails when it differs from a fresh emit. Stage 1 is
-stage 0 building `cairn-c`, stage 2 is stage 1 building itself, and stage 3 is stage 2
+stage 0 building `boofhead-c`, stage 2 is stage 1 building itself, and stage 3 is stage 2
 building itself. Gate G5, `python3 tools/g5.py --record`, `gates/G5.txt`. Stages 1 to 3
 are byte identical, stages 0 to 2 emit the same 67,519 C lines, and the corpus passes
 through stages 0, 2 and 3. `fmt` and `grammar` matched the host on 127 sources in the
@@ -76,7 +76,7 @@ stage running the examples. Register carrying and the table are M9.
 ### M7. Full language
 
 Floats, `math`, `time`, `rand`, the remaining library, JSON diagnostics and
-`cairn check --format`, and the incremental cache. The `B0xxx` codes are deleted as
+`boofhead check --format`, and the incremental cache. The `B0xxx` codes are deleted as
 their features land. Gate G8. Every spec section implemented, every code reachable by a
 case, and two builds of the same source byte identical.
 
@@ -89,12 +89,12 @@ and two builds of one program are byte identical under both backends.
 
 ### M8. Authoring evaluation
 
-Forty tasks with hidden tests, in Cairn and Rust, same model, prompt, and five-repair
+Forty tasks with hidden tests, in Boofhead and Rust, same model, prompt, and five-repair
 budget, three trials. Gate G9.
 
 Done. `eval/` holds the 40 tasks with 120 public and 316 hidden cases; `tools/g9.py`
 runs both arms in a bwrap sandbox that mounts no repository. `gates/G9.txt` is the first
-record, and it does not survive the reading `HANDOFF.md` gives it: most of its Cairn
+record, and it does not survive the reading `HANDOFF.md` gives it: most of its Boofhead
 attempts were killed by the harness's own cap rather than by the language, so its cost
 figure charges the language for attempts that were never scored.
 
@@ -113,16 +113,16 @@ levels agree with the C backend, and G7's self-host is byte identical at 0, 1 an
 median 1.36x to 4.41x against `clang -O2`. The 20 percent target is not met, and the
 limiter is named per row: the C twin drops overflow checks (`arith` 2.70x), vectorises
 and walks a pointer (`array_access` 1.88x), keeps `i % c` as an induction variable
-(`string_scan` 4.41x), and Cairn pays a mandatory trap or bounds check where the loop
+(`string_scan` 4.41x), and Boofhead pays a mandatory trap or bounds check where the loop
 bound is not the container length. Closing it needs value-range and induction analysis,
 not more register work. The stack depth check stays T0005 at entry. Beyond M9, not
 scheduled: generics, synchronous networking, `--emit=wasm`, the concurrency sequence,
 the target axis's X1 to X4, and SIMD's S1 to S4, each behind its own gate.
 
-## Cairn-0 subset
+## Boofhead-0 subset
 
-Cairn-0 is what the first two compilers implement. It is a strict subset, so a program
-that builds under Cairn-0 keeps building under the full language. Anything outside it
+Boofhead-0 is what the first two compilers implement. It is a strict subset, so a program
+that builds under Boofhead-0 keeps building under the full language. Anything outside it
 gets a `B0xxx` code, listed here and never in `SPEC.md`.
 
 Included. Everything in Sections 4 through 11 except the exclusions below, with all
@@ -134,7 +134,7 @@ statements.
 | --- | --- |
 | B0003 | an unknown `--emit` or `--opt` value, and `--opt` with `--emit=c` |
 
-Included in the library for Cairn-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
+Included in the library for Boofhead-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
 `rand`, `mem`, `math`, `sort`, and `test`, with `f32` and `f64` in every type position.
 
 ## Loop budgets
@@ -143,7 +143,7 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `cairn-c` compiles `cairn-c` | under 2 seconds | 0.98s |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 0.98s |
 | edit one function, rebuild, run the corpus | under 3 seconds | 1.23s |
 | full corpus | under 10 seconds | 9.05s cold, 0.25s warm |
 | compiler source, excluding the library | under 25k lines | 21,206 |

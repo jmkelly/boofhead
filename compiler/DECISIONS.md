@@ -1,4 +1,4 @@
-# Cairn implementation decisions
+# Boofhead implementation decisions
 
 `SPEC.md` is normative and wins over this file. `compiler/CONTRACT.md` holds the
 interfaces. This file holds the interpretation choices that are still live, so a
@@ -17,7 +17,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 - **`str.sub` keeps the depth of its source**, because the result points into it.
 - **A view is statement scoped.** It cannot be stored, returned, copied when affine, or
   used as a `mut` place.
-- **Float text is the C library's.** `cairn_f64_text` keeps the first `%.{p}e` text that
+- **Float text is the C library's.** `boofhead_f64_text` keeps the first `%.{p}e` text that
   `strtod` reads back as the same value; printf and strtod bound the round trip.
 
 ## Choices the spec leaves open
@@ -30,7 +30,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |
-| stack guard | 4000 live Cairn calls, and exhaustion is T0005 |
+| stack guard | 4000 live Boofhead calls, and exhaustion is T0005 |
 | float text | shortest round-trip digits, positional while the leading exponent is `-6..20`, else `1e300`; `nan`, `inf`, and `-0` |
 | float literals | typed by the expected type, `f64` as a non-float cast operand; out of range is `inf` or `0` |
 | float compares | the C operator, so `NaN` is unequal to everything and `-0.0 == 0.0` |
@@ -49,9 +49,9 @@ maintainer does not re-litigate them; the corpus is the evidence.
   type has no pointers. The checker uses the container depth.
 - The parser accepts any keyword after `.`, and the checker rejects all but `set`.
 
-## The Cairn compiler
+## The Boofhead compiler
 
-- **Region free.** `cairn-c` allocates at depth 0 for its whole run. A region in the
+- **Region free.** `boofhead-c` allocates at depth 0 for its whole run. A region in the
   compiler would reject its own tables under the equal-depth rule.
 - **The AST, id, and token arenas are chunks.** 4096 nodes, 4096 ids, and 1024 tokens
   per chunk, found by shifting the index and masking it; a grow allocates one chunk and
@@ -64,12 +64,12 @@ maintainer does not re-litigate them; the corpus is the evidence.
   strings match; the container rules and mangling read the interned id.
 - **Emitter order is contract.** Interning, declaration order, binding uids, and temp
   numbering follow one traversal, so two builds of one source emit the same bytes.
-- **Temp files persist.** Cairn-0 has no file removal, so the C or assembly, the object,
+- **Temp files persist.** Boofhead-0 has no file removal, so the C or assembly, the object,
   and the runtime object stay under `/tmp` keyed by text hash, never shared mid-write.
 - **Artifacts are content addressed.** The key is the text hash mixed with the driver; a
   hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
   warm corpus 0.2s. The entry is renamed into place, so a racing build sees no partial
-  file. Nothing is evicted, and `CAIRN_KEEP_C` bypasses the cache because it asks for the
+  file. Nothing is evicted, and `BOOFHEAD_KEEP_C` bypasses the cache because it asks for the
   text.
 - **Map is 64-entry sorted blocks.** A single sorted array moved the whole tail per
   insert: the compiler's check of its own source moved 36.25 GB of nodes, 93 percent of
@@ -79,7 +79,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
   the cost is more comparisons after a long delete-heavy phase.
 - **The small runtime helpers are `static inline`.** An out-of-line call per byte cost
   the string benchmark 93ms of its 231ms; the inner helpers recover it (231ms to 138ms).
-  Public `cairn_*` entry points stay non-static so the native backend can link them.
+  Public `boofhead_*` entry points stay non-static so the native backend can link them.
 - **Invalid UTF-8 prints the raw byte.** A caret echoes the source bytes, and the JSON
   diagnostics and spans agree either way; the corpus compares those.
 - **The parser keeps one unreachable node**, because comparison recovery discards an
@@ -106,11 +106,11 @@ maintainer does not re-litigate them; the corpus is the evidence.
   C backend on every program it covers, and its three native stages are byte identical.
   A construct outside the subset sets a reason and exits 3 with `the asm backend does not
   cover <what>`, so a future gap cannot pass.
-- **Every Cairn function takes a hidden result pointer and one pointer per parameter.**
+- **Every Boofhead function takes a hidden result pointer and one pointer per parameter.**
   Value arguments point at a caller copy, `mut` at the caller place, and `view` at the
   value. That keeps structs, arrays, and enums out of the SysV aggregate rules. Every
   expression owns a frame slot sized by the C layout, so a slot holds a struct exactly
-  as `codegen.crn` would.
+  as `codegen.bh` would.
 - **A slot holds the canonical value.** Every scalar in a frame slot or in `%rax` is
   sign extended for a signed type and zero extended for an unsigned one, and re-normalised
   after a runtime helper call, since the C ABI only guarantees the low half of an
@@ -118,7 +118,7 @@ maintainer does not re-litigate them; the corpus is the evidence.
 - **The native binary is reproducible, the C one is not.** The asm path assembles to its
   own hash-named object before linking, so native stages 1 to 3 are byte identical. The C
   compiler embeds the compiled file's path, so G5 compares stage 0 by emitted C.
-- **Stage 0 is committed C.** `bootstrap/cairn-c.c` is the C the compiler emits for
+- **Stage 0 is committed C.** `bootstrap/boofhead-c.c` is the C the compiler emits for
   itself, so a checkout builds with a C compiler alone. `tools/bootstrap.py --check`
   fails on a stale copy, and G5 runs the corpus through stage 0.
 - **`fmt --check` shows one hunk.** The first line that differs, under a two-line

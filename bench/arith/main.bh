@@ -1,5 +1,5 @@
 // A tight loop whose every operation is a checked integer operation: add,
-// multiply, remainder and divide. Cairn traps on overflow and on a zero
+// multiply, remainder and divide. Boofhead traps on overflow and on a zero
 // divisor, so each of those is a branch the C twin does not have.
 use io;
 

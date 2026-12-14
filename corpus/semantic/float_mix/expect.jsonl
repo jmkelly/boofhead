@@ -1,11 +1,11 @@
-{"code":"E0102","severity":"error","file":"main.crn","line":7,"col":16,"start":91,"end":96,"message":"`+` needs one type, found i32 and f64","text":"i + f"}
-{"code":"E0102","severity":"error","file":"main.crn","line":7,"col":16,"start":91,"end":96,"message":"expected f64, found i32","text":"i + f"}
-{"code":"E0101","severity":"error","file":"main.crn","line":8,"col":16,"start":113,"end":118,"message":"`%` is not defined on f64","text":"f % f"}
-{"code":"E0101","severity":"error","file":"main.crn","line":9,"col":16,"start":135,"end":140,"message":"`&` is not defined on f64","text":"f & f"}
-{"code":"E0101","severity":"error","file":"main.crn","line":10,"col":16,"start":157,"end":159,"message":"`~` needs an integer, found f64","text":"~f"}
-{"code":"E0102","severity":"error","file":"main.crn","line":11,"col":16,"start":176,"end":177,"message":"expected f32, found f64","text":"f"}
-{"code":"E0101","severity":"error","file":"main.crn","line":12,"col":17,"start":195,"end":201,"message":"`<<` is not defined on f64","text":"f << f"}
-{"code":"E0103","severity":"error","file":"main.crn","line":13,"col":15,"start":224,"end":235,"message":"cannot cast bool to f64","text":"true as f64"}
-{"code":"E0101","severity":"error","file":"main.crn","line":14,"col":16,"start":258,"end":270,"message":"`math.sqrt` needs a float argument","text":"math.sqrt(i)"}
-{"code":"E0102","severity":"error","file":"main.crn","line":15,"col":16,"start":287,"end":301,"message":"expected f64, found i32","text":"math.min(i, f)"}
-{"code":"E0102","severity":"error","file":"main.crn","line":15,"col":28,"start":299,"end":300,"message":"expected i32, found f64","text":"f"}
+{"code":"E0102","severity":"error","file":"main.bh","line":7,"col":16,"start":91,"end":96,"message":"`+` needs one type, found i32 and f64","text":"i + f"}
+{"code":"E0102","severity":"error","file":"main.bh","line":7,"col":16,"start":91,"end":96,"message":"expected f64, found i32","text":"i + f"}
+{"code":"E0101","severity":"error","file":"main.bh","line":8,"col":16,"start":113,"end":118,"message":"`%` is not defined on f64","text":"f % f"}
+{"code":"E0101","severity":"error","file":"main.bh","line":9,"col":16,"start":135,"end":140,"message":"`&` is not defined on f64","text":"f & f"}
+{"code":"E0101","severity":"error","file":"main.bh","line":10,"col":16,"start":157,"end":159,"message":"`~` needs an integer, found f64","text":"~f"}
+{"code":"E0102","severity":"error","file":"main.bh","line":11,"col":16,"start":176,"end":177,"message":"expected f32, found f64","text":"f"}
+{"code":"E0101","severity":"error","file":"main.bh","line":12,"col":17,"start":195,"end":201,"message":"`<<` is not defined on f64","text":"f << f"}
+{"code":"E0103","severity":"error","file":"main.bh","line":13,"col":15,"start":224,"end":235,"message":"cannot cast bool to f64","text":"true as f64"}
+{"code":"E0101","severity":"error","file":"main.bh","line":14,"col":16,"start":258,"end":270,"message":"`math.sqrt` needs a float argument","text":"math.sqrt(i)"}
+{"code":"E0102","severity":"error","file":"main.bh","line":15,"col":16,"start":287,"end":301,"message":"expected f64, found i32","text":"math.min(i, f)"}
+{"code":"E0102","severity":"error","file":"main.bh","line":15,"col":28,"start":299,"end":300,"message":"expected i32, found f64","text":"f"}

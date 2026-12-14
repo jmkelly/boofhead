@@ -1,1 +1,1 @@
-{"code":"E0301","severity":"error","file":"main.crn","line":6,"col":9,"start":92,"end":93,"message":"value escapes its region","text":"v"}
+{"code":"E0301","severity":"error","file":"main.bh","line":6,"col":9,"start":92,"end":93,"message":"value escapes its region","text":"v"}

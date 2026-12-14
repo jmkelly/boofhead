@@ -1,6 +1,6 @@
 use io;
 
 fn main() -> i32 {
-  call io.print("hello, cairn\n");
+  call io.print("hello, boofhead\n");
   ret 0;
 }

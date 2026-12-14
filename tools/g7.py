@@ -18,7 +18,7 @@ Run from the repository root:
   python3 tools/g7.py --record        # write gates/G7.txt
   python3 tools/g7.py --jobs 8        # faster, same report and order
   python3 tools/g7.py --self-host     # also the native compiler fixpoint
-  python3 tools/g7.py --compiler build/dev   # judge a compiler that is not ./cairn
+  python3 tools/g7.py --compiler build/dev   # judge a compiler that is not ./boofhead
 
 Exit codes: 0 agreement on every program that compiled, 1 a difference or a self-host
 difference, 3 a tooling failure. `--require-all` turns an unsupported program into a
@@ -41,7 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 GATE = ROOT / "gates" / "G7.txt"
-COMPILER = ROOT / "cairn"
+COMPILER = ROOT / "boofhead"
 EXAMPLES = ROOT / "examples"
 CORPUS = ROOT / "corpus"
 TIMEOUT = 300
@@ -83,13 +83,13 @@ def case_env(case: Path) -> dict:
 def targets(needle: str) -> list[dict]:
     """The examples, then every corpus case that is not a diagnostic or a flag case."""
     found: list[dict] = []
-    for path in sorted(EXAMPLES.glob("*.crn")):
+    for path in sorted(EXAMPLES.glob("*.bh")):
         name = f"examples/{path.name}"
         if needle and needle not in name:
             continue
         found.append({"name": name, "root": path, "cwd": ROOT, "args": [],
                       "stdin": b"", "env": dict(os.environ), "cflags": []})
-    for path in sorted(CORPUS.glob("**/main.crn")):
+    for path in sorted(CORPUS.glob("**/main.bh")):
         case = path.parent
         name = f"corpus/{case.relative_to(CORPUS).as_posix()}"
         if needle and needle not in name:
@@ -121,7 +121,7 @@ def observe(target: dict, backend: str, compiler: Path, opt: str = "") -> dict:
     stderr = done.stderr
     if done.returncode == 3 and UNSUPPORTED in stderr:
         return {"status": "unsupported", "why": stderr.decode("utf-8", "replace").strip()}
-    if b"cairn-c: cannot " in stderr or b"cairn-c: cc failed" in stderr:
+    if b"boofhead-c: cannot " in stderr or b"boofhead-c: cc failed" in stderr:
         return {"status": "broken", "why": stderr.decode("utf-8", "replace").strip()}
     trap = TRAP.search(stderr)
     return {
@@ -165,7 +165,7 @@ def self_host(compiler: Path, opt: str = "") -> tuple[list[str], bool]:
     builder: Path = compiler
     for number in (1, 2, 3):
         target = ROOT / "build" / f"g7-self-{number}"
-        build_argv = [builder, "build", "selfhost/main.crn", "--emit=asm",
+        build_argv = [builder, "build", "selfhost/main.bh", "--emit=asm",
                       "-o", target]
         if opt:
             build_argv.append(f"--opt={opt}")
@@ -186,12 +186,12 @@ def self_host(compiler: Path, opt: str = "") -> tuple[list[str], bool]:
                 lines.append(f"self-host: stage {index + 1} differs from stage 1")
     ok = True
     for number, target in stages:
-        done = run([target, "run", "examples/hello.crn", "--emit=asm", "--"], ROOT)
-        if done.returncode != 0 or done.stdout != b"hello, cairn\n":
+        done = run([target, "run", "examples/hello.bh", "--emit=asm", "--"], ROOT)
+        if done.returncode != 0 or done.stdout != b"hello, boofhead\n":
             ok = False
             lines.append(f"self-host: stage {number} failed the hello smoke run")
     if ok:
-        lines.append("self-host: every stage runs examples/hello.crn")
+        lines.append("self-host: every stage runs examples/hello.bh")
     return lines, same and ok
 
 
@@ -230,7 +230,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--self-host", action="store_true",
                         help="also build the compiler three times with --emit=asm")
     parser.add_argument("--compiler", default=str(COMPILER), metavar="PATH",
-                        help="the compiler to judge, default ./cairn")
+                        help="the compiler to judge, default ./boofhead")
     parser.add_argument("--opt", default="", metavar="LEVEL",
                         help="native optimiser level for the native side")
     try:

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Gate G5. The Cairn compiler rebuilds itself.
+"""Gate G5. The Boofhead compiler rebuilds itself.
 
-Stage 0 is the committed C at `bootstrap/cairn-c.c` built by the system C compiler.
-Stage 1 is stage 0 building `selfhost/main.crn`. Stage 2 is stage 1 building it, and
+Stage 0 is the committed C at `bootstrap/boofhead-c.c` built by the system C compiler.
+Stage 1 is stage 0 building `selfhost/main.bh`. Stage 2 is stage 1 building it, and
 stage 3 is stage 2 building it. Stages 2 and 3 must be byte identical, and every
 stage must emit the same C for the compiler's own source. The corpus runs through
 stage 0, 2 and 3, and the examples, `fmt` and `grammar` through stage 3.
 
 A binary is only compared where the input path is the same, because the C compiler
-embeds the path of the file it compiles. Stage 0 compiles `bootstrap/cairn-c.c` while
+embeds the path of the file it compiles. Stage 0 compiles `bootstrap/boofhead-c.c` while
 stages 1 to 3 compile a content-hashed `/tmp` file, so stage 0's binary can never
 match stage 1's. The same rule is why stage 1's binary matches stage 2's: both inputs
 carry the same hash. `compiler/DECISIONS.md` records it.
@@ -40,16 +40,16 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 BUILD = ROOT / "build"
 GATE = ROOT / "gates" / "G5.txt"
-LAUNCHER = ROOT / "cairn"
-BOOTSTRAP = ROOT / "bootstrap" / "cairn-c.c"
-HOST_PACKAGE = ROOT / "compiler" / "cairn"
-ROOT_SOURCE = "selfhost/main.crn"
+LAUNCHER = ROOT / "boofhead"
+BOOTSTRAP = ROOT / "bootstrap" / "boofhead-c.c"
+HOST_PACKAGE = ROOT / "compiler" / "boofhead"
+ROOT_SOURCE = "selfhost/main.bh"
 TIMEOUT = 1800
 
 sys.path.insert(0, str(TOOLS))
 
 CC_FLAGS = ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-lm"]
-CORPUS_GLOB = "corpus/*/*/main.crn"
+CORPUS_GLOB = "corpus/*/*/main.bh"
 
 
 class Failure(Exception):
@@ -107,7 +107,7 @@ def stage_zero(lines: list[str]) -> Path:
     """Compile the committed bootstrap C with the system C compiler."""
     if not BOOTSTRAP.exists():
         raise Failure(f"no {BOOTSTRAP.relative_to(ROOT)}; run tools/bootstrap.py")
-    out = BUILD / "cairn-c.s0"
+    out = BUILD / "boofhead-c.s0"
     out.parent.mkdir(parents=True, exist_ok=True)
     cc = os.environ.get("CC", "cc").split()
     started = time.monotonic()
@@ -142,7 +142,7 @@ def emit_c(compiler: Path) -> bytes:
     """The C `compiler` emits for its own source, without invoking a C compiler."""
     done = run(
         [compiler, "build", ROOT_SOURCE, "-o", BUILD / "unused"],
-        extra={"CAIRN_KEEP_C": "1", "CC": "true"},
+        extra={"BOOFHEAD_KEEP_C": "1", "CC": "true"},
     )
     if done.returncode != 0:
         raise Failure(f"{compiler} build {ROOT_SOURCE} exited {done.returncode}")
@@ -158,7 +158,7 @@ def emit_c(compiler: Path) -> bytes:
 
 def corpus(compiler: Path) -> str:
     """The corpus summary line. A failure raises with the runner's output."""
-    done = run([sys.executable, TOOLS / "corpus.py", "--cairn", compiler])
+    done = run([sys.executable, TOOLS / "corpus.py", "--boofhead", compiler])
     stdout = text_of(done.stdout)
     line = next((text for text in stdout.splitlines() if text.startswith("corpus: ")), "")
     if done.returncode != 0 or not line:
@@ -196,11 +196,11 @@ def examples(compiler: Path) -> str:
 
 
 def sources() -> list[str]:
-    found = sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("examples/*.crn"))
+    found = sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("examples/*.bh"))
     found += sorted(str(path.relative_to(ROOT)) for path in ROOT.glob(CORPUS_GLOB))
-    found += sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("selfhost/*.crn"))
+    found += sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("selfhost/*.bh"))
     if not found:
-        raise Failure("no Cairn sources found to compare")
+        raise Failure("no Boofhead sources found to compare")
     return found
 
 
@@ -248,9 +248,9 @@ def checks(lines: list[str]) -> list[str]:
     lines.append(f"host: {'present at ' + str(LAUNCHER.relative_to(ROOT)) if host else 'absent'}")
 
     s0 = stage_zero(lines)
-    s1 = build(s0, BUILD / "cairn-c.s1", "1", lines)
-    s2 = build(s1, BUILD / "cairn-c.s2", "2", lines)
-    s3 = build(s2, BUILD / "cairn-c.s3", "3", lines)
+    s1 = build(s0, BUILD / "boofhead-c.s1", "1", lines)
+    s2 = build(s1, BUILD / "boofhead-c.s2", "2", lines)
+    s3 = build(s2, BUILD / "boofhead-c.s3", "3", lines)
 
     first, second, third = sha256(s1), sha256(s2), sha256(s3)
     same("stage 2 and stage 3 binaries", second, third)
@@ -276,10 +276,10 @@ def checks(lines: list[str]) -> list[str]:
     lines.append(fmt_parity(s0, s3, "stage 0"))
     lines.append(grammar_parity(s0, s3, "stage 0"))
 
-    launcher = run([LAUNCHER, "check", "examples/hello.crn"])
+    launcher = run([LAUNCHER, "check", "examples/hello.bh"])
     if launcher.returncode != 0:
-        raise Difference(f"./cairn check examples/hello.crn exited {launcher.returncode}")
-    lines.append("launcher: ./cairn checks examples/hello.crn")
+        raise Difference(f"./boofhead check examples/hello.bh exited {launcher.returncode}")
+    lines.append("launcher: ./boofhead checks examples/hello.bh")
     return lines
 
 

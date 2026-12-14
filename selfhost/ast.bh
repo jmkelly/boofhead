@@ -290,7 +290,7 @@ fn attach(a: mut Ast, node: u32, kids: []u32) -> unit {
 }
 
 // The readers spell the chunk index out rather than calling a helper: a node read
-// is 1.4M of the check, and one Cairn call in front of the two loads cost it 5 ms
+// is 1.4M of the check, and one Boofhead call in front of the two loads cost it 5 ms
 // of its 325 ms.
 fn node(a: view Ast, id: u32) -> Node {
   ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask];

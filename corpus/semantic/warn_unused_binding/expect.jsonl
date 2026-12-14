@@ -1,2 +1,2 @@
-{"code":"W0001","severity":"warning","file":"main.crn","line":3,"col":22,"start":30,"end":47,"message":"unused binding `unused_param`"}
-{"code":"W0001","severity":"warning","file":"main.crn","line":4,"col":7,"start":83,"end":95,"message":"unused binding `unused_local`"}
+{"code":"W0001","severity":"warning","file":"main.bh","line":3,"col":22,"start":30,"end":47,"message":"unused binding `unused_param`"}
+{"code":"W0001","severity":"warning","file":"main.bh","line":4,"col":7,"start":83,"end":95,"message":"unused binding `unused_local`"}

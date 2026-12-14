@@ -3,7 +3,7 @@ use buf;
 use str;
 use vec;
 
-// Canonical formatter. compiler/cairn/fmt.py is the reference and the output is
+// Canonical formatter. compiler/boofhead/fmt.py is the reference and the output is
 // byte identical on every source in the repository.
 //
 // `Fmt` carries the emitted lines and the cursor into the comment list. Every

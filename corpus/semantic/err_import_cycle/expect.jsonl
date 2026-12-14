@@ -1,1 +1,1 @@
-{"code":"E0206","severity":"error","file":"lib/b.crn","line":1,"col":1,"start":0,"end":10,"message":"import cycle","text":"use lib.a;"}
+{"code":"E0206","severity":"error","file":"lib/b.bh","line":1,"col":1,"start":0,"end":10,"message":"import cycle","text":"use lib.a;"}

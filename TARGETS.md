@@ -1,20 +1,20 @@
-# Cairn target study
+# Boofhead target study
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
 one flag, one artifact check, and two gated targets. Nothing here is scheduled until its
 gate exists.
 
-The consumer is a Cairn author who wants the command they know from Go, one
-`cairn build` that produces an executable for another machine. The maintainer inherits
+The consumer is a Boofhead author who wants the command they know from Go, one
+`boofhead build` that produces an executable for another machine. The maintainer inherits
 one flag, one ELF check, a two row target table, and a rule for what "supported" means.
 
 ## 1. The question
 
-What of Go's single command per architecture earns a place in Cairn.
+What of Go's single command per architecture earns a place in Boofhead.
 
 Go's property is four mechanisms, not one. A build command with no build file. Code
 generators for every target inside the one compiler. Its own assembler, linker, and
-runtime. No C library on the other side. Cairn has the first, half of the second, and
+runtime. No C library on the other side. Boofhead has the first, half of the second, and
 neither of the last two. Its assembler and linker are the system's, and its runtime is
 C that calls a C library.
 
@@ -26,13 +26,13 @@ artifact. That is the failure this study exists to close.
 
 ## 2. What is already true
 
-- One command. `cairn build prog.crn` reads one root and its imports, writes `prog`
+- One command. `boofhead build prog.bh` reads one root and its imports, writes `prog`
   beside it, and needs no build file. `SPEC.md` Section 14 fixes the command line.
 - The C emitter is the portability path by spec. `SPEC.md` Section 13.3 says so, and
   the contract builds it with `-std=gnu11 -O2 -fno-strict-aliasing -lm`.
 - The native backend is one machine. It writes x86-64 System V assembly, and it exists
   to keep the loop near one second, not to be ported.
-- The runtime is C text, not per-target assembly. 1,616 lines of Cairn-held string data
+- The runtime is C text, not per-target assembly. 1,616 lines of Boofhead-held string data
   become the same C11 fragment on any target.
 - The cache key already mixes the `cc` string, so two toolchain names do not share an
   entry.
@@ -42,13 +42,13 @@ under `qemu-aarch64` 11.1.3 (aarch64 gcc 15.2.0, musl 1.2.6, host gcc 16.2.1):
 
 | Probe | Result |
 | --- | --- |
-| `hello.crn`, x86_64 glibc and aarch64 musl | both run, stdout byte identical |
+| `hello.bh`, x86_64 glibc and aarch64 musl | both run, stdout byte identical |
 | the nine `examples/` programs | 9 of 9 stdout byte identical |
 | 30 transcendental results, six inputs of sin, cos, tan, exp, ln | byte identical |
-| `cairn-c` C text, 66,422 lines | 26.66s x86_64, 414s aarch64, a ratio of 15.5x |
-| `cairn-c check` of its own source | 2s aarch64 against the recorded 0.15s |
-| `cairn build --target=aarch64-linux-gnu` | exit 0, x86-64 ELF, flag ignored |
-| `cairn build --emit=asm` with the aarch64 cc | exit 3, ``unknown mnemonic `leave'`` |
+| `boofhead-c` C text, 66,422 lines | 26.66s x86_64, 414s aarch64, a ratio of 15.5x |
+| `boofhead-c check` of its own source | 2s aarch64 against the recorded 0.15s |
+| `boofhead build --target=aarch64-linux-gnu` | exit 0, x86-64 ELF, flag ignored |
+| `boofhead build --emit=asm` with the aarch64 cc | exit 3, ``unknown mnemonic `leave'`` |
 
 The load average was 15.2, so the two timings are not gate records. They are the size
 of the cross cost. The aarch64 numbers are qemu emulation, not the target's speed.
@@ -95,9 +95,9 @@ no answer when it fails.
 
 | Gate | Claim | Method |
 | --- | --- | --- |
-| X1 | the label is honest | `tools/targets.py` builds `hello.crn` for both targets and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; two targets in one cache directory keep separate entries |
+| X1 | the label is honest | `tools/targets.py` builds `hello.bh` for both targets and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; two targets in one cache directory keep separate entries |
 | X2 | the program is the same | all 109 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
-| X3 | the compiler is the same | the committed stage 0 C cross-builds `cairn-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
+| X3 | the compiler is the same | the committed stage 0 C cross-builds `boofhead-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
 | X4 | a third target is a table row | add `riscv64-linux` or `armv7-linux`, record the compiler diff in lines, the toolchain, and X2 green; zero lines is the claim |
 
 Sequence. X1 is one flag, one check, one corpus case, and the documents, so it lands
@@ -111,7 +111,7 @@ paths stay byte for byte as they are. The flag is additive.
 
 ## 5. What it costs
 
-- One compiler change re-records `bootstrap/cairn-c.c`, G5, and the G8 pairs, because
+- One compiler change re-records `bootstrap/boofhead-c.c`, G5, and the G8 pairs, because
   the compiler is its own first program. That is the usual price, not a target one.
 - Cross acceptance is the C release path. The float example built and ran in 24s under
   qemu, and the compiler itself in 414s. A real aarch64 machine should land near the
@@ -119,7 +119,7 @@ paths stay byte for byte as they are. The flag is additive.
   loop.
 - A second toolchain and qemu enter the recording environment. `strict.py` stays a host
   gate. The aarch64 gcc 15.2 build of the emitted C fails `-Werror` on a false
-  `-Wstringop-overflow` in `cairn_u64_decimal` (measured), so the warning or that loop
+  `-Wstringop-overflow` in `boofhead_u64_decimal` (measured), so the warning or that loop
   is settled before a cross strict gate exists.
 - `SPEC.md` Section 12 says one transcendental implementation ships with the compiler.
   The mechanism is each target's libm. Thirty values agreed here, and that is a sample,
@@ -131,12 +131,12 @@ paths stay byte for byte as they are. The flag is additive.
 | Option | Why not |
 | --- | --- |
 | a second native backend for aarch64 | the 5,399 line asm backend forked and maintained per arch, and its only product is the dev loop, which runs on the host anyway; G7 grows by a target for no loop gain |
-| own assembler, linker, runtime, and syscalls per target | that is Go's actual mechanism, and it is a linker, an object format, a syscall layer, and a runtime per target; Cairn's contract names `cc` as the boundary |
+| own assembler, linker, runtime, and syscalls per target | that is Go's actual mechanism, and it is a linker, an object format, a syscall layer, and a runtime per target; Boofhead's contract names `cc` as the boundary |
 | the runtime rewritten per target | the C runtime is the portability layer, and it builds on every target with a C11 compiler |
 | `GOOS` and `GOARCH` environment pairs | a build would depend on state the author did not write, which `DESIGN.md` rejects, and the cache key would gain an invisible input |
 | a bundled cross toolchain | a cross toolchain per target, and the user's package manager already owns toolchains |
 | one invocation for several targets | Go does not do it; it needs one `-o` and one compiler run per target |
-| fat or universal binaries | a Mach-O shape, and Cairn has one artifact per target |
+| fat or universal binaries | a Mach-O shape, and Boofhead has one artifact per target |
 | Windows and macOS in v1 | the runtime is POSIX (`fork`, `execvp`, `clock_gettime`, `open`) and no machine here records them; X4 is where the first non-Linux target goes |
 | `-march` or a target-specific ISA flag | the artifact stops running on other machines of the same arch, and the flags would enter the cache key |
 | `--emit=wasm` | already unscheduled in `ROADMAP.md`, and it is a runtime and ABI project, not a label |
@@ -160,6 +160,6 @@ is wanted. A static artifact is the C toolchain's business, not this flag's.
 Does a second target earn a permanent gate. X1 and X2 close a silent wrong answer and
 cost no compiler complexity, so they earn it. X3 is the test that the compiler is real,
 and its cost is one slow recorded run. X4 decides whether the table grows, and its
-answer may be no. The part that does not earn a place is Go's toolchain project. Cairn
+answer may be no. The part that does not earn a place is Go's toolchain project. Boofhead
 should match the command shape and the checked artifact, and let the C compiler own the
 machine.

@@ -1,1 +1,1 @@
-{"code":"E0005","severity":"error","file":"main.crn","line":4,"col":15,"start":42,"end":45,"message":"literal out of range for u8","text":"256"}
+{"code":"E0005","severity":"error","file":"main.bh","line":4,"col":15,"start":42,"end":45,"message":"literal out of range for u8","text":"256"}

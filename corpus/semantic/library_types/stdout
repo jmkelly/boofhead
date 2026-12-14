@@ -1,5 +1,5 @@
 modes read write
 kinds 7 9
-read 14 bytes
+read 17 bytes
 closed
 open error kind true

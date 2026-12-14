@@ -5,7 +5,7 @@ use str;
 use tokens;
 use vec;
 
-// Source bytes to tokens. A port of compiler/cairn/lexer.py. Comments are
+// Source bytes to tokens. A port of compiler/boofhead/lexer.py. Comments are
 // skipped rather than collected, because fmt is out of scope for the port.
 //
 // Tok.text is the raw source text of its span, which the host builds for every

@@ -1,1 +1,1 @@
-{"code":"E0503","severity":"error","file":"main.crn","line":3,"col":9,"start":47,"end":48,"message":"str is not matchable","text":"s"}
+{"code":"E0503","severity":"error","file":"main.bh","line":3,"col":9,"start":47,"end":48,"message":"str is not matchable","text":"s"}

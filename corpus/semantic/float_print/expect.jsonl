@@ -1,4 +1,4 @@
-{"code":"E0101","severity":"error","file":"main.crn","line":4,"col":17,"start":44,"end":47,"message":"this literal has no expected type"}
-{"code":"E0101","severity":"error","file":"main.crn","line":5,"col":18,"start":73,"end":76,"message":"this literal has no expected type"}
-{"code":"E0101","severity":"error","file":"main.crn","line":6,"col":16,"start":100,"end":103,"message":"expected i32, found a float literal"}
-{"code":"E0102","severity":"error","file":"main.crn","line":6,"col":16,"start":100,"end":103,"message":"expected i32, found f64"}
+{"code":"E0101","severity":"error","file":"main.bh","line":4,"col":17,"start":44,"end":47,"message":"this literal has no expected type"}
+{"code":"E0101","severity":"error","file":"main.bh","line":5,"col":18,"start":73,"end":76,"message":"this literal has no expected type"}
+{"code":"E0101","severity":"error","file":"main.bh","line":6,"col":16,"start":100,"end":103,"message":"expected i32, found a float literal"}
+{"code":"E0102","severity":"error","file":"main.bh","line":6,"col":16,"start":100,"end":103,"message":"expected i32, found f64"}

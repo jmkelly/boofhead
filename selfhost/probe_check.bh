@@ -6,12 +6,12 @@ use program;
 
 // Checker probe. Takes one root path, checks it, and writes the diagnostics in
 // the host's `check --format=json` shape, one object per line. Exit 1 when any
-// diagnostic is an error, matching `./cairn check main.crn`.
+// diagnostic is an error, matching `./boofhead check main.bh`.
 
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len != 1 {
-    call io.eprint("usage: probe_check <root.crn>\n");
+    call io.eprint("usage: probe_check <root.bh>\n");
     ret 2;
   }
   let p: Program = program.program_init();

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ripgrep against the Cairn search tool, on the same bytes twice.
+"""ripgrep against the Boofhead search tool, on the same bytes twice.
 
-Builds bench/rg/rg.crn with both backends and runs it against `rg -F -n` on one
+Builds bench/rg/rg.bh with both backends and runs it against `rg -F -n` on one
 corpus in two shapes: as the files themselves, and as one concatenated file of
 the same size with the same matches. The first shape measures the walk, the
 second measures the scan, and the difference between them is per-file overhead.
@@ -11,7 +11,7 @@ Output is compared byte for byte before anything is timed.
     python3 tools/rgbench.py
     python3 tools/rgbench.py --pattern uint32_t --runs 7
     python3 tools/rgbench.py --record
-    python3 tools/rgbench.py --compiler build/dev   # time a compiler that is not ./cairn
+    python3 tools/rgbench.py --compiler build/dev   # time a compiler that is not ./boofhead
 
 `--record` writes the report to gates/rg.txt.
 """
@@ -54,7 +54,7 @@ def fail(msg):
 
 def build(compiler, name, extra):
     out = BUILD / name
-    argv = [str(compiler), "build", str(ROOT / "bench/rg/rg.crn"), *extra,
+    argv = [str(compiler), "build", str(ROOT / "bench/rg/rg.bh"), *extra,
             "-o", str(out)]
     start = time.perf_counter()
     done = run(argv)
@@ -131,7 +131,7 @@ class Report:
 
 
 def phase(report, title, pattern, listing, paths, nbytes, tools, args):
-    cairn_c, cairn_native = tools
+    boofhead_c, boofhead_native = tools
     common = ["-F", "-n", "--no-heading", "--with-filename", "--text"]
     rg_argv = ["rg", *common, "-j1", "--no-mmap", pattern, *paths]
     rg_mmap = ["rg", *common, "-j1", pattern, *paths]
@@ -140,7 +140,7 @@ def phase(report, title, pattern, listing, paths, nbytes, tools, args):
 
     scans = {}
     for mode in ("scan", "fast"):
-        for name, tool in (("cairn-c", cairn_c), ("cairn-native", cairn_native)):
+        for name, tool in (("boofhead-c", boofhead_c), ("boofhead-native", boofhead_native)):
             done = run([str(tool), mode, pattern, listing],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if done.returncode != 0:
@@ -155,8 +155,8 @@ def phase(report, title, pattern, listing, paths, nbytes, tools, args):
 
     report.say()
     report.say(f"{title}: {len(paths)} files, {mib(nbytes):.1f} MiB, {matches} matching lines")
-    report.say("identical output from rg, cairn-c and cairn-native in both strategies")
-    opened = run([str(cairn_c), "io", pattern, listing], stderr=subprocess.PIPE)
+    report.say("identical output from rg, boofhead-c and boofhead-native in both strategies")
+    opened = run([str(boofhead_c), "io", pattern, listing], stderr=subprocess.PIPE)
     report.say(f"read pass: {opened.stderr.decode().strip()}")
 
     rows = []
@@ -164,18 +164,18 @@ def phase(report, title, pattern, listing, paths, nbytes, tools, args):
         ("rg", "rg -j1 --no-mmap", rg_argv),
         ("rg-mmap", "rg -j1", rg_mmap),
         ("rg-par", "rg (all cores)", rg_par),
-        ("scan", "cairn scan", [str(cairn_c), "scan", pattern, listing]),
-        ("fast", "cairn fast", [str(cairn_c), "fast", pattern, listing]),
+        ("scan", "boofhead scan", [str(boofhead_c), "scan", pattern, listing]),
+        ("fast", "boofhead fast", [str(boofhead_c), "fast", pattern, listing]),
     ]
     if not args.quick:
         plan += [
-            ("scan-asm", "cairn scan (asm)",
-             [str(cairn_native), "scan", pattern, listing]),
-            ("count", "cairn count", [str(cairn_c), "count", pattern, listing]),
-            ("fastcount", "cairn fastcount",
-             [str(cairn_c), "fastcount", pattern, listing]),
-            ("copy", "cairn copy", [str(cairn_c), "copy", pattern, listing]),
-            ("io", "cairn io", [str(cairn_c), "io", pattern, listing]),
+            ("scan-asm", "boofhead scan (asm)",
+             [str(boofhead_native), "scan", pattern, listing]),
+            ("count", "boofhead count", [str(boofhead_c), "count", pattern, listing]),
+            ("fastcount", "boofhead fastcount",
+             [str(boofhead_c), "fastcount", pattern, listing]),
+            ("copy", "boofhead copy", [str(boofhead_c), "copy", pattern, listing]),
+            ("io", "boofhead io", [str(boofhead_c), "io", pattern, listing]),
         ]
     # Alternating every round, so warmup and drift land on every side alike.
     samples = timed(plan, runs)
@@ -194,7 +194,7 @@ def phase(report, title, pattern, listing, paths, nbytes, tools, args):
 
     t = {key: median for key, _, median, _, _, _ in rows}
     report.say()
-    report.say(f"cairn scan {t['scan'] / base:.2f}x single core rg, cairn fast "
+    report.say(f"boofhead scan {t['scan'] / base:.2f}x single core rg, boofhead fast "
                f"{t['fast'] / base:.2f}x, rg on all cores {t['rg-par'] / base:.2f}x")
     if not args.quick:
         for key, label in (("scan", "str.find"), ("fast", "first byte")):
@@ -218,8 +218,8 @@ def main():
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--quick", action="store_true", help="one run, no attribution")
-    parser.add_argument("--compiler", default=str(ROOT / "cairn"),
-                        help="the compiler to build rg.crn with, default ./cairn")
+    parser.add_argument("--compiler", default=str(ROOT / "boofhead"),
+                        help="the compiler to build rg.bh with, default ./boofhead")
     args = parser.parse_args()
     compiler = Path(args.compiler).resolve()
 
@@ -243,7 +243,7 @@ def main():
             tools.append((BUILD / name, 0.0))
         else:
             tools.append(build(compiler, name, extra))
-    report.say(f"builds   cairn build {tools[0][1] * 1000:.0f} ms, "
+    report.say(f"builds   boofhead build {tools[0][1] * 1000:.0f} ms, "
                f"--emit=asm {tools[1][1] * 1000:.0f} ms")
     tools = [t[0] for t in tools]
 
@@ -259,7 +259,7 @@ def main():
     report.say()
     if not args.quick:
         report.say(f"tree minus one file: rg {tree['rg'] - flat['rg']:+.3f} s "
-                   f"({(tree['rg'] - flat['rg']) / len(paths) * 1e6:+.1f} us per file), cairn "
+                   f"({(tree['rg'] - flat['rg']) / len(paths) * 1e6:+.1f} us per file), boofhead "
                    f"{(tree['scan'] - flat['scan']):+.3f} s, the read path paying for one "
                    f"large buffer instead of many small ones")
         for label, t in (("tree", tree), ("one file", flat)):

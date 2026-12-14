@@ -1,10 +1,10 @@
-// Generated from grammar/cairn.ebnf by tools/embed_grammar.py; do not edit.
+// Generated from grammar/boofhead.ebnf by tools/embed_grammar.py; do not edit.
 
 use buf;
 
 fn ebnf_text() -> str {
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "(* Cairn grammar, machine readable copy of SPEC.md Section 3.\n");
+  call buf.push_str(mut out, "(* Boofhead grammar, machine readable copy of SPEC.md Section 3.\n");
   call buf.push_str(mut out, "   Terminals in double quotes are literal tokens. IDENT, INT, FLOAT, STR, BYTE,\n");
   call buf.push_str(mut out, "   UIDENT are lexer tokens. UIDENT is an identifier whose first letter is uppercase.\n");
   call buf.push_str(mut out, "   EOF is end of file. *)\n");

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Consistency check for the Cairn documents. Not a compiler.
+"""Consistency check for the Boofhead documents. Not a compiler.
 
 This is gate G1 from ROADMAP.md. It proves the spec, the grammar, the example
 programs, and the code tables do not contradict each other. It does not prove the
-language is good, and it does not parse Cairn.
+language is good, and it does not parse Boofhead.
 
 Limits, stated so the gate is not overread:
   - block braces and match arm lists are not checked for canonical commas
@@ -165,7 +165,7 @@ def check_subset():
     check(bool(defined), "roadmap defines its subset codes", "")
     check(cited <= defined, "every subset code is defined", str(sorted(cited - defined)))
     check("M0" in road and "M4" in road, "milestone plan present", "")
-    m = re.search(r"Included in the library for Cairn-0: (.*?)\.", road, re.S)
+    m = re.search(r"Included in the library for Boofhead-0: (.*?)\.", road, re.S)
     check(m is not None, "subset library list present", "")
     if m:
         modules = module_table(read("SPEC.md"))
@@ -174,7 +174,7 @@ def check_subset():
 
 
 def check_examples(modules):
-    files = sorted((ROOT / "examples").glob("*.crn"))
+    files = sorted((ROOT / "examples").glob("*.bh"))
     check(bool(files), "examples exist", "")
     for path in files:
         name = path.name
@@ -255,10 +255,10 @@ def run():
     checks = [0]
 
     spec = read("SPEC.md")
-    ebnf = read("grammar/cairn.ebnf")
+    ebnf = read("grammar/boofhead.ebnf")
     texts = {name: read(name) for name in DOCS}
     texts["grammar"] = ebnf
-    for path in sorted((ROOT / "examples").glob("*.crn")):
+    for path in sorted((ROOT / "examples").glob("*.bh")):
         texts[path.name] = path.read_text(encoding="utf-8")
 
     check_keywords(spec, ebnf)
@@ -277,17 +277,17 @@ def run():
 
 def selftest():
     cases = [
-        ("examples/hello.crn", 'call io.print("hello, cairn\\n");',
-         'call io.print("hello, cairn\\n",);', "canonical"),
+        ("examples/hello.bh", 'call io.print("hello, boofhead\\n");',
+         'call io.print("hello, boofhead\\n",);', "canonical"),
         ("SPEC.md", "An unused `use` is an error", "An unused `use` is an error (E9999)",
          "cited code"),
-        ("grammar/cairn.ebnf", '"while" expr block', '"whilst" expr block', "keyword table"),
-        ("examples/hello.crn", "use io;", "use stdio;", "declared module"),
-        ("examples/shapes.crn", "fn area(s: Shape) -> i64 {", "fn area(s: Shape) {",
+        ("grammar/boofhead.ebnf", '"while" expr block', '"whilst" expr block', "keyword table"),
+        ("examples/hello.bh", "use io;", "use stdio;", "declared module"),
+        ("examples/shapes.bh", "fn area(s: Shape) -> i64 {", "fn area(s: Shape) {",
          "return type"),
-        ("examples/sum.crn", "let i: u64 = 0;", "let i = 0;", "annotated"),
-        ("examples/sum.crn", "  ret total;", "  total;", "statement starts"),
-        ("README.md", "# Cairn", "# Cairn \u2014 a language", "em dash"),
+        ("examples/sum.bh", "let i: u64 = 0;", "let i = 0;", "annotated"),
+        ("examples/sum.bh", "  ret total;", "  total;", "statement starts"),
+        ("README.md", "# Boofhead", "# Boofhead \u2014 a language", "em dash"),
         ("ROADMAP.md", "Included. Everything in Sections 4 through 11",
          "See B0999. Included. Everything in Sections 4 through 11", "subset code"),
     ]
@@ -332,8 +332,8 @@ def main():
     out.append(f"  keywords: {len(keyword_table(spec))}")
     out.append(f"  diagnostic and trap codes: {len(set(code_tables(spec)))}")
     out.append(f"  builtin modules: {len(module_table(spec))}")
-    out.append(f"  examples: {len(list((ROOT / 'examples').glob('*.crn')))}")
-    out.append(f"  Cairn-0 subset codes: {len(set(re.findall(r'B0[0-9]{3}', read('ROADMAP.md'))))}")
+    out.append(f"  examples: {len(list((ROOT / 'examples').glob('*.bh')))}")
+    out.append(f"  Boofhead-0 subset codes: {len(set(re.findall(r'B0[0-9]{3}', read('ROADMAP.md'))))}")
     out.append("  verdict: documents agree")
     print("\n".join(out))
     return 0

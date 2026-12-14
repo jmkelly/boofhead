@@ -1,4 +1,4 @@
-(* Cairn grammar, machine readable copy of SPEC.md Section 3.
+(* Boofhead grammar, machine readable copy of SPEC.md Section 3.
    Terminals in double quotes are literal tokens. IDENT, INT, FLOAT, STR, BYTE,
    UIDENT are lexer tokens. UIDENT is an identifier whose first letter is uppercase.
    EOF is end of file. *)

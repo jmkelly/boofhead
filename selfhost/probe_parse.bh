@@ -11,7 +11,7 @@ use vec;
 
 // Parser probe. Lexes and parses every path in os.args() and prints the syntax
 // diagnostics in the order the host sorts them, one line each, so a run can be
-// diffed against `./cairn check --format=json` filtered to E000x codes.
+// diffed against `./boofhead check --format=json` filtered to E000x codes.
 fn base_name(path: str) -> str {
   let at: u64 = 0;
   let cut: u64 = 0;
@@ -22,8 +22,8 @@ fn base_name(path: str) -> str {
     set at = at + 1;
   }
   let base: str = str.sub(path, cut, path.len);
-  if base.len > 4 and str.eq(str.sub(base, base.len - 4, base.len), ".crn") {
-    ret str.sub(base, 0, base.len - 4);
+  if base.len > 3 and str.eq(str.sub(base, base.len - 3, base.len), ".bh") {
+    ret str.sub(base, 0, base.len - 3);
   }
   ret base;
 }

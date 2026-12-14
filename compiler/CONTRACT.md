@@ -1,10 +1,10 @@
-# Cairn compiler contract
+# Boofhead compiler contract
 
 `SPEC.md` is normative and wins over this file. This file fixes the command line, the
 library signatures the spec leaves open, the C ABI, and the corpus format. The
 compiler's own modules and data model are `selfhost/PORT.md`'s.
 
-Scope. The compiler implements the Cairn-0 subset in `ROADMAP.md` with two backends.
+Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
 is the development path, and `--emit=native` names the same one. `--opt` names the
 native optimiser level, and an unknown `--emit` or `--opt` value is `B0003`, as is
@@ -12,41 +12,41 @@ native optimiser level, and an unknown `--emit` or `--opt` value is `B0003`, as 
 
 ## Driver and command line
 
-`./cairn` is a shell launcher. It compiles `bootstrap/cairn-c.c`, the committed stage 0
-C, into `build/cairn-c` when that is missing or older than the C, then execs it. Every
+`./boofhead` is a shell launcher. It compiles `bootstrap/boofhead-c.c`, the committed stage 0
+C, into `build/boofhead-c` when that is missing or older than the C, then execs it. Every
 command below is that binary's, and `SPEC.md` Section 14 fixes what each one does.
 
 ```
-cairn check <root.crn> [--format=json] [--format]
-cairn build <root.crn> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
-cairn run   <root.crn> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-cairn test  <root.crn> [--deny=nondet]
-cairn fmt   <root.crn> [--check]
-cairn grammar
+boofhead check <root.bh> [--format=json] [--format]
+boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
+boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
+boofhead test  <root.bh> [--deny=nondet]
+boofhead fmt   <root.bh> [--check]
+boofhead grammar
 ```
 
 Exit codes. 0 success, 1 diagnostics, 2 usage, 3 internal error. `--format=json`
 prints one diagnostic object per line to stdout. Text diagnostics go to stderr.
-`cairn fmt` writes the canonical source to stdout, or with `--check` names the first
-line that differs and exits 1. `cairn grammar` prints one JSON
+`boofhead fmt` writes the canonical source to stdout, or with `--check` names the first
+line that differs and exits 1. `boofhead grammar` prints one JSON
 object with keys `keywords`, `grammar`, `codes`, `traps` to stdout.
 
-`cairn build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
+`boofhead build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
 with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and leaves the file, because
-Cairn-0 has no file removal. `--emit=asm` writes assembly keyed the same way, assembles
-it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `cairn run` builds to a
+Boofhead-0 has no file removal. `--emit=asm` writes assembly keyed the same way, assembles
+it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `boofhead run` builds to a
 temporary directory, runs the binary with the remaining arguments, and returns the
-child's exit code. `cairn test` is `cairn run` with `--deny=nondet` checking that the
+child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that the
 program imports none of `os`, `time`, `rand`.
 
 Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
-mixed with the driver string, the entry is `<CAIRN_CACHE>/<key>.bin`, and `CAIRN_CACHE`
-defaults to `/tmp/cairn-cache`. A hit copies the entry to `-o` (or execs it, for `run`)
+mixed with the driver string, the entry is `<BOOFHEAD_CACHE>/<key>.bin`, and `BOOFHEAD_CACHE`
+defaults to `/tmp/boofhead-cache`. A hit copies the entry to `-o` (or execs it, for `run`)
 and never invokes the toolchain; a miss builds as above and stores the result. The store
 writes beside the entry and renames it into place, so a concurrent build never reads a
-partial file. `CAIRN_KEEP_C=1` bypasses the cache, because it asks for the emitted text.
+partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text.
 The key covers the generated program, not the toolchain's version, so a different `cc`
-at the same path is not detected; point `CAIRN_CACHE` at a fresh directory to force a
+at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a
 rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current
@@ -168,10 +168,10 @@ in `DECISIONS.md`.
 
 ## C ABI between codegen and runtime
 
-`selfhost/runtime_text.crn` holds the runtime as text, and codegen pastes it into the
-one translation unit. It is a C11 source fragment with no `main` symbol conflict. It defines `int32_t cairn_main(void)` as an external declaration and a
-`int main(int argc, char **argv)` that calls `cairn_init(argc, argv)` then
-`cairn_main()`, returning its result.
+`selfhost/runtime_text.bh` holds the runtime as text, and codegen pastes it into the
+one translation unit. It is a C11 source fragment with no `main` symbol conflict. It defines `int32_t boofhead_main(void)` as an external declaration and a
+`int main(int argc, char **argv)` that calls `boofhead_init(argc, argv)` then
+`boofhead_main()`, returning its result.
 
 Types.
 
@@ -182,45 +182,45 @@ typedef int32_t i32; typedef uint32_t u32;
 typedef int64_t i64; typedef uint64_t u64;
 typedef float f32;   typedef double f64;
 
-typedef struct { const uint8_t *data; uint64_t len; } cairn_str;
-typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } cairn_buf;
-typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } cairn_vec;
-typedef struct { const void *data; uint64_t len; } cairn_slice;
-typedef struct { void *root; uint64_t len; } cairn_map;
-typedef struct { uint64_t state; uint64_t inc; } cairn_rng;
+typedef struct { const uint8_t *data; uint64_t len; } boofhead_str;
+typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_buf;
+typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;
+typedef struct { const void *data; uint64_t len; } boofhead_slice;
+typedef struct { void *root; uint64_t len; } boofhead_map;
+typedef struct { uint64_t state; uint64_t inc; } boofhead_rng;
 ```
 
-A user `str` value is `cairn_str`. A user `Buf` value is `cairn_buf`. Any `Vec[T]`
-value is `cairn_vec`; element access casts `data` to `T *`. A `[]T` value is
-`cairn_slice`; element access casts `data`. A `Map[K, V]` value is `cairn_map`.
+A user `str` value is `boofhead_str`. A user `Buf` value is `boofhead_buf`. Any `Vec[T]`
+value is `boofhead_vec`; element access casts `data` to `T *`. A `[]T` value is
+`boofhead_slice`; element access casts `data`. A `Map[K, V]` value is `boofhead_map`.
 
 Region and traps.
 
 ```c
-void cairn_init(int argc, char **argv);
-void *cairn_alloc(uint64_t size, uint64_t align);
-void cairn_region_enter(void);
-void cairn_region_exit(void);
-void cairn_enter(const char *fn, const char *file, int line, int col);
-void cairn_leave(void);
-void cairn_bounds(uint64_t index, uint64_t len, const char *file, int line, int col);
-void cairn_overflow(const char *op, const char *file, int line, int col);
-void cairn_divzero(const char *op, const char *file, int line, int col);
-void cairn_shift(uint64_t amount, uint64_t width, const char *file, int line, int col);
-void cairn_trap(const char *code, const char *cause, const char *file, int line, int col, const char *fmt, ...);
+void boofhead_init(int argc, char **argv);
+void *boofhead_alloc(uint64_t size, uint64_t align);
+void boofhead_region_enter(void);
+void boofhead_region_exit(void);
+void boofhead_enter(const char *fn, const char *file, int line, int col);
+void boofhead_leave(void);
+void boofhead_bounds(uint64_t index, uint64_t len, const char *file, int line, int col);
+void boofhead_overflow(const char *op, const char *file, int line, int col);
+void boofhead_divzero(const char *op, const char *file, int line, int col);
+void boofhead_shift(uint64_t amount, uint64_t width, const char *file, int line, int col);
+void boofhead_trap(const char *code, const char *cause, const char *file, int line, int col, const char *fmt, ...);
 ```
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
 for `+ - * / %` and unary `-`.
 
 ```c
-int8_t cairn_add_i8(int8_t a, int8_t b, const char *f, int l, int c);
-... i16, i32, i64, u8, u16, u32, u64: cairn_add_u8(a,b,f,l,c) ...
-cairn_sub_*, cairn_mul_*, cairn_div_*, cairn_rem_*, cairn_neg_<signed widths>
+int8_t boofhead_add_i8(int8_t a, int8_t b, const char *f, int l, int c);
+... i16, i32, i64, u8, u16, u32, u64: boofhead_add_u8(a,b,f,l,c) ...
+boofhead_sub_*, boofhead_mul_*, boofhead_div_*, boofhead_rem_*, boofhead_neg_<signed widths>
 ```
 
 Wrapping operators are emitted by codegen with unsigned casts, not runtime helpers.
-Shift is `(T)((UT)a << b)` after a `cairn_shift` check.
+Shift is `(T)((UT)a << b)` after a `boofhead_shift` check.
 
 Floats. Codegen emits the C operator for float `+ - * /` and for the six
 comparisons, and a C cast for integer to float and float to float. Nothing else is
@@ -228,27 +228,27 @@ inlined: text, the integer cast, and `math` are runtime calls, so a second backe
 emits the same names.
 
 ```c
-void cairn_f64_text(double v, char *out, size_t cap);
-void cairn_f32_text(float v, char *out, size_t cap);
-void cairn_print_f64(double v);
-void cairn_print_f32(float v);
-void cairn_eprint_f64(double v);
-void cairn_eprint_f32(float v);
-void cairn_buf_push_f64(cairn_buf *b, double v);
-int  cairn_str_parse_f64(cairn_str s, double *out);
+void boofhead_f64_text(double v, char *out, size_t cap);
+void boofhead_f32_text(float v, char *out, size_t cap);
+void boofhead_print_f64(double v);
+void boofhead_print_f32(float v);
+void boofhead_eprint_f64(double v);
+void boofhead_eprint_f32(float v);
+void boofhead_buf_push_f64(boofhead_buf *b, double v);
+int  boofhead_str_parse_f64(boofhead_str s, double *out);
 
-int8_t cairn_f64_to_i8(double v, const char *f, int l, int c);
-int8_t cairn_f32_to_i8(float v, const char *f, int l, int c);
-... one pair per width: i8 i16 i32 i64 u8 u16 u32 u64, as cairn_f64_to_u64 ...
+int8_t boofhead_f64_to_i8(double v, const char *f, int l, int c);
+int8_t boofhead_f32_to_i8(float v, const char *f, int l, int c);
+... one pair per width: i8 i16 i32 i64 u8 u16 u32 u64, as boofhead_f64_to_u64 ...
 
-float  cairn_math_abs_f32(float v);      double cairn_math_abs_f64(double v);
+float  boofhead_math_abs_f32(float v);      double boofhead_math_abs_f64(double v);
 ... min, max, sqrt, floor, ceil, trunc, sin, cos, tan, ln, exp, then
-cairn_math_fmod_f32(float a, float b) and its f64 twin ...
-int8_t cairn_math_abs_i8(int8_t v, const char *f, int l, int c);
+boofhead_math_fmod_f32(float a, float b) and its f64 twin ...
+int8_t boofhead_math_abs_i8(int8_t v, const char *f, int l, int c);
 ... min and max per integer width take two values and no location ...
 ```
 
-Text. `cairn_f64_text` and `cairn_f32_text` write the text Section 10.5 of the spec
+Text. `boofhead_f64_text` and `boofhead_f32_text` write the text Section 10.5 of the spec
 fixes and NUL terminate it, so `cap` MUST be at least 48. `str.parse_f64` returns 0 on
 success, 1 malformed, 2 out of range, and takes the language's decimal literal, so
 trailing junk, a hex float, `inf`, `nan`, whitespace, and `_` are malformed.
@@ -262,21 +262,21 @@ not.
 Vec.
 
 ```c
-cairn_vec cairn_vec_with_cap(uint64_t cap, uint64_t esize);
-void cairn_vec_reserve(cairn_vec *v, uint64_t cap, uint64_t esize);
-void cairn_vec_push(cairn_vec *v, const void *elem, uint64_t esize);
-int  cairn_vec_pop(cairn_vec *v, void *out, uint64_t esize);
-void cairn_vec_insert(cairn_vec *v, uint64_t idx, const void *elem,
+boofhead_vec boofhead_vec_with_cap(uint64_t cap, uint64_t esize);
+void boofhead_vec_reserve(boofhead_vec *v, uint64_t cap, uint64_t esize);
+void boofhead_vec_push(boofhead_vec *v, const void *elem, uint64_t esize);
+int  boofhead_vec_pop(boofhead_vec *v, void *out, uint64_t esize);
+void boofhead_vec_insert(boofhead_vec *v, uint64_t idx, const void *elem,
                       uint64_t esize, const char *f, int l, int c);
-void cairn_vec_remove(cairn_vec *v, uint64_t idx, void *out,
+void boofhead_vec_remove(boofhead_vec *v, uint64_t idx, void *out,
                       uint64_t esize, const char *f, int l, int c);
-int  cairn_vec_take(cairn_vec *v, uint64_t idx, void *out,
+int  boofhead_vec_take(boofhead_vec *v, uint64_t idx, void *out,
                     uint64_t esize, const char *f, int l, int c);
-void cairn_vec_clear(cairn_vec *v);
-void cairn_vec_copy(cairn_vec *dst, const cairn_vec *src, uint64_t esize);
+void boofhead_vec_clear(boofhead_vec *v);
+void boofhead_vec_copy(boofhead_vec *dst, const boofhead_vec *src, uint64_t esize);
 ```
 
-`vec.init()` is `(cairn_vec){0}`. `pop` returns 1 when an element was copied to `out`.
+`vec.init()` is `(boofhead_vec){0}`. `pop` returns 1 when an element was copied to `out`.
 `take` swap-removes and returns 1 when found. `remove` shifts later elements down.
 `copy` replaces `dst` with copies of `src` elements.
 
@@ -284,130 +284,130 @@ Map. Values are copied in and out. Keys are compared by the given function and s
 inline in region nodes. Iteration order is ascending key order.
 
 ```c
-void cairn_map_set(cairn_map *m, const void *key, const void *value,
+void boofhead_map_set(boofhead_map *m, const void *key, const void *value,
                    uint64_t ksize, uint64_t vsize,
                    int (*cmp)(const void *, const void *));
-int  cairn_map_get(const cairn_map *m, const void *key, void *out,
+int  boofhead_map_get(const boofhead_map *m, const void *key, void *out,
                    uint64_t ksize, uint64_t vsize,
                    int (*cmp)(const void *, const void *));
-int  cairn_map_del(cairn_map *m, const void *key, void *out,
+int  boofhead_map_del(boofhead_map *m, const void *key, void *out,
                    uint64_t ksize, uint64_t vsize,
                    int (*cmp)(const void *, const void *));
-int  cairn_map_has(const cairn_map *m, const void *key, uint64_t ksize,
+int  boofhead_map_has(const boofhead_map *m, const void *key, uint64_t ksize,
                    int (*cmp)(const void *, const void *));
-void cairn_map_clear(cairn_map *m);
-void cairn_map_keys(const cairn_map *m, cairn_vec *out, uint64_t ksize);
+void boofhead_map_clear(boofhead_map *m);
+void boofhead_map_keys(const boofhead_map *m, boofhead_vec *out, uint64_t ksize);
 
-int cairn_cmp_u8(const void *a, const void *b);
+int boofhead_cmp_u8(const void *a, const void *b);
 ... u16 u32 u64 i8 i16 i32 i64 bool ...
-int cairn_cmp_str(const void *a, const void *b);
+int boofhead_cmp_str(const void *a, const void *b);
 ```
 
 Buf and str.
 
 ```c
-void cairn_buf_push(cairn_buf *b, uint8_t byte);
-void cairn_buf_push_str(cairn_buf *b, cairn_str s);
-void cairn_buf_push_u64(cairn_buf *b, uint64_t v);
-void cairn_buf_push_i64(cairn_buf *b, int64_t v);
-void cairn_buf_clear(cairn_buf *b);
-cairn_str cairn_buf_str(cairn_buf *b);
+void boofhead_buf_push(boofhead_buf *b, uint8_t byte);
+void boofhead_buf_push_str(boofhead_buf *b, boofhead_str s);
+void boofhead_buf_push_u64(boofhead_buf *b, uint64_t v);
+void boofhead_buf_push_i64(boofhead_buf *b, int64_t v);
+void boofhead_buf_clear(boofhead_buf *b);
+boofhead_str boofhead_buf_str(boofhead_buf *b);
 
-int cairn_str_eq(cairn_str a, cairn_str b);
-int32_t cairn_str_cmp(cairn_str a, cairn_str b);
-cairn_str cairn_str_sub(cairn_str s, uint64_t start, uint64_t end,
+int boofhead_str_eq(boofhead_str a, boofhead_str b);
+int32_t boofhead_str_cmp(boofhead_str a, boofhead_str b);
+boofhead_str boofhead_str_sub(boofhead_str s, uint64_t start, uint64_t end,
                         const char *f, int l, int c);
-int cairn_str_find(cairn_str hay, cairn_str needle, uint64_t *at);
-cairn_str cairn_str_from_bytes(cairn_slice s);
-uint64_t cairn_str_hash(cairn_str s);
-int cairn_str_parse_i64(cairn_str s, int64_t *out);
-int cairn_str_parse_u64(cairn_str s, uint64_t *out);
-int cairn_str_utf8_valid(cairn_slice s);
+int boofhead_str_find(boofhead_str hay, boofhead_str needle, uint64_t *at);
+boofhead_str boofhead_str_from_bytes(boofhead_slice s);
+uint64_t boofhead_str_hash(boofhead_str s);
+int boofhead_str_parse_i64(boofhead_str s, int64_t *out);
+int boofhead_str_parse_u64(boofhead_str s, uint64_t *out);
+int boofhead_str_utf8_valid(boofhead_slice s);
 ```
 
 Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` returns
 1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or
 `end > s.len`.
 
-Printing. `cairn_print_i64` and `cairn_print_u64` print canonical decimal. Bool prints
+Printing. `boofhead_print_i64` and `boofhead_print_u64` print canonical decimal. Bool prints
 `true` or `false`. `io.print` emits one call per argument, no separators.
 
 ```c
-void cairn_print_str(cairn_str s);
-void cairn_print_i64(int64_t v);
-void cairn_print_u64(uint64_t v);
-void cairn_print_bool(int v);
+void boofhead_print_str(boofhead_str s);
+void boofhead_print_i64(int64_t v);
+void boofhead_print_u64(uint64_t v);
+void boofhead_print_bool(int v);
 ```
 
 IO, OS, mem, test.
 
 ```c
-int cairn_io_open(cairn_str path, uint32_t mode, int32_t *fd);
-int cairn_io_close(int32_t fd);
-int cairn_io_read_all(int32_t fd, cairn_buf *out);
-int cairn_io_write_all(int32_t fd, cairn_slice data);
-void cairn_io_stdin_bytes(cairn_buf *out);
+int boofhead_io_open(boofhead_str path, uint32_t mode, int32_t *fd);
+int boofhead_io_close(int32_t fd);
+int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
+int boofhead_io_write_all(int32_t fd, boofhead_slice data);
+void boofhead_io_stdin_bytes(boofhead_buf *out);
 
-void cairn_os_args(cairn_vec *out);
-int cairn_os_env(cairn_str name, cairn_str *out);
-_Noreturn void cairn_os_exit(int32_t code);
-void cairn_os_trap_at(cairn_str msg, const char *f, int l, int c);
-_Noreturn void cairn_os_trap(cairn_str msg);
-int cairn_os_spawn(cairn_slice argv, int32_t *status);
+void boofhead_os_args(boofhead_vec *out);
+int boofhead_os_env(boofhead_str name, boofhead_str *out);
+_Noreturn void boofhead_os_exit(int32_t code);
+void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
+_Noreturn void boofhead_os_trap(boofhead_str msg);
+int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
 
-void cairn_mem_swap(void *a, void *b, uint64_t size);
-void cairn_mem_copy(cairn_slice dst, cairn_slice src, uint64_t esize,
+void boofhead_mem_swap(void *a, void *b, uint64_t size);
+void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize,
                     const char *f, int l, int c);
-void cairn_mem_fill(cairn_slice dst, const void *value, uint64_t esize);
-int cairn_mem_eq_bytes(cairn_slice a, cairn_slice b);
+void boofhead_mem_fill(boofhead_slice dst, const void *value, uint64_t esize);
+int boofhead_mem_eq_bytes(boofhead_slice a, boofhead_slice b);
 
-uint64_t cairn_time_mono(void);
-uint64_t cairn_time_wall(void);
-void cairn_rand_seed(void *state, uint64_t seed, uint64_t inc);
-uint64_t cairn_rand_next(void *state);
-void cairn_sort_u64(cairn_vec *v);
-void cairn_sort_i64(cairn_vec *v);
-void cairn_sort_str(cairn_vec *v);
+uint64_t boofhead_time_mono(void);
+uint64_t boofhead_time_wall(void);
+void boofhead_rand_seed(void *state, uint64_t seed, uint64_t inc);
+uint64_t boofhead_rand_next(void *state);
+void boofhead_sort_u64(boofhead_vec *v);
+void boofhead_sort_i64(boofhead_vec *v);
+void boofhead_sort_str(boofhead_vec *v);
 
-void cairn_test_assert(int cond, cairn_str msg, const char *f, int l, int c);
-void cairn_test_eq_i64(int64_t a, int64_t b, const char *f, int l, int c);
-void cairn_test_eq_u64(uint64_t a, uint64_t b, const char *f, int l, int c);
-void cairn_test_eq_str(cairn_str a, cairn_str b, const char *f, int l, int c);
-void cairn_test_eq_bytes(cairn_slice a, cairn_slice b,
+void boofhead_test_assert(int cond, boofhead_str msg, const char *f, int l, int c);
+void boofhead_test_eq_i64(int64_t a, int64_t b, const char *f, int l, int c);
+void boofhead_test_eq_u64(uint64_t a, uint64_t b, const char *f, int l, int c);
+void boofhead_test_eq_str(boofhead_str a, boofhead_str b, const char *f, int l, int c);
+void boofhead_test_eq_bytes(boofhead_slice a, boofhead_slice b,
                          const char *f, int l, int c);
-_Noreturn void cairn_test_fail(cairn_str msg, const char *f, int l, int c);
+_Noreturn void boofhead_test_fail(boofhead_str msg, const char *f, int l, int c);
 
-void cairn_sort_by(cairn_vec *v, uint64_t esize,
+void boofhead_sort_by(boofhead_vec *v, uint64_t esize,
                    int (*cmp)(const void *, const void *));
 ```
 
-`cairn_sort_by` is a stable merge sort over a scratch run, and the three fixed sorts are
-one call each with `cairn_cmp_u64`, `cairn_cmp_i64`, and `cairn_cmp_str`. `time` reads
-`CLOCK_MONOTONIC` and `CLOCK_REALTIME` in nanoseconds. `Rng` is `cairn_rng` bit for bit,
-and the runtime takes `void *` so a user value needs no cast: `cairn_rand_seed` writes
-the caller's two words and `cairn_rand_next` advances them.
+`boofhead_sort_by` is a stable merge sort over a scratch run, and the three fixed sorts are
+one call each with `boofhead_cmp_u64`, `boofhead_cmp_i64`, and `boofhead_cmp_str`. `time` reads
+`CLOCK_MONOTONIC` and `CLOCK_REALTIME` in nanoseconds. `Rng` is `boofhead_rng` bit for bit,
+and the runtime takes `void *` so a user value needs no cast: `boofhead_rand_seed` writes
+the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation.
 `ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv,
 waits for the child, writes its exit status, and returns 0 or an errno.
 
-`cairn_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
-KiB, the same way `cairn_buf_append` does. A whole file read is therefore linear in
+`boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
+KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
 time, and the runs it grows through leave less than twice the file size in the region.
 A short read is a partial `Buf`, not an error. Any other runtime that reads a whole
 file must keep this property: reserving the exact length per read instead holds
 `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
-`cairn_trap` prints exactly:
+`boofhead_trap` prints exactly:
 
 ```
 trap: <CODE> <cause> at <file>:<line>:<col> <details>
 ```
 
 and exits 101. The specialized helpers produce the T0001, T0002, T0003, T0006
-messages from `SPEC.md` Section 11. `cairn_enter` traps T0005 with the function name
-when the C-stack guard limit is exceeded. The limit is 4000 live Cairn calls.
+messages from `SPEC.md` Section 11. `boofhead_enter` traps T0005 with the function name
+when the C-stack guard limit is exceeded. The limit is 4000 live Boofhead calls.
 
 ## Corpus format
 
@@ -415,8 +415,8 @@ One directory per case under `corpus/`, either directly or grouped one level und
 `corpus/syntax/`, `corpus/semantic/`, `corpus/traps/`, `corpus/runtime/`.
 
 ```
-<case>/main.crn         required root module
-<case>/lib/**/*.crn     optional imported modules, kept relative to main.crn
+<case>/main.bh         required root module
+<case>/lib/**/*.bh     optional imported modules, kept relative to main.bh
 <case>/expect.jsonl     optional expected diagnostics, one JSON object per line
 <case>/stdout           optional exact expected stdout
 <case>/stderr           optional exact expected stderr, compared when present
@@ -425,7 +425,7 @@ One directory per case under `corpus/`, either directly or grouped one level und
 <case>/exit             optional expected exit code, default 0
 <case>/args.json        optional array of program arguments
 <case>/cflags           optional extra C flags for `tools/strict.py`
-<case>/deny_nondet      optional marker for `cairn test --deny=nondet`
+<case>/deny_nondet      optional marker for `boofhead test --deny=nondet`
 ```
 
 The runner compares diagnostics by `(code, file, start, end)` only; messages may
@@ -433,7 +433,7 @@ change. It requires the exact stdout and exit code on a run, and the exact stder
 a `stderr` file exists. Program stdin is the `stdin` file or empty, never the
 terminal, so a case that reads it cannot hang. `env.json` exists so a case that reads
 the environment does not depend on the host; the run still inherits the host
-environment, because `cairn run` builds with `cc` and needs `PATH`. `cflags` exists for
+environment, because `boofhead run` builds with `cc` and needs `PATH`. `cflags` exists for
 the one case whose behaviour is a warning the strict build must otherwise reject,
 which is `-Wno-infinite-recursion` on the stack exhaustion case. `tools/strict.py`
 builds every example and every accepting case with `-Wall -Wextra -Werror` and
@@ -441,7 +441,7 @@ builds every example and every accepting case with `-Wall -Wextra -Werror` and
 stdout, stderr, and exit code the corpus uses.
 
 A case with an `expect.jsonl` must match it exactly, in both directions, and the
-expected codes decide what the case asks of `cairn check`. Any `E` or `B` code makes the
+expected codes decide what the case asks of `boofhead check`. Any `E` or `B` code makes the
 case a rejection, so check must exit 1 and the program is not run. A case whose codes
 are all warnings accepts, so check must exit 0, the warnings must match exactly, and
 the program then runs like an acceptance case, with `stdout`, `stderr`, and `exit`

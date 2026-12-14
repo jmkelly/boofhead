@@ -21,7 +21,7 @@ fn main() -> i32 {
     },
     Err(e) => { call io.print("open error ", e.kind, "\n"); }
   }
-  match io.open("main.crn", Read) {
+  match io.open("main.bh", Read) {
     Ok(f) => {
       match io.write_all(f, payload) {
         Ok(_w) => { call io.print("unexpected write\n"); },

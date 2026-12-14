@@ -1,4 +1,4 @@
-/* The Cairn map runtime, mirrored in C: 64-entry sorted blocks with a block
+/* The Boofhead map runtime, mirrored in C: 64-entry sorted blocks with a block
    index, 32 bytes per node with the value at offset 16, and the comparator
    reached through a function pointer. Insertion moves at most one block, which is
    the property this pair measures against the sorted-array map_ops pair. */

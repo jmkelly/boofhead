@@ -1,1 +1,1 @@
-{"code":"E0502","severity":"error","file":"main.crn","line":10,"col":5,"start":87,"end":88,"message":"unreachable pattern","text":"A"}
+{"code":"E0502","severity":"error","file":"main.bh","line":10,"col":5,"start":87,"end":88,"message":"unreachable pattern","text":"A"}

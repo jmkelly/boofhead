@@ -9,7 +9,7 @@ use vec;
 //
 // A record is copy-shaped. Struct and enum records carry only their name; the
 // checker resolves fields and variants from its own tables. Layout, copy shape,
-// and pointer reachability need those tables, so they live in checker.crn.
+// and pointer reachability need those tables, so they live in checker.bh.
 //
 // Field meanings by kind.
 //

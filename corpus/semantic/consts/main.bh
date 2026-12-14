@@ -2,7 +2,7 @@ use io;
 
 const n: u64 = 3;
 const base: i64 = 7;
-const name: str = "cairn";
+const name: str = "boofhead";
 
 fn main() -> i32 {
   let a: [i64; n] = [1, 2, 3];

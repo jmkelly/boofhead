@@ -1,1 +1,1 @@
-trap: T0001 bounds at main.crn:8:17 (index 1, len 1)
+trap: T0001 bounds at main.bh:8:17 (index 1, len 1)
