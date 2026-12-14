@@ -32,16 +32,26 @@ struct Thunk {
   wrap: str
 }
 
-// A proven index bound. `idx < place.len` holds at every point of the loop body
-// that the edge which proved it dominates. A call may write through a `mut`
-// argument and so ends every fact, which is what the epoch counts. A write ends
-// only the facts that name that binding, which is what the two versions count.
+// A proven fact about a binding, holding at every point of the loop body that
+// the edge which proved it dominates. `place` is the container whose length
+// bounds `idx`; an interval fact leaves it 0 and fills `lo`/`hi` instead. A call
+// may write through a `mut` argument and so ends every fact, which is what the
+// epoch counts. A write ends only the facts that name that binding, which is
+// what the two versions count.
 struct IndexFact {
   idx: u64,
   place: u64,
   idx_ver: u64,
   place_ver: u64,
-  epoch: u64
+  epoch: u64,
+  lo: i64,
+  hi: i64
+}
+
+// An integer interval, one end of the type's range included.
+struct Range {
+  lo: i64,
+  hi: i64
 }
 
 // `stage` holds one function's lines and `marks` the diagnostic line table. Both
@@ -1281,6 +1291,7 @@ fn proof_fact(g: mut Gen, cond: u32) -> Opt[IndexFact] {
   ret Some(IndexFact {
     idx: idx, place: place, idx_ver: proof_version(mut g, idx),
     place_ver: proof_version(mut g, place), epoch: g.range_epoch,
+    lo: 0, hi: 0,
   });
 }
 
@@ -1318,6 +1329,328 @@ fn proof_proven(g: mut Gen, idx: u32, base: u32) -> bool {
       ret true;
     }
     set i = i + 1;
+  }
+  ret false;
+}
+
+// ------------------------------------------------------------ arithmetic ranges
+
+// The part of a type's range that i64 holds. A u64 above 2^63 - 1 is left out,
+// so a range that only pins such a value is dropped rather than guessed.
+fn type_hi(g: mut Gen, t: u32) -> i64 {
+  let bits: u32 = types.int_bits(g.p.types, t);
+  if bits == 0 or bits == 64 {
+    ret 9223372036854775807;
+  }
+  let span: u64 = (1 as u64) << (bits as u64);
+  if types.is_signed(g.p.types, t) {
+    ret ((span >> (1 as u64)) - (1 as u64)) as i64;
+  }
+  ret (span - (1 as u64)) as i64;
+}
+
+fn type_lo(g: mut Gen, t: u32) -> i64 {
+  let bits: u32 = types.int_bits(g.p.types, t);
+  if bits == 0 or not types.is_signed(g.p.types, t) {
+    ret 0;
+  }
+  if bits == 64 {
+    ret 0 - 9223372036854775807 - 1;
+  }
+  let half: u64 = (1 as u64) << ((bits as u64) - (1 as u64));
+  ret 0 - (half as i64);
+}
+
+fn fits_type(g: mut Gen, t: u32, lo: i64, hi: i64) -> bool {
+  if not types.is_integer(g.p.types, t) or lo > hi {
+    ret false;
+  }
+  let low_ok: bool = lo >= type_lo(mut g, t);
+  let high_ok: bool = hi <= type_hi(mut g, t);
+  ret low_ok and high_ok;
+}
+
+// Every step tests the guard before it computes, so the compiler's own checked
+// arithmetic never traps on a value the result would not fit.
+fn add_end(x: i64, k: i64) -> Opt[i64] {
+  if k > 0 and x > 9223372036854775807 - k {
+    ret None;
+  }
+  if k < 0 and x < (0 - 9223372036854775807 - 1) - k {
+    ret None;
+  }
+  ret Some(x + k);
+}
+
+fn sub_end(x: i64, k: i64) -> Opt[i64] {
+  if k > 0 and x < (0 - 9223372036854775807 - 1) + k {
+    ret None;
+  }
+  if k < 0 and x > 9223372036854775807 + k {
+    ret None;
+  }
+  ret Some(x - k);
+}
+
+fn abs_i64(x: i64) -> u64 {
+  if x >= 0 {
+    ret x as u64;
+  }
+  ret 0 -% (x as u64);
+}
+
+fn mul_end(x: i64, k: i64) -> Opt[i64] {
+  if x == 0 or k == 0 {
+    ret Some(0);
+  }
+  let mx: u64 = abs_i64(x);
+  let mk: u64 = abs_i64(k);
+  let max: u64 = 0 -% 1;
+  if mx > max / mk {
+    ret None;
+  }
+  let m: u64 = mx * mk;
+  if m > 9223372036854775807 {
+    ret None;
+  }
+  let flipped: bool = false;
+  if x < 0 { set flipped = not flipped; }
+  if k < 0 { set flipped = not flipped; }
+  if flipped {
+    ret Some(0 - (m as i64));
+  }
+  ret Some(m as i64);
+}
+
+fn lowest4(a: i64, b: i64, c: i64, d: i64) -> i64 {
+  let out: i64 = a;
+  if b < out { set out = b; }
+  if c < out { set out = c; }
+  if d < out { set out = d; }
+  ret out;
+}
+
+fn highest4(a: i64, b: i64, c: i64, d: i64) -> i64 {
+  let out: i64 = a;
+  if b > out { set out = b; }
+  if c > out { set out = c; }
+  if d > out { set out = d; }
+  ret out;
+}
+
+fn keep_range(g: mut Gen, t: u32, lo: i64, hi: i64) -> Opt[Range] {
+  if fits_type(mut g, t, lo, hi) {
+    ret Some(Range { lo: lo, hi: hi });
+  }
+  ret None;
+}
+
+// The worst-case interval of `a op b`, or nothing when an end leaves i64 or the
+// result leaves the type. The clauses:
+//  - `+` is monotone, so its ends are the sums of the low ends and the high ends.
+//  - `-` is monotone in the left and antitone in the right, so its low end is
+//    `a.lo - b.hi` and its high end is `a.hi - b.lo`.
+//  - `*` is monotone in each side for a fixed sign, so the four corner products
+//    hold both ends.
+fn combine_range(g: mut Gen, op: str, t: u32, a: Range, b: Range) -> Opt[Range] {
+  if str.eq(op, "+") {
+    match add_end(a.lo, b.lo) {
+      Some(l) => {
+        match add_end(a.hi, b.hi) {
+          Some(h) => { ret keep_range(mut g, t, l, h); },
+          None => {}
+        }
+      },
+      None => {}
+    }
+    ret None;
+  }
+  if str.eq(op, "-") {
+    match sub_end(a.lo, b.hi) {
+      Some(l) => {
+        match sub_end(a.hi, b.lo) {
+          Some(h) => { ret keep_range(mut g, t, l, h); },
+          None => {}
+        }
+      },
+      None => {}
+    }
+    ret None;
+  }
+  match mul_end(a.lo, b.lo) {
+    Some(p0) => {
+      match mul_end(a.lo, b.hi) {
+        Some(p1) => {
+          match mul_end(a.hi, b.lo) {
+            Some(p2) => {
+              match mul_end(a.hi, b.hi) {
+                Some(p3) => {
+                  ret keep_range(mut g, t,
+                    lowest4(p0, p1, p2, p3), highest4(p0, p1, p2, p3));
+                },
+                None => {}
+              }
+            },
+            None => {}
+          }
+        },
+        None => {}
+      }
+    },
+    None => {}
+  }
+  ret None;
+}
+
+// The i64 a literal or named constant denotes, or None when it is negative, not
+// an integer, or above i64's range. A constant is resolved the way `emit_name`
+// resolves it.
+fn range_const(g: mut Gen, id: u32) -> Opt[i64] {
+  let at: u32 = ast.unparen(g.p.ast, id);
+  let n: Node = ast.node(g.p.ast, at);
+  if n.kind == nk_int or n.kind == nk_byte {
+    if n.n <= 9223372036854775807 {
+      ret Some(n.n as i64);
+    }
+    ret None;
+  }
+  if n.kind == nk_bool {
+    if n.n != 0 {
+      ret Some(1);
+    }
+    ret Some(0);
+  }
+  match map.get(g.p.const_refs, at as u64) {
+    Some(index) => {
+      let c: ConstRec = program.const_at(g.p, index);
+      if c.kind == const_bool {
+        if c.bval {
+          ret Some(1);
+        }
+        ret Some(0);
+      }
+      if c.kind == const_str or c.kind == const_float or c.negative {
+        ret None;
+      }
+      if c.ival <= 9223372036854775807 {
+        ret Some(c.ival as i64);
+      }
+    },
+    None => {}
+  }
+  ret None;
+}
+
+// The newest live interval for a binding, if any. A newer fact for the same
+// binding with a stale version or epoch hides every older one, exactly as a
+// newer write hides what an earlier one proved.
+fn lookup_range(g: mut Gen, uid: u64) -> Opt[Range] {
+  let floor: u64 = proof_floor(mut g);
+  let ver: u64 = proof_version(mut g, uid);
+  let i: u64 = g.ranges.len;
+  while i > floor {
+    set i = i - 1;
+    let f: IndexFact = g.ranges[i];
+    if f.place == 0 and f.idx == uid {
+      if f.idx_ver == ver and f.epoch == g.range_epoch {
+        ret Some(Range { lo: f.lo, hi: f.hi });
+      }
+      ret None;
+    }
+  }
+  ret None;
+}
+
+// The interval a literal or a binding with a live interval is known to lie in.
+fn range_of(g: mut Gen, id: u32) -> Opt[Range] {
+  let at: u32 = ast.unparen(g.p.ast, id);
+  let t: u32 = expr_type(mut g, at, unit_id);
+  if not types.is_integer(g.p.types, t) {
+    ret None;
+  }
+  match range_const(mut g, at) {
+    Some(v) => {
+      ret keep_range(mut g, t, v, v);
+    },
+    None => {}
+  }
+  let n: Node = ast.node(g.p.ast, at);
+  if n.kind == nk_name {
+    let uid: u64 = proof_uid(mut g, at);
+    if uid != 0 {
+      match lookup_range(mut g, uid) {
+        Some(r) => { ret keep_range(mut g, t, r.lo, r.hi); },
+        None => {}
+      }
+    }
+  }
+  ret None;
+}
+
+// `i < limit` proves `i` in [0, limit) for an unsigned `i` when `limit`'s own
+// interval is known and fits i64. `epoch` is the one from before the condition
+// was emitted: a call in the condition could have written `i` through a `mut`
+// argument, and then the compare read a value the body no longer sees.
+fn proof_range(g: mut Gen, cond: u32, epoch: u64) -> unit {
+  if epoch != g.range_epoch {
+    ret ();
+  }
+  let at: u32 = ast.unparen(g.p.ast, cond);
+  let n: Node = ast.node(g.p.ast, at);
+  if n.kind != nk_binary or not str.eq(n.text, "<") {
+    ret ();
+  }
+  let uid: u64 = proof_uid(mut g, n.a);
+  if uid == 0 {
+    ret ();
+  }
+  let it: u32 = expr_type(mut g, n.a, unit_id);
+  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
+    ret ();
+  }
+  if expr_type(mut g, n.b, unit_id) != it {
+    ret ();
+  }
+  match range_of(mut g, n.b) {
+    Some(r) => {
+      if r.lo >= 0 and r.hi > 0 {
+        call vec.push(mut g.ranges, IndexFact {
+          idx: uid, place: 0, idx_ver: proof_version(mut g, uid), place_ver: 0,
+          epoch: g.range_epoch, lo: 0, hi: r.hi - 1,
+        });
+      }
+    },
+    None => {}
+  }
+  ret ();
+}
+
+// True when `n` is a checked `+`, `-` or `*` whose result cannot leave `t`, so
+// the runtime call that traps on overflow is dead. Every unknown answer falls
+// back to the check, because a missed trap is a silent wrong answer.
+fn proof_arith(g: mut Gen, n: Node, t: u32) -> bool {
+  if not str.eq(n.text, "+") and not str.eq(n.text, "-") and not str.eq(n.text, "*") {
+    ret false;
+  }
+  if not types.is_integer(g.p.types, t) {
+    ret false;
+  }
+  if expr_type(mut g, n.a, unit_id) != t or expr_type(mut g, n.b, unit_id) != t {
+    ret false;
+  }
+  let left: Range = Range { lo: 0, hi: 0 };
+  match range_of(mut g, n.a) {
+    Some(r) => { set left = r; },
+    None => { ret false; }
+  }
+  match range_of(mut g, n.b) {
+    Some(right) => {
+      match combine_range(mut g, n.text, t, left, right) {
+        Some(_) => { ret true; },
+        None => {}
+      }
+    },
+    None => {}
   }
   ret false;
 }
@@ -1632,6 +1965,11 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
   let right: str = temp_init(mut g, ct, right_text);
   if is_arith(n.text) {
     let name: str = types.name_of(g.p.types, lt);
+    if not str.eq(n.text, "/") and not str.eq(n.text, "%") {
+      if proof_arith(mut g, n, lt) {
+        ret wrap_unsigned(ct, unsigned_name(name), left, n.text, right);
+      }
+    }
     let where: str = node_loc(mut g, n);
     let out: Buf = buf.init();
     call buf.push_str(mut out, "boofhead_");
@@ -3189,6 +3527,7 @@ fn emit_while(g: mut Gen, id: u32) -> unit {
   let n: Node = ast.node(g.p.ast, id);
   call w(mut g, "for (;;) {");
   set g.indent = g.indent + 1;
+  let epoch: u64 = g.range_epoch;
   let cond: str = emit(mut g, n.a);
   call w(mut g, cat3("if (!(", cond, ")) { break; }"));
   let base: u64 = g.regions;
@@ -3197,6 +3536,7 @@ fn emit_while(g: mut Gen, id: u32) -> unit {
   // holds for the body and only for the body.
   call proof_push(mut g);
   call proof_record(mut g, n.a);
+  call proof_range(mut g, n.a, epoch);
   call emit_block(mut g, n.b);
   call proof_drop(mut g);
   match vec.pop(mut g.loop_regions) {
