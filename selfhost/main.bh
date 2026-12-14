@@ -425,6 +425,9 @@ fn target_id(target: str) -> Opt[ElfId] {
   if str.eq(target, "aarch64-linux") {
     ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 183 });
   }
+  if str.eq(target, "riscv64-linux") {
+    ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 243 });
+  }
   ret None;
 }
 
@@ -432,7 +435,7 @@ fn target_message(target: str) -> str {
   let m: Buf = buf.init();
   call buf.push_str(mut m, "`--target=");
   call buf.push_str(mut m, target);
-  call buf.push_str(mut m, "` is not a target: x86_64-linux or aarch64-linux");
+  call buf.push_str(mut m, "` is not a target: x86_64-linux, aarch64-linux, or riscv64-linux");
   ret buf.str(m);
 }
 
@@ -1056,7 +1059,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   let opt_given: bool = has_value_flag(flags, "--opt");
   let target: str = flag_value(flags, "--target");
   if target.len == 0 and (has_flag(flags, "--target") or has_value_flag(flags, "--target")) {
-    ret reject_flag(root, "`--target` needs a name: x86_64-linux or aarch64-linux");
+    ret reject_flag(root, "`--target` needs a name: x86_64-linux, aarch64-linux, or riscv64-linux");
   }
   let emit: str = flag_value(flags, "--emit");
   if emit.len == 0 {
