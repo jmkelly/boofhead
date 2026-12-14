@@ -5249,45 +5249,41 @@ fn gen_str(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   ret ();
 }
 
-fn print_prefix(name: str) -> str {
-  if str.eq(name, "print") {
-    ret "boofhead_print_";
-  }
-  ret "boofhead_eprint_";
-}
-
 fn gen_print(a: mut Asm, id: u32, t: Target) -> unit {
-  let prefix: str = print_prefix(t.name);
   let count: u64 = ast.kid_count(a.p.ast, id);
+  let out: u64 = take_slot(mut a, 24, 8);
+  call lea_slot(mut a, out, "%rdi");
+  call raw(mut a, "call boofhead_out_begin");
   let i: u64 = 0;
   while i < count {
     let arg: u32 = ast.kid(a.p.ast, id, i);
     let at: u32 = store_ty(a, expr_ty(a, arg));
     call gen_expr(mut a, arg);
     let off: u64 = slot_of_temp(mut a, arg, at);
+    call lea_slot(mut a, out, "%rdi");
     if types.is_str(a.p.types, at) {
-      call load_slot_q(mut a, off, 0, "%rdi");
-      call load_slot_q(mut a, off, 8, "%rsi");
-      call raw(mut a, codegen.cat3("call ", prefix, "str"));
+      call load_slot_q(mut a, off, 0, "%rsi");
+      call load_slot_q(mut a, off, 8, "%rdx");
+      call raw(mut a, "call boofhead_out_str");
     } else if is_bool_ty(a, at) {
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
-      call raw(mut a, codegen.cat3("call ", prefix, "bool"));
+      call ins(mut a, "movq", "%rax, %rsi");
+      call raw(mut a, "call boofhead_out_bool");
     } else if is_file_ty(a, at) {
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
-      call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+      call ins(mut a, "movq", "%rax, %rsi");
+      call raw(mut a, "call boofhead_out_u64");
     } else if types.is_float(a.p.types, at) {
       call load_float(mut a, at, off, "%xmm0");
-      call raw(mut a, codegen.cat4("call ", prefix, types.name_of(a.p.types, at), ""));
+      call raw(mut a, codegen.cat3("call boofhead_out_", types.name_of(a.p.types, at), ""));
     } else if types.is_prim(a.p.types, at) {
       let name: str = types.name_of(a.p.types, at);
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
+      call ins(mut a, "movq", "%rax, %rsi");
       if name.len > 0 and name[0] == 105 {
-        call raw(mut a, codegen.cat3("call ", prefix, "i64"));
+        call raw(mut a, "call boofhead_out_i64");
       } else {
-        call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+        call raw(mut a, "call boofhead_out_u64");
       }
     } else {
       call fail(mut a, "printing a value that is not a scalar");
@@ -5295,6 +5291,13 @@ fn gen_print(a: mut Asm, id: u32, t: Target) -> unit {
     }
     set i = i + 1;
   }
+  let to_err: str = "0";
+  if str.eq(t.name, "eprint") {
+    set to_err = "1";
+  }
+  call lea_slot(mut a, out, "%rdi");
+  call ins(mut a, "movl", codegen.cat3("$", to_err, ", %esi"));
+  call raw(mut a, "call boofhead_out_end");
   ret ();
 }
 

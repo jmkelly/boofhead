@@ -202,6 +202,7 @@ typedef float f32;   typedef double f64;
 
 typedef struct { const uint8_t *data; uint64_t len; } boofhead_str;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_buf;
+typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_out;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;
 typedef struct { const void *data; uint64_t len; } boofhead_slice;
 typedef struct { void *root; uint64_t len; } boofhead_map;
@@ -310,10 +311,8 @@ emits the same names.
 ```c
 void boofhead_f64_text(double v, char *out, size_t cap);
 void boofhead_f32_text(float v, char *out, size_t cap);
-void boofhead_print_f64(double v);
-void boofhead_print_f32(float v);
-void boofhead_eprint_f64(double v);
-void boofhead_eprint_f32(float v);
+void boofhead_out_f64(boofhead_out *o, double v);
+void boofhead_out_f32(boofhead_out *o, float v);
 void boofhead_buf_push_f64(boofhead_buf *b, double v);
 int  boofhead_str_parse_f64(boofhead_str s, double *out);
 
@@ -409,14 +408,17 @@ Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` ret
 1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or
 `end > s.len`.
 
-Printing. `boofhead_print_i64` and `boofhead_print_u64` print canonical decimal. Bool prints
-`true` or `false`. `io.print` emits one call per argument, no separators.
+Printing. `io.print` and `io.eprint` format all arguments into one `boofhead_out`
+buffer and flush it once. `boofhead_out_i64` and `boofhead_out_u64` print canonical
+decimal, bool prints `true` or `false`, and the float helpers print the Section 10.5 text.
 
 ```c
-void boofhead_print_str(boofhead_str s);
-void boofhead_print_i64(int64_t v);
-void boofhead_print_u64(uint64_t v);
-void boofhead_print_bool(int v);
+void boofhead_out_begin(boofhead_out *o);
+void boofhead_out_str(boofhead_out *o, boofhead_str s);
+void boofhead_out_i64(boofhead_out *o, int64_t v);
+void boofhead_out_u64(boofhead_out *o, uint64_t v);
+void boofhead_out_bool(boofhead_out *o, int v);
+void boofhead_out_end(boofhead_out *o, int to_err);
 ```
 
 IO, OS, mem, test.
