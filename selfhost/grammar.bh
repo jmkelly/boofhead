@@ -5,9 +5,10 @@ use io;
 use tokens;
 use vec;
 
-// `boofhead-c grammar`: one JSON object on stdout, byte for byte the output of the
-// host's compiler/boofhead/grammar.py. Key order, the 2-space indentation, and the
-// keyword order are contract, and tools/g5.py compares the two outputs.
+// `boofhead grammar`: one JSON object on stdout. Key order, the 2-space indentation,
+// and the keyword order are contract, and tools/g5.py compares two stages' output.
+// The `version` member is the compiler's identity, handed in by the root so this file
+// keeps no copy of it.
 //
 // The keyword set is the lexer's own table in tokens.bh, so this file cannot drift
 // from it. Nothing else reads the code and trap tables, so they live here.
@@ -67,7 +68,7 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0503", "match subject type is not matchable");
   call rows_push(mut codes, "W0001", "unused binding, unless its name begins with `_`");
   call rows_push(mut codes, "W0002", "unused constant");
-  call rows_push(mut codes, "B0003", "an unknown `--emit` or `--opt` value, and `--opt` with `--emit=c`");
+  call rows_push(mut codes, "B0003", "an unknown flag or `--emit`/`--opt` value, `--opt` with `--emit=c`, and a target the artifact does not match");
   ret codes;
 }
 
@@ -158,12 +159,15 @@ fn push_member(out: mut Buf, name: str) -> unit {
   ret ();
 }
 
-fn grammar_json() -> str {
+fn grammar_json(version: str) -> str {
   let out: Buf = buf.init();
   let words: Vec[str] = keyword_rows();
   let codes: Vec[Row] = code_rows();
   let traps: Vec[Row] = trap_rows();
   call buf.push_str(mut out, "{\n");
+  call push_member(mut out, "version");
+  call diag.json_str(mut out, version);
+  call buf.push_str(mut out, ",\n");
   call push_member(mut out, "keywords");
   call push_string_array(mut out, 1, words);
   call buf.push_str(mut out, ",\n");
@@ -179,7 +183,7 @@ fn grammar_json() -> str {
   ret buf.str(out);
 }
 
-fn print_grammar() -> unit {
-  call io.print(grammar_json(), "\n");
+fn print_grammar(version: str) -> unit {
+  call io.print(grammar_json(version), "\n");
   ret ();
 }

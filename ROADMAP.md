@@ -134,7 +134,7 @@ statements.
 
 | Code | Excluded |
 | --- | --- |
-| B0003 | an unknown `--emit` or `--opt` value, and `--opt` with `--emit=c` |
+| B0003 | an unknown flag or `--emit`/`--opt` value, `--opt` with `--emit=c`, and a target the artifact does not match |
 
 Included in the library for Boofhead-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
 `rand`, `mem`, `math`, `sort`, and `test`, with `f32` and `f64` in every type position.

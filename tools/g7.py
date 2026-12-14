@@ -121,7 +121,7 @@ def observe(target: dict, backend: str, compiler: Path, opt: str = "") -> dict:
     stderr = done.stderr
     if done.returncode == 3 and UNSUPPORTED in stderr:
         return {"status": "unsupported", "why": stderr.decode("utf-8", "replace").strip()}
-    if b"boofhead-c: cannot " in stderr or b"boofhead-c: cc failed" in stderr:
+    if b"internal error: cannot " in stderr or b"internal error: cc failed" in stderr:
         return {"status": "broken", "why": stderr.decode("utf-8", "replace").strip()}
     trap = TRAP.search(stderr)
     return {
