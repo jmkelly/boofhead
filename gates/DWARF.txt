@@ -27,7 +27,9 @@ Loop cost (attributed micro-measure, not G6):
     with directives:    0.359s, 0.352s, 0.348s (median 0.352s)
   delta -0.001s, within noise.
 
-G6 row: pending: quiet machine, morning batch
+G6 row (recorded after the merge, on a quiet machine): self-compile 1.12s / 2.0s,
+edit rebuild 1.42s / 3.0s, full corpus 13.29s / 15.0s, source 24117 / 25000 lines;
+four of four met, so the line table does not cost the loop budget.
 
 Recommendation: the debug-line directives add a fixed ~22 KiB to a 2.4 MiB object
 (+0.9%) and no measurable loop cost, but raise a small object's size by 40% in

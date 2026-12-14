@@ -1,5 +1,5 @@
 G18 chunk bounds are a source function
-date: 2026-12-14
+date: 2026-12-15
 compiler: boofhead 0.1.0, built from selfhost/main.bh with --emit=asm
 worker counts: 1 2 3 5 8
 source: bench/par/chunk_ranges.bh
@@ -13,5 +13,5 @@ zero grain: source bench/par/chunk_zero.bh
   run: trap: T0003 division by zero at bench/par/chunk_zero.bh:26:25 (op par.grain)
   run: trap T0003, exit 101, identical at 1 2 3 5 8
 differences: 0
-elapsed 0.55s
+elapsed 1.20s
 verdict: source function

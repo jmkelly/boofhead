@@ -1,5 +1,5 @@
 G1 document consistency (speclint)
-recorded: 2026-12-14T13:54:24Z
+recorded: 2026-12-14T14:41:18Z
 $ python3 tools/speclint.py
 speclint: 2405 checks, 0 failures
   keywords: 27
@@ -10,7 +10,5 @@ speclint: 2405 checks, 0 failures
   verdict: documents agree
 
 $ python3 tools/speclint.py --selftest
-  CAUGHT ROADMAP.md: subset code
-  CAUGHT STDLIB.md: Cairn
   CAUGHT STDLIB.md: .crn
   restored: 2405 checks, 0 failures

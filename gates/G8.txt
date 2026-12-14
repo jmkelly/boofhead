@@ -7,6 +7,6 @@ formatter: 178 of 187 sources format and are idempotent under a second pass, 9 r
 examples: 9 of 9 programs are registered in tools/examples.py with their recorded output
 cache: first build ran the toolchain 1 time(s), second build ran it 0 time(s), outputs identical
 reproduc: two c builds of examples/sum.bh are identical (75552 bytes)
-reproduc: two asm builds of examples/sum.bh are identical (75624 bytes)
+reproduc: two asm builds of examples/sum.bh are identical (76336 bytes)
 checks: 8 of 8 passed
 verdict: v1 surface reached
