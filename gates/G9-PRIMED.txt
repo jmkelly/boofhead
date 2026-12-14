@@ -1,0 +1,71 @@
+G9 authoring evaluation (PILOT)
+recorded: 2026-12-14T04:35:30Z
+corpus: 10 tasks (0 easy, 8 medium, 2 hard), 30 public and 77 hidden cases
+task set: subset
+model: opencode-go/deepseek-v4.1-flash, thinking high
+pi: 1.9.1  rustc: rustc 1.100.1 (20ddd0171 2026-11-25)  python: 3.14.10
+cairn: 26c19a43cf6d726a launcher, workspace ./cairn sha256:370d3e6f0ce874623003587642aad6a290fe47f8df67c8aa29c2230fb818d388 (852528 bytes)
+sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are not mounted
+check: ./check.sh (1b94b2de4fcde734), prompt 29e1117d15ff8f1a, manual 4454347ddd7ff096
+run: 10 tasks x 2 arms x 1 trial(s), repairs 2, timeout 180s, jobs 6
+outside paths named: 0 (all visible: toolchain and scratch)
+unmounted paths named: 0
+
+arm results
+  cairn: 10 runs
+    first attempt hidden pass: 10/10 (100.0%)
+    solved after 2 repair(s): 10/10 (100.0%)
+    mean repairs to green on solved: 0.00
+    tokens per solved task: 17384 (12140..40619) [p25 14670, p75 21819]
+    seconds per solved task: 49 (30..180) [p25 41.6, p75 69.0]
+    totals: 202860 tokens (146160 in, 56700 out), 682.8s model, 685.1s run wall, 10 attempts
+  rust: 10 runs
+    first attempt hidden pass: 10/10 (100.0%)
+    solved after 2 repair(s): 10/10 (100.0%)
+    mean repairs to green on solved: 0.00
+    tokens per solved task: 5020 (3783..8125) [p25 4597, p75 5404]
+    seconds per solved task: 15 (10..37) [p25 11.6, p75 17.4]
+    totals: 53194 tokens (42268 in, 10926 out), 165.4s model, 169.0s run wall, 10 attempts
+
+failure classes
+  arm    compile_error trap          wrong_output  timeout       no_answer     solved
+  cairn  0             0             0             0             0             10
+  rust   0             0             0             0             0             10
+
+attempt classes (every attempt, including repaired ones)
+  arm    compile_error trap          wrong_output  timeout       no_answer     solved
+  cairn  0             0             0             0             0             10
+  rust   0             0             0             0             0             10
+
+per run
+  task                         arm    trial first solved repairs    in    out seconds wall outside unm class
+  01-wordfreq                  cairn      1     T      T       0  12381   3603      46.0 46.1       0   0 -
+  03-vigenere                  cairn      1     T      T       0  11057   2916      40.2 40.2       0   0 -
+  05-inimerge                  cairn      1     T      T       0  19507  10895     120.1 120.2       0   0 -
+  08-tokenizer                 cairn      1     T      T       0  11411   2821      38.6 38.7       0   0 -
+  09-logparse                  cairn      1     T      T       0  12839   4573      48.5 48.6       0   0 -
+  12-roman                     cairn      1     T      T       0  13474   4000      48.7 48.7       0   0 -
+  22-topk                      cairn      1     T      T       0  10072   2068      30.2 30.2       0   0 -
+  24-inventory                 cairn      1     T      T       0  12949   4408      58.1 58.2       0   0 -
+  25-anagram                   cairn      1     T      T       0  25893  14726     179.8 181.5       0   0 -
+  30-stats                     cairn      1     T      T       0  16577   6690      72.6 72.7       0   0 -
+  01-wordfreq                  rust       1     T      T       0   4167   1248      20.2 20.6       0   0 -
+  03-vigenere                  rust       1     T      T       0   3933    720      11.6 11.8       0   0 -
+  05-inimerge                  rust       1     T      T       0   4256    990      14.5 15.0       0   0 -
+  08-tokenizer                 rust       1     T      T       0   3839    739      10.1 10.4       0   0 -
+  09-logparse                  rust       1     T      T       0   4330   1041      16.9 17.2       0   0 -
+  12-roman                     rust       1     T      T       0   3798    996      15.5 15.8       0   0 -
+  22-topk                      rust       1     T      T       0   3815    736      11.5 11.9       0   0 -
+  24-inventory                 rust       1     T      T       0   5310   1368      17.6 18.0       0   0 -
+  25-anagram                   rust       1     T      T       0   3295    488      10.5 10.9       0   0 -
+  30-stats                     rust       1     T      T       0   5525   2600      36.9 37.2       0   0 -
+
+commands
+  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:29e1117d15ff8f1a>
+  cairn:  ./cairn build main.crn --opt=2 -o prog
+  rust:   /home/james/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
+  check:  ./check.sh (public cases only)
+
+wall: 250.7s, summed run wall 854.1s, model calls 848.2s (99.3% of run wall), parallelism 3.41x
+limiter: the model, 99.3% of wall in pi calls; cairn costs 3.46x rust's tokens per solved task (17384 against 5020); 1.00 attempts per run
+verdict: PILOT only (10 tasks, 1 trial(s)); not a G9 result

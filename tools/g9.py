@@ -7,7 +7,9 @@ This tool proves the corpus is well raised before spending a token: every
 reference builds and passes every case in its own language.
 
 A solver run gets a fresh directory with the prompt, an empty source file, the
-check script, and the public cases only. The solver is one `pi` process with
+check script, and the public cases only. The Cairn arm also gets
+`eval/manual.md`, the language reference, because a language nobody has been
+taught is a language nobody can author in. The solver is one `pi` process with
 tools, no session, no skills, and no MCP. A failed public run spends a repair
 with the build output and the public report; a hidden failure stops the run and
 is never shown. Hidden cases decide every metric.
@@ -49,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EVAL = ROOT / "eval"
 TASKS = EVAL / "tasks"
 PROMPT_PATH = EVAL / "prompt.txt"
+MANUAL_PATH = EVAL / "manual.md"
 CHECK_PATH = EVAL / "check.sh"
 GATES = ROOT / "gates"
 CAIRN = ROOT / "cairn"
@@ -60,7 +63,12 @@ PILOT_RESULTS = GATES / "g9-results-PILOT.json"
 ARMS = ("cairn", "rust")
 SOURCE = {"cairn": "main.crn", "rust": "main.rs"}
 LANG = {"cairn": "Cairn", "rust": "Rust"}
-PLACEHOLDERS = ("{{TASK}}", "{{LANG}}", "{{CHECK}}")
+# The manual line in the workspace listing. Rust is assumed known, so its arm gets
+# no manual and an empty replacement keeps the bullet list intact.
+DOCS = {"cairn": "- manual.md: the Cairn language reference. Read it before you "
+                 "write any code.\n",
+        "rust": ""}
+PLACEHOLDERS = ("{{TASK}}", "{{LANG}}", "{{CHECK}}", "{{DOCS}}")
 CHECK = "./check.sh"
 CASE_TIMEOUT = 10.0
 BUILD_TIMEOUT = 120.0
@@ -189,15 +197,19 @@ def load_prompt() -> str:
         count = text.count(name)
         if count != 1:
             raise Failure(f"prompt template has {count} copies of {name}, want 1")
-    if re.search(r"\{\{[A-Z_]+\}\}", text.replace("{{TASK}}", "").replace("{{LANG}}", "")
-                 .replace("{{CHECK}}", "")):
-        raise Failure("prompt template has a placeholder other than TASK, LANG, CHECK")
+    stripped = text
+    for name in PLACEHOLDERS:
+        stripped = stripped.replace(name, "")
+    if re.search(r"\{\{[A-Z_]+\}\}", stripped):
+        raise Failure("prompt template has a placeholder other than "
+                      + ", ".join(name.strip("{}") for name in PLACEHOLDERS))
     return text
 
 
 def render_prompt(template: str, task: Task, arm: str) -> str:
     prompt = template.replace("{{TASK}}", task.brief.rstrip("\n"))
     prompt = prompt.replace("{{LANG}}", LANG[arm])
+    prompt = prompt.replace("{{DOCS}}", DOCS[arm])
     return prompt.replace("{{CHECK}}", CHECK)
 
 
@@ -379,6 +391,10 @@ def write_workspace(task: Task, arm: str, where: Path) -> None:
             raise Failure("no pinned compiler for the Cairn workspace")
         shutil.copyfile(compiler, where / "cairn")
         (where / "cairn").chmod(0o755)
+        if not MANUAL_PATH.exists():
+            raise Failure(f"{MANUAL_PATH.relative_to(ROOT)} is missing; the Cairn arm "
+                          f"cannot be run without the language reference")
+        shutil.copyfile(MANUAL_PATH, where / "manual.md")
     else:
         # Keep `rustc` a workspace-relative name, like ./cairn, so no home
         # directory path appears in the solver's PATH or its commands.
@@ -863,7 +879,8 @@ def report(title: str, tasks: list[Task], runs: list[dict], settings: Settings,
                  f"sha256:{COMPILER_SHA} ({COMPILER_BYTES} bytes)")
     lines.append("sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are "
                  "not mounted")
-    lines.append(f"check: {CHECK} ({sha256(CHECK_PATH)}), prompt {sha256(PROMPT_PATH)}")
+    lines.append(f"check: {CHECK} ({sha256(CHECK_PATH)}), prompt {sha256(PROMPT_PATH)}, "
+                 f"manual {sha256(MANUAL_PATH)}")
     lines.append(f"run: {len(tasks)} tasks x {len(arms)} arms x {settings.trials} trial(s), "
                  f"repairs {settings.repairs}, timeout {int(settings.timeout)}s, jobs {settings.jobs}")
     outside_total = sum(len(r.get("outside_calls", [])) for r in runs)
@@ -1036,6 +1053,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--thinking", default="high")
     parser.add_argument("--record", dest="record", action="store_true", default=True,
                         help="write the gate record (default on)")
+    parser.add_argument("--record-file", metavar="PATH",
+                        help="write the results here instead of the gate's own file, "
+                             "and name the record after it")
     parser.add_argument("--no-record", dest="record", action="store_false")
     parser.add_argument("--force", action="store_true", help="rerun results already recorded")
     parser.add_argument("--keep", action="store_true", help="keep the workspaces")
@@ -1095,8 +1115,14 @@ def main(argv: list[str]) -> int:
     settings = Settings(opts.model, opts.thinking, opts.repairs, opts.timeout,
                         opts.jobs, trials, opts.keep, opts.force)
     full = len(tasks) == TASK_COUNT and trials >= 3 and all(arm in ARMS for arm in ARMS)
-    gate_path = FULL_GATE if full else PILOT_GATE
-    results_path = FULL_RESULTS if full else PILOT_RESULTS
+    if opts.record_file:
+        results_path = Path(opts.record_file).resolve()
+        name = results_path.stem.replace("g9-results-", "").replace("g9-results", "")
+        gate_path = results_path.with_name("G9-" + (name.upper() or "PRIMED") + ".txt")
+        full = False
+    else:
+        gate_path = FULL_GATE if full else PILOT_GATE
+        results_path = FULL_RESULTS if full else PILOT_RESULTS
     title = "G9 authoring evaluation" if full else "G9 authoring evaluation (PILOT)"
     if opts.pilot:
         title = f"G9 authoring evaluation (PILOT {len(tasks)})"
@@ -1115,7 +1141,8 @@ def main(argv: list[str]) -> int:
                           f"Pass --force to replace it")
         if meta and any(meta.get(key) != value for key, value in (
                 ("model", settings.model), ("thinking", settings.thinking),
-                ("repairs", settings.repairs), ("timeout", settings.timeout))):
+                ("repairs", settings.repairs), ("timeout", settings.timeout),
+                ("manual_sha", sha256(MANUAL_PATH)))):
             raise Failure(f"{results_path.relative_to(ROOT)} was recorded with "
                           f"different settings; pass --force to replace it")
     selected = {task.id for task in tasks}
@@ -1193,6 +1220,7 @@ def write_results(path: Path, runs: dict, settings: Settings, task_count: int,
             "tasks": task_count,
             "compiler_sha": COMPILER_SHA,
             "compiler_bytes": COMPILER_BYTES,
+            "manual_sha": sha256(MANUAL_PATH),
             "sandbox": "bwrap",
             "written": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         },

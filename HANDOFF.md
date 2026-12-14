@@ -19,6 +19,7 @@ python3 tools/bench.py --record                             # Cairn against C, t
 python3 tools/bench.py --emit=asm --opt=2 --cc clang --runs 7 \
   --record --record-file bench-native.txt                   # native table
 python3 tools/g9.py --dry-run                               # eval corpus integrity
+python3 eval/check_manual.py                              # the manual's snippets build
 python3 tools/bootstrap.py --check
 python3 tools/speclint.py && python3 tools/priming.py
 ```
@@ -61,9 +62,18 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 ## Open work
 
-**M8. Authoring evaluation.** Done, and not accepted: Cairn solves 119 of 120 runs after
-repairs, 14 on the first attempt, at 112k tokens and 325s against Rust's 120, 4.5k and
-14s, 24.7x. `gates/G9.txt` names the model's time under the 180s cap as the limiter.
+**M8. Authoring evaluation.** The first record measures the wall, not the language: 170
+of 289 Cairn attempts were killed at 180s and scored zero, which is 106 of the 120 first
+attempts and 67 percent of the arm's tokens. Excluding killed attempts the cost is 43,116
+tokens per solved task, 9.5x Rust. Every attempt that finished inside the wall built and
+solved.
+
+The absent input was the manual. `eval/manual.md` now ships to the Cairn arm, and
+`gates/G9-PRIMED.txt` is the pilot on the ten most timed-out tasks: 10 of 10 solved on the
+first attempt, no timeouts, 17,384 tokens and 49s against Rust's 5,020 and 15s, or 3.46x.
+Rust reproducing its recorded 4,533 and 14s rules out drift. 25-anagram finished at 179.8s
+of the 180s cap, so the margin on the hardest task is thin. Acceptance needs 40 tasks at
+three trials with the cap out of reach.
 
 **M9. The 20 percent table.** `gates/bench-native.txt` is 1.36x to 4.41x against clang
 -O2, and ROADMAP M9 names the limiter per row. The next lever is a range and induction

@@ -8,7 +8,7 @@ The directory contains:
 - task.md: the task you must solve
 - public/case-N.in and public/case-N.out: the visible test cases
 - a starter source file, main.crn for Cairn or main.rs for Rust
-- check.sh: builds the program and runs the public cases
+{{DOCS}}- check.sh: builds the program and runs the public cases
 - scratch/: an empty directory for any scratch files you need
 
 Put scratch files in scratch/ and nowhere else.

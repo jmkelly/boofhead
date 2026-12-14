@@ -93,11 +93,14 @@ Forty tasks with hidden tests, in Cairn and Rust, same model, prompt, and five-r
 budget, three trials. Gate G9.
 
 Done. `eval/` holds the 40 tasks with 120 public and 316 hidden cases; `tools/g9.py`
-runs both arms in a bwrap sandbox that mounts no repository. `gates/G9.txt`: Cairn
-passes 14 of 120 first attempts to Rust's 120, solves 119 of 120 after repairs to Rust's
-120, and costs 112,067 tokens and 325s per solved task to Rust's 4,533 and 14s. That is
-24.7x on tokens and 23.2x on seconds, and the design is not accepted. The limiter is the
-model's time under the 180s call cap, which 170 Cairn attempts hit, not compiles.
+runs both arms in a bwrap sandbox that mounts no repository. `gates/G9.txt` is the first
+record, and it does not survive the reading `HANDOFF.md` gives it: most of its Cairn
+attempts were killed by the harness's own cap rather than by the language, so its cost
+figure charges the language for attempts that were never scored.
+
+`eval/manual.md` is the input the arm was missing, and `gates/G9-PRIMED.txt` repairs it on
+the ten tasks that timed out most. Acceptance now wants the full corpus at three trials
+and a cap neither arm can reach.
 
 ### M9. Optimiser and version 2 candidates
 
