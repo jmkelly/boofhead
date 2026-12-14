@@ -151,9 +151,9 @@ parser, spec, or emitter change.
 | S3 | unguarded loops vectorise | reuse the native `range_ok` in the C emitter, then count `-fopt-info-vec` reports and time `bench/array_access`; this is M9's bounds item and S3 is only its SIMD evidence |
 | S4 | a second helper earns its place | a Boofhead program that spends its time in a byte class scan, in `bench/`, with the library-shaped call beside a source loop |
 
-Sequence. S1 is one helper and no language surface, so it lands alone. S2 follows only if
-S1 leaves the scan memory bound. S3 rides M9 rather than this study. S4 waits for a
-program, and without one the classify row stays a table entry.
+Sequence. S1 lands alone. S2 is closed by `gates/SIMD-AVX2.txt`: qemu TCG measured a 1.6x
+emulated gap, but that is not hardware timing, the reference CPU has no AVX2, and S1
+leaves the scan read and copy bound, so S3 rides M9 and S4 still waits for a program.
 
 ## 7. What it costs
 
@@ -193,8 +193,8 @@ lands before S1.
 
 ## 10. The open decision
 
-Does SIMD earn a place past S1. After S1 the recorded search is a small share of the `rg`
-tool, the classify win has no caller, and the two larger wins on this machine are a
-compiler change and a data structure change that this study did not need a vector
-instruction to find. The honest scope is one helper, one ISA rule, and a gate that says
-so; anything beyond that waits for a program that is bound by a byte loop.
+Does SIMD earn a place past S1. No for S2: `gates/SIMD-AVX2.txt` refused dispatch because
+the only AVX2 measurement is qemu emulation, the reference machine has no AVX2, and S1
+leaves the search a small share of a read and copy bound scan. The classify win has no
+caller, and the two larger wins on this machine are a compiler change and a data
+structure change this study did not need a vector instruction to find.
