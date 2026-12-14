@@ -1,0 +1,14 @@
+use mem;
+use vec;
+
+fn poke(_v: mut Vec[i64]) -> unit {
+  ret ();
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1);
+  call vec.push(mut v, 10);
+  let t: Frozen[Vec[i64]] = mem.freeze(v);
+  call poke(mut t);
+  ret 0;
+}

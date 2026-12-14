@@ -1,0 +1,1 @@
+{"code":"E0101","severity":"error","file":"main.bh","line":10,"col":21,"start":235,"end":236,"message":"expected []i64, found Frozen[Vec[i64]]"}

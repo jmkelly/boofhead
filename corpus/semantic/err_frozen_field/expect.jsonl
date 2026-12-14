@@ -1,0 +1,1 @@
+{"code":"E0311","severity":"error","file":"main.bh","line":13,"col":7,"start":196,"end":202,"message":"assignment to a read-only place"}
