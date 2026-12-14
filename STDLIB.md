@@ -24,10 +24,10 @@ a line in the manual a solver must read inside its attempt.
 
 ## 2. What exists
 
-Twelve builtin modules and 79 functions, all of them C text in
+Thirteen builtin modules and 92 functions, all of them C text in
 `selfhost/runtime_text.bh` pasted into the one translation unit.
 `compiler/CONTRACT.md` holds the signatures and `selfhost/library.bh` resolves a call
-from a name table. The runtime holds 112 `boofhead_*` symbols, and 83 of them are the
+from a name table. The runtime holds 125 `boofhead_*` symbols, and 92 of them are the
 library. The rest is core, which is allocation, traps, checked arithmetic, and number
 text.
 
