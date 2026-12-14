@@ -1,10 +1,10 @@
-# Boofhead
+# Boofhead 0.1.0
 
 A systems language for language models. Static safety, no garbage collector, fast
 compiles, near C performance, few semantics, and the same answer every time.
 
 `SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide.
-`HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; beads holds the backlog.
+`HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; beads holds the backlog. `CHANGELOG.md` holds the release history.
 
 ## The trade
 
@@ -76,6 +76,7 @@ while running {
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance
   cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `HANDOFF.md` is the brief for the next agent.
+- Install: `sh tools/install.sh --prefix=...` builds and installs one `boofhead` binary; the installed binary needs `cc` on PATH at build time.
 ## Numbers
 
 The compiler checks its own 21,206 lines in 0.15s and builds itself natively in 0.98s; a
