@@ -92,10 +92,10 @@ exist in both backends, and the worker count never changes output.
 - G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 89,294 line C text.
 - G7: every one of the 113 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.09s against 2s, loop 1.46s against 3s, corpus 2.64s cold
-  against 21s, 26,043 source lines against 27k. Four of four met.
+- G6: self-compile 1.12s against 2s, loop 1.44s against 3s, corpus 2.65s cold
+  against 21s, 26,062 source lines against 27k. Four of four met.
 - The compiler checks its own source in 0.18s and holds 65.7 MiB; G6's peak child RSS was
-  349.8 MiB over every process in the run, cc at -O2 on the generated C included.
+  350.4 MiB over every process in the run, cc at -O2 on the generated C included.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
 - `strict.py` builds 113 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 0.61x to 1.50x `clang -O2` on the seven pairs (median 1.13x); the C path is 0.35x to 1.27x.

@@ -49,7 +49,7 @@ code needs a minor version bump; removing or reusing one never happens.
 - Optimiser review: split cached runtime object, inline hot helpers, overflow builtins,
   map maxima, single-copy file reads, region-scoped du paths, and native peepholes.
 - Corpus 117 to 187 cases, strict targets 85 to 113, compiler source 21846 lines
-  to 26043.
+  to 26062.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
@@ -67,8 +67,8 @@ code needs a minor version bump; removing or reusing one never happens.
 - Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 1.00x, array_access 1.50x, map_ops 1.33x, map_random 1.09x,
   region_churn 0.61x, small_regions 1.13x, string_scan 1.47x; RSS ratio 0.92 to 1.00.
 - C table, default `--emit=c`: ratios 0.35x to 1.27x on the same seven pairs.
-- G6 loop budget: self-compile 1.09s / 2.0s, edit rebuild 1.46s / 3.0s, full corpus 2.64s / 21.0s,
-  source 26043 / 27000 lines. Four of four met.
+- G6 loop budget: self-compile 1.12s / 2.0s, edit rebuild 1.44s / 3.0s, full corpus 2.65s / 21.0s,
+  source 26062 / 27000 lines. Four of four met.
 - G5 fixpoint: stages 2 and 3 byte identical, 89294 C lines identical from
   stages 0, 1 and 2.
 - G7 native parity: 113 of 113 programs agree at opt 2, zero unsupported,
