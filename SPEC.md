@@ -1062,7 +1062,7 @@ A program that imports none of `io`, `os`, `time`, or `rand` is L0: `par` calls,
 trees, and joined results give the same output and trap at every worker count. Importing
 one of those modules makes it L1, where schedule-visible variation stays inside that
 module's calls. `W=1` runs every chunk and task on the calling thread as the reference; a
-task is stackful, so a blocking `io` call parks only that task until its descriptor is ready. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `os`, `time`, and `rand` and calls to `io.stdin_bytes`.
+task is stackful, so a blocking `io` call parks only that task until its descriptor is ready. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `io`, `os`, `time`, and `rand`.
 
 `task.spawn` and `task.join` are the only cross-task ordering edges. Spawn publishes the
 copied argument with a release and join acquires the result, so a write before spawn is
@@ -1178,8 +1178,8 @@ canonical form is the only accepted form for a formatting check, and `boofhead c
 `boofhead test` runs the program's `main` once and treats exit code 0 as a pass. There is
 no test discovery, no attributes, and no test framework. `test.eq_i64` and its
 siblings trap with the file, line, and both values, which is the whole assertion
-mechanism. `--deny=nondet` rejects the program if it imports `os`, `time`, or `rand`,
-because those modules are the only sources of nondeterminism. The rejection is `E0209`,
+mechanism. `--deny=nondet` rejects the program if it imports `io`, `os`, `time`, or `rand`,
+because those modules are the only ones that touch the outside world. The rejection is `E0209`,
 with a zero-length span on the root file.
 
 ---

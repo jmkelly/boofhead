@@ -684,16 +684,16 @@ fn deny_import_message(name: str) -> str {
   ret buf.str(out);
 }
 
-// `os`, `time`, and `rand` are the only sources of nondeterminism, and
+// `io`, `os`, `rand`, and `time` are the modules whose imports are denied, and
 // `io.stdin_bytes` reads the outside world. Names are tested in sorted order
 // because the host emits the set of banned imports that way.
 fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
-  let banned: [str; 3] = ["os", "rand", "time"];
+  let banned: [str; 4] = ["io", "os", "rand", "time"];
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
     let module: u32 = p.module_nodes[mi];
     let k: u64 = 0;
-    while k < 3 {
+    while k < 4 {
       if imports_module(p, module, banned[k]) {
         call diag.error(mut d, "E0209", file, 0, 0,
           deny_import_message(banned[k]));
