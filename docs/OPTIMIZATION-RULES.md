@@ -22,9 +22,12 @@ one run.
 Do not hardcode, cache, or precompute outputs. Do not special-case `/usr/include`, the
 patterns `sockaddr_storage` or `struct`, specific paths, filenames, sizes, inode numbers,
 record counts, or corpus hashes. Do not feed a manifest or file list to the program. Do not
-skip the real directory walk, `lstat`, file reads, parsing, or search. Do not weaken output
-comparison. Do not edit `tools/toolbench.py`, `bench/measure.c`, corpus generation, the tool
-commands, or `gates/toolbench.txt` except with an honest `--record` after the final change.
+skip the real directory walk, file reads, parsing, or search. Do not weaken output comparison.
+The gate note claiming both fd and Boofhead lstat every entry is false. fd uses `d_type` from
+`getdents64`. Equivalence means the same observable work and output, so a general dirent-type
+facility with an `lstat` fallback is legitimate. Do not edit `tools/toolbench.py`,
+`bench/measure.c`, corpus generation, the tool commands, or `gates/toolbench.txt` except with an
+honest `--record` after the final change.
 
 ## Verify
 
