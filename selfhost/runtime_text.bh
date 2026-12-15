@@ -1237,7 +1237,7 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "}\n");
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "void boofhead_sort_by(boofhead_vec *v, uint64_t esize,\n");
-  call buf.push_str(mut out, "                   int (*cmp)(const void *, const void *)) {\n");
+  call buf.push_str(mut out, "                   int (*cmp)(const void *, const void *, void *), void *ctx) {\n");
   call buf.push_str(mut out, "    uint64_t n;\n");
   call buf.push_str(mut out, "    uint64_t bytes;\n");
   call buf.push_str(mut out, "    uint8_t *tmp;\n");
@@ -1263,7 +1263,7 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "            while (i < mid && j < hi) {\n");
   call buf.push_str(mut out, "                const void *left = src + i * esize;\n");
   call buf.push_str(mut out, "                const void *right = src + j * esize;\n");
-  call buf.push_str(mut out, "                if (cmp(left, right) <= 0) {\n");
+  call buf.push_str(mut out, "                if (cmp(left, right, ctx) <= 0) {\n");
   call buf.push_str(mut out, "                    memcpy(dst + k * esize, left, (size_t)esize);\n");
   call buf.push_str(mut out, "                    i++;\n");
   call buf.push_str(mut out, "                } else {\n");
@@ -1884,9 +1884,12 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    return (uint64_t)((xorshifted >> rot) | (xorshifted << ((32 - rot) & 31)));\n");
   call buf.push_str(mut out, "}\n");
   call buf.push_str(mut out, "\n");
-  call buf.push_str(mut out, "void boofhead_sort_u64(boofhead_vec *v) { boofhead_sort_by(v, sizeof(uint64_t), boofhead_cmp_u64); }\n");
-  call buf.push_str(mut out, "void boofhead_sort_i64(boofhead_vec *v) { boofhead_sort_by(v, sizeof(int64_t), boofhead_cmp_i64); }\n");
-  call buf.push_str(mut out, "void boofhead_sort_str(boofhead_vec *v) { boofhead_sort_by(v, sizeof(boofhead_str), boofhead_cmp_str); }\n");
+  call buf.push_str(mut out, "static int boofhead_cmp_u64_ctx(const void *a, const void *b, void *ctx) { (void)ctx; return boofhead_cmp_u64(a, b); }\n");
+  call buf.push_str(mut out, "static int boofhead_cmp_i64_ctx(const void *a, const void *b, void *ctx) { (void)ctx; return boofhead_cmp_i64(a, b); }\n");
+  call buf.push_str(mut out, "static int boofhead_cmp_str_ctx(const void *a, const void *b, void *ctx) { (void)ctx; return boofhead_cmp_str(a, b); }\n");
+  call buf.push_str(mut out, "void boofhead_sort_u64(boofhead_vec *v) { boofhead_sort_by(v, sizeof(uint64_t), boofhead_cmp_u64_ctx, NULL); }\n");
+  call buf.push_str(mut out, "void boofhead_sort_i64(boofhead_vec *v) { boofhead_sort_by(v, sizeof(int64_t), boofhead_cmp_i64_ctx, NULL); }\n");
+  call buf.push_str(mut out, "void boofhead_sort_str(boofhead_vec *v) { boofhead_sort_by(v, sizeof(boofhead_str), boofhead_cmp_str_ctx, NULL); }\n");
   // LIB-END
   call buf.push_str(mut out, "int main(int argc, char **argv) {\n");
   call buf.push_str(mut out, "    boofhead_init(argc, argv);\n");
@@ -1903,7 +1906,7 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "   worker, with a 64 KiB region slab per worker from the one arena. */\n");
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "#define BOOFHEAD_PAR_MAX 256\n");
-  call buf.push_str(mut out, "#define BOOFHEAD_PAR_LINE 120\n");
+  call buf.push_str(mut out, "#define BOOFHEAD_PAR_LINE 512\n");
   call buf.push_str(mut out, "\n");
   call buf.push_str(mut out, "typedef struct {\n");
   call buf.push_str(mut out, "    uint64_t index;\n");
@@ -2124,10 +2127,13 @@ fn par_add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    int n = snprintf(text, sizeof text, \"trap: %s %s at %s:%d:%d\",\n");
   call buf.push_str(mut out, "                     code, cause, file ? file : \"<unknown>\", line, col);\n");
   call buf.push_str(mut out, "    if (fmt && fmt[0] && n > 0 && (size_t)n < sizeof text) {\n");
-  call buf.push_str(mut out, "        size_t have = (size_t)n + 1;\n");
-  call buf.push_str(mut out, "        text[have - 1] = ' ';\n");
-  call buf.push_str(mut out, "        vsnprintf(text + have, sizeof text - have, fmt, ap);\n");
+  call buf.push_str(mut out, "        size_t have = (size_t)n;\n");
+  call buf.push_str(mut out, "        if (have + 1 < sizeof text) {\n");
+  call buf.push_str(mut out, "            text[have++] = ' ';\n");
+  call buf.push_str(mut out, "            vsnprintf(text + have, sizeof text - have, fmt, ap);\n");
+  call buf.push_str(mut out, "        }\n");
   call buf.push_str(mut out, "    }\n");
+  call buf.push_str(mut out, "    text[sizeof text - 1] = 0;\n");
   call buf.push_str(mut out, "    if (slot && index < slot->index) {\n");
   call buf.push_str(mut out, "        memcpy(slot->line, text, sizeof text);\n");
   call buf.push_str(mut out, "        slot->index = index;\n");

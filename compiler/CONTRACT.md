@@ -239,7 +239,7 @@ worker starts and never reaches the generated text. Chunk `j`'s range and the ch
 for its scratch and exits it at the chunk boundary, so kernel scratch is one 64 KiB slab
 at a time. The result vector is allocated on the calling thread before workers start, so
 the returned value outlives the pool; its base is 64-byte aligned and its byte count
-rounds up to 64. Trap slots are one row of 128 bytes per participant, aligned to 64
+rounds up to 64. Trap slots are one row of 512 bytes per participant, aligned to 64
 bytes, holding an index and a line, so the trap path allocates nothing and two
 participants never share a row.
 
@@ -459,11 +459,11 @@ void boofhead_test_eq_bytes(boofhead_slice a, boofhead_slice b,
 _Noreturn void boofhead_test_fail(boofhead_str msg, const char *f, int l, int c);
 
 void boofhead_sort_by(boofhead_vec *v, uint64_t esize,
-                   int (*cmp)(const void *, const void *));
+                   int (*cmp)(const void *, const void *, void *), void *ctx);
 ```
 
-`boofhead_sort_by` is a stable merge sort over a scratch run, and the three fixed sorts are
-one call each with `boofhead_cmp_u64`, `boofhead_cmp_i64`, and `boofhead_cmp_str`. `time` reads
+`boofhead_sort_by` is a stable merge sort over a scratch run with the callback receiving its
+context, and the fixed sorts adapt `boofhead_cmp_u64`, `boofhead_cmp_i64`, and `boofhead_cmp_str`. `time` reads
 `CLOCK_MONOTONIC` and `CLOCK_REALTIME` in nanoseconds. `Rng` is `boofhead_rng` bit for bit,
 and the runtime takes `void *` so a user value needs no cast: `boofhead_rand_seed` writes
 the caller's two words and `boofhead_rand_next` advances them.

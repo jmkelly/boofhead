@@ -49,10 +49,10 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | transcendentals | the target C library's libm through `-lm`, one implementation per target rather than one shipped with the compiler; X2 measures agreement on the supported targets only |
 | `str.parse_f64` | a decimal float literal only: `inf`, `nan`, hex, and a leading `+` are kind 1 |
 | generated C and `-Woverflow` | disabled by one pragma, because an out of range float literal is `inf` or `0` |
-| `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort, and `sort.str` compares bytes |
+| `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort with a per-call comparator context so parallel sorts share no callback state, and `sort.str` compares bytes |
 | baseline ISA | SSE2 with no build flag; a runtime helper may use it only under `__SSE2__`, with the C11 loop as the fallback |
 | `par` context argument | `ctx` is the first argument of all three calls. `CONCURRENCY.md` section 5 lists `par.chunks(ctx, lo, hi, grain, k)` and its worked example calls `par.chunks(table, 0, table.len, 65536, chunk_sum)`; the example is stale and the study is not edited. `par.map` and `par.update` are `(ctx, ...)` in both |
-| a `par` kernel's purity | there is no `pure` marker in a function-pointer type, so the rule is local at the call site: the kernel argument must be a direct reference to a function whose `pure` bit is set, and its parameters must be copies. Anything else is `E0604`, and an affine kernel result is `E0412` |
+| a `par` kernel's purity | there is no `pure` marker in a function-pointer type, so the rule is local at the call site: the kernel argument must be a direct reference to a function whose `pure` bit is set, and its parameters must be copies. Anything else is `E0604`, and an affine kernel result is `E0412`. A `sort.by` callback inside a `pure` body follows the same direct-pure-function rule |
 | the kernel crossing to the runtime | codegen emits one C thunk per call site and the thunk calls the kernel by name. The purity rule makes the name known at compile time, so no function pointer is passed and none can be forged |
 | a `par` kernel's result | the result is the one value a worker produces that outlives its chunk, so it must carry no pointer: `par.map` and `par.chunks` require the kernel's return type, and `par.update` the element type, to be pointer-free under the checker's `contains_pointer`, else `E0607`. A kernel may still read through a `Frozen` in its context or a pointer-carrying element; only what it produces is restricted |
 | a `par` trap's report | a trap inside a chunk records `(chunk index, formatted line)` in the trapping participant's own slot and the loop continues, so the lowest index is found after the join. The line has no frame chain: the calling thread's chain does not describe a worker's, and printing one would make the output depend on the count |
@@ -70,7 +70,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - A `mut` scalar argument inside a region is rejected; the rule ignores the type.
 - A shallow container copied from inside a region is rejected even when its element
   type has no pointers. The checker uses the container depth.
-- The parser accepts any keyword after `.`, and the checker rejects all but `set`.
+- The parser accepts any keyword after `.`, and the checker rejects all but `set`. Nesting beyond 96 constructs or 128 operators is `E0001`.
 
 ## The Boofhead compiler
 

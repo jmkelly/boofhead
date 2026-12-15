@@ -1,0 +1,10 @@
+use mem;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut v, 1);
+  let _f: Frozen[Vec[i64]] = mem.freeze(v);
+  set v[0] = 99;
+  ret 0;
+}

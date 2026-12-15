@@ -1,0 +1,10 @@
+use io;
+
+fn main() -> i32 {
+  let x: u64 = 3;
+  let y: f64 = (x + 1) as f64;
+  let a: f64 = 2.5;
+  let n: i64 = (a + 1.5) as i64;
+  call io.print(y, " ", n, "\n");
+  ret 0;
+}

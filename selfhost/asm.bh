@@ -5581,20 +5581,19 @@ fn sort_thunk(a: mut Asm, elem: u32) -> u64 {
   }
   let index: u64 = a.thunks.len;
   call map.set(mut a.thunks, elem as u64, index);
-  let fn_label: str = codegen.cat2("boofhead_sort_fn_", codegen.deci(index));
   let wrap_label: str = codegen.cat2("boofhead_sort_wrap_", codegen.deci(index));
-  call vec.push(mut a.vars, codegen.cat2(".align 8", ""));
-  call vec.push(mut a.vars, codegen.cat3(fn_label, ": .quad ", "0"));
   call vec.push(mut a.thunk_body, codegen.cat2(wrap_label, ":"));
   call vec.push(mut a.thunk_body, "  pushq %rbp");
   call vec.push(mut a.thunk_body, "  movq %rsp, %rbp");
   call vec.push(mut a.thunk_body, "  subq $32, %rsp");
   call vec.push(mut a.thunk_body, "  movq %rdi, -16(%rbp)");
   call vec.push(mut a.thunk_body, "  movq %rsi, -24(%rbp)");
+  call vec.push(mut a.thunk_body, "  movq %rdx, -32(%rbp)");
   call vec.push(mut a.thunk_body, "  leaq -8(%rbp), %rdi");
   call vec.push(mut a.thunk_body, "  movq -16(%rbp), %rsi");
   call vec.push(mut a.thunk_body, "  movq -24(%rbp), %rdx");
-  call vec.push(mut a.thunk_body, codegen.cat3("  movq ", codegen.cat2(fn_label, "(%rip)"), ", %rax"));
+  call vec.push(mut a.thunk_body, "  movq -32(%rbp), %rax");
+  call vec.push(mut a.thunk_body, "  movq (%rax), %rax");
   call vec.push(mut a.thunk_body, "  call *%rax");
   call vec.push(mut a.thunk_body, "  movl -8(%rbp), %eax");
   call vec.push(mut a.thunk_body, "  leave");
@@ -5610,11 +5609,7 @@ fn gen_sort(a: mut Asm, id: u32, t: Target) -> unit {
   let elem: u32 = builtin_inst(a, t);
   let esize: u64 = layout(a.p, elem).size;
   let index: u64 = sort_thunk(mut a, elem);
-  let fn_label: str = codegen.cat2("boofhead_sort_fn_", codegen.deci(index));
   let wrap_label: str = codegen.cat2("boofhead_sort_wrap_", codegen.deci(index));
-  let old: u64 = slot_of_saved(mut a, arg_key(id, 60));
-  call raw(mut a, codegen.cat3("  movq ", codegen.cat2(fn_label, "(%rip)"), ", %rax"));
-  call store_slot_q(mut a, old, 0, "%rax");
   let a0: u32 = ast.kid(a.p.ast, id, 0);
   let a1: u32 = ast.kid(a.p.ast, id, 1);
   let base: u64 = slot_of_base(mut a, id);
@@ -5622,14 +5617,12 @@ fn gen_sort(a: mut Asm, id: u32, t: Target) -> unit {
   call store_slot_q(mut a, base, 0, "%rax");
   call gen_expr(mut a, a1);
   let ft: u32 = store_ty(a, expr_ty(a, a1));
-  call load_slot_q(mut a, slot_of_temp(mut a, a1, ft), 0, "%rax");
-  call raw(mut a, codegen.cat3("  movq %rax, ", codegen.cat2(fn_label, "(%rip)"), ""));
+  let fn_off: u64 = slot_of_temp(mut a, a1, ft);
   call load_slot_q(mut a, base, 0, "%rdi");
   call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rsi"));
   call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(wrap_label, "(%rip)"), ", %rdx"));
+  call lea_slot(mut a, fn_off, "%rcx");
   call ins(mut a, "call", "boofhead_sort_by");
-  call load_slot_q(mut a, old, 0, "%rax");
-  call raw(mut a, codegen.cat3("  movq %rax, ", codegen.cat2(fn_label, "(%rip)"), ""));
   ret ();
 }
 

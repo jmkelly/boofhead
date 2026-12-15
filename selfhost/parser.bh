@@ -25,8 +25,13 @@ struct ParseState {
   pos: u64,
   last_end: u64,
   file: u32,
-  count: u64
+  count: u64,
+  depth: u32,
+  aborted: bool
 }
+
+const max_parse_depth: u32 = 96;
+const max_parse_chain: u32 = 128;
 
 // ------------------------------------------------------------------- messages
 fn bt(s: str) -> str {
@@ -53,14 +58,76 @@ fn want_quoted(what: str) -> str {
 }
 
 // -------------------------------------------------------------------- reports
-fn err_tok(d: mut Diags, code: str, t: Tok, msg: str) -> unit {
+fn err_tok(p: view ParseState, d: mut Diags, code: str, t: Tok, msg: str) -> unit {
+  if p.aborted {
+    ret ();
+  }
   call diag.error(mut d, code, t.file, t.start, t.end, msg);
   ret ();
 }
 
-fn err_node(d: mut Diags, code: str, n: Node, msg: str) -> unit {
+fn err_node(p: view ParseState, d: mut Diags, code: str, n: Node, msg: str) -> unit {
+  if p.aborted {
+    ret ();
+  }
   call diag.error(mut d, code, n.file, n.start, n.end, msg);
   ret ();
+}
+
+fn abort_parse(p: mut ParseState, d: mut Diags, t: Tok, msg: str) -> unit {
+  if not p.aborted {
+    set p.aborted = true;
+    call diag.error(mut d, "E0001", t.file, t.start, t.end, msg);
+  }
+  set p.pos = p.count - 1;
+  ret ();
+}
+
+fn enter_parse(p: mut ParseState, d: mut Diags, t: Tok) -> bool {
+  if p.aborted {
+    ret false;
+  }
+  if p.depth >= max_parse_depth {
+    call abort_parse(mut p, mut d, t, "nesting is too deep");
+    ret false;
+  }
+  set p.depth = p.depth + 1;
+  ret true;
+}
+
+fn leave_parse(p: mut ParseState) -> unit {
+  if p.depth > 0 {
+    set p.depth = p.depth - 1;
+  }
+  ret ();
+}
+
+fn chain_step(p: mut ParseState, d: mut Diags, t: Tok, n: mut u32) -> bool {
+  if p.aborted {
+    ret false;
+  }
+  if n >= max_parse_chain {
+    call abort_parse(mut p, mut d, t, "expression nesting is too deep");
+    ret false;
+  }
+  set n = n + 1;
+  ret true;
+}
+
+fn bad_expr_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_name, t);
+  call ast.set_text(mut a, n as u64, "<error>");
+  ret n;
+}
+
+fn bad_type_node(a: mut Ast, t: Tok) -> u32 {
+  let n: u32 = mk_tok(mut a, nk_tname, t);
+  call ast.set_text(mut a, n as u64, "unit");
+  ret n;
+}
+
+fn bad_pattern_node(a: mut Ast, t: Tok) -> u32 {
+  ret mk_tok(mut a, nk_pwild, t);
 }
 
 // --------------------------------------------------------------------- cursor
@@ -196,7 +263,7 @@ fn expect_punct(p: mut ParseState, toks: view Toks, d: mut Diags, text: str) -> 
   if at_punct(p, toks, text) {
     ret advance(mut p, toks);
   }
-  call err_tok(mut d, "E0001", t, want_quoted(text));
+  call err_tok(p, mut d, "E0001", t, want_quoted(text));
   ret t;
 }
 
@@ -205,7 +272,7 @@ fn expect_kw(p: mut ParseState, toks: view Toks, d: mut Diags, word: str) -> Tok
   if at_kw(p, toks, word) {
     ret advance(mut p, toks);
   }
-  call err_tok(mut d, "E0001", t, want_quoted(word));
+  call err_tok(p, mut d, "E0001", t, want_quoted(word));
   ret t;
 }
 
@@ -214,7 +281,7 @@ fn expect_name(p: mut ParseState, toks: view Toks, d: mut Diags, what: str) -> T
   if is_name(t) {
     ret advance(mut p, toks);
   }
-  call err_tok(mut d, "E0001", t, want(what));
+  call err_tok(p, mut d, "E0001", t, want(what));
   ret t;
 }
 
@@ -224,7 +291,7 @@ fn expect_member(p: mut ParseState, toks: view Toks, d: mut Diags) -> Tok {
   if is_name(t) or t.kind == tk_keyword {
     ret advance(mut p, toks);
   }
-  call err_tok(mut d, "E0001", t, "expected a member name");
+  call err_tok(p, mut d, "E0001", t, "expected a member name");
   ret t;
 }
 
@@ -233,7 +300,7 @@ fn expect_semi(p: mut ParseState, toks: view Toks, d: mut Diags) -> unit {
     ret ();
   }
   let t: Tok = peek(p, toks, 0);
-  call err_tok(mut d, "E0002", t, "missing `;`");
+  call err_tok(p, mut d, "E0002", t, "missing `;`");
   if t.kind == tk_eof {
     ret ();
   }
@@ -399,7 +466,7 @@ fn parse_items(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, out
       let n: u32 = parse_fn(mut p, toks, mut a, mut d);
       call vec.push(mut out, n);
     } else {
-      call err_tok(mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
+      call err_tok(p, mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
       call recover_item(mut p, toks);
     }
     if p.pos == before {
@@ -553,6 +620,16 @@ fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
 // ----------------------------------------------------------------------- types
 fn parse_type(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let t: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, t) {
+    ret bad_type_node(mut a, t);
+  }
+  let out: u32 = parse_type_inner(mut p, toks, mut a, mut d);
+  call leave_parse(mut p);
+  ret out;
+}
+
+fn parse_type_inner(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
   if t.bad {
     call bump(mut p, toks);
     let bad: u32 = mk_tok(mut a, nk_tname, t);
@@ -579,7 +656,7 @@ fn parse_type(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
         let taken: Tok = advance(mut p, toks);
         set cname = taken.text;
       } else {
-        call err_tok(mut d, "E0001", length_token, "expected array length");
+        call err_tok(p, mut d, "E0001", length_token, "expected array length");
       }
       call expect_punct(mut p, toks, mut d, "]");
       let n: u32 = ast.mk(mut a, nk_tarray, p.file, start, p.last_end);
@@ -588,7 +665,7 @@ fn parse_type(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
       call ast.set_text2(mut a, n as u64, cname);
       ret n;
     }
-    call err_tok(mut d, "E0001", peek(p, toks, 0), "expected `;` in array type; slice types are written `[]T`");
+    call err_tok(p, mut d, "E0001", peek(p, toks, 0), "expected `;` in array type; slice types are written `[]T`");
     call expect_punct(mut p, toks, mut d, "]");
     let s: u32 = ast.mk(mut a, nk_tslice, p.file, start, p.last_end);
     call ast.set_a(mut a, s as u64, elem);
@@ -635,6 +712,10 @@ fn type_list(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, close
 
 // ------------------------------------------------------------------ statements
 fn parse_block(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let at_tok: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, at_tok) {
+    ret ast.mk(mut a, nk_block, p.file, at_tok.start, at_tok.end);
+  }
   let open: Tok = expect_punct(mut p, toks, mut d, "{");
   let start: u64 = open.start;
   let stmts: Vec[u32] = vec.with_cap(8);
@@ -651,10 +732,11 @@ fn parse_block(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
   if at_punct(p, toks, "}") {
     call bump(mut p, toks);
   } else {
-    call err_tok(mut d, "E0001", peek(p, toks, 0), "unterminated block");
+    call err_tok(p, mut d, "E0001", peek(p, toks, 0), "unterminated block");
   }
   let n: u32 = ast.mk(mut a, nk_block, p.file, start, p.last_end);
   call ast.attach(mut a, n, stmts);
+  call leave_parse(mut p);
   ret n;
 }
 
@@ -665,7 +747,7 @@ fn parse_stmt(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
     ret 0;
   }
   if t.kind != tk_keyword {
-    call err_tok(mut d, "E0001", t, join2("expected a statement, got ", bt(t.text)));
+    call err_tok(p, mut d, "E0001", t, join2("expected a statement, got ", bt(t.text)));
     call recover_stmt(mut p, toks);
     ret 0;
   }
@@ -715,7 +797,7 @@ fn parse_stmt(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
     call ast.set_a(mut a, n as u64, body);
     ret n;
   }
-  call err_tok(mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
+  call err_tok(p, mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
   call recover_stmt(mut p, toks);
   ret 0;
 }
@@ -728,7 +810,7 @@ fn parse_let(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
   if eat_punct(mut p, toks, ":") {
     set ty = parse_type(mut p, toks, mut a, mut d);
   } else {
-    call err_tok(mut d, "E0105", name, "let requires a type annotation");
+    call err_tok(p, mut d, "E0105", name, "let requires a type annotation");
     let unit: u32 = mk_tok(mut a, nk_tname, name);
     call ast.set_text(mut a, unit as u64, "unit");
     set ty = unit;
@@ -761,14 +843,17 @@ fn parse_place(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
   let root: u64 = t.start;
   let at: u32 = mk_tok(mut a, nk_name, t);
   call ast.set_text(mut a, at as u64, t.text);
+  let chain: u32 = 0;
   while true {
     if eat_punct(mut p, toks, ".") {
+      if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
       let member: Tok = expect_member(mut p, toks, mut d);
       let f: u32 = node_lr_tok(mut a, nk_field_expr, at, member);
       call ast.set_a(mut a, f as u64, at);
       call ast.set_text(mut a, f as u64, member.text);
       set at = f;
     } else if eat_punct(mut p, toks, "[") {
+      if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
       let index: u32 = parse_expr(mut p, toks, mut a, mut d);
       call expect_punct(mut p, toks, mut d, "]");
       let x: u32 = ast.mk(mut a, nk_index, p.file, root, p.last_end);
@@ -783,12 +868,16 @@ fn parse_place(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
 }
 
 fn parse_if(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let at_tok: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, at_tok) {
+    ret ast.mk(mut a, nk_if, p.file, at_tok.start, at_tok.end);
+  }
   let kw: Tok = advance(mut p, toks);
   let start: u64 = kw.start;
   let cond: u32 = parse_expr(mut p, toks, mut a, mut d);
   let cn: Node = ast.node(a, cond);
   if cn.kind == nk_struct_lit {
-    call err_node(mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
+    call err_node(p, mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
   }
   let then: u32 = parse_block(mut p, toks, mut a, mut d);
   let els: u32 = 0;
@@ -803,6 +892,7 @@ fn parse_if(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
   call ast.set_a(mut a, n as u64, cond);
   call ast.set_b(mut a, n as u64, then);
   call ast.set_c(mut a, n as u64, els);
+  call leave_parse(mut p);
   ret n;
 }
 
@@ -812,7 +902,7 @@ fn parse_while(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
   let cond: u32 = parse_expr(mut p, toks, mut a, mut d);
   let cn: Node = ast.node(a, cond);
   if cn.kind == nk_struct_lit {
-    call err_node(mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
+    call err_node(p, mut d, "E0006", cn, "struct literal in a condition must be parenthesised");
   }
   let body: u32 = parse_block(mut p, toks, mut a, mut d);
   let n: u32 = ast.mk(mut a, nk_while, p.file, start, p.last_end);
@@ -837,7 +927,7 @@ fn parse_for(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
   } else {
     let place: u32 = as_place(a, first);
     if place == 0 {
-      call err_node(mut d, "E0001", ast.node(a, first), "for source is not a place");
+      call err_node(p, mut d, "E0001", ast.node(a, first), "for source is not a place");
       set place = first;
     }
     let pn: Node = ast.node(a, place);
@@ -896,6 +986,16 @@ fn parse_ret(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 // -------------------------------------------------------------------- patterns
 fn parse_pattern(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let t: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, t) {
+    ret bad_pattern_node(mut a, t);
+  }
+  let out: u32 = parse_pattern_inner(mut p, toks, mut a, mut d);
+  call leave_parse(mut p);
+  ret out;
+}
+
+fn parse_pattern_inner(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let t: Tok = peek(p, toks, 0);
   if t.bad {
     call bump(mut p, toks);
     ret mk_tok(mut a, nk_pwild, t);
@@ -950,7 +1050,7 @@ fn parse_pattern(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
     call ast.attach(mut a, n, args);
     ret n;
   }
-  call err_tok(mut d, "E0001", t, "expected a pattern");
+  call err_tok(p, mut d, "E0001", t, "expected a pattern");
   if not stops_expr(t) {
     call bump(mut p, toks);
   }
@@ -959,13 +1059,21 @@ fn parse_pattern(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
 
 // ---------------------------------------------------------------- expressions
 fn parse_expr(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
-  ret parse_or(mut p, toks, mut a, mut d);
+  let t: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, t) {
+    ret bad_expr_node(mut a, t);
+  }
+  let out: u32 = parse_or(mut p, toks, mut a, mut d);
+  call leave_parse(mut p);
+  ret out;
 }
 
 fn parse_or(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_and(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_kw(p, toks, "or") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let right: u32 = parse_and(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -980,7 +1088,9 @@ fn parse_or(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
 fn parse_and(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_not(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_kw(p, toks, "and") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let right: u32 = parse_not(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -993,15 +1103,22 @@ fn parse_and(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 }
 
 fn parse_not(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let start: Tok = peek(p, toks, 0);
+  if not enter_parse(mut p, mut d, start) {
+    ret bad_expr_node(mut a, start);
+  }
   if at_kw(p, toks, "not") {
     let kw: Tok = advance(mut p, toks);
     let operand: u32 = parse_not(mut p, toks, mut a, mut d);
     let n: u32 = node_lr_tok(mut a, nk_unary, operand, kw);
     call ast.set_text(mut a, n as u64, "not");
     call ast.set_a(mut a, n as u64, operand);
+    call leave_parse(mut p);
     ret n;
   }
-  ret parse_cmp(mut p, toks, mut a, mut d);
+  let out: u32 = parse_cmp(mut p, toks, mut a, mut d);
+  call leave_parse(mut p);
+  ret out;
 }
 
 fn parse_cmp(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
@@ -1016,7 +1133,7 @@ fn parse_cmp(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
     call ast.set_b(mut a, n as u64, right);
     set at = n;
     if is_cmp(peek(p, toks, 0)) {
-      call err_tok(mut d, "E0001", peek(p, toks, 0), "comparison is non-associative");
+      call err_tok(p, mut d, "E0001", peek(p, toks, 0), "comparison is non-associative");
       while is_cmp(peek(p, toks, 0)) {
         call bump(mut p, toks);
         let _ignored: u32 = parse_bitor(mut p, toks, mut a, mut d);
@@ -1029,7 +1146,9 @@ fn parse_cmp(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 fn parse_bitor(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_bitxor(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_punct(p, toks, "|") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let right: u32 = parse_bitxor(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1044,7 +1163,9 @@ fn parse_bitor(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
 fn parse_bitxor(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_bitand(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_punct(p, toks, "^") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let right: u32 = parse_bitand(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1059,7 +1180,9 @@ fn parse_bitxor(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) ->
 fn parse_bitand(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_shift(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_punct(p, toks, "&") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let right: u32 = parse_shift(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1074,7 +1197,9 @@ fn parse_bitand(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) ->
 fn parse_shift(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_add(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while at_punct(p, toks, "<<") or at_punct(p, toks, ">>") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     let op: Tok = advance(mut p, toks);
     let right: u32 = parse_add(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1115,7 +1240,9 @@ fn is_mul_op(t: Tok) -> bool {
 fn parse_add(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_mul(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while is_add_op(peek(p, toks, 0)) {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     let op: Tok = advance(mut p, toks);
     let right: u32 = parse_mul(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1130,7 +1257,9 @@ fn parse_add(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 fn parse_mul(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let left: u32 = parse_cast(mut p, toks, mut a, mut d);
   let at: u32 = left;
+  let chain: u32 = 0;
   while is_mul_op(peek(p, toks, 0)) {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     let op: Tok = advance(mut p, toks);
     let right: u32 = parse_cast(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_binary, at, right);
@@ -1145,7 +1274,9 @@ fn parse_mul(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 fn parse_cast(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let value: u32 = parse_unary(mut p, toks, mut a, mut d);
   let at: u32 = value;
+  let chain: u32 = 0;
   while at_kw(p, toks, "as") {
+    if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
     call bump(mut p, toks);
     let ty: u32 = parse_type(mut p, toks, mut a, mut d);
     let n: u32 = node_lr(mut a, nk_cast, at, ty);
@@ -1157,10 +1288,15 @@ fn parse_cast(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
 }
 
 fn parse_unary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let start: Tok = peek(p, toks, 0);
   let ops: Vec[Tok] = vec.with_cap(2);
   while at_punct(p, toks, "-") or at_punct(p, toks, "~") {
     let op: Tok = advance(mut p, toks);
     call vec.push(mut ops, op);
+    if ops.len >= max_parse_chain as u64 {
+      call abort_parse(mut p, mut d, op, "expression nesting is too deep");
+      ret bad_expr_node(mut a, start);
+    }
   }
   let operand: u32 = parse_postfix(mut p, toks, mut a, mut d);
   let at: u32 = operand;
@@ -1179,14 +1315,17 @@ fn parse_unary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> 
 fn parse_postfix(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let base: u32 = parse_primary(mut p, toks, mut a, mut d);
   let at: u32 = base;
+  let chain: u32 = 0;
   while true {
     if eat_punct(mut p, toks, ".") {
+      if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
       let member: Tok = expect_member(mut p, toks, mut d);
       let f: u32 = node_lr_tok(mut a, nk_field_expr, at, member);
       call ast.set_a(mut a, f as u64, at);
       call ast.set_text(mut a, f as u64, member.text);
       set at = f;
     } else if eat_punct(mut p, toks, "[") {
+      if not chain_step(mut p, mut d, peek(p, toks, 0), mut chain) { break; }
       let index: u32 = parse_expr(mut p, toks, mut a, mut d);
       call expect_punct(mut p, toks, mut d, "]");
       let x: u32 = node_to(mut a, nk_index, at, p.last_end);
@@ -1283,7 +1422,7 @@ fn parse_primary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
     call ast.set_text(mut a, n as u64, t.text);
     ret n;
   }
-  call err_tok(mut d, "E0001", t, join2("expected an expression, got ", bt(t.text)));
+  call err_tok(p, mut d, "E0001", t, join2("expected an expression, got ", bt(t.text)));
   if not stops_expr(t) {
     call bump(mut p, toks);
   }
@@ -1433,7 +1572,9 @@ fn parse_module(a: mut Ast, toks: view Toks, file: u32, name: str, d: mut Diags)
   let end: u64 = last.end;
   let m: u32 = ast.mk(mut a, nk_module, file, 0, end);
   call ast.set_text(mut a, m as u64, name);
-  let state: ParseState = ParseState { pos: 0, last_end: 0, file: file, count: count };
+  let state: ParseState = ParseState {
+    pos: 0, last_end: 0, file: file, count: count, depth: 0, aborted: false,
+  };
   let items: Vec[u32] = vec.with_cap(16);
   call parse_items(mut state, toks, mut a, mut d, mut items);
   call ast.attach(mut a, m, items);

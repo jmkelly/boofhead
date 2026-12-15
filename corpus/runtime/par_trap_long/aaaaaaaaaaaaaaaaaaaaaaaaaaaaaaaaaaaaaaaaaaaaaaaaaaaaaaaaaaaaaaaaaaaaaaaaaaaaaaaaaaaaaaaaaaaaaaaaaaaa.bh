@@ -1,0 +1,11 @@
+use par;
+
+fn k(ctx: i64, lo: u64, hi: u64) -> i64 pure {
+  let x: i64 = 9223372036854775807;
+  let y: i64 = x + 1;
+  ret lo as i64 + hi as i64 + ctx + y;
+}
+
+fn run() -> Vec[i64] {
+  ret par.chunks(0, 0, 2, 1, k);
+}

@@ -1,0 +1,10 @@
+use vec;
+
+fn main() -> i32 {
+  let outer: Vec[Vec[i64]] = vec.with_cap(2);
+  let inner: Vec[i64] = vec.with_cap(1);
+  for _i in 0..2 {
+    call vec.push(mut outer, inner);
+  }
+  ret 0;
+}
