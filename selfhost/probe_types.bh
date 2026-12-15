@@ -530,6 +530,7 @@ fn main() -> i32 {
     h2(library.hint(strt), library.hint(openmode)), no);
   call scenario(mut t, "io.close", "io", "close", h1(library.hint(file_ty)), no);
   call scenario(mut t, "io.read_all", "io", "read_all", h1(library.hint(file_ty)), no);
+  call scenario(mut t, "io.read_str", "io", "read_str", h1(library.hint(file_ty)), no);
   call scenario(mut t, "io.write_all", "io", "write_all",
     h2(library.hint(file_ty), library.hint(slice_u8)), no);
   call scenario(mut t, "io.stdin_bytes", "io", "stdin_bytes", h0(), no);

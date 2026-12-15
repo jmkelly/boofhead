@@ -25,7 +25,7 @@ code needs a minor version bump; removing or reusing one never happens.
   guards, and atomic buffered `io.print`/`io.eprint` in both backends.
 - M12 suspending I/O: blocking `io` reads suspend the task stack and resume on readiness; `io.read_deadline` yields `Timeout`; `--deny=nondet` bans `io`. G12 passed 8/8;
   G20 refused the design on authoring cost (31/36 first attempts, 86.1%, against sequential 30/30; race freedom 36/36 built and final runs, 0 violations), closing M12 with the refusal and leaving channels, `select`, and cancellation unscheduled.
-- Library tier A: `str.scan`, `str.trim`, `str.lines`, `str.split`, and the
+- Library tier A: `str.scan`, `str.trim`, `str.lines`, `str.split`, `io.read_str`, and the
   `byte` module, each with corpus cases and a spec row.
 - Debugging: a trap prints up to sixteen call frames, declaration line each.
 - Identity and trust: `--version`, a version key in `boofhead grammar`, an
@@ -42,10 +42,10 @@ code needs a minor version bump; removing or reusing one never happens.
 - API review: removed `map.with_cap` and `os.listdir_kind`; `os.listdir` returns `Vec[DirEnt]`; string scans and split/lines use `memchr`/`str.find`, and `mem.fill`/`mem.swap` keep small temporaries on the stack.
 - The C emitter drops a proven index bound and a proven arithmetic check; the
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
-- Corpus 117 to 164 cases, strict targets 85 to 100, compiler source 21846 lines
-  to 24602.
-- `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
-  `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
+- Optimiser review: split cached runtime object, inline hot helpers, overflow builtins,
+  map maxima, single-copy file reads, region-scoped du paths, and native peepholes.
+- Corpus 117 to 166 cases, strict targets 85 to 102, compiler source 21846 to 25000.
+- `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into `BOOFHEAD_WORKERS`.
 
 ### Fixed
 
@@ -57,14 +57,14 @@ code needs a minor version bump; removing or reusing one never happens.
 
 - G9 authoring record: model opencode-go/deepseek-v4.1-flash, 2026-12-14, 118 of
   120 first attempts (98.3%), 17034 tokens per solved task, 62 seconds per task.
-- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.70x, array_access 1.94x, map_ops 1.60x, map_random 1.37x,
-  region_churn 1.85x, small_regions 2.12x, string_scan 3.89x; RSS ratio 0.91 to 1.00.
-- C table, default `--emit=c`: ratios 1.04x to 1.46x on the same seven pairs.
-- G6 loop budget: self-compile 1.23s / 2.0s, edit rebuild 1.55s / 3.0s, full corpus 17.06s / 19.0s
-  (re-derived at 164 cases; first median 17.19s missed 17.0s), source 24602 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 2 and 3 byte identical, 84071 C lines identical from
+- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 1.80x, array_access 1.94x, map_ops 1.04x, map_random 0.93x,
+  region_churn 1.81x, small_regions 2.09x, string_scan 3.45x; RSS ratio 0.94 to 1.02.
+- C table, default `--emit=c`: ratios 0.80x to 1.19x; toolbench speedups 1.08x to 9.92x, with jq-array RSS 15.7 MiB, awk 31.4 MiB, du 8.0 MiB, grep 32.8 MiB.
+- G6 loop budget: self-compile 1.08s / 2.0s, edit rebuild 1.44s / 3.0s, full corpus 1.86s / 19.0s
+  (split runtime object, down from 17.06s), source 25000 / 25000 lines. Four of four met.
+- G5 fixpoint: stages 2 and 3 byte identical, 75694 C lines identical from
   stages 0, 1 and 2.
-- G7 native parity: 100 of 100 programs agree at opt 2, zero unsupported,
+- G7 native parity: 102 of 102 programs agree at opt 2, zero unsupported,
   and the three native self-host stages are byte identical.
 - G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers, and chunk bounds are
   a source function. G12: all eight pairs stayed under the 1.20 ratio bound, measured 1.017 to 1.107.

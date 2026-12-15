@@ -88,12 +88,12 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **Emitter order is contract.** Interning, declaration order, binding uids, and temp
   numbering follow one traversal, so two builds of one source emit the same bytes.
 - **Temp files persist.** Boofhead-0 has no file removal, so the C or assembly, the object,
-  and the runtime object stay under `/tmp` keyed by text hash, never shared mid-write.
+  and the runtime object stay under `$TMPDIR` (default `/tmp`) keyed by text hash, never shared mid-write.
 - **Artifacts are content addressed.** The key is the text hash mixed with the driver; a
   hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
-  warm corpus 0.2s. The entry is renamed into place, so a racing build sees no partial
-  file, and nothing is evicted; `BOOFHEAD_KEEP_C` bypasses the cache because it asks for
-  the text.
+  warm corpus 0.2s. The runtime object uses runtime text and driver as its key. The entry is
+  renamed into place, so a racing build sees no partial file, and nothing is evicted;
+  `BOOFHEAD_KEEP_C` bypasses the cache and asks for the emitted text.
 - **Map is 64-entry sorted blocks.** A single sorted array moved the whole tail per
   insert, 36.25 GB of nodes and 93 percent of the front end's time; blocks cap the move
   at one block, keep key order, and reuse a cleared node from a per-map free list. The

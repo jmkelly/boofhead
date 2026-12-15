@@ -256,10 +256,9 @@ fn emit(
   ival: u64,
   bad: bool
 ) -> unit {
-  call tokens.toks_push(mut out, Tok {
-    kind: kind, file: file, start: start, end: end,
-    text: text, value: value, ival: ival, bad: bad,
-  });
+  call tokens.toks_push(
+    mut out, kind, file, start, end, text, value, ival, bad
+  );
   ret ();
 }
 
@@ -675,8 +674,7 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Toks, notes: mut Vec[Comment
       let seen: u64 = tokens.toks_len(out);
       if seen > 0 {
         set own_line = false;
-        let last: Tok = tokens.toks_get(out, seen - 1);
-        let g: u64 = last.end;
+        let g: u64 = tokens.toks_end(out, seen - 1);
         while g < from {
           if data[g] == 0x0a or data[g] == 0x0d {
             set own_line = true;

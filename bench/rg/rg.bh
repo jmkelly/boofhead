@@ -142,12 +142,11 @@ fn read_file(path: str, pat: str, mode: str) -> FileStat {
   let out: FileStat = FileStat { hits: 0, bytes: 0 };
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
+      match io.read_str(f) {
+        Ok(data) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          set out.bytes = bytes.len;
+          set out.bytes = data.len;
           if not str.eq(mode, "io") {
-            let data: str = str.from_bytes(bytes);
             let fast: bool = str.eq(mode, "fast") or str.eq(mode, "fastcount");
             let quiet: bool = str.eq(mode, "count") or str.eq(mode, "fastcount");
             if not str.eq(mode, "copy") {
@@ -167,8 +166,8 @@ fn read_text(path: str) -> str {
   let out: str = "";
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => { let _closed: Res[unit, IoErr] = io.close(f); set out = str.from_bytes(bytes); },
+      match io.read_str(f) {
+        Ok(text) => { let _closed: Res[unit, IoErr] = io.close(f); set out = text; },
         Err(e) => { let _closed: Res[unit, IoErr] = io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
       }
     },

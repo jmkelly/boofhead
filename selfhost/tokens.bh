@@ -50,19 +50,22 @@ fn toks_init() -> Toks {
   ret Toks { chunks: vec.with_cap(4), len: 0 };
 }
 
-fn toks_push(a: mut Toks, t: Tok) -> u64 {
+fn toks_push(a: mut Toks, kind: u32, file: u32, start: u64, end: u64,
+             text: str, value: str, ival: u64, bad: bool) -> u64 {
   let at: u64 = a.len;
-  if at & tok_chunk_mask == 0 {
-    call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size));
-  }
-  call vec.push(mut a.chunks[at >> tok_chunk_shift], t);
-  set a.len = at + 1;
-  ret at;
+  if at & tok_chunk_mask == 0 { call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size)); }
+  call vec.push(mut a.chunks[at >> tok_chunk_shift], Tok {
+    kind: kind, file: file, start: start, end: end,
+    text: text, value: value, ival: ival, bad: bad,
+  });
+  set a.len = at + 1; ret at;
 }
 
 fn toks_get(a: view Toks, i: u64) -> Tok {
   ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask];
 }
+
+fn toks_end(a: view Toks, i: u64) -> u64 { ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask].end; }
 
 fn toks_len(a: view Toks) -> u64 {
   ret a.len;

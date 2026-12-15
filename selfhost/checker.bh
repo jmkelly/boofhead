@@ -458,7 +458,7 @@ fn named_enum_size_align(p: view Program, name: str) -> Size {
   let pa: u64 = 1;
   let i: u64 = 0;
   while i < info.nvariants as u64 {
-    let vr: VariantRec = program.variant_at(p, name, i);
+    let vr: VariantRec = p.variants[info.variants_start as u64 + i];
     let v: Size = variant_payload(p, vr, pa);
     set pa = v.align;
     let cand: u64 = align_up(v.size, pa);
@@ -528,7 +528,7 @@ fn size_align(p: view Program, t: u32) -> Size {
     let align: u64 = 1;
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, r.name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       let fs: Size = size_align(p, f.ty);
       if fs.align > align {
         set align = fs.align;
@@ -615,7 +615,7 @@ fn copy_shaped_children(
     let info: StructRec = program.struct_rec(p, name);
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       if not copy_shaped_in(p, f.ty, mut seen) {
         ret false;
       }
@@ -626,7 +626,7 @@ fn copy_shaped_children(
   let info: EnumRec = program.enum_rec(p, name);
   let v: u64 = 0;
   while v < info.nvariants as u64 {
-    let vr: VariantRec = program.variant_at(p, name, v);
+    let vr: VariantRec = p.variants[info.variants_start as u64 + v];
     let j: u64 = 0;
     while j < vr.nparams as u64 {
       if not copy_shaped_in(p, program.variant_param(p, vr, j), mut seen) {
@@ -692,7 +692,7 @@ fn pointer_children(
     let info: StructRec = program.struct_rec(p, name);
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       if pointer_in(p, f.ty, mut seen) {
         ret true;
       }
@@ -703,7 +703,7 @@ fn pointer_children(
   let info: EnumRec = program.enum_rec(p, name);
   let v: u64 = 0;
   while v < info.nvariants as u64 {
-    let vr: VariantRec = program.variant_at(p, name, v);
+    let vr: VariantRec = p.variants[info.variants_start as u64 + v];
     let j: u64 = 0;
     while j < vr.nparams as u64 {
       if pointer_in(p, program.variant_param(p, vr, j), mut seen) {
@@ -760,7 +760,7 @@ fn task_children(
     let info: StructRec = program.struct_rec(p, name);
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       if task_in(p, f.ty, mut seen) {
         ret true;
       }
@@ -771,7 +771,7 @@ fn task_children(
   let info: EnumRec = program.enum_rec(p, name);
   let v: u64 = 0;
   while v < info.nvariants as u64 {
-    let vr: VariantRec = program.variant_at(p, name, v);
+    let vr: VariantRec = p.variants[info.variants_start as u64 + v];
     let j: u64 = 0;
     while j < vr.nparams as u64 {
       if task_in(p, program.variant_param(p, vr, j), mut seen) {
@@ -3132,7 +3132,8 @@ fn vset_count(p: view Program, vs: VarSet) -> u64 {
     ret 2;
   }
   if vs.kind == vs_enum {
-    ret program.enum_rec(p, vs.name).nvariants as u64;
+    let info: EnumRec = program.enum_rec(p, vs.name);
+    ret info.nvariants as u64;
   }
   ret 0;
 }
@@ -3156,7 +3157,7 @@ fn vset_name(p: view Program, vs: VarSet, tag: u64) -> str {
     }
     ret "Err";
   }
-  ret program.variant_at(p, vs.name, tag).name;
+  let info: EnumRec = program.enum_rec(p, vs.name); ret p.variants[info.variants_start as u64 + tag].name;
 }
 
 fn vset_param_count(p: view Program, vs: VarSet, tag: u64) -> u64 {
@@ -3172,7 +3173,7 @@ fn vset_param_count(p: view Program, vs: VarSet, tag: u64) -> u64 {
   if vs.kind == vs_res {
     ret 1;
   }
-  ret program.variant_at(p, vs.name, tag).nparams as u64;
+  let info: EnumRec = program.enum_rec(p, vs.name); ret p.variants[info.variants_start as u64 + tag].nparams as u64;
 }
 
 fn vset_param(p: view Program, vs: VarSet, tag: u64, i: u64) -> u32 {
@@ -3185,8 +3186,8 @@ fn vset_param(p: view Program, vs: VarSet, tag: u64, i: u64) -> u32 {
     }
     ret vs.b;
   }
-  let vr: VariantRec = program.variant_at(p, vs.name, tag);
-  ret program.variant_param(p, vr, i);
+  let info: EnumRec = program.enum_rec(p, vs.name);
+  let vr: VariantRec = p.variants[info.variants_start as u64 + tag]; ret program.variant_param(p, vr, i);
 }
 
 // The first tag with this variant name, or -1.
@@ -3897,7 +3898,7 @@ fn check_field(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
     let info: StructRec = program.struct_rec(p, name);
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       if str.eq(f.name, n.text) {
         let fdepth: u32 = 0;
         if contains_pointer(p, f.ty) {
@@ -4603,7 +4604,7 @@ fn check_struct_lit(
     let has_type: bool = false;
     let k: u64 = 0;
     while k < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, name, k);
+      let f: FieldRec = p.fields[info.fields_start as u64 + k];
       if str.eq(f.name, field) {
         set ftype = f.ty;
         set has_type = true;
@@ -4628,7 +4629,7 @@ fn check_struct_lit(
   }
   let k: u64 = 0;
   while k < info.nfields as u64 {
-    let f: FieldRec = program.struct_field(p, name, k);
+    let f: FieldRec = p.fields[info.fields_start as u64 + k];
     if not has_str(seen, f.name) {
       call err_at(mut d, "E0101", sp(n), cat("missing field ", bq(f.name)));
     }
@@ -5175,7 +5176,7 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
       let info: StructRec = program.struct_rec(p, name);
       let i: u64 = 0;
       while i < info.nfields as u64 {
-        let f: FieldRec = program.struct_field(p, name, i);
+        let f: FieldRec = p.fields[info.fields_start as u64 + i];
         if str.eq(f.name, n.text) {
           ret library.hint(f.ty);
         }

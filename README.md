@@ -111,14 +111,14 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 
 | Tool | Workload | Original | Boofhead | Speedup | Original RSS | Boofhead RSS | RAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rg` | grep `/usr/include`, 1 thread | 482.3 ms | 55.3 ms | 8.72x | 5.8 MiB | 69.7 MiB | 0.08x |
-| `rg` | grep `/usr/include`, all cores | 56.0 ms | 54.8 ms | 1.02x | 9.6 MiB | 71.9 MiB | 0.13x |
-| `fd` | find `/usr/include`, 1 thread | 59.0 ms | 14.0 ms | 4.21x | 9.1 MiB | 4.2 MiB | 2.16x |
-| `fd` | find `/usr/include`, default threads | 14.6 ms | 12.8 ms | 1.14x | 15.4 MiB | 4.2 MiB | 3.66x |
-| `du` | disk usage, `/usr/include` | 127.7 ms | 113.0 ms | 1.13x | 3.1 MiB | 13.8 MiB | 0.23x |
-| `jq` | 120,000 JSON records | 752.9 ms | 107.8 ms | 6.99x | 203.7 MiB | 29.4 MiB | 6.94x |
-| `jq` | same records as NDJSON | 514.5 ms | 107.2 ms | 4.80x | 3.9 MiB | 29.0 MiB | 0.13x |
-| `gawk` | 600,000-line CSV aggregate | 1,049.2 ms | 209.7 ms | 5.00x | 4.5 MiB | 60.8 MiB | 0.07x |
+| `rg` | grep `/usr/include`, 1 thread | 522.9 ms | 52.7 ms | 9.92x | 5.9 MiB | 32.8 MiB | 0.18x |
+| `rg` | grep `/usr/include`, all cores | 61.6 ms | 51.5 ms | 1.20x | 9.6 MiB | 33.5 MiB | 0.29x |
+| `fd` | find `/usr/include`, 1 thread | 63.0 ms | 13.6 ms | 4.64x | 9.1 MiB | 4.2 MiB | 2.14x |
+| `fd` | find `/usr/include`, default threads | 15.0 ms | 13.9 ms | 1.08x | 15.3 MiB | 4.4 MiB | 3.49x |
+| `du` | disk usage, `/usr/include` | 133.9 ms | 124.1 ms | 1.08x | 3.1 MiB | 8.0 MiB | 0.39x |
+| `jq` | 120,000 JSON records | 843.8 ms | 95.0 ms | 8.88x | 203.7 MiB | 15.7 MiB | 13.00x |
+| `jq` | same records as NDJSON | 572.5 ms | 96.2 ms | 5.95x | 3.9 MiB | 15.5 MiB | 0.25x |
+| `gawk` | 600,000-line CSV aggregate | 1,162.3 ms | 155.2 ms | 7.49x | 4.6 MiB | 31.4 MiB | 0.15x |
 
 ## The repository
 
@@ -131,10 +131,10 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 
 ## Numbers
 
-The compiler checks its own 24,602 lines in 0.22s and builds itself natively in 1.23s; a
-warm artifact cache makes a repeat build free. The corpus holds 165 cases through stages
-0, 2, and 3, and `strict.py` builds 101 targets under sanitizers. `gates/G6.txt` holds the
-loop budget, `gates/bench.txt` seven benchmark pairs against C (1.04x to 1.46x),
-`gates/bench-native.txt` those pairs against clang -O2 (1.37x to 3.89x), `gates/rg.txt`
+The compiler checks its own 25,000 lines in 0.17s and builds itself natively in 1.08s; a
+warm artifact cache makes a repeat build free. The corpus holds 166 cases through stages
+0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
+loop budget, `gates/bench.txt` seven benchmark pairs against C (0.80x to 1.19x),
+`gates/bench-native.txt` those pairs against clang -O2 (0.93x to 3.45x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
 the v1 surface check.

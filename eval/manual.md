@@ -210,7 +210,7 @@ L0 programs share no mutable state and keep `io`, `os`, `time`, and `rand` out o
 ## Library
 | Module | Functions |
 | --- | --- |
-| `io` | `print(...)` `eprint(...)` `stdin_bytes() -> Buf` `open(path, Read or Write) -> Res[File, IoErr]` `close(f)` `read_all(f) -> Res[Buf, IoErr]` `write_all(f, []u8) -> Res[unit, IoErr]` |
+| `io` | `print(...)` `eprint(...)` `stdin_bytes() -> Buf` `open(path, Read or Write) -> Res[File, IoErr]` `close(f)` `read_all(f) -> Res[Buf, IoErr]` `read_str(f) -> Res[str, IoErr]` `write_all(f, []u8) -> Res[unit, IoErr]` |
 | `os` | `args() -> Vec[str]` (no program name) `env(name) -> Opt[str]` `exit(code: i32)` `trap(msg: str)` |
 | `math` | `abs min max` on any integer, `f32`, `f64`; `sqrt floor ceil trunc sin cos tan ln exp` on floats; `fmod(a, b)` |
 | `sort` | `by(mut v, fn(T, T) -> i32)` stable; `u64(mut v)` `i64(mut v)` `str(mut v)` |

@@ -14,6 +14,7 @@ use parser;
 use program;
 use runtime_text;
 use str;
+use time;
 use tokens;
 use vec;
 
@@ -241,12 +242,16 @@ fn push_hex16(out: mut Buf, value: u64) -> unit {
   ret ();
 }
 
-// /tmp/boofhead-<hash of the C text><suffix>. There is no unlink in Boofhead-0, so these
-// persist; a hash of the bytes keeps rebuilds idempotent.
-fn temp_path(text: str, suffix: str) -> str {
+// $TMPDIR/boofhead-<hash><suffix>, or /tmp when TMPDIR is unset. There is no
+// unlink in Boofhead-0, so these persist; a hash of the bytes keeps rebuilds idempotent.
+fn temp_path_hash(h: u64, suffix: str) -> str {
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "/tmp/boofhead-");
-  call push_hex16(mut out, str.hash(text));
+  match os.env("TMPDIR") {
+    Some(v) => { if v.len > 0 { call buf.push_str(mut out, v); } else { call buf.push_str(mut out, "/tmp"); } },
+    None => { call buf.push_str(mut out, "/tmp"); }
+  }
+  call buf.push_str(mut out, "/boofhead-");
+  call push_hex16(mut out, h);
   call buf.push_str(mut out, suffix);
   ret buf.str(out);
 }
@@ -271,10 +276,9 @@ fn cache_dir() -> str {
 }
 
 // FNV-1a of the generated text mixed with FNV-1a of the driver and of the target.
-// The 64 bit hash is the same key `temp_path` already trusts, and a changed driver or
-// target changes the key without copying the text.
-fn cache_key(text: str, cc: str, target: str) -> u64 {
-  let h: u64 = str.hash(text);
+// The 64 bit hash is the same key `temp_path_hash` already trusts, and a changed
+// driver or target changes the key without copying the text.
+fn cache_key_hash(h: u64, cc: str, target: str) -> u64 {
   let d: u64 = str.hash(cc) *% 0x100000001b3;
   if target.len == 0 {
     ret h ^ d ^ 0x636169726e636163;
@@ -285,11 +289,11 @@ fn cache_key(text: str, cc: str, target: str) -> u64 {
   ret h ^ d ^ t ^ 0x636169726e636163;
 }
 
-fn cache_path(text: str, cc: str, target: str) -> str {
+fn cache_path_hash(h: u64, cc: str, target: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, cache_dir());
   call buf.push_str(mut out, "/");
-  call push_hex16(mut out, cache_key(text, cc, target));
+  call push_hex16(mut out, cache_key_hash(h, cc, target));
   call buf.push_str(mut out, ".bin");
   ret buf.str(out);
 }
@@ -334,8 +338,8 @@ fn cache_store(key: str, from: str) -> unit {
 
 // The cached artifact, or the build that fills it. Returns the executable path
 // to run, or an empty string after a failure that has already been reported.
-fn cached_binary(text: str, cc: str, target: str) -> str {
-  let key: str = cache_path(text, cc, target);
+fn cached_binary_hash(h: u64, cc: str, target: str) -> str {
+  let key: str = cache_path_hash(h, cc, target);
   if path_exists(key) {
     ret key;
   }
@@ -528,6 +532,22 @@ fn install(staged: str, out: str) -> i32 {
   ret 3;
 }
 
+fn spawn_tool(argv: Vec[str], cc: str, what: str, kept: str) -> i32 {
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status != 0 {
+        call io.eprint("boofhead ", version, ": internal error: ", what, " ", kept, "\n");
+        ret 1;
+      }
+    },
+    Err(e) => {
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
+      ret 1;
+    }
+  }
+  ret 0;
+}
+
 // `staged` is `out` already when no target was named, so a plain build keeps today's
 // single link call and runs no probe.
 fn deliver(staged: str, out: str, root: str, target: str, want: ElfId) -> i32 {
@@ -574,7 +594,7 @@ fn reject_flag(root: str, message: str) -> i32 {
 // ------------------------------------------------------------------- compile
 
 // The C text, or `None` after the diagnostics have been written to stderr.
-fn compile_to_c(root: str) -> Opt[str] {
+fn compile_c(root: str, combined: bool) -> Opt[str] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   call checker.check_root(mut p, root, mut d);
@@ -582,7 +602,12 @@ fn compile_to_c(root: str) -> Opt[str] {
     call emit_diagnostics(d, false);
     ret None;
   }
-  let text: str = codegen.generate(p, d);
+  let text: str = "";
+  if combined {
+    set text = codegen.generate(p, d);
+  } else {
+    set text = codegen.generate_program(p, d);
+  }
   ret Some(text);
 }
 
@@ -639,14 +664,10 @@ fn keep_c() -> bool {
 
 fn cc_argv(cc: str, cpath: str, out: str) -> Vec[str] {
   let argv: Vec[str] = vec.with_cap(8);
-  call vec.push(mut argv, cc);
-  call vec.push(mut argv, "-std=gnu11");
-  call vec.push(mut argv, "-O2");
-  call vec.push(mut argv, "-fno-strict-aliasing");
-  call vec.push(mut argv, "-lm");
-  call vec.push(mut argv, "-pthread");
-  call vec.push(mut argv, "-o");
-  call vec.push(mut argv, out);
+  call vec.push(mut argv, cc); call vec.push(mut argv, "-std=gnu11");
+  call vec.push(mut argv, "-O2"); call vec.push(mut argv, "-fno-strict-aliasing");
+  call vec.push(mut argv, "-lm"); call vec.push(mut argv, "-pthread");
+  call vec.push(mut argv, "-o"); call vec.push(mut argv, out);
   call vec.push(mut argv, cpath);
   ret argv;
 }
@@ -912,56 +933,53 @@ fn path_exists(path: str) -> bool {
   ret false;
 }
 
-// The runtime compiled on its own, keyed by the hash of its text and the program.
-// A second build of the same program finds the object and skips the C compiler.
-fn runtime_object(cc: str, key: str) -> Opt[str] {
-  let rt: Buf = buf.init();
-  call runtime_text.add(mut rt);
-  let text: str = buf.str(rt);
-  // Keyed by the program text as well, so two concurrent builds never share a
-  // partial object, and by the driver, so two compilers never share one either.
-  let cpath: str = temp_path(codegen.cat3(text, key, cc), ".c");
-  let opath: str = temp_path(codegen.cat3(text, key, cc), ".o");
+fn publish_text(path: str, text: str) -> bool {
+  if path_exists(path) {
+    ret true;
+  }
+  let stamp: u64 = time.mono(); let tmp: str = temp_path_hash(str.hash(path), codegen.cat3(".t", codegen.deci(stamp), ""));
+  if not write_text(tmp, text) {
+    ret false;
+  }
+  ret install(tmp, path) == 0;
+}
+
+fn runtime_key(text: str, cc: str) -> u64 { ret str.hash(text) ^ (str.hash(cc) *% 0x100000001b3) ^ 0x72756e74696d65; }
+
+// The runtime compiled on its own, keyed by the hash of its text and the driver.
+// The C and object land through a unique temporary path and a rename, so a
+// concurrent build never reads a partial file.
+fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
+  let cpath: str = temp_path_hash(h, ".c"); let opath: str = temp_path_hash(h, ".o");
   if path_exists(opath) {
     ret Some(opath);
   }
-  if not write_text(cpath, text) {
+  if not publish_text(cpath, text) {
     ret None;
   }
-  let argv: Vec[str] = vec.with_cap(6);
-  call vec.push(mut argv, cc);
-  call vec.push(mut argv, "-std=gnu11");
-  call vec.push(mut argv, "-O2");
-  call vec.push(mut argv, "-fno-strict-aliasing");
-  call vec.push(mut argv, "-c");
-  call vec.push(mut argv, "-o");
-  call vec.push(mut argv, opath);
-  call vec.push(mut argv, cpath);
-  match os.spawn(argv) {
-    Ok(status) => {
-      if status != 0 {
-        call io.eprint("boofhead ", version, ": internal error: cc failed on the runtime at ", cpath, "\n");
-        ret None;
-      }
-    },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
-      ret None;
-    }
+  let stamp: u64 = time.mono(); let tmpo: str = temp_path_hash(h, codegen.cat3(".o.", codegen.deci(stamp), ""));
+  let argv: Vec[str] = vec.with_cap(8);
+  call vec.push(mut argv, cc); call vec.push(mut argv, "-std=gnu11"); call vec.push(mut argv, "-O2");
+  call vec.push(mut argv, "-fno-strict-aliasing"); call vec.push(mut argv, "-c"); call vec.push(mut argv, "-o");
+  call vec.push(mut argv, tmpo); call vec.push(mut argv, cpath);
+  if spawn_tool(argv, cc, "cc failed on the runtime at", cpath) != 0 {
+    ret None;
+  }
+  if not path_exists(tmpo) { ret Some(opath); }
+  if install(tmpo, opath) != 0 {
+    ret None;
   }
   ret Some(opath);
 }
 
-// Assemble and link one emitted text at `out`. The runtime object is keyed by the
-// program text as well as the runtime text, so two different programs cannot race
-// on one object.
-fn assemble_text(body: str, out: str, cc: str) -> i32 {
-  let spath: str = temp_path(body, ".s");
+// Assemble and link one emitted text at `out`; `body_hash` is its FNV-1a hash.
+fn assemble_text(body: str, body_hash: u64, out: str, cc: str) -> i32 {
+  let spath: str = temp_path_hash(body_hash, ".s");
   if not write_text(spath, body) {
     ret 3;
   }
-  let rt: Opt[str] = runtime_object(cc, body);
-  let opath: str = "";
+  let rt_buf: Buf = buf.init(); call runtime_text.add(mut rt_buf); let rt_text: str = buf.str(rt_buf);
+  let rt: Opt[str] = runtime_object(rt_text, runtime_key(rt_text, cc), cc); let opath: str = "";
   match rt {
     Some(value) => { set opath = value; },
     None => { ret 3; }
@@ -969,48 +987,58 @@ fn assemble_text(body: str, out: str, cc: str) -> i32 {
   // Assemble to our own object path, then link. Letting cc go from .s to the
   // executable in one step puts its random temporary object name in the symbol
   // table, so two identical builds would not be byte identical.
-  let own: str = temp_path(body, ".o");
+  let own: str = temp_path_hash(body_hash, ".o");
   let assemble: Vec[str] = vec.with_cap(8);
-  call vec.push(mut assemble, cc);
-  call vec.push(mut assemble, "-c");
-  call vec.push(mut assemble, "-pthread");
-  call vec.push(mut assemble, "-o");
-  call vec.push(mut assemble, own);
-  call vec.push(mut assemble, spath);
-  match os.spawn(assemble) {
-    Ok(status) => {
-      if status != 0 {
-        call io.eprint("boofhead ", version, ": internal error: the assembler failed, kept ", spath, "\n");
-        ret 3;
-      }
-    },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
-      ret 3;
-    }
+  call vec.push(mut assemble, cc); call vec.push(mut assemble, "-c");
+  call vec.push(mut assemble, "-pthread"); call vec.push(mut assemble, "-o");
+  call vec.push(mut assemble, own); call vec.push(mut assemble, spath);
+  if spawn_tool(assemble, cc, "the assembler failed, kept", spath) != 0 {
+    ret 3;
   }
   let argv: Vec[str] = vec.with_cap(8);
-  call vec.push(mut argv, cc);
-  call vec.push(mut argv, "-o");
-  call vec.push(mut argv, out);
-  call vec.push(mut argv, own);
-  call vec.push(mut argv, opath);
-  call vec.push(mut argv, "-lm");
+  call vec.push(mut argv, cc); call vec.push(mut argv, "-o");
+  call vec.push(mut argv, out); call vec.push(mut argv, own);
+  call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
   call vec.push(mut argv, "-pthread");
-  match os.spawn(argv) {
-    Ok(status) => {
-      if status != 0 {
-        call io.eprint("boofhead ", version, ": internal error: the linker failed, kept ", spath, "\n");
-        ret 3;
-      }
-    },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
-      ret 3;
-    }
+  if spawn_tool(argv, cc, "the linker failed, kept", spath) != 0 {
+    ret 3;
   }
   if keep_c() {
     call io.print(spath, "\n");
+  }
+  ret 0;
+}
+
+// Compile the program object separately and link it with the cached runtime
+// object. The source and object paths are content addressed; the temporary
+// outputs carry a time stamp so concurrent builds publish atomically.
+fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
+  let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let ropath: str = "";
+  match rt {
+    Some(value) => { set ropath = value; },
+    None => { ret 3; }
+  }
+  let pcpath: str = temp_path_hash(c_hash, ".c");
+  if not publish_text(pcpath, c) {
+    ret 3;
+  }
+  let stamp: u64 = time.mono(); let pobj: str = temp_path_hash(c_hash, codegen.cat3(".o.", codegen.deci(stamp), ""));
+  let compile: Vec[str] = vec.with_cap(10);
+  call vec.push(mut compile, cc); call vec.push(mut compile, "-std=gnu11");
+  call vec.push(mut compile, "-O2"); call vec.push(mut compile, "-fno-strict-aliasing");
+  call vec.push(mut compile, "-pthread"); call vec.push(mut compile, "-c");
+  call vec.push(mut compile, "-o"); call vec.push(mut compile, pobj);
+  call vec.push(mut compile, pcpath);
+  if spawn_tool(compile, cc, "cc failed, generated program kept at", pcpath) != 0 {
+    ret 3;
+  }
+  let link: Vec[str] = vec.with_cap(8);
+  call vec.push(mut link, cc); call vec.push(mut link, "-o");
+  call vec.push(mut link, out); call vec.push(mut link, pobj);
+  call vec.push(mut link, ropath); call vec.push(mut link, "-lm");
+  call vec.push(mut link, "-pthread");
+  if spawn_tool(link, cc, "the linker failed, kept", pobj) != 0 {
+    ret 3;
   }
   ret 0;
 }
@@ -1029,7 +1057,8 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 1;
     }
   }
-  let key: str = cache_path(body, cc, "");
+  let body_hash: u64 = str.hash(body);
+  let key: str = cache_path_hash(body_hash, cc, "");
   let cache_on: bool = not keep_c();
   if cache_on and path_exists(key) {
     let copied: i32 = cache_copy(key, out);
@@ -1037,7 +1066,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 0;
     }
   }
-  let status: i32 = assemble_text(body, out, cc);
+  let status: i32 = assemble_text(body, body_hash, out, cc);
   if status == 0 and cache_on {
     call cache_store(key, out);
   }
@@ -1110,44 +1139,54 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if out.len == 0 {
     set out = default_out(root);
   }
-  let text: Opt[str] = compile_to_c(root);
+  let combined: bool = keep_c();
+  let text: Opt[str] = compile_c(root, combined);
   let c: str = "";
   match text {
     Some(body) => { set c = body; },
     None => { ret 1; }
   }
-  // A target links under a temporary name and moves to `-o` after the header agrees,
-  // so a refused target writes nothing at the requested path.
-  let dest: str = out;
-  if target.len > 0 {
-    set dest = temp_path(codegen.cat3(c, cc, target), ".elf");
-  }
-  let use_cache: bool = not keep_c();
-  if use_cache {
-    let hit: str = cached_binary(c, cc, target);
-    if hit.len > 0 {
-      let copied: i32 = cache_copy(hit, dest);
+  let c_hash: u64 = str.hash(c); let dest: str = out;
+  if not combined {
+    let rt_buf: Buf = buf.init();
+    call runtime_text.add(mut rt_buf);
+    let rt_text: str = buf.str(rt_buf);
+    let rt_h: u64 = runtime_key(rt_text, cc);
+    let base_h: u64 = c_hash ^ (rt_h *% 0x100000001b3) ^ 0x73706c6974;
+    if target.len > 0 {
+      let mix: u64 = cache_key_hash(base_h, cc, target);
+      set dest = temp_path_hash(mix, ".elf");
+    }
+    let key_path: str = cache_path_hash(base_h, cc, target);
+    if path_exists(key_path) {
+      let copied: i32 = cache_copy(key_path, dest);
       if copied == 0 {
         ret deliver(dest, out, root, target, want);
       }
     }
+    let status: i32 = split_build(c, c_hash, rt_text, rt_h, dest, cc);
+    if status != 0 {
+      ret status;
+    }
+    let installed: i32 = deliver(dest, out, root, target, want);
+    if installed != 0 {
+      ret installed;
+    }
+    call cache_store(key_path, out);
+    ret 0;
   }
-  let cpath: str = temp_path(c, ".c");
-  if not write_text(cpath, c) {
+  // BOOFHEAD_KEEP_C keeps the combined single-TU C text and prints its path.
+  if target.len > 0 {
+    let mix: u64 = cache_key_hash(c_hash, cc, target);
+    set dest = temp_path_hash(mix, ".elf");
+  }
+  let cpath: str = temp_path_hash(c_hash, ".c");
+  if not publish_text(cpath, c) {
     ret 3;
   }
   let cc_args: Vec[str] = cc_argv(cc, cpath, dest);
-  match os.spawn(cc_args) {
-    Ok(status) => {
-      if status != 0 {
-        call io.eprint("boofhead ", version, ": internal error: cc failed, generated C kept at ", cpath, "\n");
-        ret 3;
-      }
-    },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
-      ret 3;
-    }
+  if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
+    ret 3;
   }
   if keep_c() {
     call io.print(cpath, "\n");
@@ -1155,9 +1194,6 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   let installed: i32 = deliver(dest, out, root, target, want);
   if installed != 0 {
     ret installed;
-  }
-  if use_cache {
-    call cache_store(cache_path(c, cc, target), out);
   }
   ret 0;
 }
@@ -1177,14 +1213,16 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
     }
   }
   let cc: str = choose_cc("");
-  let bin: str = cached_binary(body, cc, "");
+  let body_hash: u64 = str.hash(body);
+  let key: str = cache_path_hash(body_hash, cc, "");
+  let bin: str = cached_binary_hash(body_hash, cc, "");
   if bin.len == 0 {
-    set bin = temp_path(body, "");
-    let status: i32 = assemble_text(body, bin, cc);
+    set bin = temp_path_hash(body_hash, "");
+    let status: i32 = assemble_text(body, body_hash, bin, cc);
     if status != 0 {
       ret status;
     }
-    call cache_store(cache_path(body, cc, ""), bin);
+    call cache_store(key, bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);
@@ -1207,33 +1245,50 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   if use_asm {
     ret run_asm(root, tail, opt);
   }
-  let text: Opt[str] = compile_to_c(root);
+  let combined: bool = keep_c();
+  let text: Opt[str] = compile_c(root, combined);
   let c: str = "";
   match text {
     Some(body) => { set c = body; },
     None => { ret 1; }
   }
   let cc: str = choose_cc("");
-  let bin: str = cached_binary(c, cc, "");
-  if bin.len == 0 {
-    let cpath: str = temp_path(c, ".c");
-    if not write_text(cpath, c) {
-      ret 3;
+  let c_hash: u64 = str.hash(c); let bin: str = "";
+  if not combined {
+    let rt_buf: Buf = buf.init();
+    call runtime_text.add(mut rt_buf);
+    let rt_text: str = buf.str(rt_buf);
+    let rt_h: u64 = runtime_key(rt_text, cc);
+    let split_h: u64 = c_hash ^ (rt_h *% 0x100000001b3) ^ 0x73706c6974;
+    let key: str = cache_path_hash(split_h, cc, "");
+    let hit: str = cached_binary_hash(split_h, cc, "");
+    if hit.len > 0 {
+      set bin = hit;
+    } else {
+      set bin = temp_path_hash(split_h, "");
+      let status: i32 = split_build(c, c_hash, rt_text, rt_h, bin, cc);
+      if status != 0 {
+        ret status;
+      }
+      call cache_store(key, bin);
     }
-    set bin = temp_path(c, "");
-    let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
-    match os.spawn(cc_args) {
-      Ok(status) => {
-        if status != 0 {
-          ret 3;
-        }
-      },
-      Err(e) => {
-        call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
+  } else {
+    let key: str = cache_path_hash(c_hash, cc, "");
+    let hit: str = cached_binary_hash(c_hash, cc, "");
+    if hit.len > 0 {
+      set bin = hit;
+    } else {
+      let cpath: str = temp_path_hash(c_hash, ".c");
+      if not publish_text(cpath, c) {
         ret 3;
       }
+      set bin = temp_path_hash(c_hash, "");
+      let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
+      if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
+        ret 3;
+      }
+      call cache_store(key, bin);
     }
-    call cache_store(cache_path(c, cc, ""), bin);
   }
   let run_args: Vec[str] = vec.with_cap(tail.len + 1);
   call vec.push(mut run_args, bin);

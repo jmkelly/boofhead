@@ -33,13 +33,15 @@ prints one diagnostic object per line to stdout. Text diagnostics go to stderr.
 line that differs and exits 1. `boofhead grammar` prints one JSON
 object with keys `version`, `keywords`, `grammar`, `codes`, `traps` to stdout.
 
-`boofhead build` writes C to a temporary file keyed by the hash of its text, invokes `cc`
-with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and leaves the file, because
-Boofhead-0 has no file removal. `--emit=asm` writes assembly keyed the same way, assembles
-it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `boofhead run` builds to a
-temporary directory, runs the binary with the remaining arguments, and returns the
-child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that the
-program imports none of `io`, `os`, `time`, `rand`.
+`boofhead build` writes program C keyed by its text, compiles it to its own object, and
+links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
+writes the combined single-TU C, invokes `cc` with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and prints the C path.
+Temporary paths are `$TMPDIR/boofhead-<hash><suffix>` (`/tmp` when unset) and are left (no removal in Boofhead-0).
+`--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
+the runtime object. The default output is `<stem>` beside the root file. `boofhead run`
+builds to a temporary directory, runs the binary with the remaining arguments, and returns
+the child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that
+the program imports none of `io`, `os`, `time`, `rand`.
 
 `--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
 e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path, the
@@ -129,6 +131,7 @@ io.eprint(...) -> unit
 io.open(path: str, mode: OpenMode) -> Res[File, IoErr]
 io.close(f: File) -> Res[unit, IoErr]
 io.read_all(f: File) -> Res[Buf, IoErr]
+io.read_str(f: File) -> Res[str, IoErr]
 io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
@@ -437,6 +440,7 @@ IO, OS, mem, test.
 int boofhead_io_open(boofhead_str path, uint32_t mode, int32_t *fd);
 int boofhead_io_close(int32_t fd);
 int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
+int boofhead_io_read_str(int32_t fd, boofhead_str *out);
 int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
@@ -484,11 +488,8 @@ Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
 `ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..` and exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
 
-`boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
-KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
-time, and the runs it grows through leave less than twice the file size in the region.
-A short read is a partial `Buf`, not an error. `io.open` on a FIFO, `read_all`, `read_deadline`, and `write_all` try the descriptor nonblocking and park
-the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:
+`boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically from 64 KiB, the same way `boofhead_buf_append` does; a known regular file reserves `st_size + 1` once and grows geometrically if it grows. A whole file read is linear, and the runs it grows through leave less than twice the file size in the region. `io.read_str` adopts that `Buf` buffer as a `str` without a second allocation or copy; it is admitted under the caller rule for `bench/awk`, `bench/jq`, and `bench/rg`. A short read is a partial `Buf`, not an error.
+`io.open` on a FIFO, `read_all`, `read_str`, `read_deadline`, and `write_all` try the descriptor nonblocking and park the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:
 reserving the exact length per read instead holds `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
 `boofhead_trap` prints exactly:

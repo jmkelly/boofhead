@@ -9,8 +9,8 @@ lives in beads.
 ## Commands
 
 ```
-./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.23s, the dev loop
-python3 tools/corpus.py                                    # 165 cases, 0.3s warm
+./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.08s, the dev loop
+python3 tools/corpus.py                                    # 166 cases, 0.3s warm
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
 python3 tools/g6.py --record                                # loop budget
@@ -41,7 +41,7 @@ rebuild a missing stage 0, and one pass emits the compiler with the previous com
 `--check`. After a bootstrap, run one build serially before any `-j` sweep: parallel
 invocations race to rebuild stage 0 and the corpus fails in bulk. A warm artifact cache
 survives a compiler change and can hand a build a binary linked against an old runtime
-object: a gate run starts with `/tmp/boofhead-cache` and `/tmp/boofhead-*.o` removed.
+object: a gate run starts with the artifact cache and temp objects removed; `TMPDIR` (default `/tmp`) names the temp root, so give each worktree its own on a shared host.
 
 ## Layout
 
@@ -60,8 +60,8 @@ object: a gate run starts with `/tmp/boofhead-cache` and `/tmp/boofhead-*.o` rem
 The depth, view, and move rules in `compiler/DECISIONS.md` break silently when weakened;
 the failing pattern is `let v: Vec = ...; region { call vec.push(mut v, x); }`.
 
-Emitted C is one translation unit pasted from `runtime_text.bh`, so public `boofhead_*`
-symbols must stay non-static: the native backend links the runtime object and calls them.
+Emitted C slices the runtime into a program object plus a cached runtime object, so public
+`boofhead_*` symbols must stay non-static: the native backend links the runtime object and calls them.
 
 `Map` is 64-entry sorted blocks; ascending order is contract through `map.keys`, and an
 insert must not move more than one block. The AST, id, and token arenas are chunks found
@@ -87,18 +87,18 @@ exist in both backends, and the worker count never changes output.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus has 165 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+- The corpus has 166 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 84,918 line C text.
-- G7: every one of the 101 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 75,694 line C text.
+- G7: every one of the 102 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.23s against 2s, loop 1.55s against 3s, corpus 17.06s cold
-  against 19s (re-derived for 164 cases; first median 17.19s missed 17.0s), 24,602 source lines against 25k. Four of four met.
-- The compiler checks its own source in 0.22s and holds 72.4 MiB; a native build peaks at
+- G6: self-compile 1.08s against 2s, loop 1.44s against 3s, corpus 1.86s cold against
+  19s, 25,000 source lines against 25k. Four of four met; the split runtime object took cold corpus from 17.06s.
+- The compiler checks its own source in 0.17s and holds 69.7 MiB; a native build peaks at
   167 MiB, down from 239, after the emitter's line buffers were reused.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
-- `strict.py` builds 101 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
+- `strict.py` builds 102 targets at `-Werror` with `-fsanitize=address,undefined`.
+- Native is 0.93x to 3.45x `clang -O2` on the seven pairs; the C path is 0.80x to 1.19x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
   `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,

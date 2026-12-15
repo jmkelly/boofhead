@@ -295,10 +295,10 @@ fn read_text(path: str) -> str {
   let out: str = "";
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
+      match io.read_str(f) {
+        Ok(text) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          set out = str.from_bytes(bytes);
+          set out = text;
         },
         Err(e) => {
           let _closed: Res[unit, IoErr] = io.close(f);

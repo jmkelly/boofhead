@@ -14,19 +14,17 @@ struct Agg {
 }
 
 fn line_end(s: str, from: u64) -> u64 {
-  let i: u64 = from;
-  while i < s.len and s[i] != 10 {
-    set i = i + 1;
+  if from >= s.len {
+    ret from;
   }
-  ret i;
+  ret str.scan(s, from, s.len, 10);
 }
 
 fn field_end(s: str, from: u64, end: u64) -> u64 {
-  let i: u64 = from;
-  while i < end and s[i] != 44 {
-    set i = i + 1;
+  if from >= end {
+    ret from;
   }
-  ret i;
+  ret str.scan(s, from, end, 44);
 }
 
 fn parse_u64(s: str) -> u64 {
@@ -47,10 +45,10 @@ fn read_text(path: str) -> str {
   let out: str = "";
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
+      match io.read_str(f) {
+        Ok(text) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          set out = str.from_bytes(bytes);
+          set out = text;
         },
         Err(e) => {
           let _closed: Res[unit, IoErr] = io.close(f);

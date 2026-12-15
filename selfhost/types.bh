@@ -443,7 +443,7 @@ fn is_integer(t: view Types, id: u32) -> bool {
 }
 
 fn is_float(t: view Types, id: u32) -> bool {
-  ret is_prim_named(t, id, "f32") or is_prim_named(t, id, "f64");
+  ret (id == 9 or id == 10) and t.recs[id as u64].kind == ty_prim;
 }
 
 fn is_numeric(t: view Types, id: u32) -> bool {
@@ -451,25 +451,17 @@ fn is_numeric(t: view Types, id: u32) -> bool {
 }
 
 fn is_signed(t: view Types, id: u32) -> bool {
-  ret is_prim_named(t, id, "i8") or is_prim_named(t, id, "i16")
-    or is_prim_named(t, id, "i32") or is_prim_named(t, id, "i64");
+  ret id >= 1 and id <= 4 and t.recs[id as u64].kind == ty_prim;
 }
 
-// Width in bits, or 0 when `id` is not an integer type.
+// Width in bits, or 0 when `id` is not an integer type. The prim ids are fixed
+// by types_init: i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool.
 fn int_bits(t: view Types, id: u32) -> u32 {
-  if is_prim_named(t, id, "i8") or is_prim_named(t, id, "u8") {
-    ret 8;
-  }
-  if is_prim_named(t, id, "i16") or is_prim_named(t, id, "u16") {
-    ret 16;
-  }
-  if is_prim_named(t, id, "i32") or is_prim_named(t, id, "u32") {
-    ret 32;
-  }
-  if is_prim_named(t, id, "i64") or is_prim_named(t, id, "u64") {
-    ret 64;
-  }
-  ret 0;
+  if id < 1 or id > 8 or t.recs[id as u64].kind != ty_prim { ret 0; }
+  if id == 1 or id == 5 { ret 8; }
+  if id == 2 or id == 6 { ret 16; }
+  if id == 3 or id == 7 { ret 32; }
+  ret 64;
 }
 
 fn is_view_type(t: view Types, id: u32) -> bool {

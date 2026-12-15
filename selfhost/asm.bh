@@ -415,8 +415,8 @@ fn frame_layout(payload_size: u64, payload_align: u64) -> Size {
   ret Size { size: align_up(offset + payload_size, al), align: al };
 }
 
-fn variant_layout(p: view Program, name: str, tag: u64) -> Size {
-  let v: VariantRec = program.variant_at(p, name, tag);
+fn variant_layout(p: view Program, info: EnumRec, tag: u64) -> Size {
+  let v: VariantRec = p.variants[info.variants_start as u64 + tag];
   let offset: u64 = 0;
   let al: u64 = 1;
   let i: u64 = 0;
@@ -436,9 +436,9 @@ fn enum_union_align(p: view Program, name: str) -> u64 {
   let al: u64 = 1;
   let i: u64 = 0;
   while i < info.nvariants as u64 {
-    let v: VariantRec = program.variant_at(p, name, i);
+    let v: VariantRec = p.variants[info.variants_start as u64 + i];
     if v.nparams > 0 {
-      let s: Size = variant_layout(p, name, i);
+      let s: Size = variant_layout(p, info, i);
       if s.align > al {
         set al = s.align;
       }
@@ -454,9 +454,9 @@ fn enum_layout(p: view Program, name: str) -> Size {
   let union_size: u64 = 0;
   let i: u64 = 0;
   while i < info.nvariants as u64 {
-    let v: VariantRec = program.variant_at(p, name, i);
+    let v: VariantRec = p.variants[info.variants_start as u64 + i];
     if v.nparams > 0 {
-      let s: Size = variant_layout(p, name, i);
+      let s: Size = variant_layout(p, info, i);
       if s.size > union_size {
         set union_size = s.size;
       }
@@ -505,7 +505,7 @@ fn layout(p: view Program, t: u32) -> Size {
     let al: u64 = 1;
     let i: u64 = 0;
     while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, r.name, i);
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
       let s: Size = layout(p, f.ty);
       if s.align > al {
         set al = s.align;
@@ -547,21 +547,23 @@ fn layout(p: view Program, t: u32) -> Size {
 }
 
 fn struct_field_offset(p: view Program, name: str, index: u64) -> u64 {
+  let info: StructRec = program.struct_rec(p, name);
   let offset: u64 = 0;
   let i: u64 = 0;
   while i < index {
-    let f: FieldRec = program.struct_field(p, name, i);
+    let f: FieldRec = p.fields[info.fields_start as u64 + i];
     let s: Size = layout(p, f.ty);
     set offset = align_up(offset, s.align) + s.size;
     set i = i + 1;
   }
-  let here: FieldRec = program.struct_field(p, name, index);
+  let here: FieldRec = p.fields[info.fields_start as u64 + index];
   let hs: Size = layout(p, here.ty);
   ret align_up(offset, hs.align);
 }
 
 fn variant_field_offset(p: view Program, name: str, tag: u64, index: u64) -> u64 {
-  let v: VariantRec = program.variant_at(p, name, tag);
+  let info: EnumRec = program.enum_rec(p, name);
+  let v: VariantRec = p.variants[info.variants_start as u64 + tag];
   let offset: u64 = 0;
   let i: u64 = 0;
   while i < index {
@@ -592,7 +594,7 @@ fn payload_types(p: view Program, t: u32, tag: u32) -> Vec[u32] {
   } else if r.kind == ty_enum {
     let info: EnumRec = program.enum_rec(p, r.name);
     if (tag as u64) < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(p, r.name, tag as u64);
+      let v: VariantRec = p.variants[info.variants_start as u64 + tag as u64];
       let i: u64 = 0;
       while i < v.nparams as u64 {
         call vec.push(mut out, program.variant_param(p, v, i));
@@ -621,7 +623,7 @@ fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
     let info: EnumRec = program.enum_rec(p, r.name);
     let i: u64 = 0;
     while i < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(p, r.name, i);
+      let v: VariantRec = p.variants[info.variants_start as u64 + i];
       if str.eq(v.name, name) {
         ret i as u32;
       }
@@ -1802,7 +1804,7 @@ fn struct_field_index(a: view Asm, name: str, field: str) -> u64 {
   let info: StructRec = program.struct_rec(a.p, name);
   let i: u64 = 0;
   while i < info.nfields as u64 {
-    let f: FieldRec = program.struct_field(a.p, name, i);
+    let f: FieldRec = a.p.fields[info.fields_start as u64 + i];
     if str.eq(f.name, field) {
       ret i;
     }
@@ -1815,7 +1817,7 @@ fn struct_field_type(a: view Asm, name: str, field: str) -> u32 {
   let info: StructRec = program.struct_rec(a.p, name);
   let i: u64 = 0;
   while i < info.nfields as u64 {
-    let f: FieldRec = program.struct_field(a.p, name, i);
+    let f: FieldRec = a.p.fields[info.fields_start as u64 + i];
     if str.eq(f.name, field) {
       ret f.ty;
     }
@@ -3767,16 +3769,28 @@ fn gen_shift(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   }
   let rt: u32 = store_ty(a, expr_ty(a, n.b));
   call gen_operands(mut a, n.a, lt, n.b, rt);
-  // %rcx holds the amount; T0006 when it does not fit the width.
-  call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rcx"));
-  let bad: str = next_label(mut a, "sh");
-  call ins(mut a, "jae", bad);
-  call cold(mut a, codegen.cat2(bad, ":"));
-  call cold(mut a, "  movq %rcx, %rdi");
-  call cold(mut a, codegen.cat3("  movq $", codegen.deci(width), ", %rsi"));
-  call cold_loc(mut a, n, "%rdx", "%ecx", "%r8d");
-  call cold(mut a, "  call boofhead_shift");
-  call cold(mut a, "  ud2");
+  // %rcx holds the amount; T0006 when it does not fit the width. A literal
+  // below the width cannot trap, so the compare and cold block are omitted.
+  let checked: bool = true;
+  match literal_of(a, n.b) {
+    Some(amount) => {
+      if amount < width {
+        set checked = false;
+      }
+    },
+    None => {}
+  }
+  if checked {
+    call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rcx"));
+    let bad: str = next_label(mut a, "sh");
+    call ins(mut a, "jae", bad);
+    call cold(mut a, codegen.cat2(bad, ":"));
+    call cold(mut a, "  movq %rcx, %rdi");
+    call cold(mut a, codegen.cat3("  movq $", codegen.deci(width), ", %rsi"));
+    call cold_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+    call cold(mut a, "  call boofhead_shift");
+    call cold(mut a, "  ud2");
+  }
   if str.eq(n.text, "<<") {
     call ins(mut a, "shlq", "%cl, %rax");
   } else if types.is_signed(a.p.types, lt) {
@@ -5001,10 +5015,26 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
     call gen_expr(mut a, arg);
     let at: u32 = store_ty(a, expr_ty(a, arg));
-    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
-    call ins(mut a, "movl", "%eax, %esi");
+    let aoff: u64 = slot_of_temp(mut a, arg, at);
+    let slow: str = next_label(mut a, "bp");
+    let done: str = next_label(mut a, "bd");
     call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_scalar(mut a, aoff, at);
+    call ins(mut a, "movl", "%eax, %esi");
+    call ins(mut a, "movq", "8(%rdi), %rdx");
+    call ins(mut a, "cmpq", "16(%rdi), %rdx");
+    call ins(mut a, "jae", slow);
+    call ins(mut a, "movq", "0(%rdi), %rax");
+    call ins(mut a, "movb", "%sil, (%rax,%rdx)");
+    call ins(mut a, "addq", "$1, %rdx");
+    call ins(mut a, "movq", "%rdx, 8(%rdi)");
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(slow, ":"));
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_slot_scalar(mut a, aoff, at);
+    call ins(mut a, "movl", "%eax, %esi");
     call ins(mut a, "call", "boofhead_buf_push");
+    call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
   if str.eq(t.name, "push_str") {
@@ -5386,6 +5416,23 @@ fn gen_io(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "movl", "%eax, %edi");
     call lea_slot(mut a, out_off - 8, "%rsi");
     call ins(mut a, "call", "boofhead_io_read_all");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "read_str") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %edi");
+    call lea_slot(mut a, out_off - 8, "%rsi");
+    call ins(mut a, "call", "boofhead_io_read_str");
     call ins(mut a, "testl", "%eax, %eax");
     let done: str = next_label(mut a, "io");
     call ins(mut a, "je", done);
@@ -6960,6 +7007,111 @@ fn stmt(a: mut Asm, id: u32) -> unit {
 
 // ---------------------------------------------------------------- functions
 
+
+// ---------------------------------------------------------------- peephole
+
+struct PIns {
+  ok: bool,
+  op: str,
+  src: str,
+  dst: str
+}
+
+fn peep_starts(s: str, prefix: str) -> bool {
+  if s.len < prefix.len { ret false; }
+  ret str.eq(str.sub(s, 0, prefix.len), prefix);
+}
+fn peep_parse(line: str) -> PIns {
+  let none: PIns = PIns { ok: false, op: "", src: "", dst: "" };
+  if line.len < 4 or line[0] != 32 or line[1] != 32 { ret none; }
+  let i: u64 = 2;
+  while i < line.len and line[i] != 32 { set i = i + 1; }
+  let op: str = str.sub(line, 2, i);
+  while i < line.len and line[i] == 32 { set i = i + 1; }
+  let start: u64 = i;
+  let depth: u64 = 0;
+  let comma: u64 = line.len;
+  while i < line.len {
+    let ch: u8 = line[i];
+    if ch == 40 { set depth = depth + 1; }
+    else if ch == 41 and depth > 0 { set depth = depth - 1; }
+    else if ch == 44 and depth == 0 and comma == line.len { set comma = i; }
+    set i = i + 1;
+  }
+  if comma == line.len { ret none; }
+  let src: str = str.trim(str.sub(line, start, comma));
+  let dst: str = str.trim(str.sub(line, comma + 1, line.len));
+  if src.len == 0 or dst.len == 0 { ret none; }
+  ret PIns { ok: true, op: op, src: src, dst: dst };
+}
+
+fn peep_mentions_rax(s: str) -> bool {
+  let tokens: [str; 5] = ["%rax", "%eax", "%ax", "%al", "%ah"]; let i: u64 = 0;
+  while i < 5 {
+    match str.find(s, tokens[i]) { Some(_) => { ret true; }, None => {} }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn peep_is_mem(s: str) -> bool {
+  match str.find(s, "(") { Some(_) => { ret true; }, None => {} }
+  ret false;
+}
+fn peep_is_kill(line: str) -> bool {
+  let p: PIns = peep_parse(line);
+  if not p.ok or not (str.eq(p.dst, "%rax") or str.eq(p.dst, "%eax")) { ret false; }
+  if str.eq(p.op, "xorl") or str.eq(p.op, "xorq") { ret str.eq(p.src, p.dst); }
+  if not (peep_starts(p.op, "mov") or str.eq(p.op, "leaq")) { ret false; }
+  ret not peep_mentions_rax(p.src);
+}
+
+fn peep_rax_dead(a: view Asm, start: u64) -> bool {
+  let limit: u64 = start + 12; if limit > a.cur.len { set limit = a.cur.len; }
+  let i: u64 = start;
+  while i < limit {
+    let line: str = a.cur[i];
+    if peep_starts(line, ".loc ") { set i = i + 1; cont; }
+    if line.len < 2 or line[0] != 32 or line[1] != 32 { ret false; }
+    if peep_starts(line, "  j") or peep_starts(line, "  call") or peep_starts(line, "  ret")
+      or peep_starts(line, "  leave") or peep_starts(line, "  mul") or peep_starts(line, "  div")
+      or peep_starts(line, "  idiv") or peep_starts(line, "  cqto") or peep_starts(line, "  cltq")
+      or peep_starts(line, "  rep") or peep_starts(line, "  loop") { ret false; }
+    if peep_mentions_rax(line) { ret peep_is_kill(line); }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn peep_apply(a: mut Asm) -> unit {
+  let out: Vec[str] = vec.with_cap(a.cur.len);
+  let i: u64 = 0;
+  while i < a.cur.len {
+    let line: str = a.cur[i];
+    if i + 1 < a.cur.len {
+      let p1: PIns = peep_parse(line);
+      let p2: PIns = peep_parse(a.cur[i + 1]);
+      if p1.ok and p2.ok and str.eq(p1.op, "movq") and str.eq(p2.op, "movq") {
+        let same_store: bool = str.eq(p1.src, "%rax") and str.eq(p2.src, p1.dst) and str.eq(p2.dst, "%rax");
+        let same_load: bool = str.eq(p1.dst, "%rax") and str.eq(p2.src, "%rax") and str.eq(p1.src, p2.dst);
+        if same_store or same_load {
+          call vec.push(mut out, line); set i = i + 2; cont;
+        }
+        if str.eq(p1.dst, "%rax") and str.eq(p2.src, "%rax") and not str.eq(p2.dst, "%rax") {
+          let both_mem: bool = peep_is_mem(p1.src) and peep_is_mem(p2.dst);
+          let imm_mem: bool = p1.src.len > 0 and p1.src[0] == 36 and peep_is_mem(p2.dst);
+          let dst_rax: bool = peep_mentions_rax(p2.dst);
+          if not both_mem and not imm_mem and not dst_rax and peep_rax_dead(a, i + 2) {
+            call vec.push(mut out, codegen.cat4("  movq ", p1.src, ", ", p2.dst)); set i = i + 2; cont;
+          }
+        }
+      }
+    }
+    call vec.push(mut out, line); set i = i + 1;
+  }
+  set a.cur = out; ret ();
+}
+
 fn function(a: mut Asm, f: FuncRec) -> unit {
   call vec.clear(mut a.cur);
   call vec.clear(mut a.cold);
@@ -7011,6 +7163,7 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
 
   let body: u32 = ast.node(a.p.ast, f.decl).b;
   call block(mut a, body);
+  call peep_apply(mut a);
 
   let frame: u64 = round16(a.next_off + outgoing_area);
   let name: str = fn_sym(f);

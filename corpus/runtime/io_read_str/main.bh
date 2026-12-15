@@ -1,0 +1,30 @@
+use io;
+
+fn main() -> i32 {
+  match io.open("lib/data.txt", Read) {
+    Ok(f) => {
+      match io.read_str(f) {
+        Ok(text) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          call io.print("len ", text.len, " first ", text[0], " last ", text[text.len - 1], "\n");
+          call io.print(text);
+        },
+        Err(e) => { call io.print("read error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); }
+  }
+  match io.open("lib/empty.txt", Read) {
+    Ok(f) => {
+      match io.read_str(f) {
+        Ok(text) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          call io.print("empty ", text.len, "\n");
+        },
+        Err(e) => { call io.print("empty error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); }
+  }
+  ret 0;
+}

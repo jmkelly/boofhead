@@ -823,7 +823,7 @@ str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
-io    print, eprint, open, close, read_all, read_deadline, write_all, stdin_bytes
+io    print, eprint, open, close, read_all, read_str, read_deadline, write_all, stdin_bytes
 os    args, env, exit, trap, spawn, listdir, lstat
 time  mono, wall
 rand  pcg32, next
@@ -871,7 +871,7 @@ copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `
 `task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and returns
 `Vec[U]` in the same order. A depth-0 handle MUST be joined or moved onward; abandoning it is `E0412`, and a handle inside a `region` is joined when the region exits.
 
-`io.read_deadline(f, deadline) -> Res[Buf, IoErr]` reads like `io.read_all` with an absolute `CLOCK_MONOTONIC` deadline in `time.mono()` nanoseconds; if EOF has not arrived when the deadline passes it returns `Err(IoErr { kind: 110 })`, the `Timeout` kind, otherwise any failure carries the errno value or 1 for an unsupported operation.
+`io.read_deadline(f, deadline) -> Res[Buf, IoErr]` reads like `io.read_all` with an absolute `CLOCK_MONOTONIC` deadline in `time.mono()` nanoseconds; if EOF has not arrived when the deadline passes it returns `Err(IoErr { kind: 110 })`, the `Timeout` kind, otherwise any failure carries the errno value or 1 for an unsupported operation. `io.read_str(f) -> Res[str, IoErr]` reads a whole file into a `str` by adopting the read buffer without copying it.
 
 A builtin module is imported like any other: `use sort;`.
 

@@ -300,17 +300,24 @@ fn node(a: view Ast, id: u32) -> Node {
   ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask];
 }
 
+fn node_kind(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].kind; }
+fn node_file(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].file; }
+fn node_start(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].start; }
+fn node_end(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].end; }
+fn node_flags(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].flags; }
+fn node_a(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].a; }
+fn node_text(a: view Ast, id: u32) -> str { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].text; }
+
 fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {
-  let n: Node = a.nodes.chunks[node_id as u64 >> node_chunk_shift]
-    [node_id as u64 & node_chunk_mask];
-  let at: u64 = n.list_start as u64 + i;
+  let start: u64 = a.nodes.chunks[node_id as u64 >> node_chunk_shift]
+    [node_id as u64 & node_chunk_mask].list_start as u64;
+  let at: u64 = start + i;
   ret a.ids.chunks[at >> id_chunk_shift][at & id_chunk_mask];
 }
 
 fn kid_count(a: view Ast, node_id: u32) -> u64 {
-  let n: Node = a.nodes.chunks[node_id as u64 >> node_chunk_shift]
-    [node_id as u64 & node_chunk_mask];
-  ret n.list_len as u64;
+  ret a.nodes.chunks[node_id as u64 >> node_chunk_shift]
+    [node_id as u64 & node_chunk_mask].list_len as u64;
 }
 
 fn count(a: view Ast) -> u64 {
@@ -334,34 +341,33 @@ fn is_place_kind(kind: u32) -> bool {
 fn unparen(a: view Ast, id: u32) -> u32 {
   let at: u32 = id;
   while true {
-    let n: Node = node(a, at);
-    if n.kind != nk_paren {
+    if node_kind(a, at) != nk_paren {
       ret at;
     }
-    set at = n.a;
+    set at = node_a(a, at);
   }
   ret at;
 }
 
 fn is_place(a: view Ast, id: u32) -> bool {
-  let n: Node = node(a, id);
-  if n.kind == nk_paren {
-    ret is_place(a, n.a);
+  let k: u32 = node_kind(a, id);
+  if k == nk_paren {
+    ret is_place(a, node_a(a, id));
   }
-  ret is_place_kind(n.kind);
+  ret is_place_kind(k);
 }
 
 // The leftmost identifier of a place, or "" when the expr is not a place.
 fn place_root(a: view Ast, id: u32) -> str {
-  let n: Node = node(a, id);
-  if n.kind == nk_name {
-    ret n.text;
+  let k: u32 = node_kind(a, id);
+  if k == nk_name {
+    ret node_text(a, id);
   }
-  if n.kind == nk_field_expr or n.kind == nk_index {
-    ret place_root(a, n.a);
+  if k == nk_field_expr or k == nk_index {
+    ret place_root(a, node_a(a, id));
   }
-  if n.kind == nk_paren {
-    ret place_root(a, n.a);
+  if k == nk_paren {
+    ret place_root(a, node_a(a, id));
   }
   ret "";
 }

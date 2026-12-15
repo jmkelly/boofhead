@@ -129,6 +129,7 @@ Tier A, in the order the evidence puts them.
 | `str.parse_u64_radix(s: str, radix: u64) -> Res[u64, ParseErr]` | 2 programs | the most error prone hand written loop in the set |
 | `os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]` | landed | exposes dirent kind from `readdir`; with `os.lstat` and `Stat`, `bench/rg`, `bench/fd`, and `bench/du` walk real trees |
 | `io.open` gains `Append` | no caller yet | the mode is a builtin enum, so this is a type change, not a table row |
+| `io.read_str(f: File) -> Res[str, IoErr]` | bench/awk, bench/jq, bench/rg read a file then `str.from_bytes` copies it | admitted 2026-12-15 under the caller rule and boofhead-d7c.15: adopts the read `Buf` as a `str` without a second allocation |
 
 Deferred with a rule. Each lands with a caller, and a caller is a program in `eval/`,
 `examples/`, `selfhost/`, or `bench/`.
