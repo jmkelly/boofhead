@@ -270,9 +270,7 @@ static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *
 Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the function
 value, argument bytes, and result slot; `join` waits, adopts the task region into its spawn
 region so pointer-carrying results stay valid, and copies the result out; `join_all` joins
-handles in index order. A region exit joins remaining tasks before closing resources or
-freeing memory. With `BOOFHEAD_WORKERS` clamped to 1 a spawn runs inline, otherwise one
-native thread runs it; codegen emits one thunk per spawn call site on each backend.
+handles in index order. A region exit joins remaining tasks before closing resources or freeing memory; tasks run on fixed guard-limited stacks with the hand-written `boofhead_switch`, one worker sharing a thread-local scheduler that parks a blocking `io` call on its descriptor until `poll` resumes it, and more workers running one thread per spawn; codegen emits one thunk per spawn call site on each backend.
 
 ```c
 typedef void (*boofhead_task_fn)(const void *fn, const void *arg, void *out);
@@ -476,9 +474,9 @@ waits for the child, writes its exit status, and returns 0 or an errno.
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
 time, and the runs it grows through leave less than twice the file size in the region.
-A short read is a partial `Buf`, not an error. Any other runtime that reads a whole
-file must keep this property: reserving the exact length per read instead holds
-`N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
+A short read is a partial `Buf`, not an error. `io.open` on a FIFO, `read_all`, and `write_all` try the descriptor nonblocking and park
+the calling task with `poll` until ready, retrying a FIFO writer open. Any other runtime that reads a whole file must keep this property:
+reserving the exact length per read instead holds `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
 `boofhead_trap` prints exactly:
 

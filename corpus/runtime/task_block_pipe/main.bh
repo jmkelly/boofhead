@@ -1,0 +1,92 @@
+use buf;
+use io;
+use os;
+use task;
+use time;
+
+fn reader(path: str) -> i64 {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(data) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          call io.print("reader ", data.len, "\n");
+          ret data.len as i64;
+        },
+        Err(e) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          call io.print("read error ", e.kind, "\n");
+          ret -1;
+        }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); ret -2; }
+  }
+}
+
+fn worker(marker: str) -> i64 {
+  call io.print("worker\n");
+  match io.open(marker, Write) {
+    Ok(f) => { let _c: Res[unit, IoErr] = io.close(f); ret 7; },
+    Err(e) => { call io.print("marker error ", e.kind, "\n"); ret -1; }
+  }
+}
+
+fn main() -> i32 {
+  let tag: Buf = buf.init();
+  call buf.push_str(mut tag, "boofhead-task-block-pipe-");
+  let stamp: u64 = time.mono();
+  let place: u64 = 1000000000000000000;
+  let ten: u64 = 10;
+  let zero: u64 = 48;
+  while place > 0 {
+    let digit: u64 = (stamp / place) % ten;
+    call buf.push(mut tag, (zero + digit) as u8);
+    set place = place / ten;
+  }
+  let fifo_buf: Buf = buf.init();
+  call buf.push_str(mut fifo_buf, "/tmp/");
+  call buf.push_str(mut fifo_buf, buf.str(tag));
+  call buf.push_str(mut fifo_buf, ".fifo");
+  let marker_buf: Buf = buf.init();
+  call buf.push_str(mut marker_buf, "/tmp/");
+  call buf.push_str(mut marker_buf, buf.str(tag));
+  call buf.push_str(mut marker_buf, ".marker");
+  let fifo: str = buf.str(fifo_buf);
+  let marker: str = buf.str(marker_buf);
+  let setup: Buf = buf.init();
+  call buf.push_str(mut setup, "rm -f ");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, " ");
+  call buf.push_str(mut setup, marker);
+  call buf.push_str(mut setup, "; mkfifo ");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, "; ( exec 3>");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, "; while [ ! -f ");
+  call buf.push_str(mut setup, marker);
+  call buf.push_str(mut setup, " ]; do sleep 0.01; done; printf 'pipe-data' >&3; exec 3>&- ) &");
+  let setup_argv: [str; 3] = ["/bin/sh", "-c", buf.str(setup)];
+  match os.spawn(setup_argv) {
+    Ok(_s) => {
+    },
+    Err(e) => { call io.print("setup error ", e.kind, "\n"); }
+  }
+  let a: Task[i64] = task.spawn(reader, fifo);
+  let b: Task[i64] = task.spawn(worker, marker);
+  let x: i64 = task.join(a);
+  let y: i64 = task.join(b);
+  let clean: Buf = buf.init();
+  call buf.push_str(mut clean, "rm -f ");
+  call buf.push_str(mut clean, fifo);
+  call buf.push_str(mut clean, " ");
+  call buf.push_str(mut clean, marker);
+  let clean_argv: [str; 3] = ["/bin/sh", "-c", buf.str(clean)];
+  match os.spawn(clean_argv) {
+    Ok(_s) => {
+    },
+    Err(e) => { call io.print("clean error ", e.kind, "\n"); }
+  }
+  call io.print("done ", x, " ", y, "\n");
+  ret 0;
+}
