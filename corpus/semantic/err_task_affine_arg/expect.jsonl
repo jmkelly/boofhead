@@ -1,0 +1,1 @@
+{"code":"E0412","severity":"error","file":"main.bh","line":10,"col":22,"start":149,"end":167,"message":"`task.spawn` copies Vec[i64], which is affine","notes":[]}

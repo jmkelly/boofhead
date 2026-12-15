@@ -425,6 +425,9 @@ fn target_id(target: str) -> Opt[ElfId] {
   if str.eq(target, "aarch64-linux") {
     ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 183 });
   }
+  if str.eq(target, "riscv64-linux") {
+    ret Some(ElfId { ei_class: 2, ei_data: 1, e_machine: 243 });
+  }
   ret None;
 }
 
@@ -432,7 +435,7 @@ fn target_message(target: str) -> str {
   let m: Buf = buf.init();
   call buf.push_str(mut m, "`--target=");
   call buf.push_str(mut m, target);
-  call buf.push_str(mut m, "` is not a target: x86_64-linux or aarch64-linux");
+  call buf.push_str(mut m, "` is not a target: x86_64-linux, aarch64-linux, or riscv64-linux");
   ret buf.str(m);
 }
 
@@ -681,16 +684,16 @@ fn deny_import_message(name: str) -> str {
   ret buf.str(out);
 }
 
-// `os`, `time`, and `rand` are the only sources of nondeterminism, and
+// `io`, `os`, `rand`, and `time` are the modules whose imports are denied, and
 // `io.stdin_bytes` reads the outside world. Names are tested in sorted order
 // because the host emits the set of banned imports that way.
 fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
-  let banned: [str; 3] = ["os", "rand", "time"];
+  let banned: [str; 4] = ["io", "os", "rand", "time"];
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
     let module: u32 = p.module_nodes[mi];
     let k: u64 = 0;
-    while k < 3 {
+    while k < 4 {
       if imports_module(p, module, banned[k]) {
         call diag.error(mut d, "E0209", file, 0, 0,
           deny_import_message(banned[k]));
@@ -1056,7 +1059,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   let opt_given: bool = has_value_flag(flags, "--opt");
   let target: str = flag_value(flags, "--target");
   if target.len == 0 and (has_flag(flags, "--target") or has_value_flag(flags, "--target")) {
-    ret reject_flag(root, "`--target` needs a name: x86_64-linux or aarch64-linux");
+    ret reject_flag(root, "`--target` needs a name: x86_64-linux, aarch64-linux, or riscv64-linux");
   }
   let emit: str = flag_value(flags, "--emit");
   if emit.len == 0 {

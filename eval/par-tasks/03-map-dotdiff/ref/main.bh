@@ -1,0 +1,74 @@
+use buf;
+use io;
+use mem;
+use par;
+use str;
+use vec;
+
+struct Term {
+  dot: i64,
+  l1: i64,
+  maxdiff: i64
+}
+
+fn diff_at(b: Frozen[Vec[i64]], i: u64, x: i64) -> Term pure {
+  let y: i64 = b[i];
+  let d: i64 = x - y;
+  if d < 0 {
+    set d = -d;
+  }
+  ret Term { dot: x * y, l1: d, maxdiff: d };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let n: u64 = vals[0] as u64;
+  let a: Vec[i64] = vec.with_cap(n);
+  let b: Vec[i64] = vec.with_cap(n);
+  let k: u64 = 1;
+  while k <= n {
+    call vec.push(mut a, vals[k]);
+    call vec.push(mut b, vals[n + k]);
+    set k = k + 1;
+  }
+  let table: Frozen[Vec[i64]] = mem.freeze(b);
+  let parts: Vec[Term] = par.map(table, a, 64, diff_at);
+  let dot: i64 = 0;
+  let l1: i64 = 0;
+  let mx: i64 = 0;
+  let j: u64 = 0;
+  while j < parts.len {
+    set dot = dot + parts[j].dot;
+    set l1 = l1 + parts[j].l1;
+    if parts[j].maxdiff > mx {
+      set mx = parts[j].maxdiff;
+    }
+    set j = j + 1;
+  }
+  call io.print("dot ", dot, " l1 ", l1, " maxdiff ", mx, "\n");
+  ret 0;
+}

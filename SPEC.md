@@ -274,7 +274,7 @@ fn(A, B) -> R function pointer, no captured state, no purity marker
 
 ### 4.3 Builtin container types
 
-These seven are known to the compiler. They are not user definable and they are the
+These eight are known to the compiler. They are not user definable and they are the
 only parameterised types in the language.
 
 ```
@@ -285,6 +285,7 @@ Opt[T]      None or Some(T)
 Res[T, E]   Ok(T) or Err(E)
 Map[K, V]   ordered key to value
 Frozen[T]   immutable handle to a frozen container, made by mem.freeze
+Task[T]     task handle, made by task.spawn
 ```
 
 There is no single object heap allocation and no `Box`. Indirection is a container
@@ -309,6 +310,8 @@ ownership. The definition is recursive and total.
 - `fn(...)` is copy-shaped.
 - `str` is copy-shaped. It points only at immutable memory.
 - `Frozen[T]` is copy-shaped. It points only at memory `mem.freeze` consumed.
+- `Task[T]` is affine and counts as pointer carrying for depth, like `File`. The handle
+  is consumed by `task.join` or `task.join_all`; a second join is `E0410`.
 - `[T; N]` is copy-shaped when `T` is.
 - A struct is copy-shaped when every field is.
 - An enum is copy-shaped when every variant payload is.
@@ -820,7 +823,7 @@ str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
-io    print, eprint, open, close, read_all, write_all, stdin_bytes
+io    print, eprint, open, close, read_all, read_deadline, write_all, stdin_bytes
 os    args, env, exit, trap, spawn
 time  mono, wall
 rand  pcg32, next
@@ -828,6 +831,7 @@ sort  by, u64, i64, str
 math  abs, min, max, sqrt, floor, ceil, trunc, fmod, sin, cos, tan, ln, exp
 mem   swap, copy, fill, eq_bytes, freeze
 par   map, update, chunks
+task  spawn, join, join_all
 test  assert, eq_i64, eq_u64, eq_str, eq_bytes, fail
 ```
 
@@ -861,6 +865,13 @@ failing program fails identically at every worker count. Traps inside a chunk re
 their message line without a frame chain, because only the calling thread's chain
 describes the program.
 
+The three task calls move work across a task boundary. `task.spawn(f, arg)` starts
+`f(arg)` on another task and returns `Task[U]`, where `f: fn(A) -> U` and `A` is
+copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `U`.
+`task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and returns
+`Vec[U]` in the same order. A depth-0 handle MUST be joined or moved onward; abandoning it is `E0412`, and a handle inside a `region` is joined when the region exits.
+
+`io.read_deadline(f, deadline) -> Res[Buf, IoErr]` reads like `io.read_all` with an absolute `CLOCK_MONOTONIC` deadline in `time.mono()` nanoseconds; if EOF has not arrived when the deadline passes it returns `Err(IoErr { kind: 110 })`, the `Timeout` kind, otherwise any failure carries the errno value or 1 for an unsupported operation.
 
 A builtin module is imported like any other: `use sort;`.
 
@@ -1010,7 +1021,7 @@ File and line name the declaration. The column prints as 1. Frames print innermo
 | T0002 | integer overflow | `(op OP)` |
 | T0003 | division by zero or overflow | `(op OP)` |
 | T0004 | explicit trap | the message argument |
-| T0005 | stack exhausted | `(function NAME)` |
+| T0005 | stack exhausted at the current task's stack limit | `(function NAME)` |
 | T0006 | shift amount too large | `(amount A, width W)` |
 | T0007 | float to integer out of range | `(value V)` |
 
@@ -1032,7 +1043,7 @@ mechanism.
 | Struct and enum layout | Declaration order, no packing (4.6) |
 | Integer overflow | Traps in every build mode, never wraps silently (6.2) |
 | Float results | Strict IEEE-754, no fast math, no reassociation, no contraction across statements |
-| Transcendentals | One implementation shipped with the compiler, identical on every target |
+| Transcendentals | The target C library's libm through `-lm`, one implementation per target; cross-target equality is measured by X2, not guaranteed |
 | Map iteration | Key order (10.4) |
 | Child processes | `os.spawn` only, excluded by `--deny=nondet` |
 | Hash | FNV-1a 64, specified, no random seed (`str.hash`) |
@@ -1048,14 +1059,16 @@ mechanism.
 | Worker count | `BOOFHEAD_WORKERS` or the CPU affinity count, clamped to 1 to 256; it never changes results, traps, or the generated text |
 | Locale | Does not exist |
 
-Threads exist but are not observable. The worker count comes from the environment or
-the CPU affinity mask and is never settable from a program, the partition of work is
-fixed by the source, and result slots are private to their chunk, so neither the
-output nor a trap line depends on the schedule. `W=1` runs every chunk inline on the
-calling thread and is the reference. Wall clock, monotonic clock, process arguments,
-environment, stdin, and child processes are the only nondeterministic inputs. They are
-confined to `os`, `time`, `io.stdin_bytes`, and `os.spawn`, and `boofhead test
---deny=nondet` rejects any program that imports them.
+A program that imports none of `io`, `os`, `time`, or `rand` is L0: `par` calls, task
+trees, and joined results give the same output and trap at every worker count. Importing
+one of those modules makes it L1, where schedule-visible variation stays inside that
+module's calls. `W=1` runs every chunk and task on the calling thread as the reference; a
+task is stackful, so a blocking `io` call parks only that task until its descriptor is ready. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `io`, `os`, `time`, and `rand`.
+
+`task.spawn` and `task.join` are the only cross-task ordering edges. Spawn publishes the
+copied argument with a release and join acquires the result, so a write before spawn is
+visible in the task and a task's finished writes are visible to the caller after join. On
+x86-64 thread create and join order the handoff without a fence; a weaker target needs an explicit release/acquire fence, and no weaker ordering is expressible.
 
 The executable is reproducible. Two builds of the same sources with the same compiler
 version and the same flags produce byte identical output. This is a target with a gate
@@ -1090,7 +1103,7 @@ No type inference, so there is no unification, no constraint solving, and no
 error-cascade from an unconstrained variable.
 No traits, so there is no impl search, no coherence check, and no monomorphisation
 driven by resolution.
-No user generics, so the only instantiation is the seven builtin containers, memoised
+No user generics, so the only instantiation is the eight builtin containers, memoised
 by element type and bounded by the program's own field types.
 No build scripts or proc macros, so compilation reads source and nothing else.
 No LTO decision and no codegen unit partitioning problem, because the unit is the
@@ -1144,7 +1157,7 @@ boofhead --version
 Exit codes. 0 success, 1 diagnostics, 2 usage error, 3 internal error.
 
 `--version` prints `boofhead <version>` on one line and builds nothing. `--target` names
-the artifact `build` asks `--cc` for: only `x86_64-linux` and `aarch64-linux` are
+the artifact `build` asks `--cc` for: only `x86_64-linux`, `aarch64-linux`, and `riscv64-linux` are
 accepted, the linked output's ELF class, data, and machine MUST agree with it, and a
 mismatch is `B0003` with nothing written to `-o`. The target joins the cache key, and
 `run`, `test`, and `--emit=asm` take none.
@@ -1166,8 +1179,8 @@ canonical form is the only accepted form for a formatting check, and `boofhead c
 `boofhead test` runs the program's `main` once and treats exit code 0 as a pass. There is
 no test discovery, no attributes, and no test framework. `test.eq_i64` and its
 siblings trap with the file, line, and both values, which is the whole assertion
-mechanism. `--deny=nondet` rejects the program if it imports `os`, `time`, or `rand`,
-because those modules are the only sources of nondeterminism. The rejection is `E0209`,
+mechanism. `--deny=nondet` rejects the program if it imports `io`, `os`, `time`, or `rand`,
+because those modules are the only ones that touch the outside world. The rejection is `E0209`,
 with a zero-length span on the root file.
 
 ---
@@ -1367,7 +1380,7 @@ change the grouping.
 | E0402 | `mut` and a view of one root in one call |
 | E0410 | use of a moved value |
 | E0411 | move out of a field or element |
-| E0412 | copy or iteration of an affine value, or an affine `par` kernel result |
+| E0412 | copy or iteration of an affine value, an affine `par` kernel result, an affine `task.spawn` argument, or an abandoned task handle |
 
 ### Control flow
 

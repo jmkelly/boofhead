@@ -510,6 +510,9 @@ fn size_align(p: view Program, t: u32) -> Size {
   if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
     ret Size { size: 16, align: 8 };
   }
+  if r.kind == ty_task {
+    ret Size { size: 8, align: 8 };
+  }
   if r.kind == ty_fnptr or r.kind == ty_view {
     ret Size { size: 8, align: 8 };
   }
@@ -666,6 +669,7 @@ fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   }
   if r.kind == ty_vec or r.kind == ty_buf or r.kind == ty_map
     or r.kind == ty_slice or r.kind == ty_view or r.kind == ty_frozen
+    or r.kind == ty_task
   {
     ret true;
   }
@@ -703,6 +707,74 @@ fn pointer_children(
     let j: u64 = 0;
     while j < vr.nparams as u64 {
       if pointer_in(p, program.variant_param(p, vr, j), mut seen) {
+        ret true;
+      }
+      set j = j + 1;
+    }
+    set v = v + 1;
+  }
+  ret false;
+}
+
+// A binding carries a task when its type is a Task handle or a container or
+// aggregate that can hold one. Such a binding at depth 0 must be consumed by a
+// join (or moved onward); leaving it unjoined abandons the handle outside any
+// region exit that would join it.
+fn contains_task(p: view Program, t: u32) -> bool {
+  let seen: Vec[u32] = vec.with_cap(4);
+  ret task_in(p, t, mut seen);
+}
+
+fn task_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_task {
+    ret true;
+  }
+  if r.kind == ty_array or r.kind == ty_slice or r.kind == ty_vec
+    or r.kind == ty_opt or r.kind == ty_view or r.kind == ty_frozen
+  {
+    ret task_in(p, r.a, mut seen);
+  }
+  if r.kind == ty_map or r.kind == ty_res {
+    if task_in(p, r.a, mut seen) {
+      ret true;
+    }
+    ret task_in(p, r.b, mut seen);
+  }
+  if r.kind == ty_struct or r.kind == ty_enum {
+    if has_id(seen, t) {
+      ret false;
+    }
+    call vec.push(mut seen, t);
+    let out: bool = task_children(p, r.kind, r.name, mut seen);
+    call drop_top(mut seen);
+    ret out;
+  }
+  ret false;
+}
+
+fn task_children(
+  p: view Program, kind: u32, name: str, seen: mut Vec[u32]
+) -> bool {
+  if kind == ty_struct {
+    let info: StructRec = program.struct_rec(p, name);
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, name, i);
+      if task_in(p, f.ty, mut seen) {
+        ret true;
+      }
+      set i = i + 1;
+    }
+    ret false;
+  }
+  let info: EnumRec = program.enum_rec(p, name);
+  let v: u64 = 0;
+  while v < info.nvariants as u64 {
+    let vr: VariantRec = program.variant_at(p, name, v);
+    let j: u64 = 0;
+    while j < vr.nparams as u64 {
+      if task_in(p, program.variant_param(p, vr, j), mut seen) {
         ret true;
       }
       set j = j + 1;
@@ -1180,7 +1252,7 @@ fn named_type(
     ret types.buf_ty(mut p.types);
   }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res") or str.eq(name, "Frozen")
+    or str.eq(name, "Res") or str.eq(name, "Frozen") or str.eq(name, "Task")
   {
     call err_at(mut d, "E0101", s, cat(bq(name), " needs type arguments"));
     ret unit_id;
@@ -1262,8 +1334,11 @@ fn generic_type(
   if str.eq(name, "Frozen") and count == 1 {
     ret types.frozen_ty(mut p.types, args[0]);
   }
+  if str.eq(name, "Task") and count == 1 {
+    ret types.task_ty(mut p.types, args[0]);
+  }
   if str.eq(name, "Vec") or str.eq(name, "Map") or str.eq(name, "Opt")
-    or str.eq(name, "Res") or str.eq(name, "Frozen")
+    or str.eq(name, "Res") or str.eq(name, "Frozen") or str.eq(name, "Task")
   {
     call err_at(mut d, "E0101", sp(n), cat3(
       bq(name), " takes a different number of arguments", ""
@@ -2557,6 +2632,25 @@ fn place_of(p: view Ast, id: u32) -> u32 {
 
 // -------------------------------------------------------------------- bodies
 
+fn check_abandoned_tasks(
+  st: mut Chk, p: mut Program, d: mut Diags, body: u32
+) -> unit {
+  let k: u64 = 0;
+  while k < st.bindings.len {
+    let b: Bind = st.bindings[k];
+    if b.depth == 0 and contains_task(p, b.ty) and not in_set(st.moved, b.uid) {
+      let s: Sp = body_span(p.ast, body);
+      if b.has_span {
+        set s = Sp { file: b.file, start: b.start, end: b.end };
+      }
+      call err_at(mut d, "E0412", s, cat3("task handle ", bq(b.name),
+        " is abandoned instead of joined"));
+    }
+    set k = k + 1;
+  }
+  ret ();
+}
+
 fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   let f: FuncRec = program.func_at(p, index);
   set st.cur_fn = index;
@@ -2584,6 +2678,7 @@ fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   let decl: Node = ast.node(p.ast, f.decl);
   call check_block(mut st, mut p, mut d, decl.b, false);
   call pop_scope(mut st);
+  call check_abandoned_tasks(mut st, mut p, mut d, decl.b);
   call check_return_path(mut st, mut p, mut d, index);
   let k: u64 = 0;
   while k < st.bindings.len {
@@ -2717,6 +2812,10 @@ fn check_stmt(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
     if types.is_res(p.types, t) or types.is_opt(p.types, t) {
       call err_at(mut d, "E0109", sp(n), cat4("a ",
         types.display(p.types, t), " result must be bound or matched", ""));
+    }
+    if contains_task(p, t) {
+      call err_at(mut d, "E0412", sp(n),
+        "a task handle is abandoned instead of joined");
     }
   } else if n.kind == nk_region {
     set st.depth = st.depth + 1;
@@ -4138,6 +4237,9 @@ fn check_builtin(
   if str.eq(module, "par") {
     call check_par_kernel(mut p, mut d, call_id, n.text2, args);
   }
+  if str.eq(module, "task") {
+    call check_task_spawn(mut p, mut d, call_id, n.text2, args);
+  }
   call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_builtin, module: module, name: n.text2, func: 0, ty: 0,
@@ -4221,6 +4323,34 @@ fn check_par_kernel(
     call err_at(mut d, "E0607", sp(n), cat4(bq(key),
       " needs a kernel result that carries no pointer, found ",
       types.display(p.types, result), ""));
+  }
+  ret ();
+}
+
+// A direct task function is run by value through its function value, so its one
+// parameter must be an ordinary value parameter. A function value already has
+// that shape; this catches the direct reference whose declaration used `mut` or
+// `view`, which a function-pointer type does not spell.
+fn check_task_spawn(
+  p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64
+) -> unit {
+  if not str.eq(name, "spawn") or args == 0 {
+    ret ();
+  }
+  let arg: u32 = ast.kid(p.ast, call_id, 0);
+  let node: u32 = ast.unparen(p.ast, arg);
+  match map.get(p.fn_refs, node as u64) {
+    Some(fi) => {
+      let f: FuncRec = program.func_at(p, fi);
+      if f.nparams > 0 {
+        let b: Bind = program.param_at(p, f, 0);
+        if b.decl != decl_param {
+          call err_at(mut d, "E0101", sp(ast.node(p.ast, node)), cat3(
+            bq(cat("task.", name)), " function takes its argument by value", ""));
+        }
+      }
+    },
+    None => {}
   }
   ret ();
 }

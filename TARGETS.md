@@ -1,12 +1,12 @@
 # Boofhead target study
 
 Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
-one flag, one artifact check, and two gated targets. Nothing here is scheduled until its
+one flag, one artifact check, and three gated targets. Nothing here is scheduled until its
 gate exists.
 
 The consumer is a Boofhead author who wants the command they know from Go, one
 `boofhead build` that produces an executable for another machine. The maintainer inherits
-one flag, one ELF check, a two row target table, and a rule for what "supported" means.
+one flag, one ELF check, a three row target table, and a rule for what "supported" means.
 
 ## 1. The question
 
@@ -63,6 +63,7 @@ and compares three fields with this table:
 | --- | --- | --- | --- |
 | `x86_64-linux` | 2 | 1 | 62 |
 | `aarch64-linux` | 2 | 1 | 183 |
+| `riscv64-linux` | 2 | 1 | 243 |
 
 A mismatch is `B0003`, the flag error code, with a message naming the target and the
 artifact's machine. The link goes to a temporary path and moves to `-o` only after the
@@ -95,16 +96,17 @@ no answer when it fails.
 
 | Gate | Claim | Method |
 | --- | --- | --- |
-| X1 | the label is honest | `tools/targets.py` builds `hello.bh` for both targets and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; two targets in one cache directory keep separate entries |
-| X2 | the program is the same | all 109 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
+| X1 | the label is honest | `tools/targets.py` builds `hello.bh` for every table target and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; targets in one cache directory keep separate entries |
+| X2 | the program is the same | `tools/x2.py` builds and runs all 148 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
 | X3 | the compiler is the same | the committed stage 0 C cross-builds `boofhead-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
-| X4 | a third target is a table row | add `riscv64-linux` or `armv7-linux`, record the compiler diff in lines, the toolchain, and X2 green; zero lines is the claim |
+| X4 | a third target is a table row | `riscv64-linux` lands as a table row plus two target-name messages, 0 emitter/runtime lines, Alpine riscv64 gcc/musl under qemu-riscv64, and all 162 corpus and example programs agree in `tools/x2.py --target=riscv64-linux`; `gates/X4.txt`; `armv7-linux` stays unclaimed |
 
 Sequence. X1 is one flag, one check, one corpus case, and the documents, so it lands
 alone and first. X2 follows because it needs a cross runner and it holds a promise the
 spec already makes about output. X3 is the real target test and its cost is the 414s
-build, so it is a recorded run, not a per-push gate. X4 is a spike that measures the
-marginal cost the study is really about, and its result may narrow the claim.
+build, so it is a recorded run, not a per-push gate. X4 measured the marginal cost the
+study is really about, and riscv64-linux earned the third row without touching the
+emitter or runtime.
 
 What X1 must not break. `optdiff.py`, G5, G7, and G8 build without a target, so their
 paths stay byte for byte as they are. The flag is additive.
@@ -114,17 +116,17 @@ paths stay byte for byte as they are. The flag is additive.
 - One compiler change re-records `bootstrap/boofhead-c.c`, G5, and the G8 pairs, because
   the compiler is its own first program. That is the usual price, not a target one.
 - Cross acceptance is the C release path. The float example built and ran in 24s under
-  qemu, and the compiler itself in 414s. A real aarch64 machine should land near the
-  host number (a guess), so the gate is recorded where the hardware is, never in the
-  loop.
-- A second toolchain and qemu enter the recording environment. `strict.py` stays a host
-  gate. The aarch64 gcc 15.2 build of the emitted C fails `-Werror` on a false
-  `-Wstringop-overflow` in `boofhead_u64_decimal` (measured), so the warning or that loop
-  is settled before a cross strict gate exists.
-- `SPEC.md` Section 12 says one transcendental implementation ships with the compiler.
-  The mechanism is each target's libm. Thirty values agreed here, and that is a sample,
-  not a guarantee. X2 holds the output; the sentence needs its own implementations or a
-  rewording, and that is a separate decision.
+  qemu, and `tools/x3.py` records the compiler C cross build (623s on this host) in
+  `gates/X3.txt`. A real aarch64 machine should land near the host number (a guess), so
+  the gate is recorded where the hardware is, never in the loop.
+- A third toolchain and qemu (aarch64 and riscv64 Alpine images) enter the recording
+  environment. `strict.py` stays a host gate. The cross gcc 15.2 false
+  `-Wstringop-overflow` in `boofhead_u64_decimal` is fixed by filling the output from the
+  tail, and the X3 build compiles with `-Werror`.
+- `SPEC.md` Section 12 names the target C library's libm through `-lm`: one
+  implementation per target, with X2 as the cross-target check. Thirty sampled values
+  and X2's 148 corpus cases and nine examples agree under qemu, which is evidence and
+  not a promise. The runtime ships no transcendental code of its own.
 
 ## 6. Rejected and deferred
 
@@ -142,24 +144,26 @@ paths stay byte for byte as they are. The flag is additive.
 | `--emit=wasm` | already unscheduled in `ROADMAP.md`, and it is a runtime and ABI project, not a label |
 
 This study claims little-endian 64-bit POSIX and two libcs. It does not claim 32-bit,
-big-endian, no-libc, or a self-contained binary. A 32-bit target would test `size_t`
-assumptions in the runtime and the C emitter, and X4 is where that gets measured if it
-is wanted. A static artifact is the C toolchain's business, not this flag's.
+big-endian, no-libc, or a self-contained binary. X4 measured riscv64-linux as the third
+row; `armv7-linux` stays unmeasured because a 32-bit target would test `size_t` and C
+emitter assumptions and has not earned a row. A static artifact is the C toolchain's business, not this flag's.
 
 ## 7. What this changes in the normative documents
 
 | Document | Edit |
 | --- | --- |
-| `SPEC.md` | Section 14 adds `--target=<arch>-<os>` to `build`; 13.3 says the C emitter's portability path is a paired toolchain with a checked artifact; 12's transcendental row gets the decision in Section 5 |
+| `SPEC.md` | Section 14 adds `--target=<arch>-<os>` to `build`; 13.3 says the C emitter's portability path is a paired toolchain with a checked artifact; 12's transcendental row names the target libm from Section 5 |
 | `compiler/CONTRACT.md` | the command line, the target table, the ELF check, the cache key with the target, and the asm backend's host-only rule |
-| `compiler/DECISIONS.md` | the target is a label on the C path, never a backend selector, and `B0003` covers a target the artifact does not match |
-| `ROADMAP.md` | the X gates, the two gated targets, and the remainder left ungated |
+| `compiler/DECISIONS.md` | the target is a label on the C path, never a backend selector; `B0003` covers a target the artifact does not match; transcendentals are the target libm |
+| `ROADMAP.md` | the X gates, the three gated targets, and the remainder left ungated |
 
-## 8. The open decision
+## 8. The decisions
 
-Does a second target earn a permanent gate. X1 and X2 close a silent wrong answer and
-cost no compiler complexity, so they earn it. X3 is the test that the compiler is real,
-and its cost is one slow recorded run. X4 decides whether the table grows, and its
-answer may be no. The part that does not earn a place is Go's toolchain project. Boofhead
-should match the command shape and the checked artifact, and let the C compiler own the
-machine.
+A second target earns a permanent gate only where it is cheap and measurable. X1 and X2
+close a silent wrong answer and cost no compiler complexity, so they stay. X3 is the
+real compiler test and costs one slow recorded run. X4 grew the table to three rows
+with riscv64-linux, leaving armv7-linux unclaimed; its compiler diff was the table row
+plus two target-name messages, and the emitter and runtime needed zero lines. The
+transcendental rule is the target libm from Section 5. The part that does not earn a
+place is Go's toolchain project. Boofhead should match the command shape and the
+checked artifact, and let the C compiler own the machine.

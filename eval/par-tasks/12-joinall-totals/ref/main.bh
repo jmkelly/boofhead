@@ -1,0 +1,92 @@
+use buf;
+use io;
+use mem;
+use str;
+use task;
+use vec;
+
+struct Arg {
+  table: Frozen[Vec[i64]],
+  lo: u64,
+  hi: u64
+}
+
+struct Part {
+  sum: i64,
+  sq: i64,
+  pos: u64
+}
+
+fn totals(a: Arg) -> Part {
+  let sum: i64 = 0;
+  let sq: i64 = 0;
+  let pos: u64 = 0;
+  let i: u64 = a.lo;
+  while i < a.hi {
+    let x: i64 = a.table[i];
+    set sum = sum + x;
+    set sq = sq + x * x;
+    if x > 0 {
+      set pos = pos + 1;
+    }
+    set i = i + 1;
+  }
+  ret Part { sum: sum, sq: sq, pos: pos };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let n: u64 = vals[0] as u64;
+  let data: Vec[i64] = vec.with_cap(n);
+  let k: u64 = 1;
+  while k <= n {
+    call vec.push(mut data, vals[k]);
+    set k = k + 1;
+  }
+  let table: Frozen[Vec[i64]] = mem.freeze(data);
+  let ts: Vec[Task[Part]] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < 8 {
+    let lo: u64 = n * i / 8;
+    let hi: u64 = n * (i + 1) / 8;
+    call vec.push(mut ts, task.spawn(totals, Arg { table: table, lo: lo, hi: hi }));
+    set i = i + 1;
+  }
+  let got: Vec[Part] = task.join_all(ts);
+  let sum: i64 = 0;
+  let sq: i64 = 0;
+  let pos: u64 = 0;
+  let j: u64 = 0;
+  while j < got.len {
+    set sum = sum + got[j].sum;
+    set sq = sq + got[j].sq;
+    set pos = pos + got[j].pos;
+    set j = j + 1;
+  }
+  call io.print("sum ", sum, " sumsq ", sq, " positive ", pos, "\n");
+  ret 0;
+}

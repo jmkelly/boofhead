@@ -1,0 +1,66 @@
+G12 parallel overhead within 20 percent
+date: 2026-12-15
+command: python3 tools/g12.py --runs 7 --record
+host: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+kernel: 7.3.6-17-omarchy
+allowed cpus: 24, pinned to 0,1,2,3,4,5,6,7
+workers: 8 (BOOFHEAD_WORKERS=8, OMP_NUM_THREADS=8, OMP_DYNAMIC=false)
+load at start: 10.86 8.71 5.52
+boofhead: boofhead 0.1.0, build --emit=c --cc /usr/bin/clang
+openmp: /usr/bin/clang (clang version 23.1.5), libomp dir /tmp/g12-libomp/usr/lib
+build flags: boofhead ./boofhead build --emit=c --cc /usr/bin/clang; /usr/bin/clang -O2 -std=gnu11 -fno-strict-aliasing -fopenmp -lm
+method: median of 7 runs after one warm-up per arm; whole process wall time; arms alternate first each round; outputs compared byte for byte
+sizing: each kernel repeats enough work per region to amortize the 8.9 us wake and 39 ns dispatch measured in gates/par.txt; the limiter names the residual cost in each pair
+pairs: 8, outputs matched: 8 of 8
+
+name             boofhead ms   openmp ms   ratio  status     limiter
+map_sine              173.31      156.61   1.107  pass       libm compute + element callback
+map_mix               146.18      132.03   1.107  pass       element callback + integer compute
+map_tiles             101.81       92.44   1.101  pass       memory bandwidth + tile dispatch
+update_sine           126.95      117.39   1.081  pass       libm compute + element callback
+update_sigmoid         84.07       77.71   1.082  pass       libm exp/cos compute + element callback
+chunks_sum            114.52      112.60   1.017  pass       memory bandwidth
+chunks_dot             67.44       65.52   1.029  pass       memory bandwidth (two read streams)
+chunks_alloc           72.60       70.71   1.027  pass       Vec push/bounds + hash compute (chunk allocation/dispatch amortized)
+
+ratio is boofhead median / openmp median; pass is ratio <= 1.20
+
+details:
+map_sine: boofhead 172.65 / 173.31 / 174.05 ms (spread 0.8%), openmp 156.12 / 156.61 / 187.14 ms (spread 19.8%), ratio 1.107
+  shape: par.map f64 six-term harmonic synthesis (1M elements, 10 regions)
+  limiter: libm compute + element callback
+  output: check=-8786
+map_mix: boofhead 145.06 / 146.18 / 153.46 ms (spread 5.7%), openmp 131.69 / 132.03 / 132.18 ms (spread 0.4%), ratio 1.107
+  shape: par.map u64 32-round SplitMix avalanche (1M elements, 8 regions)
+  limiter: element callback + integer compute
+  output: check=4682160459719746048
+map_tiles: boofhead 100.70 / 101.81 / 102.11 ms (spread 1.4%), openmp 92.08 / 92.44 / 92.81 ms (spread 0.8%), ratio 1.101
+  shape: par.map over 256-element tiles of a frozen 32 MiB array (120 regions)
+  limiter: memory bandwidth + tile dispatch
+  output: check=706561
+update_sine: boofhead 126.82 / 126.95 / 128.19 ms (spread 1.1%), openmp 117.27 / 117.39 / 120.24 ms (spread 2.5%), ratio 1.081
+  shape: par.update in-place f64 transcendental wave (1M elements, 24 regions)
+  limiter: libm compute + element callback
+  output: check=1430459773
+update_sigmoid: boofhead 83.30 / 84.07 / 90.33 ms (spread 8.4%), openmp 77.32 / 77.71 / 80.98 ms (spread 4.7%), ratio 1.082
+  shape: par.update in-place exponential gate plus cosine (1M elements, 12 regions)
+  limiter: libm exp/cos compute + element callback
+  output: check=1010982211
+chunks_sum: boofhead 112.61 / 114.52 / 115.62 ms (spread 2.6%), openmp 110.78 / 112.60 / 118.12 ms (spread 6.5%), ratio 1.017
+  shape: par.chunks f64 sum over a frozen 64 MiB array (32 chunks per region)
+  limiter: memory bandwidth
+  output: check=3858759680
+chunks_dot: boofhead 66.06 / 67.44 / 75.58 ms (spread 14.1%), openmp 63.90 / 65.52 / 75.43 ms (spread 17.6%), ratio 1.029
+  shape: par.chunks f64 dot over two frozen 16 MiB streams (16 chunks per region)
+  limiter: memory bandwidth (two read streams)
+  output: check=9779386777
+chunks_alloc: boofhead 72.39 / 72.60 / 72.82 ms (spread 0.6%), openmp 70.35 / 70.71 / 71.32 ms (spread 1.4%), ratio 1.027
+  shape: par.chunks scratch Vec allocation and 8-round hash fold (1024 chunks per region)
+  limiter: Vec push/bounds + hash compute (chunk allocation/dispatch amortized)
+  output: check=16690214907871941960
+
+passed: 8 of 8 within 20 percent
+missed: 0
+load at end: 7.55 8.10 5.41
+elapsed 26.70s
+verdict: all eight pairs within 20 percent

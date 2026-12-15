@@ -3,16 +3,14 @@
 
 `TARGETS.md` measured `--target=aarch64-linux-gnu` exiting 0 and writing an x86-64
 binary, because nothing read the flag. This tool holds the fix: `--target` accepts
-two names, the first 20 bytes of the linked output must agree with the table in
-`TARGETS.md`, a mismatch is `B0003`, and the executable never reaches `-o`.
+the table names in `TARGETS.md`, the first 20 bytes of the linked output must agree
+with that table, a mismatch is `B0003`, and the executable never reaches `-o`.
 
-What is measured and what is simulated on this host. There is no aarch64 C
-toolchain here (no `aarch64-linux-gnu-gcc`, and the host `ld` has no aarch64
-emulation), so the aarch64 success row is built with a stub `cc` that writes a 20
-byte ELF header for `BF_FAKE_MACHINE`. That runs Boofhead's check against real
-bytes, but it does not prove an aarch64 compiler's output passes; `TARGETS.md` X2
-and X3 are where a real cross toolchain is measured. Rows say "stub cc" when they
-use it.
+What is measured and what is simulated on this host. A cross success row uses a
+real cross compiler when one is on PATH, else a stub `cc` that writes a 20 byte ELF
+header for `BF_FAKE_MACHINE`. That runs Boofhead's check against real bytes, but it
+does not prove a cross compiler's output passes; `TARGETS.md` X2 and X3 are where a
+real cross toolchain is measured. Rows say "stub cc" when they use it.
 
 The mismatch rows are real. `--target=aarch64-linux` with the host `cc` links an
 x86-64 binary and asks Boofhead to believe it is aarch64, which is exactly the
@@ -49,8 +47,15 @@ TIMEOUT = 300
 TARGETS = {
     "x86_64-linux": (2, 1, 62),
     "aarch64-linux": (2, 1, 183),
+    "riscv64-linux": (2, 1, 243),
 }
-CROSS = ["aarch64-linux-gnu-gcc", "aarch64-linux-musl-gcc", "aarch64-linux-gnu-cc"]
+CROSS = {
+    "aarch64-linux": ["aarch64-linux-gnu-gcc", "aarch64-linux-musl-gcc",
+                       "aarch64-linux-gnu-cc"],
+    "riscv64-linux": ["riscv64-linux-gnu-gcc", "riscv64-linux-musl-gcc",
+                       "riscv64-linux-gnu-cc"],
+}
+UNKNOWN_TARGET = "powerpc64le-linux"
 
 STUB = '''#!{python}
 """Stands in for a cross toolchain: a 20 byte ELF header for BF_FAKE_MACHINE."""
@@ -62,7 +67,9 @@ with open(os.environ["BF_FAKE_LOG"], "a") as log:
 args = sys.argv[1:]
 out = args[args.index("-o") + 1]
 machine = int(os.environ.get("BF_FAKE_MACHINE", "62"))
-head = (b"\\x7fELF" + bytes([2, 1, 1, 0, 0]) + bytes(7) + bytes([2, 0])
+cls = int(os.environ.get("BF_FAKE_CLASS", "2"))
+data = int(os.environ.get("BF_FAKE_DATA", "1"))
+head = (b"\\x7fELF" + bytes([cls, data, 1, 0, 0]) + bytes(7) + bytes([2, 0])
         + machine.to_bytes(2, "little"))
 with open(out, "wb") as f:
     f.write(head)
@@ -125,9 +132,9 @@ def write_script(path: Path, text: str) -> Path:
     return path
 
 
-def cross_cc() -> Path | None:
-    """A real aarch64 compiler on PATH, if this host has one."""
-    for name in CROSS:
+def cross_cc(target: str) -> Path | None:
+    """A real cross compiler for `target` on PATH, if this host has one."""
+    for name in CROSS.get(target, []):
         found = shutil.which(name)
         if found:
             return Path(found)
@@ -187,7 +194,7 @@ def check_rules(lines: list[str], compiler: Path, extra: dict) -> bool:
             ("test --target", [compiler, "test", HELLO, "--target=x86_64-linux"]),
             ("check --target", [compiler, "check", HELLO, "--target=x86_64-linux"]),
             ("unknown target", [compiler, "build", HELLO,
-                                "--target=riscv64-linux", "-o", out]),
+                                "--target=" + UNKNOWN_TARGET, "-o", out]),
             ("unknown flag", [compiler, "build", HELLO, "--bogus", "-o", out]),
         ]
         ok = True
@@ -200,12 +207,12 @@ def check_rules(lines: list[str], compiler: Path, extra: dict) -> bool:
 
 
 def check_cache(lines: list[str], compiler: Path, stub: Path, extra: dict) -> bool:
-    """Two targets in one cache directory keep separate entries.
+    """All targets in one cache directory keep separate entries.
 
-    The stub writes the machine its environment names, so one `cc` can serve both
-    targets. The second build of the first target must be a cache hit that yields
-    the first target's machine: if the target were not in the key, the aarch64
-    build would have overwritten the entry and the repeat would be refused.
+    The stub writes the machine its environment names, so one `cc` can serve every
+    target. The repeat build of the first target must be a cache hit that yields
+    the first target's machine: if the target were not in the key, a later build
+    would have overwritten the entry and the repeat would be refused.
     """
     with tempfile.TemporaryDirectory() as tmp:
         cache = Path(tmp) / "cache"
@@ -217,21 +224,22 @@ def check_cache(lines: list[str], compiler: Path, stub: Path, extra: dict) -> bo
                         "-o", out, "--cc", stub],
                        extra={**env, "BF_FAKE_MACHINE": str(machine)})
 
-        first = one("x86_64-linux", 62, Path(tmp) / "first")
-        second = one("aarch64-linux", 183, Path(tmp) / "second")
+        built = []
+        for target, (_, _, machine) in TARGETS.items():
+            built.append(one(target, machine, Path(tmp) / target))
         runs = len(log.read_text(encoding="utf-8").splitlines())
         entries = sorted(p.name for p in cache.glob("*.bin")) if cache.is_dir() else []
         repeat = one("x86_64-linux", 183, Path(tmp) / "repeat")
         repeat_runs = len(log.read_text(encoding="utf-8").splitlines())
         fields = elf_fields(Path(tmp) / "repeat")
-        ok = (first.returncode == 0 and second.returncode == 0
-              and repeat.returncode == 0 and len(entries) == 2
+        ok = (all(done.returncode == 0 for done in built)
+              and repeat.returncode == 0 and len(entries) == len(TARGETS)
               and repeat_runs == runs and fields is not None
               and fields[2] == TARGETS["x86_64-linux"][2])
         lines.append(
-            f"cache: two targets, one cc, one directory: exit "
-            f"{first.returncode}/{second.returncode}, {len(entries)} entries, "
-            f"repeat build ran the toolchain "
+            f"cache: {len(TARGETS)} targets, one cc, one directory: exit "
+            f"{'/'.join(str(done.returncode) for done in built)}, "
+            f"{len(entries)} entries, repeat build ran the toolchain "
             f"{repeat_runs - runs} time(s)"
         )
         if not ok:
@@ -293,19 +301,28 @@ def main(argv: list[str]) -> int:
             log_cc = write_script(work / "log-cc",
                                   LOG.format(python=python, cc=shutil.which("cc") or "cc"))
             host = {"BF_FAKE_LOG": str(work / "cc.log")}
-            real = cross_cc()
-            arm_label = f"real {real.name}" if real else "stub cc, no cross toolchain here"
-            arm_cc = real or stub
-            arm_env = host if real else {**host, "BF_FAKE_MACHINE": "183"}
-
+            host_cc = Path(shutil.which("cc") or "cc")
             results.append(check_fields(lines, compiler, "x86_64-linux",
-                                        Path(shutil.which("cc") or "cc"), host, "real cc"))
-            results.append(check_fields(lines, compiler, "aarch64-linux",
-                                        arm_cc, arm_env, arm_label))
+                                        host_cc, host, "real cc"))
+            for target in (name for name in TARGETS if name != "x86_64-linux"):
+                real = cross_cc(target)
+                label = f"real {real.name}" if real else \
+                    "stub cc, no cross toolchain here"
+                target_cc = real or stub
+                target_env = host if real else {
+                    **host, "BF_FAKE_MACHINE": str(TARGETS[target][2]),
+                    "BF_FAKE_CLASS": str(TARGETS[target][0]),
+                    "BF_FAKE_DATA": str(TARGETS[target][1]),
+                }
+                results.append(check_fields(lines, compiler, target,
+                                            target_cc, target_env, label))
             # The failure X1 exists to close: the host toolchain links x86-64 while
-            # the flag claims aarch64.
+            # the flag claims a cross target.
             results.append(check_mismatch(lines, compiler, "aarch64-linux",
-                                          Path(shutil.which("cc") or "cc"), host,
+                                          host_cc, host,
+                                          "host cc produces x86-64"))
+            results.append(check_mismatch(lines, compiler, "riscv64-linux",
+                                          host_cc, host,
                                           "host cc produces x86-64"))
             results.append(check_mismatch(lines, compiler, "x86_64-linux", stub,
                                           {**host, "BF_FAKE_MACHINE": "183"},

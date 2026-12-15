@@ -1,0 +1,10 @@
+{
+  "id": "04-update-sequence",
+  "difficulty": "medium",
+  "constructs": [
+    "par.update",
+    "pure kernel",
+    "in-place update",
+    "folding hash"
+  ]
+}

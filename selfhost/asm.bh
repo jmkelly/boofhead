@@ -481,6 +481,9 @@ fn layout(p: view Program, t: u32) -> Size {
   if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
     ret Size { size: 16, align: 8 };
   }
+  if r.kind == ty_task {
+    ret Size { size: 8, align: 8 };
+  }
   if r.kind == ty_fnptr or r.kind == ty_view {
     ret Size { size: 8, align: 8 };
   }
@@ -5246,45 +5249,41 @@ fn gen_str(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   ret ();
 }
 
-fn print_prefix(name: str) -> str {
-  if str.eq(name, "print") {
-    ret "boofhead_print_";
-  }
-  ret "boofhead_eprint_";
-}
-
 fn gen_print(a: mut Asm, id: u32, t: Target) -> unit {
-  let prefix: str = print_prefix(t.name);
   let count: u64 = ast.kid_count(a.p.ast, id);
+  let out: u64 = take_slot(mut a, 24, 8);
+  call lea_slot(mut a, out, "%rdi");
+  call raw(mut a, "call boofhead_out_begin");
   let i: u64 = 0;
   while i < count {
     let arg: u32 = ast.kid(a.p.ast, id, i);
     let at: u32 = store_ty(a, expr_ty(a, arg));
     call gen_expr(mut a, arg);
     let off: u64 = slot_of_temp(mut a, arg, at);
+    call lea_slot(mut a, out, "%rdi");
     if types.is_str(a.p.types, at) {
-      call load_slot_q(mut a, off, 0, "%rdi");
-      call load_slot_q(mut a, off, 8, "%rsi");
-      call raw(mut a, codegen.cat3("call ", prefix, "str"));
+      call load_slot_q(mut a, off, 0, "%rsi");
+      call load_slot_q(mut a, off, 8, "%rdx");
+      call raw(mut a, "call boofhead_out_str");
     } else if is_bool_ty(a, at) {
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
-      call raw(mut a, codegen.cat3("call ", prefix, "bool"));
+      call ins(mut a, "movq", "%rax, %rsi");
+      call raw(mut a, "call boofhead_out_bool");
     } else if is_file_ty(a, at) {
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
-      call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+      call ins(mut a, "movq", "%rax, %rsi");
+      call raw(mut a, "call boofhead_out_u64");
     } else if types.is_float(a.p.types, at) {
       call load_float(mut a, at, off, "%xmm0");
-      call raw(mut a, codegen.cat4("call ", prefix, types.name_of(a.p.types, at), ""));
+      call raw(mut a, codegen.cat3("call boofhead_out_", types.name_of(a.p.types, at), ""));
     } else if types.is_prim(a.p.types, at) {
       let name: str = types.name_of(a.p.types, at);
       call load_slot_scalar(mut a, off, at);
-      call ins(mut a, "movq", "%rax, %rdi");
+      call ins(mut a, "movq", "%rax, %rsi");
       if name.len > 0 and name[0] == 105 {
-        call raw(mut a, codegen.cat3("call ", prefix, "i64"));
+        call raw(mut a, "call boofhead_out_i64");
       } else {
-        call raw(mut a, codegen.cat3("call ", prefix, "u64"));
+        call raw(mut a, "call boofhead_out_u64");
       }
     } else {
       call fail(mut a, "printing a value that is not a scalar");
@@ -5292,6 +5291,13 @@ fn gen_print(a: mut Asm, id: u32, t: Target) -> unit {
     }
     set i = i + 1;
   }
+  let to_err: str = "0";
+  if str.eq(t.name, "eprint") {
+    set to_err = "1";
+  }
+  call lea_slot(mut a, out, "%rdi");
+  call ins(mut a, "movl", codegen.cat3("$", to_err, ", %esi"));
+  call raw(mut a, "call boofhead_out_end");
   ret ();
 }
 
@@ -5378,6 +5384,28 @@ fn gen_io(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "movl", "%eax, %edi");
     call lea_slot(mut a, out_off - 8, "%rsi");
     call ins(mut a, "call", "boofhead_io_read_all");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "read_deadline") {
+    let fd: u32 = ast.kid(a.p.ast, id, 0);
+    let deadline: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, fd);
+    call gen_expr(mut a, deadline);
+    let ft: u32 = store_ty(a, expr_ty(a, fd));
+    let dt: u32 = store_ty(a, expr_ty(a, deadline));
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, fd, ft), ft);
+    call ins(mut a, "movl", "%eax, %edi");
+    call load_slot_scalar(mut a, slot_of_temp(mut a, deadline, dt), dt);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call lea_slot(mut a, out_off - 8, "%rdx");
+    call ins(mut a, "call", "boofhead_io_read_deadline");
     call ins(mut a, "testl", "%eax, %eax");
     let done: str = next_label(mut a, "io");
     call ins(mut a, "je", done);
@@ -5981,6 +6009,123 @@ fn par_arg_value(a: mut Asm, slot: u64, reg: str) -> unit {
 // SPEC.md 10.2. The ctx is a copy passed by pointer, the kernel is reached
 // through the thunk emitted for this call site, and the location is the call
 // site for a `grain` trap. The argument order is the C backend's.
+// ------------------------------------------------------------------ task
+
+fn task_thunk_name(id: u32) -> str {
+  ret codegen.cat2("boofhead_task_thunk_", codegen.deci(id as u64));
+}
+
+fn task_thunk_open(a: mut Asm, id: u32, frame: u64) -> unit {
+  call vec.push(mut a.thunk_body, codegen.cat2(task_thunk_name(id), ":"));
+  call thunk_line(mut a, "pushq", "%rbp");
+  call thunk_line(mut a, "movq", "%rsp, %rbp");
+  call thunk_line(mut a, "subq", codegen.cat3("$", codegen.deci(frame), ", %rsp"));
+  ret ();
+}
+
+// `void thunk(const void *fn, const void *arg, void *out)`. The function value
+// bytes sit in a frame slot, the copied argument points at its own frame copy,
+// and the result comes back through the C signature the runtime expects.
+fn task_thunk(a: mut Asm, id: u32, kty: u32) -> unit {
+  let a_ty: u32 = types.fn_param(a.p.types, kty, 0);
+  let u_ty: u32 = types.fn_ret(a.p.types, kty);
+  let asize: u64 = type_size(a, a_ty);
+  let usize: u64 = type_size(a, u_ty);
+  let top: u64 = 0;
+  let fn_off: u64 = thunk_slot(mut top, 8);
+  let res: u64 = thunk_slot(mut top, usize);
+  let arg_off: u64 = thunk_slot(mut top, asize);
+  let p_arg: u64 = thunk_slot(mut top, 8);
+  let p_out: u64 = thunk_slot(mut top, 8);
+  let frame: u64 = round16(top);
+  call task_thunk_open(mut a, id, frame);
+  call thunk_line(mut a, "movq", codegen.cat3("(%rdi), %rax", "", ""));
+  call thunk_line(mut a, "movq", codegen.cat2("%rax, ", mem(fn_off)));
+  call thunk_line(mut a, "movq", codegen.cat2("%rsi, ", mem(p_arg)));
+  call thunk_line(mut a, "movq", codegen.cat2("%rdx, ", mem(p_out)));
+  call thunk_in(mut a, p_arg, arg_off, asize);
+  call thunk_line(mut a, "leaq", codegen.cat2(mem(res), ", %rdi"));
+  call thunk_line(mut a, "leaq", codegen.cat2(mem(arg_off), ", %rsi"));
+  call thunk_line(mut a, "movq", codegen.cat2(mem(fn_off), ", %r11"));
+  call thunk_line(mut a, "call", "*%r11");
+  call thunk_close(mut a, res, p_out, usize);
+  ret ();
+}
+
+fn gen_task(a: mut Asm, id: u32, t: Target, _ret_ty: u32, out_off: u64) -> unit {
+  if str.eq(t.name, "spawn") {
+    if t.ninst == 0 {
+      call fail(mut a, "task.spawn call shape");
+      ret ();
+    }
+    let kty: u32 = t.inst[0];
+    if types.fn_param_count(a.p.types, kty) != 1 {
+      call fail(mut a, "task.spawn function arity");
+      ret ();
+    }
+    let a_ty: u32 = types.fn_param(a.p.types, kty, 0);
+    let u_ty: u32 = types.fn_ret(a.p.types, kty);
+    let s0: u64 = slot_of_saved(mut a, arg_key(id, 0));
+    let s1: u64 = slot_of_saved(mut a, arg_key(id, 1));
+    call prepare_arg(mut a, id, 0, ast.kid(a.p.ast, id, 0), kty, mode_none);
+    call store_slot_q(mut a, s0, 0, "%rax");
+    call prepare_arg(mut a, id, 1, ast.kid(a.p.ast, id, 1), a_ty, mode_none);
+    call store_slot_q(mut a, s1, 0, "%rax");
+    call task_thunk(mut a, id, kty);
+    call raw(mut a, codegen.cat3("  leaq ",
+      codegen.cat2(task_thunk_name(id), "(%rip)"), ", %rdi"));
+    call load_slot_q(mut a, s0, 0, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$",
+      codegen.deci(type_size(a, kty)), ", %rdx"));
+    call load_slot_q(mut a, s1, 0, "%rcx");
+    call ins(mut a, "movq", codegen.cat3("$",
+      codegen.deci(type_size(a, a_ty)), ", %r8"));
+    call ins(mut a, "movq", codegen.cat3("$",
+      codegen.deci(type_size(a, u_ty)), ", %r9"));
+    call ins(mut a, "call", "boofhead_task_spawn");
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    ret ();
+  }
+  if str.eq(t.name, "join") {
+    if t.ninst == 0 {
+      call fail(mut a, "task.join call shape");
+      ret ();
+    }
+    let tt: u32 = t.inst[0];
+    let u_ty: u32 = types.task_inner(a.p.types, tt);
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call prepare_arg(mut a, id, 0, arg, tt, mode_none);
+    call load_ptr_q(mut a, "%rax", 0, "%rdi");
+    call lea_slot(mut a, out_off, "%rsi");
+    call ins(mut a, "movq", codegen.cat3("$",
+      codegen.deci(type_size(a, u_ty)), ", %rdx"));
+    call ins(mut a, "call", "boofhead_task_join");
+    ret ();
+  }
+  if str.eq(t.name, "join_all") {
+    if t.ninst == 0 {
+      call fail(mut a, "task.join_all call shape");
+      ret ();
+    }
+    let vt: u32 = t.inst[0];
+    let elem: u32 = types.elem(a.p.types, vt);
+    let u_ty: u32 = types.task_inner(a.p.types, elem);
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    let aty: u32 = store_ty(a, expr_ty(a, arg));
+    call gen_expr(mut a, arg);
+    let off: u64 = slot_of_temp(mut a, arg, aty);
+    call lea_slot(mut a, out_off, "%rdi");
+    call load_slot_q(mut a, off, 0, "%rsi");
+    call load_slot_q(mut a, off, 8, "%rdx");
+    call ins(mut a, "movq", codegen.cat3("$",
+      codegen.deci(type_size(a, u_ty)), ", %rcx"));
+    call ins(mut a, "call", "boofhead_task_join_all");
+    ret ();
+  }
+  call fail(mut a, codegen.cat2("task.", t.name));
+  ret ();
+}
+
 fn gen_par(a: mut Asm, id: u32, t: Target, out_off: u64) -> unit {
   let kids: u64 = ast.kid_count(a.p.ast, id);
   let by_chunk: bool = str.eq(t.name, "chunks");
@@ -6113,6 +6258,10 @@ fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> uni
   }
   if str.eq(t.module, "par") {
     call gen_par(mut a, id, t, out_off);
+    ret ();
+  }
+  if str.eq(t.module, "task") {
+    call gen_task(mut a, id, t, ret_ty, out_off);
     ret ();
   }
   if str.eq(t.module, "sort") {

@@ -39,10 +39,10 @@ Boofhead-0 has no file removal. `--emit=asm` writes assembly keyed the same way,
 it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `boofhead run` builds to a
 temporary directory, runs the binary with the remaining arguments, and returns the
 child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that the
-program imports none of `os`, `time`, `rand`.
+program imports none of `io`, `os`, `time`, `rand`.
 
 `--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
-e_machine 62 and `aarch64-linux` is 2, 1, 183. The link goes to a temporary path, the
+e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path, the
 first 20 bytes must match that row, and only a match is renamed to `-o`; a mismatch is
 `B0003`. `run`, `test`, and `--emit=asm` take no target.
 
@@ -122,6 +122,7 @@ io.eprint(...) -> unit
 io.open(path: str, mode: OpenMode) -> Res[File, IoErr]
 io.close(f: File) -> Res[unit, IoErr]
 io.read_all(f: File) -> Res[Buf, IoErr]
+io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
 
@@ -141,6 +142,9 @@ par.map(ctx: C, src: []T, grain: u64, k: fn(C, u64, T) -> U) -> Vec[U]
 par.update(ctx: C, mut v: Vec[T], grain: u64, k: fn(C, u64, T) -> T) -> unit
 par.chunks(ctx: C, lo: u64, hi: u64, grain: u64, k: fn(C, u64, u64) -> U) -> Vec[U]
                         # C, T, and U come from k's own type; U, or T for update, carries no pointer
+task.spawn(f: fn(A) -> U, arg: A) -> Task[U]     # A copy-shaped
+task.join(t: Task[U]) -> U                       # consumes the handle
+task.join_all(ts: Vec[Task[U]]) -> Vec[U]        # joins in index order
 
 math.abs(v: T) -> T            # T is any integer width, f32, or f64
 math.min(a: T, b: T) -> T
@@ -199,10 +203,12 @@ typedef float f32;   typedef double f64;
 
 typedef struct { const uint8_t *data; uint64_t len; } boofhead_str;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_buf;
+typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_out;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;
 typedef struct { const void *data; uint64_t len; } boofhead_slice;
 typedef struct { void *root; uint64_t len; } boofhead_map;
 typedef struct { uint64_t state; uint64_t inc; } boofhead_rng;
+typedef struct { void *state; } boofhead_task;
 ```
 
 A user `str` value is `boofhead_str`. A user `Buf` value is `boofhead_buf`. Any `Vec[T]`
@@ -262,14 +268,26 @@ static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *
 }
 ```
 
-Thread rule. Emitted C is pthread based. `boofhead_call_depth`, the frame chain, and
-`boofhead_region_current` are `_Thread_local`, so a worker's trap chain and arena are
-its own; the program region stays process wide and a worker never allocates in it. The
-pool is the only thread creation in the runtime, a program cannot reach it, and the
-driver passes `-pthread` at compile and link. The asm backend emits the same thunk as
-assembly: it copies the context and the element into its own frame and calls the kernel
-with its own convention, so the runtime sees the C signature on both paths and
-`boofhead-c` itself uses no `par`.
+Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the function
+value, argument bytes, and result slot; `join` waits, adopts the task region into its spawn
+region so pointer-carrying results stay valid, and copies the result out; `join_all` joins
+handles in index order. A region exit joins remaining tasks before closing resources or freeing memory; tasks run on fixed guard-limited stacks with the hand-written `boofhead_switch`, one worker sharing a thread-local scheduler that parks a blocking `io` call on its descriptor until `poll` reports readiness or the task deadline expires, and more workers running one thread per spawn; codegen emits one thunk per spawn call site on each backend.
+
+```c
+typedef void (*boofhead_task_fn)(const void *fn, const void *arg, void *out);
+boofhead_task boofhead_task_spawn(boofhead_task_fn fn, const void *fval, uint64_t fsize,
+    const void *arg, uint64_t asize, uint64_t rsize);
+void boofhead_task_join(boofhead_task t, void *out, uint64_t rsize);
+boofhead_vec boofhead_task_join_all(const void *tasks, uint64_t len, uint64_t rsize);
+```
+
+Thread rule. Emitted C is pthread based. `boofhead_call_depth`, `boofhead_stack_limit`,
+`boofhead_task_stack_limit`, the frame chain, and `boofhead_region_current` are
+`_Thread_local`, so a worker's trap chain, stack guard, and arena are its own; the program
+region stays process wide and a worker never allocates in it. The pool and task spawn are the only thread creation in the runtime, a program cannot reach them, and the driver passes `-pthread` at compile and link. The asm backend emits the
+same kernel thunk as assembly: it copies the context and the element into its own frame
+and calls the kernel with its own convention, so the runtime sees the C signature on
+both paths and `boofhead-c` itself uses no `par` or `task`.
 
 Checked arithmetic. One function per signed and unsigned width. Codegen emits these
 for `+ - * / %` and unary `-`.
@@ -291,10 +309,8 @@ emits the same names.
 ```c
 void boofhead_f64_text(double v, char *out, size_t cap);
 void boofhead_f32_text(float v, char *out, size_t cap);
-void boofhead_print_f64(double v);
-void boofhead_print_f32(float v);
-void boofhead_eprint_f64(double v);
-void boofhead_eprint_f32(float v);
+void boofhead_out_f64(boofhead_out *o, double v);
+void boofhead_out_f32(boofhead_out *o, float v);
 void boofhead_buf_push_f64(boofhead_buf *b, double v);
 int  boofhead_str_parse_f64(boofhead_str s, double *out);
 
@@ -390,14 +406,17 @@ Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` ret
 1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or
 `end > s.len`.
 
-Printing. `boofhead_print_i64` and `boofhead_print_u64` print canonical decimal. Bool prints
-`true` or `false`. `io.print` emits one call per argument, no separators.
+Printing. `io.print` and `io.eprint` format all arguments into one `boofhead_out`
+buffer and flush it once. `boofhead_out_i64` and `boofhead_out_u64` print canonical
+decimal, bool prints `true` or `false`, and the float helpers print the Section 10.5 text.
 
 ```c
-void boofhead_print_str(boofhead_str s);
-void boofhead_print_i64(int64_t v);
-void boofhead_print_u64(uint64_t v);
-void boofhead_print_bool(int v);
+void boofhead_out_begin(boofhead_out *o);
+void boofhead_out_str(boofhead_out *o, boofhead_str s);
+void boofhead_out_i64(boofhead_out *o, int64_t v);
+void boofhead_out_u64(boofhead_out *o, uint64_t v);
+void boofhead_out_bool(boofhead_out *o, int v);
+void boofhead_out_end(boofhead_out *o, int to_err);
 ```
 
 IO, OS, mem, test.
@@ -406,6 +425,7 @@ IO, OS, mem, test.
 int boofhead_io_open(boofhead_str path, uint32_t mode, int32_t *fd);
 int boofhead_io_close(int32_t fd);
 int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
+int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
 
@@ -449,16 +469,15 @@ and the runtime takes `void *` so a user value needs no cast: `boofhead_rand_see
 the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
-`IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv,
-waits for the child, writes its exit status, and returns 0 or an errno.
+`IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
 time, and the runs it grows through leave less than twice the file size in the region.
-A short read is a partial `Buf`, not an error. Any other runtime that reads a whole
-file must keep this property: reserving the exact length per read instead holds
-`N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
+A short read is a partial `Buf`, not an error. `io.open` on a FIFO, `read_all`, `read_deadline`, and `write_all` try the descriptor nonblocking and park
+the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:
+reserving the exact length per read instead holds `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
 `boofhead_trap` prints exactly:
 
@@ -467,8 +486,8 @@ trap: <CODE> <cause> at <file>:<line>:<col> <details>
 ```
 
 and exits 101. The specialized helpers produce the T0001, T0002, T0003, T0006
-messages from `SPEC.md` Section 11. `boofhead_enter` traps T0005 with the function name
-when the C-stack guard limit is exceeded. The limit is 4000 live Boofhead calls.
+messages from `SPEC.md` Section 11. `boofhead_enter` traps T0005 on the current task's
+stack limit: 4000 calls on the process, 64 plus a stack bound on a task.
 
 ## Corpus format
 

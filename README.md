@@ -73,10 +73,13 @@ while running {
 Concurrency is deterministic. `par.map`, `par.update`, and `par.chunks` spread a `pure`
 kernel over a fixed source partition, with `Frozen[T]` and `mem.freeze` for read-only
 sharing. `task.spawn` returns a `Task[T]` that `task.join`, `task.join_all`, or the
-enclosing region consumes. There is no `async`, lock, or atomic; blocking I/O parks the task stack.
-The library adds `str.scan`, `str.trim`, `str.lines`, `str.split`, and `byte`, and a
-trap prints up to sixteen call frames. `--target` checks the C emitter's ELF artifact for
-`x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=asm` stays on the host.
+enclosing region consumes. There is no `async`, lock, atomic, or cancellation; blocking
+I/O parks the task stack, `io.read_deadline` returns a timeout value, and `--deny=nondet`
+rejects `io`. The library adds `str.scan`, `str.trim`, `str.lines`, `str.split`, and
+`byte`, and a trap prints up to sixteen call frames. `--target` checks the C emitter's
+ELF artifact for `x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=asm` stays
+on the host. G20 refused the parallel authoring gate on first-attempt cost, so channels,
+`select`, and cancellation stay unscheduled.
 
 ## The repository
 
@@ -89,9 +92,9 @@ trap prints up to sixteen call frames. `--target` checks the C emitter's ELF art
 
 ## Numbers
 
-The compiler checks its own 24,554 lines in 0.22s and builds itself natively in 1.21s; a
-warm artifact cache makes a repeat build free. The corpus holds 160 cases through stages
-0, 2, and 3, and `strict.py` builds 97 targets under sanitizers. `gates/G6.txt` holds the
+The compiler checks its own 24,602 lines in 0.22s and builds itself natively in 1.23s; a
+warm artifact cache makes a repeat build free. The corpus holds 164 cases through stages
+0, 2, and 3, and `strict.py` builds 100 targets under sanitizers. `gates/G6.txt` holds the
 loop budget, `gates/bench.txt` seven benchmark pairs against C (1.04x to 1.46x),
 `gates/bench-native.txt` those pairs against clang -O2 (1.37x to 3.89x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`

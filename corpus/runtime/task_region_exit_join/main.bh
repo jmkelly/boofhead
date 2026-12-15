@@ -1,0 +1,49 @@
+use io;
+use task;
+
+fn report(msg: str) -> i64 {
+  let i: i64 = 0;
+  while i < 2000000 {
+    set i = i + 1;
+  }
+  call io.print(msg);
+  ret i;
+}
+
+fn via_ret() -> i32 {
+  region {
+    let _t: Task[i64] = task.spawn(report, "ret\n");
+    ret 1;
+  }
+  ret 2;
+}
+
+fn main() -> i32 {
+  region {
+    let _t: Task[i64] = task.spawn(report, "plain\n");
+  }
+  let i: u64 = 0;
+  while i < 3 {
+    region {
+      let _t: Task[i64] = task.spawn(report, "break\n");
+      if i == 0 {
+        break;
+      }
+    }
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < 1 {
+    region {
+      let _t: Task[i64] = task.spawn(report, "cont\n");
+      if i == 0 {
+        set i = i + 1;
+        cont;
+      }
+    }
+    set i = i + 1;
+  }
+  let code: i32 = via_ret();
+  call io.print("ret ", code, "\n");
+  ret 0;
+}

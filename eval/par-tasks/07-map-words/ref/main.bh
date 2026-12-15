@@ -1,0 +1,61 @@
+use buf;
+use io;
+use par;
+use str;
+use vec;
+
+struct WordOut {
+  len: u64,
+  upper: u64
+}
+
+fn word_info(ctx: u64, i: u64, w: str) -> WordOut pure {
+  let upper: u64 = 0;
+  let j: u64 = 0;
+  while j < w.len {
+    let b: u8 = w[j];
+    if b >= 65 and b <= 90 {
+      set upper = upper + 1;
+    }
+    set j = j + 1;
+  }
+  let length: u64 = w.len + (ctx * 0) + (i * 0);
+  ret WordOut { len: length, upper: upper };
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let lines: Vec[str] = str.lines(text);
+  let count: u64 = 0;
+  match str.parse_u64(lines[0]) {
+    Ok(n) => { set count = n; },
+    Err(_) => { }
+  }
+  let words: Vec[str] = vec.with_cap(count);
+  let k: u64 = 1;
+  while k <= count and k < lines.len {
+    call vec.push(mut words, lines[k]);
+    set k = k + 1;
+  }
+  let zero: u64 = 0;
+  let parts: Vec[WordOut] = par.map(zero, words, 16, word_info);
+  let total: u64 = 0;
+  let upper: u64 = 0;
+  let mn: u64 = parts[0].len;
+  let mx: u64 = parts[0].len;
+  let j: u64 = 0;
+  while j < parts.len {
+    set total = total + parts[j].len;
+    set upper = upper + parts[j].upper;
+    if parts[j].len < mn {
+      set mn = parts[j].len;
+    }
+    if parts[j].len > mx {
+      set mx = parts[j].len;
+    }
+    set j = j + 1;
+  }
+  call io.print("total ", total, " min ", mn, " max ", mx, " upper ", upper, "\n");
+  ret 0;
+}

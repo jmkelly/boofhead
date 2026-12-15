@@ -1,0 +1,5 @@
+row 0 sum 10 min 10 max 10
+row 1 sum -20 min -20 max -20
+row 2 sum 30 min 30 max 30
+row 3 sum -40 min -40 max -40
+total -20

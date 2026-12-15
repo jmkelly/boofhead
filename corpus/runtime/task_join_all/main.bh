@@ -1,0 +1,54 @@
+use io;
+use task;
+use vec;
+
+fn calc(x: i64) -> i64 {
+  let total: i64 = 0;
+  let i: i64 = 0;
+  while i < x {
+    set total = total + i;
+    set i = i + 1;
+  }
+  ret x * 100 + total;
+}
+
+struct Out { id: i64, sum: i64 }
+
+fn make(x: i64) -> Out {
+  let sum: i64 = 0;
+  let i: i64 = 0;
+  while i < x {
+    set sum = sum + i;
+    set i = i + 1;
+  }
+  ret Out { id: x, sum: sum };
+}
+
+fn main() -> i32 {
+  let ts: Vec[Task[i64]] = vec.with_cap(4);
+  let args: [i64; 4] = [40, 30, 20, 10];
+  let i: u64 = 0;
+  while i < 4 {
+    call vec.push(mut ts, task.spawn(calc, args[i]));
+    set i = i + 1;
+  }
+  let got: Vec[i64] = task.join_all(ts);
+  set i = 0;
+  while i < got.len {
+    if i > 0 {
+      call io.print(" ");
+    }
+    call io.print(got[i]);
+    set i = i + 1;
+  }
+  call io.print("\n");
+  let xs: Vec[Task[Out]] = vec.with_cap(2);
+  call vec.push(mut xs, task.spawn(make, 3));
+  call vec.push(mut xs, task.spawn(make, 7));
+  let outs: Vec[Out] = task.join_all(xs);
+  call io.print(outs[0].id, ":", outs[0].sum, " ", outs[1].id, ":", outs[1].sum, "\n");
+  let empty: Vec[Task[i64]] = vec.with_cap(0);
+  let none: Vec[i64] = task.join_all(empty);
+  call io.print("empty ", none.len, "\n");
+  ret 0;
+}

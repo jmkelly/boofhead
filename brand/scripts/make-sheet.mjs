@@ -298,7 +298,7 @@ footer { margin-top: 96px; padding-top: 20px; border-top: 1px solid var(--border
     <tbody>
       <tr><td><b>Plain, not simplistic</b></td><td>Trap T0001 at src/main.bh:42:9.</td>
           <td>An unexpected runtime condition was encountered.</td></tr>
-      <tr><td><b>Exact, not pedantic</b></td><td>The compiler builds itself in 1.21s.</td>
+      <tr><td><b>Exact, not pedantic</b></td><td>The compiler builds itself in 1.23s.</td>
           <td>Blazing fast compiles.</td></tr>
       <tr><td><b>Dry, not jokey</b></td><td>There is no package manager. The source is the program.</td>
           <td>Dependencies? Never heard of her.</td></tr>
@@ -310,7 +310,7 @@ footer { margin-top: 96px; padding-top: 20px; border-top: 1px solid var(--border
   <div style="margin-top:44px">
     <div class="label" style="margin-bottom:12px">Lexicon</div>
     <table><thead><tr><th>Instead of</th><th>Use</th><th>Why</th></tr></thead><tbody>
-      <tr><td>seamless, powerful, modern</td><td>the measured fact: 1.21s, 160 cases, 7 traps</td><td>a number survives a review</td></tr>
+      <tr><td>seamless, powerful, modern</td><td>the measured fact: 1.23s, 164 cases, 7 traps</td><td>a number survives a review</td></tr>
       <tr><td>AI-native, AI-powered</td><td>a language models write</td><td>says what it is</td></tr>
       <tr><td>users</td><td>the author, the model, the harness</td><td>the audience's own nouns</td></tr>
       <tr><td>errors</td><td>traps at run time, checks at compile time</td><td>the product's own nouns</td></tr>
@@ -380,7 +380,7 @@ body { background: ${L.surface}; color: ${L.ink}; font-family: Archivo, sans-ser
   <div class="kick">Boofhead · BH-01</div>
   <div class="lock">${inline("logo.svg")}</div>
   <div class="tag">A systems language for language models.</div>
-  <div class="facts">27 keywords&nbsp;&nbsp;·&nbsp;&nbsp;no gc&nbsp;&nbsp;·&nbsp;&nbsp;no unsafe&nbsp;&nbsp;·&nbsp;&nbsp;1.21s self-compile</div>
+  <div class="facts">27 keywords&nbsp;&nbsp;·&nbsp;&nbsp;no gc&nbsp;&nbsp;·&nbsp;&nbsp;no unsafe&nbsp;&nbsp;·&nbsp;&nbsp;1.23s self-compile</div>
 </body></html>`;
 
 writeFileSync(resolve(BRAND, "art/social.html"), social);

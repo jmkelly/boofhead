@@ -82,9 +82,9 @@ So Boofhead keeps determinism as the default and makes the other thing visible.
 
 A program that stays at L0 produces the same bytes on one worker and on twenty four.
 A program that reaches L1 is still race free, and its variation is confined to calls a
-reader can grep for. The check is `--deny=nondet`, which rejects `os`, `time`, and `rand`
-with `E0209` and a zero span on the root, naming the module or the call. When M12 lands,
-`io` joins that list, and the grep becomes a compiler diagnostic.
+reader can grep for. The check is `--deny=nondet`, which rejects `io`, `os`, `time`, and
+`rand` with `E0209` and a zero span on the root, naming the module or the call. The grep
+is a compiler diagnostic.
 
 ## 4. Isolation, by construction
 
@@ -265,10 +265,9 @@ import.
 A trap does not vary. The lowest index rule picks one, so a failing task tree reports
 the same code at the same span on every core count.
 
-`--deny=nondet` rejects a program that imports `os`, `time`, or `rand` with `E0209`,
-naming the module or the call at a zero span on the root. Adding `io` to that list is
-the one flag change this design needs, and it turns the L0 subset into a compiler check
-rather than a convention.
+`--deny=nondet` rejects a program that imports `io`, `os`, `time`, or `rand` with
+`E0209`, naming the module or the call at a zero span on the root. That list turns the L0
+subset into a compiler check rather than a convention.
 
 ## 8. The runtime
 
@@ -356,11 +355,8 @@ is none.
 
 ## 12. Gates and sequence
 
-Each gate is a script or a recorded run that lands with the milestone it judges, never
-after it. G10 to G13 are the design's own. G14 to G19 close the gaps that v1's two
-backends, its artifact cache, and its trap contract opened, because a design written
-before v1 does not get to assume them. G20 is the gate that decides whether the whole
-design earns its place.
+Each gate is a script or a recorded run that lands with the milestone it judges, never after it. G10 to G13 are the design's own; G14 to G19 close the gaps
+that v1's two backends, its artifact cache, and its trap contract opened, because a design written before v1 does not get to assume them. G20 decides whether the design earns its place.
 
 | Gate | Claim | Method |
 | --- | --- | --- |
@@ -376,19 +372,19 @@ design earns its place.
 | G19 | the handoff orders memory | 10,000 joined handoffs where a task writes moved storage and the parent reads it after the join, at every worker count; `x86-64` TSO is recorded as the reason plain stores suffice, and a weaker target needs the fence |
 | G20 | authoring cost does not regress | twelve L0 `par` tasks under the M8 protocol, three trials, race freedom as a pass condition, accepted if the first-attempt rate is within ten points of the sequential rate |
 
-G14 is the one that reads as a formality and is not. The runtime, the per-task stack
-guard, and the two-backend emitter all touch code that every program already runs, so
-the v1 corpus at one worker is the only evidence that a sequential program pays nothing
-for a feature it does not use. G19 carries the same spirit: on this target the handoff
-is a plain store and the join a plain load, which is correct because `x86-64` orders
-stores before loads, and a gate that pins that reasoning is worth more than a fence
-added to feel safe.
+Results at M12. G10 and G18 are recorded in `gates/G10.txt` and `gates/G18.txt`; G13 and G14
+in `gates/G13.txt` and `gates/G14.txt`; G15 through the current `tools/g7.py --require-all --self-host` record; G16 and G19
+in `gates/G16.txt` and `gates/G19.txt`; G17 stays rejected by every write path case. The G12 record in `gates/G12.txt` shows all eight
+kernels within 20 percent of their OpenMP twins, ratios 1.017 to 1.107. The G20 record in `gates/G20.txt` refuses the design: zero race violations across
+36 built and final runs, but only 31 of 36 first attempts (86.1%) passed, 13.9 points under sequential A1's 30 of 30 (100%) and past the ten-point allowance; M12 closes on that refusal.
 
-Sequence. M10 is `pure`, `Frozen`, and `par`, which is multicore with no task machinery;
-G10, G11, G13, G14, G15, G17, and G18 are its gates. M11 is `task.spawn` and `join_all`,
-which adds async without a keyword; G16 and G19 join it. M12 is the runtime's suspending
-`io`, and G12 and G20 close the milestone. Channels, `select`, and cancellation stay
-unscheduled until a gate shows a program the current surface cannot express.
+G14 is the one that reads as a formality and is not. The runtime, the per-task stack guard, and the two-backend emitter all touch code every program already runs, so
+the v1 corpus at one worker is the only evidence a sequential program pays nothing for a feature it does not use. G19 carries the same spirit: the handoff is a plain store and
+the join a plain load, correct because `x86-64` orders stores before loads, and a gate that pins that reasoning is worth more than a fence added to feel safe.
+
+Sequence. M10 is `pure`, `Frozen`, and `par`, which is multicore with no task machinery; G10, G11, G13, G14, G15, G17, and G18 are its gates. M11 is `task.spawn` and `join_all`,
+which adds async without a keyword; G16 and G19 join it. M12 landed suspending `io`, `io.read_deadline`, and `--deny=nondet` rejecting `io`; G12 passed and G20 refused the design.
+Channels, `select`, and cancellation stay unscheduled until a gate shows a need.
 
 ## 13. Rejected and deferred
 
@@ -405,6 +401,9 @@ unscheduled until a gate shows a program the current surface cannot express.
 | Session-typed channels | a protocol type per endpoint and a deadlock prover, for an order the task tree already fixes |
 | Parallel floating point reduction | reassociation changes the bits, and the specified order is the sequential loop |
 | A dynamic race detector | a race that runs is a race that shipped |
+
+G20 closed M12 with a refusal: its twelve L0 tasks saw zero race violations across all 36 built and final runs, but 31 of 36
+first attempts passed (86.1%), a 13.9-point gap below sequential A1's 30 of 30 (100%) against the ten-point allowance; channels, `select`, and cancellation remain unscheduled.
 
 ## 14. What this changes in the normative documents
 

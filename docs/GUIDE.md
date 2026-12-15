@@ -11,8 +11,8 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - No null exists. `Opt[T]` carries a value or `None`.
 - No exceptions exist. `Res[T, E]` carries a value or an error.
 - There is no `unsafe` escape hatch.
-- There are no closures and no thread handles. `par.*` spreads work over the CPUs
-  behind a call and joins it before returning, so no thread is nameable in source.
+- There are no closures and no detached tasks. `par.*` joins before returning, and
+  `task.spawn` returns a handle joined by `task.join` or at region exit.
 - Every trap is specified. A trap writes one line to stderr and exits 101.
 - The same source and flags give the same output.
 - `fn main() -> i32` defines the program. Its return value is the exit code.
@@ -24,7 +24,7 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native backend.
 - Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. `--opt` with `--emit=c` is `B0003`.
 - `./boofhead run main.bh -- arg1 arg2` builds and runs a program. Arguments for the program follow `--`.
-- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `os`, `time`, or `rand`.
+- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`.
 - `./boofhead fmt main.bh` prints the canonical form. `--check` exits 1 at the first differing line.
 - `./boofhead grammar` prints version, keywords, grammar, codes, and traps as JSON. `./boofhead --version` prints one line and builds nothing.
 - Exit codes are 0 for success, 1 for diagnostics, 2 for usage, and 3 for an internal error. A trap exits 101.

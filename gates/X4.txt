@@ -1,0 +1,14 @@
+X4 decision: riscv64-linux earns the third row
+compiler diff: selfhost/main.bh +5/-2 lines total (target table row +3/-0, two target-name message lines +2/-2); emitter/runtime/codegen 0 lines
+bootstrap diff: bootstrap/boofhead-c.c +317/-296 lines (generated string table renumbered); bootstrap --check current, 80,226 lines
+
+TARGETS X4 cross-target conformance
+target: riscv64-linux
+host: x86_64-linux, cc (GCC) 16.2.1 20260810
+toolchain: boofhead-x2-riscv64:3.25 image=sha256:e68ccf3c63415a10f77c66c21deb16d23a3594f1d242ddc6b63c126bf565b52f; Alpine 3.25.0; binutils-2.45.1-r1, gcc-15.2.0-r9, musl-1.2.6-r7, musl-dev-1.2.6-r7, musl-utils-1.2.6-r7; gcc (Alpine 15.2.0) 15.2.0
+qemu: /usr/bin/qemu-riscv64-static, qemu-riscv64 version 11.1.3
+cases: 153 corpus, 9 examples, 162 total
+kinds: 84 accept, 2 warning, 64 diagnostic, 2 deny_nondet, 1 build_flags, 9 example
+elapsed: 352.23s (j=12)
+differences: none
+verdict: the program is the same

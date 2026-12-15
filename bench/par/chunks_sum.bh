@@ -1,0 +1,48 @@
+use io;
+use mem;
+use par;
+use vec;
+
+const n: u64 = 8388608;
+
+const reps: u64 = 40;
+
+const grain: u64 = 262144;
+
+// Chunk sum over a frozen array larger than L3.
+fn part(t: Frozen[Vec[f64]], lo: u64, hi: u64) -> f64 pure {
+  let s: f64 = 0.0;
+  let i: u64 = lo;
+  while i < hi {
+    set s = s + t[i];
+    set i = i +% 1;
+  }
+  ret s;
+}
+
+fn main() -> i32 {
+  let v: Vec[f64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, ((i & (1023 as u64)) as f64) * 0.001 - 0.5);
+    set i = i +% 1;
+  }
+  let t: Frozen[Vec[f64]] = mem.freeze(v);
+  let total: f64 = 0.0;
+  let r: u64 = 0;
+  while r < reps {
+    let parts: Vec[f64] = par.chunks(t, 0, n, grain, part);
+    let j: u64 = 0;
+    let s: f64 = 0.0;
+    while j < parts.len {
+      set s = s + parts[j];
+      set j = j +% 1;
+    }
+    set total = total + s;
+    set r = r +% 1;
+  }
+  let scaled: f64 = total * 1000.0;
+  let check: i64 = scaled as i64;
+  call io.print("check=", check, "\n");
+  ret 0;
+}

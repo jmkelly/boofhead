@@ -1,0 +1,71 @@
+use buf;
+use io;
+use par;
+use str;
+use vec;
+
+struct Ctx {
+  k: i64,
+  m: i64
+}
+
+fn step(c: Ctx, i: u64, x: i64) -> i64 pure {
+  ret (x * c.k + i as i64) % c.m;
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let n: u64 = vals[0] as u64;
+  let k: i64 = vals[1];
+  let m: i64 = vals[2];
+  let data: Vec[i64] = vec.with_cap(n);
+  let pos: u64 = 3;
+  while pos < 3 + n {
+    call vec.push(mut data, vals[pos]);
+    set pos = pos + 1;
+  }
+  call par.update(Ctx { k: k, m: m }, mut data, 64, step);
+  let sum: i64 = 0;
+  let mx: i64 = data[0];
+  let mn: i64 = data[0];
+  let hash: i64 = 0;
+  let i: u64 = 0;
+  while i < data.len {
+    let y: i64 = data[i];
+    set sum = sum + y;
+    if y > mx {
+      set mx = y;
+    }
+    if y < mn {
+      set mn = y;
+    }
+    set hash = (hash * 131 + y) % 1000000007;
+    set i = i + 1;
+  }
+  call io.print("sum ", sum, " max ", mx, " min ", mn, " hash ", hash, "\n");
+  ret 0;
+}

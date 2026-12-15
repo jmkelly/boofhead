@@ -1,0 +1,10 @@
+{
+  "id": "02-map-transform",
+  "difficulty": "medium",
+  "constructs": [
+    "par.map",
+    "struct context",
+    "pure kernel",
+    "indexed transform"
+  ]
+}

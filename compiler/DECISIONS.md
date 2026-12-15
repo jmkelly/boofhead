@@ -1,8 +1,7 @@
 # Boofhead implementation decisions
 
 `SPEC.md` is normative and wins over this file. `compiler/CONTRACT.md` holds the
-interfaces. This file holds the interpretation choices that are still live, so a
-maintainer does not re-litigate them; the corpus is the evidence.
+interfaces. This file holds the live interpretation choices; the corpus is the evidence.
 
 ## Rules with a soundness reason
 
@@ -41,12 +40,13 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |
-| stack guard | 4000 live Boofhead calls, and exhaustion is T0005 |
+| stack guard | 4000 live Boofhead calls on the process and 64 on a task's fixed 16 KiB stack, whose bound is also checked; exhaustion is T0005 |
 | float text | shortest round-trip digits, positional while the leading exponent is `-6..20`, else `1e300`; `nan`, `inf`, and `-0` |
 | float literals | typed by the expected type, `f64` as a non-float cast operand; out of range is `inf` or `0` |
 | float compares | the C operator, so `NaN` is unequal to everything and `-0.0 == 0.0` |
 | `math.min` and `max` | `fmin` and `fmax`, so a lone `NaN` loses; `math.abs` traps `T0002` on an integer minimum |
 | `math` of an untyped literal | resolves to `f64`, since the argument type picks the overload |
+| transcendentals | the target C library's libm through `-lm`, one implementation per target rather than one shipped with the compiler; X2 measures agreement on the supported targets only |
 | `str.parse_f64` | a decimal float literal only: `inf`, `nan`, hex, and a leading `+` are kind 1 |
 | generated C and `-Woverflow` | disabled by one pragma, because an out of range float literal is `inf` or `0` |
 | `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort, and `sort.str` compares bytes |
@@ -60,6 +60,8 @@ maintainer does not re-litigate them; the corpus is the evidence.
 | `par` work distribution | one atomic chunk counter and a mutex and condition around the job handoff, not a work-stealing deque. The output does not depend on it either way, and `hcf.9`'s overhead gate decides whether stealing earns its place |
 | the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it, so it cannot reach the compiler or the cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
 | `par` in the native backend | covered: one assembly thunk per call site with the C signature the runtime expects, which copies the context and the element into its own frame and calls the kernel with the backend's convention. Copying by size is what removes the SysV aggregate classes from the boundary, so a kernel may take and return any type the checker allows, including a struct of prims over sixteen bytes and an `f64` |
+| `Task[T]` and `task` calls | An affine, pointer-carrying, pointer-sized handle. `task.spawn` takes a one-argument function value and copies a copy-shaped argument (else `E0412`); the result may be any type. `task.join` consumes the handle and adopts the task region into its spawn region so pointer-carrying results stay valid; `task.join_all` consumes `Vec[Task[U]]` and joins in index order. A depth-0 handle or container of handles left abandoned rather than joined or moved is `E0412`; inside a region, region exit joins any handle still live. |
+| task execution | Stackful coroutines with a fixed guard-limited 16 KiB stack and the hand-written `boofhead_switch` (the measured six-register rsp swap, inlined per target; no state machine or function colour). At `BOOFHEAD_WORKERS` 1 a thread-local scheduler runs root and tasks on the calling thread; at more workers one native thread per spawn runs its own scheduler. A blocking `io.open` on a FIFO, `io.read_all`, `io.read_deadline`, `io.write_all`, or `io.stdin_bytes` tries the descriptor nonblocking, retries a FIFO writer via the scheduler, and on `EAGAIN` parks only the calling frame with its region, call depth, frame chain, task stack limit, and optional monotonic deadline saved, then resumes it when `poll` reports the descriptor ready or the deadline expires with `Err(IoErr { kind: 110 })` returned as a value, so another task stays runnable at every count. A second join is `E0410` through the ordinary move rule. Each task is listed in its spawn region, whose exit joins every remaining task before closing resources and freeing the arena. A task's implicit region joins its nested tasks before the parent joins it, so no task outlives its region. Spawn and join are the only ordering handoffs: plain on x86-64 TSO at one worker via the switch and pthread_create/join above one, with release/acquire fences needed on a weaker target. |
 
 ## Known limitations
 
