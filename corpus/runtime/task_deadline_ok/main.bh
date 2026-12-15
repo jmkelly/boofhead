@@ -1,0 +1,105 @@
+use buf;
+use io;
+use os;
+use str;
+use task;
+use time;
+
+struct Paths {
+  fifo: str,
+  ready: str
+}
+
+fn reader(p: Paths) -> i64 {
+  match io.open(p.fifo, Read) {
+    Ok(f) => {
+      let wait: Buf = buf.init();
+      call buf.push_str(mut wait, "while [ ! -f ");
+      call buf.push_str(mut wait, p.ready);
+      call buf.push_str(mut wait, " ]; do sleep 0.005; done");
+      let wait_argv: [str; 3] = ["/bin/sh", "-c", buf.str(wait)];
+      let _w: Res[i32, OsErr] = os.spawn(wait_argv);
+      let deadline: u64 = time.mono() + 5000000000;
+      match io.read_deadline(f, deadline) {
+        Ok(data) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          let text: str = str.from_bytes(data);
+          call io.print("ok ", data.len, " ", text, "\n");
+          ret 0;
+        },
+        Err(e) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          call io.print("error ", e.kind, "\n");
+          ret -1;
+        }
+      }
+    },
+    Err(e) => { call io.print("open error ", e.kind, "\n"); ret -2; }
+  }
+}
+
+fn main() -> i32 {
+  let tag: Buf = buf.init();
+  call buf.push_str(mut tag, "boofhead-task-deadline-ok-");
+  let stamp: u64 = time.mono();
+  let place: u64 = 1000000000000000000;
+  let ten: u64 = 10;
+  let zero: u64 = 48;
+  while place > 0 {
+    let digit: u64 = (stamp / place) % ten;
+    call buf.push(mut tag, (zero + digit) as u8);
+    set place = place / ten;
+  }
+  let fifo_buf: Buf = buf.init();
+  call buf.push_str(mut fifo_buf, "/tmp/");
+  call buf.push_str(mut fifo_buf, buf.str(tag));
+  call buf.push_str(mut fifo_buf, ".fifo");
+  let ready_buf: Buf = buf.init();
+  call buf.push_str(mut ready_buf, "/tmp/");
+  call buf.push_str(mut ready_buf, buf.str(tag));
+  call buf.push_str(mut ready_buf, ".ready");
+  let fifo: str = buf.str(fifo_buf);
+  let ready: str = buf.str(ready_buf);
+  let setup: Buf = buf.init();
+  call buf.push_str(mut setup, "rm -f ");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, " ");
+  call buf.push_str(mut setup, ready);
+  call buf.push_str(mut setup, "; mkfifo ");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, "; ( exec 3>");
+  call buf.push_str(mut setup, fifo);
+  call buf.push_str(mut setup, "; : > ");
+  call buf.push_str(mut setup, ready);
+  call buf.push_str(mut setup, "; sleep 0.05; printf 'deadline-ok' >&3; exec 3>&-; rm -f ");
+  call buf.push_str(mut setup, ready);
+  call buf.push_str(mut setup, " ) &");
+  let setup_argv: [str; 3] = ["/bin/sh", "-c", buf.str(setup)];
+  match os.spawn(setup_argv) {
+    Ok(_s) => {},
+    Err(e) => { call io.print("setup error ", e.kind, "\n"); }
+  }
+  let a: Task[i64] = task.spawn(reader, Paths { fifo: fifo, ready: ready });
+  let got: i64 = task.join(a);
+  let wait_done: Buf = buf.init();
+  call buf.push_str(mut wait_done, "while [ -f ");
+  call buf.push_str(mut wait_done, ready);
+  call buf.push_str(mut wait_done, " ]; do sleep 0.005; done");
+  let wait_done_argv: [str; 3] = ["/bin/sh", "-c", buf.str(wait_done)];
+  match os.spawn(wait_done_argv) {
+    Ok(_s) => {},
+    Err(e) => { call io.print("wait_done error ", e.kind, "\n"); }
+  }
+  let clean: Buf = buf.init();
+  call buf.push_str(mut clean, "rm -f ");
+  call buf.push_str(mut clean, fifo);
+  call buf.push_str(mut clean, " ");
+  call buf.push_str(mut clean, ready);
+  let clean_argv: [str; 3] = ["/bin/sh", "-c", buf.str(clean)];
+  match os.spawn(clean_argv) {
+    Ok(_s) => {},
+    Err(e) => { call io.print("clean error ", e.kind, "\n"); }
+  }
+  call io.print("done ", got, "\n");
+  ret 0;
+}

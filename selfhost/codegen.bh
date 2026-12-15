@@ -2972,6 +2972,20 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
     let res: u32 = res_of(mut g, buf_ty, err_ty);
     ret result_value(mut g, res, result, buf_value, true, buf_ty);
   }
+  if str.eq(t.name, "read_deadline") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let fd: str = temp_init(mut g, "int32_t", fd_text);
+    let deadline_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let deadline: str = temp_init(mut g, "uint64_t", deadline_text);
+    let buf_value: str = temp_init(mut g, "boofhead_buf", "((boofhead_buf){0})");
+    let call_text: str = cat4("boofhead_io_read_deadline(", fd, ", ",
+      cat4(deadline, ", &", buf_value, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let buf_ty: u32 = types.buf_ty(mut g.p.types);
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = res_of(mut g, buf_ty, err_ty);
+    ret result_value(mut g, res, result, buf_value, true, buf_ty);
+  }
   if str.eq(t.name, "write_all") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let fd: str = temp_init(mut g, "int32_t", fd_text);

@@ -876,6 +876,18 @@ fn resolve_io(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, file, arg_none);
     ret s;
   }
+  if str.eq(name, "read_deadline") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let u64_ty: u32 = types.prim(mut t, "u64");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let bt: u32 = types.buf_ty(mut t);
+    let r: u32 = types.res_ty(mut t, bt, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    ret s;
+  }
   if str.eq(name, "write_all") {
     if args.len != 2 { ret arity_fail(2, args.len); }
     let file: u32 = types.struct_ty(mut t, "File");

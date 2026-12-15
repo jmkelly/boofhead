@@ -122,6 +122,7 @@ io.eprint(...) -> unit
 io.open(path: str, mode: OpenMode) -> Res[File, IoErr]
 io.close(f: File) -> Res[unit, IoErr]
 io.read_all(f: File) -> Res[Buf, IoErr]
+io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
 
@@ -270,7 +271,7 @@ static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *
 Task. `Task[T]` is one pointer word, affine and pointer carrying. `spawn` copies the function
 value, argument bytes, and result slot; `join` waits, adopts the task region into its spawn
 region so pointer-carrying results stay valid, and copies the result out; `join_all` joins
-handles in index order. A region exit joins remaining tasks before closing resources or freeing memory; tasks run on fixed guard-limited stacks with the hand-written `boofhead_switch`, one worker sharing a thread-local scheduler that parks a blocking `io` call on its descriptor until `poll` resumes it, and more workers running one thread per spawn; codegen emits one thunk per spawn call site on each backend.
+handles in index order. A region exit joins remaining tasks before closing resources or freeing memory; tasks run on fixed guard-limited stacks with the hand-written `boofhead_switch`, one worker sharing a thread-local scheduler that parks a blocking `io` call on its descriptor until `poll` reports readiness or the task deadline expires, and more workers running one thread per spawn; codegen emits one thunk per spawn call site on each backend.
 
 ```c
 typedef void (*boofhead_task_fn)(const void *fn, const void *arg, void *out);
@@ -424,6 +425,7 @@ IO, OS, mem, test.
 int boofhead_io_open(boofhead_str path, uint32_t mode, int32_t *fd);
 int boofhead_io_close(int32_t fd);
 int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
+int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
 
@@ -467,15 +469,14 @@ and the runtime takes `void *` so a user value needs no cast: `boofhead_rand_see
 the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
-`IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv,
-waits for the child, writes its exit status, and returns 0 or an errno.
+`IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
 time, and the runs it grows through leave less than twice the file size in the region.
-A short read is a partial `Buf`, not an error. `io.open` on a FIFO, `read_all`, and `write_all` try the descriptor nonblocking and park
-the calling task with `poll` until ready, retrying a FIFO writer open. Any other runtime that reads a whole file must keep this property:
+A short read is a partial `Buf`, not an error. `io.open` on a FIFO, `read_all`, `read_deadline`, and `write_all` try the descriptor nonblocking and park
+the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:
 reserving the exact length per read instead holds `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
 `boofhead_trap` prints exactly:
