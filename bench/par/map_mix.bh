@@ -1,0 +1,40 @@
+use io;
+use par;
+use vec;
+
+const n: u64 = 1048576;
+
+const reps: u64 = 8;
+
+const grain: u64 = 32768;
+
+// SplitMix64-style avalanche mixing, 32 rounds per element.
+fn mix(ctx: u64, i: u64, x: u64) -> u64 pure {
+  let v: u64 = x ^ (i *% 0x9e3779b97f4a7c15) ^ ctx;
+  let k: u64 = 0;
+  while k < 32 {
+    set v = (v ^ (v >> (30 as u64))) *% 0xbf58476d1ce4e5b9;
+    set v = (v ^ (v >> (27 as u64))) *% 0x94d049bb133111eb;
+    set v = v ^ (v >> (31 as u64));
+    set k = k +% 1;
+  }
+  ret v;
+}
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, i *% 0x9e3779b97f4a7c15);
+    set i = i +% 1;
+  }
+  let sum: u64 = 0;
+  let r: u64 = 0;
+  while r < reps {
+    let out: Vec[u64] = par.map(0x123456789abcdef0, v, grain, mix);
+    set sum = sum +% out[0] +% out[n - 1];
+    set r = r +% 1;
+  }
+  call io.print("check=", sum, "\n");
+  ret 0;
+}

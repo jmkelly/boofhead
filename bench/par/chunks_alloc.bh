@@ -1,0 +1,65 @@
+use io;
+use mem;
+use par;
+use vec;
+
+const n: u64 = 1048576;
+
+const reps: u64 = 20;
+
+const grain: u64 = 1024;
+
+struct View {
+  data: Frozen[Vec[u64]],
+  cap: u64
+}
+
+// Each chunk allocates its own per-chunk scratch Vec, fills and hash-folds it.
+fn block(ctx: View, lo: u64, hi: u64) -> u64 pure {
+  let tmp: Vec[u64] = vec.with_cap(ctx.cap);
+  let i: u64 = lo;
+  while i < hi {
+    call vec.push(mut tmp, ctx.data[i] *% 3 +% i);
+    set i = i +% 1;
+  }
+  let s: u64 = 0;
+  let k: u64 = 0;
+  while k < tmp.len {
+    let x: u64 = tmp[k] ^ (k *% 0x9e3779b97f4a7c15);
+    let h: u64 = 0;
+    while h < 8 {
+      set x = (x ^ (x >> (30 as u64))) *% 0xbf58476d1ce4e5b9;
+      set x = (x ^ (x >> (27 as u64))) *% 0x94d049bb133111eb;
+      set x = x ^ (x >> (31 as u64));
+      set h = h +% 1;
+    }
+    set s = s +% x;
+    set k = k +% 1;
+  }
+  ret s;
+}
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, i *% 0x9e3779b97f4a7c15);
+    set i = i +% 1;
+  }
+  let ctx: View = View { data: mem.freeze(v), cap: grain };
+  let total: u64 = 0;
+  let r: u64 = 0;
+  while r < reps {
+    let parts: Vec[u64] = par.chunks(ctx, 0, n, grain, block);
+    let j: u64 = 0;
+    let s: u64 = 0;
+    while j < parts.len {
+      set s = s +% parts[j];
+      set j = j +% 1;
+    }
+    set total = total +% s;
+    set r = r +% 1;
+  }
+  call io.print("check=", total, "\n");
+  ret 0;
+}

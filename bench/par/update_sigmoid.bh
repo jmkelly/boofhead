@@ -1,0 +1,42 @@
+use io;
+use math;
+use par;
+use vec;
+
+const n: u64 = 1048576;
+
+const reps: u64 = 12;
+
+const grain: u64 = 32768;
+
+// In-place exponential gate update: exp(z)/(exp(z)+exp(-z)) plus a cosine term.
+fn sigmoid(ctx: f64, i: u64, x: f64) -> f64 pure {
+  let z: f64 = x * ctx + (i as f64) * 0.0000001;
+  let up: f64 = math.exp(z);
+  let down: f64 = math.exp(-z);
+  ret up / (up + down) + 0.125 * math.cos(z);
+}
+
+fn main() -> i32 {
+  let v: Vec[f64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, ((i & (1023 as u64)) as f64) * 0.01 - 5.0);
+    set i = i +% 1;
+  }
+  let r: u64 = 0;
+  while r < reps {
+    call par.update(1.37, mut v, grain, sigmoid);
+    set r = r +% 1;
+  }
+  let sum: f64 = 0.0;
+  set i = 0;
+  while i < n {
+    set sum = sum + v[i];
+    set i = i +% 1;
+  }
+  let scaled: f64 = sum * 1000.0;
+  let check: i64 = scaled as i64;
+  call io.print("check=", check, "\n");
+  ret 0;
+}

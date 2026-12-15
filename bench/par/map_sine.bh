@@ -1,0 +1,39 @@
+use io;
+use math;
+use par;
+use vec;
+
+const n: u64 = 1048576;
+
+const reps: u64 = 10;
+
+const grain: u64 = 32768;
+
+// Elementwise harmonic synthesis over a source Vec.
+fn wave(ctx: f64, i: u64, x: f64) -> f64 pure {
+  let t: f64 = x * ctx + (i as f64) * 0.000001;
+  let a: f64 = math.sin(t) + math.cos(t * 0.5);
+  let b: f64 = math.sin(t * 1.5) + math.cos(t * 2.0);
+  let c: f64 = math.sin(t * 0.25) + math.cos(t * 3.0);
+  ret a + 0.5 * b + 0.25 * c;
+}
+
+fn main() -> i32 {
+  let v: Vec[f64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, ((i & (1023 as u64)) as f64) * 0.01 - 5.0);
+    set i = i +% 1;
+  }
+  let sum: f64 = 0.0;
+  let r: u64 = 0;
+  while r < reps {
+    let out: Vec[f64] = par.map(1.37, v, grain, wave);
+    set sum = sum + out[0] + out[n - 1];
+    set r = r +% 1;
+  }
+  let scaled: f64 = sum * 1000.0;
+  let check: i64 = scaled as i64;
+  call io.print("check=", check, "\n");
+  ret 0;
+}
