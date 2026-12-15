@@ -16,27 +16,23 @@ fn contains(hay: str, needle: str) -> bool {
   ret false;
 }
 
-fn join_path(dir: str, name: str) -> str {
-  let out: Buf = buf.init();
-  call buf.push_str(mut out, dir);
-  if dir.len == 0 or dir[dir.len - 1] != 47 {
-    call buf.push(mut out, 47);
-  }
-  call buf.push_str(mut out, name);
-  ret buf.str(out);
-}
-
-fn walk(dir: str, pat: str) -> unit {
+fn walk(dir: str, pat: str, path: mut Buf) -> unit {
   match os.listdir(dir) {
     Ok(names) => {
       let i: u64 = 0;
       while i < names.len {
         let name: str = names[i];
-        let child: str = join_path(dir, name);
+        call buf.clear(mut path);
+        call buf.push_str(mut path, dir);
+        if dir.len == 0 or dir[dir.len - 1] != 47 {
+          call buf.push(mut path, 47);
+        }
+        call buf.push_str(mut path, name);
+        let child: str = buf.str(path);
         match os.lstat(child) {
           Ok(st) => {
             if st.is_dir {
-              call walk(child, pat);
+              call walk(child, pat, mut path);
             } else if st.is_file and contains(name, pat) {
               call io.print(child, "\n");
             }
@@ -62,6 +58,7 @@ fn main() -> i32 {
     call io.eprint("fd: empty pattern\n");
     ret 2;
   }
-  call walk(args[1], pat);
+  let path: Buf = buf.init();
+  call walk(args[1], pat, mut path);
   ret 0;
 }
