@@ -1,0 +1,49 @@
+SIMD S3: unguarded loops vectorise
+decision: accepted as evidence; the C emitter proofs are landed, a bound-free +% loop vectorises under GCC and clang, and bench/array_access main loops stay scalar for the named reasons
+landed: 5a12790 (bound proof), 71e8c21 (arithmetic proof), 37c87c9 (S3b note and bootstrap)
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical cores, x86_64
+kernel: 7.3.6-11-omarchy
+cc: GCC 16.2.1; clang 23.1.5
+recorded: 2026-12-15
+
+emitted C for bench/array_access
+command: BOOFHEAD_KEEP_C=1 ./boofhead build bench/array_access/main.bh --emit=c -o /tmp/simd-array-access
+emitted text: /tmp/boofhead-041925616e44c558.c, 2260 lines
+main loops lines 2213/2215 and 2227/2229 keep boofhead_bounds and boofhead_add_i64
+the bound is the constant n, not v.len, so the guard stays; the reduction accumulator is checked
+
+GCC report
+command: cc -std=gnu11 -O2 -fno-strict-aliasing -fopt-info-vec-optimized -c <emitted.c> -o /tmp/simd-array-gcc.o
+result: 9 optimized reports, all basic block part vectorized using 16 byte vectors (SLP), 0 loop vectorized
+sites: lines 117 (three), 353, 691, 697, 1142, 1167, 1345, all runtime text
+no report in boofhead_main
+command: cc -std=gnu11 -O2 -fno-strict-aliasing -fopt-info-vec-all ...
+missed at 2213 and 2227: statement clobbers memory: boofhead_bounds
+
+Clang report
+command: clang -std=gnu11 -O2 -fno-strict-aliasing -Rpass=loop-vectorize -c <emitted.c> -o /tmp/simd-array-clang.o
+result: 9 vectorized remarks, all line 823 (boofhead_u64_decimal reverse loop inlined 9 times), 0 in boofhead_main
+command: clang ... -Rpass-analysis=loop-vectorize ...
+not vectorized at 2213 and 2227: reduction value used outside the loop; early exit with fault-only-first load
+
+bench/string_scan cross-check
+GCC: 0 loop vectorized, 9 SLP reports
+clang: 14 vectorized remarks, all line 823 in the runtime; none in boofhead_main
+
+S3 probe: bench/simd/s3.bh
+command: BOOFHEAD_KEEP_C=1 ./boofhead build bench/simd/s3.bh --emit=c -o /tmp/simd-s3
+emitted text: /tmp/boofhead-8b6d098b24393ddf.c
+main loop line 2185 has no boofhead_bounds; line 2189 is a plain add from +%; line 2192 keeps the checked counter add because v.len is dynamic
+run output: acc=523776
+GCC: 1 loop vectorized at 2185 using 16 byte vectors and unroll factor 2; 9 SLP reports
+clang: 1 main loop vectorized at 2185 (width 2, interleaved 2); 9 runtime line 823 remarks
+T0002: python3 tools/corpus.py passed all 148 cases including traps/overflow; no trap was weakened
+
+timing
+command: taskset -c 6 python3 inline harness importing tools/bench.py, build_pair, verify, timed_pair(9), stats
+load at start: 1.02 1.79 1.64
+output: array_access acc=73846153148624 n=3000000 passes=32
+boofhead: min 277.5 median 303.3 max 349.8 ms, spread 23.8%
+c: min 227.0 median 236.4 max 273.8 ms, spread 19.8%
+ratio: 1.28x
+limiter: this host is a 12-thread laptop on the powersave governor with a 1.1GHz base; the vector reports are deterministic and the wall time spread is frequency noise. The array_access main loops are blocked by the guard and the checked accumulator, not by the S3 proofs.

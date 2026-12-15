@@ -120,9 +120,9 @@ the running residues into induction variables, the named next lever. The other r
 is not the container length. The stack depth check stays T0005 at entry. SIMD's S1 has
 landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
 two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing against
-249 MiB/s for the scalar loop, with rgbench output unchanged. Beyond M9, not
-scheduled: generics, synchronous networking, `--emit=wasm`, the target axis's X1 to X4,
-and SIMD's S3 to S4, each behind its own gate.
+249 MiB/s for the scalar loop, with rgbench output unchanged. S3's reports are in
+`gates/SIMD-S3.txt`, and S4 is closed as refused in `gates/SIMD-S4.txt`. Beyond M9:
+generics, synchronous networking, and `--emit=wasm` are not scheduled.
 
 ### M10. Concurrency
 

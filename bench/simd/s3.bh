@@ -1,0 +1,23 @@
+// SIMD S3 probe: a reduction loop guarded by v.len with a wrapping sum.
+// The C emitter drops the proven bounds check and emits a plain add for +%.
+// Both C compilers vectorise the reduction; T0002 still covers every ordinary
+// arithmetic operation in the rest of the language.
+use io;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1024);
+  let n: u64 = 0;
+  while n < 1024 {
+    call vec.push(mut v, n as i64);
+    set n = n + 1;
+  }
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < v.len {
+    set acc = acc +% v[i];
+    set i = i + 1;
+  }
+  call io.print("acc=", acc, "\n");
+  ret 0;
+}

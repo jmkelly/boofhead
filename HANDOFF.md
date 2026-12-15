@@ -72,7 +72,8 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 ## Current focus
 
 - M12 suspending I/O: a blocking `io` call parks its task stack, with gates G12 and G20.
-- The target axis and SIMD follow-ups remain behind what `TARGETS.md` and `SIMD.md` gate.
+- Target and SIMD follow-ups stay behind `TARGETS.md` and `SIMD.md`; S1, S2, S3, and S4
+  are recorded.
 
 Beads owns the backlog, the order, and the acceptance criteria: `bd ready` is the start
 set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one item.
@@ -100,5 +101,6 @@ backends, and the worker count never changes output.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`, `DDC.txt`,
-  `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`, `bench.txt`, `bench-native.txt`,
-  `rg.txt`. G2, G4, and coverage needed the host; A1 needs model trials.
+  `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`, `SIMD-S1.txt`, `SIMD-S3.txt`,
+  `SIMD-S4.txt`, `bench.txt`, `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the
+  host; A1 needs model trials.
