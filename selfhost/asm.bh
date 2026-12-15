@@ -799,7 +799,7 @@ fn lea_slot(a: mut Asm, off: u64, reg: str) -> unit {
 }
 
 fn set_rax(a: mut Asm, v: u64) -> unit {
-  call raw(mut a, codegen.cat3("  movabsq $", hex_text(v), ", %rax"));
+  call set_reg(mut a, "%rax", v);
   ret ();
 }
 
@@ -3330,6 +3330,10 @@ fn const_div(a: mut Asm, op: str, t: u32, d: u64, band: Opt[Band]) -> bool {
     },
     None => {}
   }
+  if rem and pow2 and (not signed or plain) {
+    call ins(mut a, "andq", codegen.cat3("$", codegen.deci(d - 1), ", %rax"));
+    ret true;
+  }
   // %rax holds the dividend. %rcx is the sign mask, %r10 the divisor or the
   // magic, %r11 the magnitude and then the remainder.
   if signed and not plain {
@@ -3936,6 +3940,53 @@ fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   if types.is_float(a.p.types, lt) {
     call gen_float_binary(mut a, n, t, lt, off);
     ret ();
+  }
+  if a.opt >= 2 and lt == rt and types.is_integer(a.p.types, t) and reg_ok(a, n.b)
+    and (str.eq(op, "+") or str.eq(op, "+%") or str.eq(op, "*%")
+      or str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^")) {
+    let lid: u32 = ast.unparen(a.p.ast, n.a);
+    if ast.node(a.p.ast, lid).kind == nk_name and program.has_binding(a.p, lid as u64) {
+      let lb: Bind = program.binding_of(a.p, lid as u64);
+      if lb.decl == decl_let and is_scalar_ty(a, lt) {
+        let lreg: str = "";
+        if a.opt >= 2 { set lreg = c_reg_of(a, slot_of_binding(mut a, lb)); }
+        if lreg.len > 0 {
+          call gen_value(mut a, n.b);
+          if str.eq(op, "+") {
+            call ins(mut a, "addq", codegen.cat2(lreg, ", %rax"));
+            let proven: bool = false;
+            match result_band(a, op, t, n.a, n.b) {
+              Some(_bd) => { set proven = true; },
+              None => {}
+            }
+            if not proven {
+              let bad: str = next_label(mut a, "tr");
+              if types.int_bits(a.p.types, t) == 64 {
+                if types.is_signed(a.p.types, t) {
+                  call jcold(mut a, "jo", bad);
+                } else {
+                  call jcold(mut a, "jc", bad);
+                }
+              } else {
+                call range_check(mut a, bad, t);
+              }
+              call cold(mut a, codegen.cat2(bad, ":"));
+              call cold_overflow(mut a, n, codegen.cat3("add_", types.name_of(a.p.types, t), ""));
+            }
+          } else {
+            let iop: str = "xorq";
+            if str.eq(op, "+%") { set iop = "addq"; }
+            else if str.eq(op, "*%") { set iop = "imulq"; }
+            else if str.eq(op, "&") { set iop = "andq"; }
+            else if str.eq(op, "|") { set iop = "orq"; }
+            call ins(mut a, iop, codegen.cat2(lreg, ", %rax"));
+            call normalize(mut a, t);
+          }
+          call put(mut a, off, t);
+          ret ();
+        }
+      }
+    }
   }
   if register_op(a, op, t) {
     // A constant divisor is known here, so the right operand is never built:
@@ -4887,6 +4938,31 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
       call cold(mut a, codegen.cat4("  ", op, codegen.cat3(" ", store_src(op), ", "), mem(off)));
       call cold(mut a, codegen.cat3("  leaq ", mem(off), ", %rsi"));
       call cold(mut a, codegen.cat3("  movq $", codegen.deci(esize), ", %rdx"));
+      call cold(mut a, "  call boofhead_vec_push");
+      call cold(mut a, codegen.cat2("  jmp ", done));
+      ret ();
+    }
+    if esize == 16 {
+      call prepare_arg(mut a, id, 1, arg, elem, mode_none);
+      call ins(mut a, "movq", "%rax, %rsi");
+      call load_slot_q(mut a, base, 0, "%rdi");
+      call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+      call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+      call ins(mut a, "cmpq", "%rdx, %rcx");
+      let slow: str = next_label(mut a, "vp");
+      let done: str = next_label(mut a, "vp");
+      call jcold(mut a, "je", slow);
+      call load_ptr_q(mut a, "%rdi", 0, "%r11");
+      call ins(mut a, "shlq", "$4, %rcx");
+      call ins(mut a, "addq", "%r11, %rcx");
+      call load_ptr_q(mut a, "%rsi", 0, "%r10");
+      call store_ptr_q(mut a, "%rcx", 0, "%r10");
+      call load_ptr_q(mut a, "%rsi", 8, "%r10");
+      call store_ptr_q(mut a, "%rcx", 8, "%r10");
+      call ins(mut a, "addq", "$1, 8(%rdi)");
+      call keep_label(mut a, done);
+      call cold(mut a, codegen.cat2(slow, ":"));
+      call cold(mut a, "  movq $16, %rdx");
       call cold(mut a, "  call boofhead_vec_push");
       call cold(mut a, codegen.cat2("  jmp ", done));
       ret ();
@@ -6527,7 +6603,7 @@ fn stmt_let(a: mut Asm, id: u32) -> unit {
   let dst: u64 = slot_of_binding(mut a, b);
   if is_scalar_ty(a, b.ty) and is_scalar_ty(a, src_ty) {
     call gen_value(mut a, n.b);
-    call normalize(mut a, b.ty);
+    if src_ty != b.ty { call normalize(mut a, b.ty); }
     if a.opt >= 2 {
       call c_set(mut a, dst, b.ty);
     } else {
@@ -6613,7 +6689,7 @@ fn set_emit(a: mut Asm, id: u32) -> unit {
       }
     }
     call gen_value(mut a, n.b);
-    call normalize(mut a, target_ty);
+    if src_ty != target_ty { call normalize(mut a, target_ty); }
     if a.opt >= 2 {
       call c_set(mut a, slot_of_binding(mut a, b), target_ty);
       ret ();
