@@ -93,9 +93,9 @@ on the host. G20 refused the parallel authoring gate on first-attempt cost, so c
 ## Numbers
 
 The compiler checks its own 24,602 lines in 0.22s and builds itself natively in 1.23s; a
-warm artifact cache makes a repeat build free. The corpus holds 164 cases through stages
-0, 2, and 3, and `strict.py` builds 100 targets under sanitizers. `gates/G6.txt` holds the
+warm artifact cache makes a repeat build free. The corpus holds 165 cases through stages
+0, 2, and 3, and `strict.py` builds 101 targets under sanitizers. `gates/G6.txt` holds the
 loop budget, `gates/bench.txt` seven benchmark pairs against C (1.04x to 1.46x),
 `gates/bench-native.txt` those pairs against clang -O2 (1.37x to 3.89x), `gates/rg.txt`
-a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
-the v1 surface check.
+a search tool against ripgrep, `gates/toolbench.txt` the five tools against their originals,
+`gates/G9.txt` the authoring evaluation, and `gates/G8.txt` the v1 surface check.

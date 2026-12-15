@@ -3102,6 +3102,69 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
     let res: u32 = res_of(mut g, i32_ty, err_ty);
     ret result_value(mut g, res, result, status, true, i32_ty);
   }
+  if str.eq(t.name, "listdir") {
+    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let path: str = temp_init(mut g, "boofhead_str", path_text);
+    let out: str = temp_empty(mut g, "boofhead_vec");
+    let call_text: str = cat4("boofhead_os_listdir(", path, ", &", cat2(out, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let st: u32 = types.str_ty(mut g.p.types);
+    let vec: u32 = types.vec_ty(mut g.p.types, st);
+    let err: u32 = types.struct_ty(mut g.p.types, "OsErr");
+    let res: u32 = res_of(mut g, vec, err);
+    ret result_value(mut g, res, result, out, true, vec);
+  }
+  if str.eq(t.name, "lstat") {
+    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let path: str = temp_init(mut g, "boofhead_str", path_text);
+    let raw: str = temp_empty(mut g, "boofhead_stat");
+    let call_text: str = cat4("boofhead_os_lstat(", path, ", &", cat2(raw, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let stat_ty: u32 = types.struct_ty(mut g.p.types, "Stat");
+    let err: u32 = types.struct_ty(mut g.p.types, "OsErr");
+    let res: u32 = res_of(mut g, stat_ty, err);
+    let ct: str = ctype(mut g, res);
+    let held: str = temp_empty(mut g, ct);
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, "if (");
+    call buf.push_str(mut line, result);
+    call buf.push_str(mut line, " == 0) { ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".tag = 0; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_is_file = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".is_file; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_is_dir = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".is_dir; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_blocks = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".blocks; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_size = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".size; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_dev = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".dev; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_ino = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".ino; } else { ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".tag = 1; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.err.e.f_kind = ");
+    call buf.push_str(mut line, result);
+    call buf.push_str(mut line, "; }");
+    let text: str = buf.str(line);
+    call w(mut g, text);
+    ret held;
+  }
   ret "((boofhead_unit){0})";
 }
 

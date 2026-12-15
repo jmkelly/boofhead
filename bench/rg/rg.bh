@@ -8,11 +8,13 @@
 //   rg fastcount <pattern> <list>   first byte filter, print nothing
 //   rg copy      <pattern> <list>   read and copy every file, search nothing
 //   rg io        <pattern> <list>   read every file, search nothing
+//   rg tree      <pattern> <root>   walk a directory tree, print path:line:text
 //
 // The modes separate the cost of reading, of copying a Buf into a str, of
 // searching, and of writing matches out. `str.find` compares the whole needle
 // at every offset, so `fast` exists to measure what a first byte check buys
 // inside the language, without a library change.
+use buf;
 use io;
 use os;
 use str;
@@ -165,10 +167,54 @@ fn read_text(path: str) -> str {
   ret out;
 }
 
+fn join_path(dir: str, name: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, dir);
+  if dir.len == 0 or dir[dir.len - 1] != 47 {
+    call buf.push(mut out, 47);
+  }
+  call buf.push_str(mut out, name);
+  ret buf.str(out);
+}
+
+fn walk(dir: str, pat: str) -> FileStat {
+  let sum: FileStat = FileStat { hits: 0, bytes: 0 };
+  region {
+    match os.listdir(dir) {
+      Ok(names) => {
+        let i: u64 = 0;
+        while i < names.len {
+          let name: str = names[i];
+          region {
+            let child: str = join_path(dir, name);
+            match os.lstat(child) {
+              Ok(st) => {
+                if st.is_dir {
+                  let sub: FileStat = walk(child, pat);
+                  set sum.hits = sum.hits + sub.hits;
+                  set sum.bytes = sum.bytes + sub.bytes;
+                } else if st.is_file {
+                  let got: FileStat = read_file(child, pat, "scan");
+                  set sum.hits = sum.hits + got.hits;
+                  set sum.bytes = sum.bytes + got.bytes;
+                }
+              },
+              Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+            }
+          }
+          set i = i + 1;
+        }
+      },
+      Err(e) => { call io.eprint("rg: ", dir, ": ", e.kind, "\n"); }
+    }
+  }
+  ret sum;
+}
+
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len != 3 {
-    call io.eprint("usage: rg scan|fast|count|fastcount|copy|io <pattern> <list>\n");
+    call io.eprint("usage: rg scan|fast|count|fastcount|copy|io <pattern> <list> | rg tree <pattern> <root>\n");
     ret 2;
   }
   let mode: str = args[0];
@@ -176,6 +222,10 @@ fn main() -> i32 {
   if pat.len == 0 {
     call io.eprint("rg: empty pattern\n");
     ret 2;
+  }
+  if str.eq(mode, "tree") {
+    let _sum: FileStat = walk(args[2], pat);
+    ret 0;
   }
   let list: str = read_text(args[2]);
   let files: u64 = 0;

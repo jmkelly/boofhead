@@ -1,0 +1,357 @@
+// JSON filtering in the shape of the jq filter in tools/toolbench.py:
+// select(.active and .score >= 50) | "\(.name) \(.score)".
+//
+//   jq array <file>    one JSON array of objects
+//   jq ndjson <file>   whitespace separated objects
+use buf;
+use io;
+use os;
+use str;
+
+struct P {
+  src: str,
+  pos: u64
+}
+
+struct Rec {
+  name: str,
+  score: i64,
+  active: bool
+}
+
+fn skip_ws(p: mut P) -> unit {
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    if b != 32 and b != 9 and b != 10 and b != 13 {
+      ret ();
+    }
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn hex_value(b: u8) -> u64 {
+  if b >= 48 and b <= 57 {
+    ret (b as u64) - 48;
+  }
+  if b >= 97 and b <= 102 {
+    ret (b as u64) - 97 + 10;
+  }
+  if b >= 65 and b <= 70 {
+    ret (b as u64) - 65 + 10;
+  }
+  ret 0;
+}
+
+fn parse_string(p: mut P) -> str {
+  call skip_ws(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == 34 {
+    set p.pos = p.pos + 1;
+  }
+  let start: u64 = p.pos;
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    if b == 34 {
+      let out: str = str.sub(p.src, start, p.pos);
+      set p.pos = p.pos + 1;
+      ret out;
+    }
+    if b == 92 {
+      break;
+    }
+    set p.pos = p.pos + 1;
+  }
+  let buf: Buf = buf.init();
+  let src: str = p.src;
+  let i: u64 = start;
+  while i < src.len {
+    let b: u8 = src[i];
+    if b == 34 {
+      set p.pos = i + 1;
+      ret buf.str(buf);
+    }
+    if b == 92 and i + 1 < src.len {
+      let e: u8 = src[i + 1];
+      if e == 110 {
+        call buf.push(mut buf, 10);
+      } else if e == 116 {
+        call buf.push(mut buf, 9);
+      } else if e == 114 {
+        call buf.push(mut buf, 13);
+      } else if e == 98 {
+        call buf.push(mut buf, 8);
+      } else if e == 102 {
+        call buf.push(mut buf, 12);
+      } else if e == 117 and i + 5 < src.len {
+        let cp: u64 = 0;
+        let k: u64 = 0;
+        while k < 4 {
+          set cp = cp * 16 + hex_value(src[i + 2 + k]);
+          set k = k + 1;
+        }
+        if cp < 128 {
+          call buf.push(mut buf, cp as u8);
+        } else if cp < 2048 {
+          call buf.push(mut buf, ((192 as u64) + (cp >> (6 as u64))) as u8);
+          call buf.push(mut buf, ((128 as u64) + (cp & (63 as u64))) as u8);
+        } else {
+          call buf.push(mut buf, ((224 as u64) + (cp >> (12 as u64))) as u8);
+          call buf.push(mut buf, ((128 as u64) + ((cp >> (6 as u64)) & (63 as u64))) as u8);
+          call buf.push(mut buf, ((128 as u64) + (cp & (63 as u64))) as u8);
+        }
+        set i = i + 4;
+      } else {
+        call buf.push(mut buf, e);
+      }
+      set i = i + 2;
+      cont;
+    }
+    call buf.push(mut buf, b);
+    set i = i + 1;
+  }
+  set p.pos = i;
+  ret buf.str(buf);
+}
+
+fn parse_i64(p: mut P) -> i64 {
+  call skip_ws(mut p);
+  let neg: bool = false;
+  if p.pos < p.src.len and p.src[p.pos] == 45 {
+    set neg = true;
+    set p.pos = p.pos + 1;
+  }
+  let n: i64 = 0;
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    if b < 48 or b > 57 {
+      break;
+    }
+    set n = n * 10 + (b as i64) - 48;
+    set p.pos = p.pos + 1;
+  }
+  if neg {
+    ret 0 - n;
+  }
+  ret n;
+}
+
+fn skip_number(p: mut P) -> unit {
+  call skip_ws(mut p);
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    let digit: bool = b >= 48 and b <= 57;
+    let exp: bool = b == 101 or b == 69;
+    if not digit and b != 45 and b != 43 and b != 46 and not exp {
+      ret ();
+    }
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn expect(p: mut P, b: u8) -> unit {
+  call skip_ws(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == b {
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn skip_literal(p: mut P) -> unit {
+  while p.pos < p.src.len {
+    let b: u8 = p.src[p.pos];
+    if b < 97 or b > 122 {
+      ret ();
+    }
+    set p.pos = p.pos + 1;
+  }
+  ret ();
+}
+
+fn skip_value(p: mut P) -> unit {
+  call skip_ws(mut p);
+  if p.pos >= p.src.len {
+    ret ();
+  }
+  let b: u8 = p.src[p.pos];
+  if b == 34 {
+    let _s: str = parse_string(mut p);
+    ret ();
+  }
+  if b == 123 {
+    set p.pos = p.pos + 1;
+    call skip_ws(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 125 {
+      set p.pos = p.pos + 1;
+      ret ();
+    }
+    let done: bool = false;
+    while not done and p.pos < p.src.len {
+      let _k: str = parse_string(mut p);
+      call expect(mut p, 58);
+      call skip_value(mut p);
+      call skip_ws(mut p);
+      if p.pos < p.src.len and p.src[p.pos] == 44 {
+        set p.pos = p.pos + 1;
+      } else {
+        set done = true;
+      }
+    }
+    call expect(mut p, 125);
+    ret ();
+  }
+  if b == 91 {
+    set p.pos = p.pos + 1;
+    call skip_ws(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 93 {
+      set p.pos = p.pos + 1;
+      ret ();
+    }
+    let done: bool = false;
+    while not done and p.pos < p.src.len {
+      call skip_value(mut p);
+      call skip_ws(mut p);
+      if p.pos < p.src.len and p.src[p.pos] == 44 {
+        set p.pos = p.pos + 1;
+      } else {
+        set done = true;
+      }
+    }
+    call expect(mut p, 93);
+    ret ();
+  }
+  if b == 116 or b == 102 or b == 110 {
+    call skip_literal(mut p);
+    ret ();
+  }
+  call skip_number(mut p);
+  ret ();
+}
+
+fn skip_string_value(p: mut P) -> str {
+  call skip_value(mut p);
+  ret "";
+}
+
+fn parse_bool(p: mut P) -> bool {
+  call skip_ws(mut p);
+  let out: bool = false;
+  if p.pos < p.src.len and p.src[p.pos] == 116 {
+    set out = true;
+  }
+  call skip_literal(mut p);
+  ret out;
+}
+
+fn parse_record(p: mut P) -> Rec {
+  let name: str = "";
+  let score: i64 = 0;
+  let active: bool = false;
+  call skip_ws(mut p);
+  call expect(mut p, 123);
+  call skip_ws(mut p);
+  if p.pos < p.src.len and p.src[p.pos] == 125 {
+    set p.pos = p.pos + 1;
+    ret Rec { name: name, score: score, active: active };
+  }
+  let done: bool = false;
+  while not done and p.pos < p.src.len {
+    let key: str = parse_string(mut p);
+    call expect(mut p, 58);
+    if str.eq(key, "name") {
+      set name = parse_string(mut p);
+    } else if str.eq(key, "score") {
+      call skip_ws(mut p);
+      if p.pos < p.src.len and p.src[p.pos] == 34 {
+        let _bad: str = skip_string_value(mut p);
+        set score = 0;
+      } else {
+        set score = parse_i64(mut p);
+      }
+    } else if str.eq(key, "active") {
+      set active = parse_bool(mut p);
+    } else {
+      call skip_value(mut p);
+    }
+    call skip_ws(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 44 {
+      set p.pos = p.pos + 1;
+    } else {
+      set done = true;
+    }
+  }
+  call expect(mut p, 125);
+  ret Rec { name: name, score: score, active: active };
+}
+
+fn emit(r: Rec) -> unit {
+  if r.active and r.score >= 50 {
+    call io.print(r.name, " ", r.score, "\n");
+  }
+  ret ();
+}
+
+fn read_text(path: str) -> str {
+  let out: str = "";
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          set out = str.from_bytes(bytes);
+        },
+        Err(e) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          call io.eprint("jq: ", path, ": ", e.kind, "\n");
+        }
+      }
+    },
+    Err(e) => { call io.eprint("jq: ", path, ": ", e.kind, "\n"); }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  if args.len != 2 {
+    call io.eprint("usage: jq array|ndjson <file>\n");
+    ret 2;
+  }
+  let mode: str = args[0];
+  let text: str = read_text(args[1]);
+  let p: P = P { src: text, pos: 0 };
+  call skip_ws(mut p);
+  if str.eq(mode, "array") {
+    call expect(mut p, 91);
+    call skip_ws(mut p);
+    if p.pos < p.src.len and p.src[p.pos] == 93 {
+      set p.pos = p.pos + 1;
+    } else {
+      let done: bool = false;
+      while not done and p.pos < p.src.len {
+        let r: Rec = parse_record(mut p);
+        call emit(r);
+        call skip_ws(mut p);
+        if p.pos < p.src.len and p.src[p.pos] == 44 {
+          set p.pos = p.pos + 1;
+        } else {
+          set done = true;
+        }
+      }
+      call expect(mut p, 93);
+    }
+  } else if str.eq(mode, "ndjson") {
+    while p.pos < p.src.len {
+      call skip_ws(mut p);
+      if p.pos >= p.src.len {
+        break;
+      }
+      let r: Rec = parse_record(mut p);
+      call emit(r);
+    }
+  } else {
+    call io.eprint("jq: mode must be array or ndjson\n");
+    ret 2;
+  }
+  ret 0;
+}

@@ -941,6 +941,24 @@ fn resolve_os(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, strs, arg_view);
     ret s;
   }
+  if str.eq(name, "listdir") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let vec: u32 = types.vec_ty(mut t, st);
+    let err: u32 = types.struct_ty(mut t, "OsErr");
+    let r: u32 = types.res_ty(mut t, vec, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "lstat") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let stat_ty: u32 = types.struct_ty(mut t, "Stat");
+    let err: u32 = types.struct_ty(mut t, "OsErr");
+    let r: u32 = types.res_ty(mut t, stat_ty, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
   ret unresolved();
 }
 
@@ -1225,7 +1243,7 @@ fn resolve_rand(t: mut Types, name: str, args: []Hint) -> Sig {
 
 // Builtin structs by index, with their fields in declaration order.
 fn builtin_struct_count() -> u64 {
-  ret 5;
+  ret 6;
 }
 
 fn builtin_struct_name(i: u64) -> str {
@@ -1234,6 +1252,7 @@ fn builtin_struct_name(i: u64) -> str {
   if i == 2 { ret "OsErr"; }
   if i == 3 { ret "ParseErr"; }
   if i == 4 { ret "Rng"; }
+  if i == 5 { ret "Stat"; }
   ret "";
 }
 
@@ -1243,12 +1262,14 @@ fn is_builtin_struct(name: str) -> bool {
   if str.eq(name, "OsErr") { ret true; }
   if str.eq(name, "ParseErr") { ret true; }
   if str.eq(name, "Rng") { ret true; }
+  if str.eq(name, "Stat") { ret true; }
   ret false;
 }
 
 fn builtin_struct_field_count(name: str) -> u64 {
   if str.eq(name, "File") { ret 0; }
   if str.eq(name, "Rng") { ret 2; }
+  if str.eq(name, "Stat") { ret 6; }
   if is_builtin_struct(name) { ret 1; }
   ret 0;
 }
@@ -1259,13 +1280,28 @@ fn builtin_struct_field(name: str, i: u64) -> str {
     if i == 1 { ret "inc"; }
     ret "";
   }
+  if str.eq(name, "Stat") {
+    if i == 0 { ret "is_file"; }
+    if i == 1 { ret "is_dir"; }
+    if i == 2 { ret "blocks"; }
+    if i == 3 { ret "size"; }
+    if i == 4 { ret "dev"; }
+    if i == 5 { ret "ino"; }
+    ret "";
+  }
   if str.eq(name, "File") { ret ""; }
   if i == 0 { ret "kind"; }
   ret "";
 }
 
-fn builtin_struct_field_ty(t: mut Types, name: str, _i: u64) -> u32 {
+fn builtin_struct_field_ty(t: mut Types, name: str, i: u64) -> u32 {
   if str.eq(name, "Rng") {
+    ret types.prim(mut t, "u64");
+  }
+  if str.eq(name, "Stat") {
+    if i < 2 {
+      ret types.prim(mut t, "bool");
+    }
     ret types.prim(mut t, "u64");
   }
   if str.eq(name, "File") {

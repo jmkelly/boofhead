@@ -274,6 +274,7 @@ fn set_rows() -> unit {
   call flag_row(mut out, "OsErr", library.is_reserved_type("OsErr"));
   call flag_row(mut out, "ParseErr", library.is_reserved_type("ParseErr"));
   call flag_row(mut out, "Rng", library.is_reserved_type("Rng"));
+  call flag_row(mut out, "Stat", library.is_reserved_type("Stat"));
   call flag_row(mut out, "Point", library.is_reserved_type("Point"));
   call buf.push_str(mut out, "\ncontainer");
   call flag_row(mut out, "Vec", library.is_builtin_container("Vec"));
@@ -386,6 +387,8 @@ fn main() -> i32 {
   call show(t, parseerr);
   let rng: u32 = types.struct_ty(mut t, "Rng");
   call show(t, rng);
+  let stat_ty: u32 = types.struct_ty(mut t, "Stat");
+  call show(t, stat_ty);
   let openmode: u32 = types.enum_ty(mut t, "OpenMode");
   call show(t, openmode);
 

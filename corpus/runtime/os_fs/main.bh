@@ -1,0 +1,55 @@
+use io;
+use os;
+use sort;
+
+fn show(path: str) -> unit {
+  match os.lstat(path) {
+    Ok(st) => {
+      call io.print(path, " file=", st.is_file, " dir=", st.is_dir);
+      if st.is_file {
+        call io.print(" size=", st.size);
+      }
+      call io.print("\n");
+      let b: u64 = st.blocks;
+      call io.print("  blocks readable=", b == b, "\n");
+    },
+    Err(e) => { call io.print(path, " error ", e.kind, "\n"); }
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  match os.listdir("tree") {
+    Ok(names) => {
+      call sort.str(mut names);
+      let i: u64 = 0;
+      while i < names.len {
+        call io.print("name ", names[i], "\n");
+        set i = i + 1;
+      }
+    },
+    Err(e) => { call io.print("listdir error ", e.kind, "\n"); }
+  }
+  match os.listdir("absent") {
+    Ok(_) => { call io.print("absent listed\n"); },
+    Err(e) => { call io.print("absent error ", e.kind, "\n"); }
+  }
+  call show("tree");
+  call show("tree/alpha.txt");
+  call show("tree/nested");
+  call show("tree/nested/gamma.txt");
+  call show("absent");
+  match os.lstat("tree/alpha.txt") {
+    Ok(a) => {
+      match os.lstat("tree/alpha.txt") {
+        Ok(b) => {
+          call io.print("stable=", a.dev == b.dev and a.ino == b.ino,
+            " nonzero=", a.dev > (0 as u64) and a.ino > (0 as u64), "\n");
+        },
+        Err(e) => { call io.print("second error ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("first error ", e.kind, "\n"); }
+  }
+  ret 0;
+}

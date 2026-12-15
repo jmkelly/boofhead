@@ -131,6 +131,8 @@ os.env(name: str) -> Opt[str]
 os.exit(code: i32) -> unit
 os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
+os.listdir(path: str) -> Res[Vec[str], OsErr]
+os.lstat(path: str) -> Res[Stat, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
 mem.copy(mut dst: []T, src: []T) -> unit
@@ -171,8 +173,8 @@ test.eq_bytes(a: []u8, b: []u8) -> unit
 test.fail(msg: str) -> unit
 
 Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and OsErr
-= struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state: u64,
-inc: u64 }.
+= struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state, inc: u64 },
+Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino: u64 }.
 ```
 
 `io.print` accepts `str`, every integer width, `bool`, and the two float types. It
@@ -435,10 +437,10 @@ _Noreturn void boofhead_os_exit(int32_t code);
 void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
 _Noreturn void boofhead_os_trap(boofhead_str msg);
 int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
+typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
 
 void boofhead_mem_swap(void *a, void *b, uint64_t size);
-void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize,
-                    const char *f, int l, int c);
+void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);
 void boofhead_mem_fill(boofhead_slice dst, const void *value, uint64_t esize);
 int boofhead_mem_eq_bytes(boofhead_slice a, boofhead_slice b);
 
@@ -470,7 +472,7 @@ the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..`; `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in

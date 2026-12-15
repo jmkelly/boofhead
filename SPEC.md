@@ -824,7 +824,7 @@ str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
 io    print, eprint, open, close, read_all, read_deadline, write_all, stdin_bytes
-os    args, env, exit, trap, spawn
+os    args, env, exit, trap, spawn, listdir, lstat
 time  mono, wall
 rand  pcg32, next
 sort  by, u64, i64, str
@@ -884,9 +884,9 @@ its arguments. This is the only overloading in the language, it exists only for
 builtins, and it never converts. `io.print` is the only form that accepts a variable
 number of arguments.
 
-The library also reserves these type names, so a program cannot shadow them: `File`,
-`OpenMode`, `IoErr`, `OsErr`, `ParseErr`, and `Rng`. Everything else is declared by the
-program.
+The library also reserves these type names, so a program cannot shadow them: `File`, `OpenMode`, `IoErr`, `OsErr`, `ParseErr`, `Rng`, and `Stat`.
+`os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino` (u64), with `blocks` in 512-byte units.
+`os.listdir(path) -> Res[Vec[str], OsErr]` returns entry names without `.` or `..` in directory order. Both return `Err(OsErr)` carrying the errno. Everything else is declared by the program.
 
 `io.print` and `io.eprint` are the only variadic forms in the language. They accept any
 number of `str`, integer, `bool`, and float arguments and write their canonical text.

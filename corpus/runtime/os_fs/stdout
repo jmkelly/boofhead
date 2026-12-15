@@ -1,0 +1,14 @@
+name alpha.txt
+name beta.txt
+name nested
+absent error 2
+tree file=false dir=true
+  blocks readable=true
+tree/alpha.txt file=true dir=false size=6
+  blocks readable=true
+tree/nested file=false dir=true
+  blocks readable=true
+tree/nested/gamma.txt file=true dir=false size=6
+  blocks readable=true
+absent error 2
+stable=true nonzero=true
