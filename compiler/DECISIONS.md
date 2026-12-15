@@ -33,6 +33,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | `unit` in C | a one byte struct, not zero; no size operator observes it |
 | `os.args` | excludes `argv[0]` |
 | `vec.take` past the end | returns `None`; `vec.remove` traps |
+| `io.read_chunk` | clears the `Buf`, reads at most `cap` bytes once into it, returns the count, and keeps capacity for the next call; `0` means EOF |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
@@ -62,8 +63,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 
 ## Known limitations
 
-- `File` is copyable, so two copies can close or use one fd; region exit does not double
-  close but a stale copy can still be used. A version 2 candidate is an affine handle.
+- `File` is copyable, so two copies can close or use one fd; region exit does not double close, but a stale copy can still be used. A version 2 candidate is an affine handle.
 - A `mut` scalar argument inside a region is rejected; the rule ignores the type. A
   shallow container copied from inside a region is rejected even with pointer-free
   elements, because the checker uses the container depth.

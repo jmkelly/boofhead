@@ -1,8 +1,6 @@
 # Boofhead compiler contract
 
-`SPEC.md` is normative and wins over this file. This file fixes the command line, the
-library signatures the spec leaves open, the C ABI, and the corpus format. The
-compiler's own modules and data model are `selfhost/PORT.md`'s.
+`SPEC.md` is normative and wins over this file. This file fixes the command line, the library signatures the spec leaves open, the C ABI, and the corpus format. The compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
@@ -126,6 +124,7 @@ io.open(path: str, mode: OpenMode) -> Res[File, IoErr]
 io.close(f: File) -> Res[unit, IoErr]
 io.read_all(f: File) -> Res[Buf, IoErr]
 io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
+io.read_chunk(f: File, mut b: Buf, cap: u64) -> Res[u64, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
 os.args() -> Vec[str]
@@ -428,6 +427,7 @@ int boofhead_io_open(boofhead_str path, uint32_t mode, int32_t *fd);
 int boofhead_io_close(int32_t fd);
 int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
 int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
+int boofhead_io_read_chunk(int32_t fd, boofhead_buf *out, uint64_t cap, uint64_t *got);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
 

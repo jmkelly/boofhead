@@ -29,20 +29,7 @@ struct FileStat {
   bytes: u64
 }
 
-// Offset of the byte after the newline that ends the line containing `at`.
-fn line_start(data: str, at: u64) -> u64 {
-  let i: u64 = at;
-  while i > 0 {
-    if data[i - 1] == nl {
-      ret i;
-    }
-    set i = i - 1;
-  }
-  ret 0;
-}
-
-// Offset of the newline that ends the line containing `at`, or the length.
-fn line_end(data: str, at: u64) -> u64 {
+fn next_line(data: str, at: u64) -> u64 {
   let i: u64 = at;
   while i < data.len {
     if data[i] == nl {
@@ -53,110 +40,87 @@ fn line_end(data: str, at: u64) -> u64 {
   ret data.len;
 }
 
-// Offset of the next newline at or after `at`, or the length.
-fn next_line(data: str, at: u64) -> u64 {
-  ret line_end(data, at);
-}
-
-fn match_at(data: str, at: u64, pat: str) -> bool {
-  let k: u64 = 1;
-  while k < pat.len {
-    if data[at + k] != pat[k] {
-      ret false;
-    }
-    set k = k + 1;
+fn buf_contains(line: view Buf, pat: str) -> bool {
+  if pat.len == 0 {
+    ret true;
   }
-  ret true;
-}
-
-fn find_first(data: str, from: u64, pat: str) -> Opt[u64] {
-  if pat.len > data.len {
-    ret None;
+  if pat.len > line.len {
+    ret false;
   }
-  let limit: u64 = data.len - pat.len;
-  let one: str = str.sub(pat, 0, 1);
-  let i: u64 = from;
+  let limit: u64 = line.len - pat.len;
+  let i: u64 = 0;
   while i <= limit {
-    let rest: str = str.sub(data, i, data.len);
-    match str.find(rest, one) {
-      None => { ret None; },
-      Some(delta) => {
-        let at: u64 = i + delta;
-        if at <= limit and match_at(data, at, pat) {
-          ret Some(at);
-        }
-        set i = at + 1;
+    if line[i] == pat[0] {
+      let k: u64 = 1;
+      while k < pat.len and line[i + k] == pat[k] {
+        set k = k + 1;
+      }
+      if k == pat.len {
+        ret true;
       }
     }
+    set i = i + 1;
   }
-  ret None;
-}
-
-fn scan_text(path: str, data: str, pat: str, fast: bool, quiet: bool) -> u64 {
-  let hits: u64 = 0;
-  let from: u64 = 0;
-  let counted: u64 = 0;
-  let line: u64 = 1;
-  let done: bool = false;
-  while not done {
-    let found: Opt[u64] = None;
-    if fast {
-      set found = find_first(data, from, pat);
-    } else {
-      let rest: str = str.sub(data, from, data.len);
-      match str.find(rest, pat) {
-        Some(off) => { set found = Some(from + off); },
-        None => { set found = None; }
-      }
-    }
-    match found {
-      Some(at) => {
-        let i: u64 = counted;
-        while i < at {
-          if data[i] == nl {
-            set line = line + 1;
-          }
-          set i = i + 1;
-        }
-        let begin: u64 = line_start(data, at);
-        let end: u64 = line_end(data, at);
-        if not quiet {
-          let text: str = str.sub(data, begin, end);
-          call io.print(path, ":", line, ":", text, "\n");
-        }
-        set hits = hits + 1;
-        set counted = end;
-        if end < data.len {
-          set from = end + 1;
-        } else {
-          set done = true;
-        }
-      },
-      None => { set done = true; }
-    }
-  }
-  ret hits;
+  ret false;
 }
 
 fn read_file(path: str, pat: str, mode: str) -> FileStat {
   let out: FileStat = FileStat { hits: 0, bytes: 0 };
+  let search: bool = not str.eq(mode, "io") and not str.eq(mode, "copy");
+  let quiet: bool = str.eq(mode, "count") or str.eq(mode, "fastcount");
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          set out.bytes = bytes.len;
-          if not str.eq(mode, "io") {
-            let data: str = str.from_bytes(bytes);
-            let fast: bool = str.eq(mode, "fast") or str.eq(mode, "fastcount");
-            let quiet: bool = str.eq(mode, "count") or str.eq(mode, "fastcount");
-            if not str.eq(mode, "copy") {
-              set out.hits = scan_text(path, data, pat, fast, quiet);
+      let chunk: Buf = buf.init();
+      let line: Buf = buf.init();
+      let lineno: u64 = 1;
+      let eof: bool = false;
+      while not eof {
+        match io.read_chunk(f, mut chunk, 65536) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              set out.bytes = out.bytes + got;
+              let i: u64 = 0;
+              while i < chunk.len {
+                let b: u8 = chunk[i];
+                if b == nl {
+                  if search and buf_contains(line, pat) {
+                    set out.hits = out.hits + 1;
+                    if not quiet {
+                      region {
+                        let text: str = buf.str(line);
+                        call io.print(path, ":", lineno, ":", text, "\n");
+                      }
+                    }
+                  }
+                  set lineno = lineno + 1;
+                  call buf.clear(mut line);
+                } else {
+                  call buf.push(mut line, b);
+                }
+                set i = i + 1;
+              }
             }
+          },
+          Err(e) => {
+            call io.eprint("rg: ", path, ": ", e.kind, "\n");
+            set eof = true;
           }
-        },
-        Err(e) => { let _closed: Res[unit, IoErr] = io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+        }
       }
+      if search and line.len > 0 and buf_contains(line, pat) {
+        set out.hits = out.hits + 1;
+        if not quiet {
+          region {
+            let text: str = buf.str(line);
+            call io.print(path, ":", lineno, ":", text, "\n");
+          }
+        }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(chunk);
+      call buf.release(line);
     },
     Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
   }
@@ -168,7 +132,11 @@ fn read_text(path: str) -> str {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
-        Ok(bytes) => { let _closed: Res[unit, IoErr] = io.close(f); set out = str.from_bytes(bytes); },
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          set out = str.from_bytes(bytes);
+          call buf.release(bytes);
+        },
         Err(e) => { let _closed: Res[unit, IoErr] = io.close(f); call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
       }
     },
@@ -215,6 +183,7 @@ fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
     },
     Err(e) => { call io.eprint("rg: ", dir, ": ", e.kind, "\n"); }
   }
+  call buf.release(path);
   ret ();
 }
 

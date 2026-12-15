@@ -3,22 +3,16 @@
 // byte order.
 //
 //   awk <input>
+use buf;
 use io;
 use map;
 use os;
 use str;
+use vec;
 
 struct Agg {
   lines: u64,
   bytes: u64
-}
-
-fn line_end(s: str, from: u64) -> u64 {
-  let i: u64 = from;
-  while i < s.len and s[i] != 10 {
-    set i = i + 1;
-  }
-  ret i;
 }
 
 fn field_end(s: str, from: u64, end: u64) -> u64 {
@@ -43,24 +37,70 @@ fn parse_u64(s: str) -> u64 {
   ret n;
 }
 
-fn read_text(path: str) -> str {
-  let out: str = "";
-  match io.open(path, Read) {
-    Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          set out = str.from_bytes(bytes);
-        },
-        Err(e) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          call io.eprint("awk: ", path, ": ", e.kind, "\n");
-        }
-      }
-    },
-    Err(e) => { call io.eprint("awk: ", path, ": ", e.kind, "\n"); }
+fn line_key(line: view Buf, start: u64, end: u64) -> str {
+  let out: Buf = buf.init();
+  let i: u64 = start;
+  while i < end {
+    call buf.push(mut out, line[i]);
+    set i = i + 1;
   }
-  ret out;
+  ret buf.take_str(out);
+}
+
+fn process_line(
+  line: view Buf, aggs: mut Map[str, Agg], ids: mut Map[str, u64],
+  hosts: mut Vec[str]
+) -> bool {
+  let hstart: u64 = 0;
+  let hend: u64 = 0;
+  let status: u64 = 0;
+  let bytes: u64 = 0;
+  let hit: bool = false;
+  let id: u64 = 0;
+  let cur_lines: u64 = 0;
+  let cur_bytes: u64 = 0;
+  region {
+    let s: str = buf.str(line);
+    if s.len > 0 {
+      let s2: u64 = field_end(s, 0, s.len) + 1;
+      let c2: u64 = field_end(s, s2, s.len);
+      let s3: u64 = c2 + 1;
+      let c3: u64 = field_end(s, s3, s.len);
+      let s4: u64 = c3 + 1;
+      let c4: u64 = field_end(s, s4, s.len);
+      let s5: u64 = c4 + 1;
+      let c5: u64 = field_end(s, s5, s.len);
+      let s6: u64 = c5 + 1;
+      set hstart = s2;
+      set hend = c2;
+      set status = parse_u64(str.sub(s, s5, c5));
+      set bytes = parse_u64(str.sub(s, s6, s.len));
+      let host: str = str.sub(s, hstart, hend);
+      match map.get(ids, host) {
+        Some(found) => {
+          set hit = true;
+          set id = found;
+          match map.get(aggs, host) {
+            Some(a) => { set cur_lines = a.lines; set cur_bytes = a.bytes; },
+            None => { }
+          }
+        },
+        None => { set hit = false; }
+      }
+    }
+  }
+  if hit {
+    call map.set(mut aggs, hosts[id], Agg {
+      lines: cur_lines + 1, bytes: cur_bytes + bytes,
+    });
+  } else {
+    let key: str = line_key(line, hstart, hend);
+    let nid: u64 = hosts.len;
+    call vec.push(mut hosts, key);
+    call map.set(mut ids, key, nid);
+    call map.set(mut aggs, key, Agg { lines: 1, bytes: bytes, });
+  }
+  ret status >= 500;
 }
 
 fn main() -> i32 {
@@ -69,38 +109,54 @@ fn main() -> i32 {
     call io.eprint("usage: awk <input>\n");
     ret 2;
   }
-  let text: str = read_text(args[0]);
   let aggs: Map[str, Agg] = map.init();
+  let ids: Map[str, u64] = map.init();
+  let hosts: Vec[str] = vec.init();
   let errors: u64 = 0;
-  let at: u64 = 0;
-  while at < text.len {
-    let end: u64 = line_end(text, at);
-    if end > at {
-      let s2: u64 = field_end(text, at, end) + 1;
-      let c2: u64 = field_end(text, s2, end);
-      let s3: u64 = c2 + 1;
-      let c3: u64 = field_end(text, s3, end);
-      let s4: u64 = c3 + 1;
-      let c4: u64 = field_end(text, s4, end);
-      let s5: u64 = c4 + 1;
-      let c5: u64 = field_end(text, s5, end);
-      let s6: u64 = c5 + 1;
-      let host: str = str.sub(text, s2, c2);
-      let status: u64 = parse_u64(str.sub(text, s5, c5));
-      let bytes: u64 = parse_u64(str.sub(text, s6, end));
-      if status >= 500 {
-        set errors = errors + 1;
-      }
-      match map.get(aggs, host) {
-        Some(a) => {
-          call map.set(mut aggs, host, Agg { lines: a.lines + 1, bytes: a.bytes + bytes });
-        },
-        None => {
-          call map.set(mut aggs, host, Agg { lines: 1, bytes: bytes });
+  let chunk: Buf = buf.init();
+  let line: Buf = buf.init();
+  match io.open(args[0], Read) {
+    Ok(f) => {
+      let eof: bool = false;
+      while not eof {
+        match io.read_chunk(f, mut chunk, 65536) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              let i: u64 = 0;
+              while i < chunk.len {
+                let b: u8 = chunk[i];
+                if b == 10 {
+                  if line.len > 0 {
+                    if process_line(line, mut aggs, mut ids, mut hosts) {
+                      set errors = errors + 1;
+                    }
+                    call buf.clear(mut line);
+                  }
+                } else {
+                  call buf.push(mut line, b);
+                }
+                set i = i + 1;
+              }
+            }
+          },
+          Err(e) => {
+            call io.eprint("awk: ", args[0], ": ", e.kind, "\n");
+            set eof = true;
+          }
         }
       }
-    }
-    set at = end + 1;
+      if line.len > 0 {
+        if process_line(line, mut aggs, mut ids, mut hosts) {
+          set errors = errors + 1;
+        }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(chunk);
+      call buf.release(line);
+    },
+    Err(e) => { call io.eprint("awk: ", args[0], ": ", e.kind, "\n"); }
   }
   let keys: Vec[str] = map.keys(aggs);
   let i: u64 = 0;
@@ -114,5 +170,9 @@ fn main() -> i32 {
     set i = i + 1;
   }
   call io.print("errors ", errors, "\n");
+  call vec.release(keys);
+  call vec.release(hosts);
+  call map.release(aggs);
+  call map.release(ids);
   ret 0;
 }

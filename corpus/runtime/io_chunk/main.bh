@@ -1,0 +1,37 @@
+use buf;
+use io;
+
+fn main() -> i32 {
+  let b: Buf = buf.init();
+  match io.open("lib/data.txt", Read) {
+    Ok(f) => {
+      let eof: bool = false;
+      while not eof {
+        match io.read_chunk(f, mut b, 4) {
+          Ok(n) => {
+            if n == 0 {
+              set eof = true;
+            } else {
+              region {
+                let s: str = buf.str(b);
+                call io.print(n, ":", s, "\n");
+              }
+            }
+          },
+          Err(e) => {
+            call io.print("err ", e.kind, "\n");
+            set eof = true;
+          }
+        }
+      }
+      match io.read_chunk(f, mut b, 0) {
+        Ok(z) => { call io.print("zero ", z, "\n"); },
+        Err(e) => { call io.print("zero err ", e.kind, "\n"); }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(b);
+    },
+    Err(e) => { call io.print("open ", e.kind, "\n"); }
+  }
+  ret 0;
+}
