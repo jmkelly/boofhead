@@ -34,5 +34,5 @@ native opt 2:
   w5: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
   w8: exit 101 equal; stdout 6/6 bytes equal (no torn output); stderr 389/389 bytes equal; span main.bh:4:1 T0005 equal [0.00s]
 differences: 0
-elapsed 3.43s
+elapsed 0.54s
 verdict: per-task

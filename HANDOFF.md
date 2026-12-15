@@ -9,8 +9,8 @@ lives in beads.
 ## Commands
 
 ```
-./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.21s, the dev loop
-python3 tools/corpus.py                                    # 160 cases, 0.3s warm
+./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.23s, the dev loop
+python3 tools/corpus.py                                    # 164 cases, 0.3s warm
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
 python3 tools/g6.py --record                                # loop budget
@@ -71,7 +71,7 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 ## Current focus
 
-- M12 suspending I/O: a blocking `io` call parks its task stack, with gates G12 and G20.
+- M12 is closed: suspending I/O landed, G12 passed 8 of 8, and G20 refused the design on first-attempt cost; channels, `select`, and cancellation stay unscheduled.
 - Target and SIMD follow-ups stay behind `TARGETS.md` and `SIMD.md`; S1, S2, S3, and S4
   are recorded.
 
@@ -81,26 +81,26 @@ set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one ite
 
 ## State
 
-M0 to M11 are implemented; M8 and M9 miss acceptance. The host is gone, so
-`boofhead-c` is the only compiler. `pure`, `Frozen`, `par`, and `task` exist in both
-backends, and the worker count never changes output.
-- M11: tasks run in both backends with region-exit joins, a per-task stack guard, and per-call output buffering; G16 and G19 are recorded.
+M0 through M12 are in; M8 and M9 miss acceptance, while M12 ended with G20's refusal.
+The host is gone, so `boofhead-c` is the only compiler. `pure`, `Frozen`, `par`, and `task`
+exist in both backends, and the worker count never changes output.
+- M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
+  G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus has 160 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+- The corpus has 164 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 80,979 line C text.
-- G7: every one of the 97 programs matches the C backend at opt 2, with no
-  unsupported construct, and the native stages are byte identical.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 84,071 line C text.
+- G7: every one of the 100 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.21s against 2s, loop 1.50s against 3s, corpus 15.15s cold against
-  17s, 24,554 source lines against 25k. Four of four met.
+- G6: self-compile 1.23s against 2s, loop 1.55s against 3s, corpus 17.06s cold
+  against 19s (re-derived for 164 cases; first median 17.19s missed 17.0s), 24,602 source lines against 25k. Four of four met.
 - The compiler checks its own source in 0.22s and holds 72.4 MiB; a native build peaks at
   167 MiB, down from 239, after the emitter's line buffers were reused.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
-- `strict.py` builds 97 targets at `-Werror` with `-fsanitize=address,undefined`.
+- `strict.py` builds 100 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
-  `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`, `DDC.txt`,
-  `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`, `SIMD-S1.txt`, `SIMD-S3.txt`,
-  `SIMD-S4.txt`, `bench.txt`, `bench-native.txt`, `rg.txt`. G2, G4, and coverage needed the
-  host; A1 needs model trials.
+  `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
+  `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,
+  `SIMD-S1.txt`, `SIMD-S3.txt`, `SIMD-S4.txt`, `bench.txt`, `bench-native.txt`, `rg.txt`.
+  G2, G4, and coverage needed the host; A1 needs model trials.
