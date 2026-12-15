@@ -251,8 +251,8 @@ fn scan_roots(job: WalkJob) -> FileStat {
       let found: Vec[str] = vec.init();
       call collect_paths(job.dirs[i], mut found);
       let count: u64 = found.len;
-      if count > 1024 {
-        let parts: u64 = (count + 1023) / 1024;
+      if count > 960 {
+        let parts: u64 = (count + 959) / 960;
         if parts > 24 {
           set parts = 24;
         }
