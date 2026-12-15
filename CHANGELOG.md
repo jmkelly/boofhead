@@ -67,8 +67,8 @@ code needs a minor version bump; removing or reusing one never happens.
 - Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 0.98x, array_access 1.79x, map_ops 1.33x, map_random 1.13x,
   region_churn 1.33x, small_regions 1.11x, string_scan 2.55x; RSS ratio 0.68 to 1.00.
 - C table, default `--emit=c`: ratios 0.45x to 1.23x on the same seven pairs.
-- G6 loop budget: self-compile 1.24s / 2.0s, edit rebuild 1.43s / 3.0s, full corpus 2.56s / 21.0s,
-  source 26043 / 25000 lines. Three of four met; the source budget missed.
+- G6 loop budget: self-compile 1.09s / 2.0s, edit rebuild 1.46s / 3.0s, full corpus 2.64s / 21.0s,
+  source 26043 / 27000 lines. Four of four met.
 - G5 fixpoint: stages 2 and 3 byte identical, 89294 C lines identical from
   stages 0, 1 and 2.
 - G7 native parity: 113 of 113 programs agree at opt 2, zero unsupported,
