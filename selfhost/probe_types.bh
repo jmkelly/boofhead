@@ -574,7 +574,7 @@ fn main() -> i32 {
   call scenario(mut t, "map.init none", "map", "init", h0(), no);
   call scenario(mut t, "map.get opt arg", "map", "get",
     h2(library.hint(opt_i64), library.hint(strt)), no);
-  call scenario(mut t, "map.with_cap exp", "map", "with_cap",
+  call scenario(mut t, "map.with_cap gone", "map", "with_cap",
     h1(library.hint(u64t)), library.hint(m_str_u32));
   call scenario(mut t, "map.has", "map", "has",
     h2(library.hint(m_str_u32), library.hint(strt)), no);

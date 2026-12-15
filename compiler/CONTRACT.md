@@ -91,7 +91,6 @@ vec.copy(mut dst: Vec[T], src: Vec[T]) -> unit
 vec.reserve(mut v: Vec[T], n: u64) -> unit
 
 map.init() -> Map[K, V]
-map.with_cap(n: u64) -> Map[K, V]
 map.get(m: view Map[K, V], k: K) -> Opt[V]        # V copy-shaped
 map.set(mut m: Map[K, V], k: K, v: V) -> unit
 map.del(mut m: Map[K, V], k: K) -> Opt[V]
@@ -104,6 +103,7 @@ buf.push(mut b: Buf, byte: u8) -> unit
 buf.push_str(mut b: Buf, s: str) -> unit
 buf.push_u64(mut b: Buf, v: u64) -> unit
 buf.push_i64(mut b: Buf, v: i64) -> unit
+buf.push_f64(mut b: Buf, v: f64) -> unit
 buf.clear(mut b: Buf) -> unit
 buf.str(b: view Buf) -> str
 
@@ -112,10 +112,17 @@ str.cmp(a: str, b: str) -> i32
 str.sub(s: str, a: u64, b: u64) -> str
 str.from_bytes(view []u8) -> str
 str.find(hay: str, needle: str) -> Opt[u64]
+str.scan(s: str, from: u64, end: u64, stop: u8) -> u64
+str.trim(s: str) -> str
+str.lines(s: str) -> Vec[str]
+str.split(s: str, sep: str) -> Vec[str]
 str.parse_i64(s: str) -> Res[i64, ParseErr]
 str.parse_u64(s: str) -> Res[u64, ParseErr]
+str.parse_f64(s: str) -> Res[f64, ParseErr]
 str.hash(s: str) -> u64
 str.utf8_valid(view []u8) -> bool
+byte.is_digit(b: u8), is_alpha(b: u8), is_alnum(b: u8), is_space(b: u8), is_upper(b: u8), is_lower(b: u8) -> bool
+byte.to_lower(b: u8), to_upper(b: u8) -> u8; byte.hex_value(b: u8) -> Opt[u8]
 
 io.print(...) -> unit          # any number of str, integer, bool, float
 io.eprint(...) -> unit
@@ -130,8 +137,7 @@ os.env(name: str) -> Opt[str]
 os.exit(code: i32) -> unit
 os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
-os.listdir(path: str) -> Res[Vec[str], OsErr]
-os.listdir_kind(path: str) -> Res[Vec[DirEnt], OsErr]
+os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]
 os.lstat(path: str) -> Res[Stat, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
@@ -174,7 +180,7 @@ test.fail(msg: str) -> unit
 
 Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and OsErr
 = struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state, inc: u64 },
-Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino: u64 }.
+DirEnt = struct { name: str, kind: u8 }, Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino: u64 }.
 ```
 
 `io.print` accepts `str`, every integer width, `bool`, and the two float types. It
@@ -402,6 +408,10 @@ uint64_t boofhead_str_hash(boofhead_str s);
 int boofhead_str_parse_i64(boofhead_str s, int64_t *out);
 int boofhead_str_parse_u64(boofhead_str s, uint64_t *out);
 int boofhead_str_utf8_valid(boofhead_slice s);
+uint64_t boofhead_str_scan(boofhead_str s, uint64_t from, uint64_t end, uint8_t stop, const char *f, int l, int c); boofhead_str boofhead_str_trim(boofhead_str s);
+void boofhead_str_lines(boofhead_str s, boofhead_vec *out); void boofhead_str_split(boofhead_str s, boofhead_str sep, boofhead_vec *out);
+int boofhead_byte_is_digit(uint8_t b); int boofhead_byte_is_alpha(uint8_t b); int boofhead_byte_is_alnum(uint8_t b); int boofhead_byte_is_space(uint8_t b); int boofhead_byte_is_upper(uint8_t b); int boofhead_byte_is_lower(uint8_t b);
+uint8_t boofhead_byte_to_lower(uint8_t b); uint8_t boofhead_byte_to_upper(uint8_t b); int boofhead_byte_hex_value(uint8_t b, uint8_t *out);
 ```
 
 Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` returns
@@ -437,7 +447,7 @@ _Noreturn void boofhead_os_exit(int32_t code);
 void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
 _Noreturn void boofhead_os_trap(boofhead_str msg);
 int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
-typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_kind(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
+typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
 
 void boofhead_mem_swap(void *a, void *b, uint64_t size);
 void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);
@@ -472,7 +482,7 @@ the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..`; `os.listdir_kind` exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; all three return 0 or errno.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..` and exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in

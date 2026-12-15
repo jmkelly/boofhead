@@ -64,10 +64,10 @@ fn seen_before(seen: mut Seen, dev: u64, ino: u64) -> bool {
 fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
   let total: u64 = blocks;
   match os.listdir(path) {
-    Ok(names) => {
+    Ok(entries) => {
       let i: u64 = 0;
-      while i < names.len {
-        let name: str = names[i];
+      while i < entries.len {
+        let name: str = entries[i].name;
         let child: str = join_path(path, name);
         match os.lstat(child) {
           Ok(st) => {

@@ -82,7 +82,7 @@ fn main() -> i32 {
 | `v.len` `v.cap` `b.len` `b.cap` `m.len` | `u64`, read-only |
 | `buf.init()` `buf.str(b)` | `Buf` / `str`; `str` copies the bytes out |
 | `buf.push(mut b, u8)` `buf.push_str(mut b, s)` `buf.push_i64/u64/f64(mut b, x)` `buf.clear(mut b)` | `unit` |
-| `map.init()` `map.with_cap(n)` | `Map[K, V]` |
+| `map.init()` | `Map[K, V]` |
 | `map.set(mut m, k, v)` `map.clear(mut m)` | `unit` |
 | `map.get(m, k)`, `map.del(mut m, k)` | `Opt[V]`; `get` needs copy-shaped `V` (E0412) |
 | `map.has(m, k)`, `map.keys(m)` | `bool`; `Vec[K]` in ascending key order |

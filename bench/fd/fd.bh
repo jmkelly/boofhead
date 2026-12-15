@@ -66,7 +66,7 @@ fn visit_entry(dir: str, ent: DirEnt, pat: str, path: mut Buf) -> i64 {
 }
 
 fn walk(dir: str, pat: str, path: mut Buf) -> unit {
-  match os.listdir_kind(dir) {
+  match os.listdir(dir) {
     Ok(entries) => {
       let i: u64 = 0;
       while i < entries.len {
@@ -101,7 +101,7 @@ fn main() -> i32 {
     call io.eprint("fd: empty pattern\n");
     ret 2;
   }
-  match os.listdir_kind(args[1]) {
+  match os.listdir(args[1]) {
     Ok(entries) => {
       let count: u64 = entries.len;
       if count > 0 {

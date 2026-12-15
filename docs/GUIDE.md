@@ -264,22 +264,22 @@ None means the module raises no trap of its own in this table.
 | Module | Functions | Trap |
 | --- | --- | --- |
 | `vec` | `init`, `with_cap`, `push`, `pop`, `clear`, `insert`, `remove`, `take`, `copy`, `reserve` | T0001 from `insert` or `remove` past the end |
-| `map` | `init`, `with_cap`, `get`, `set`, `del`, `has`, `clear`, `keys` | none |
+| `map` | `init`, `get`, `set`, `del`, `has`, `clear`, `keys` | none |
 | `buf` | `init`, `push`, `push_str`, `push_u64`, `push_i64`, `push_f64`, `clear`, `str` | none |
 | `str` | `eq`, `cmp`, `sub`, `from_bytes`, `find`, `scan`, `trim`, `lines`, `split`, `parse_i64`, `parse_u64`, `parse_f64`, `hash`, `utf8_valid` | T0001 from `sub` or `scan` past the end |
 | `byte` | `is_digit`, `is_alpha`, `is_alnum`, `is_space`, `is_upper`, `is_lower`, `to_lower`, `to_upper`, `hex_value` | none |
-| `io` | `print`, `eprint`, `open`, `close`, `read_all`, `write_all`, `stdin_bytes` | none |
+| `io` | `print`, `eprint`, `open`, `close`, `read_all`, `read_deadline`, `write_all`, `stdin_bytes` | none |
 | `os` | `args`, `env`, `exit`, `trap`, `spawn`, `listdir`, `lstat` | T0004 from `trap` |
-
-`os.listdir(path)` returns a `Vec[str]` of entry names without `.` or `..` in directory order.
-`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`); `blocks` is in 512-byte units.
-Both return `Res[T, OsErr]` with the errno in `e.kind` on failure.
 | `time` | `mono`, `wall` | none |
 | `rand` | `pcg32`, `next` | none |
 | `sort` | `by`, `u64`, `i64`, `str` | none itself |
 | `math` | `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `trunc`, `fmod`, `sin`, `cos`, `tan`, `ln`, `exp` | T0002 from `abs` at an integer minimum |
 | `mem` | `swap`, `copy`, `fill`, `eq_bytes`, `freeze` | T0001 from `copy` with unequal lengths |
 | `test` | `assert`, `eq_i64`, `eq_u64`, `eq_str`, `eq_bytes`, `fail` | T0004 from `assert`, an `eq_` call, or `fail` |
+
+`os.listdir(path)` returns `Vec[DirEnt]` entries without `.` or `..` in directory order; `name` is the entry name and `kind` is 0 unknown, 1 regular, 2 directory, 3 symlink, or 4 other.
+`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`); `blocks` is in 512-byte units.
+Both return `Res[T, OsErr]` with the errno in `e.kind` on failure.
 
 A `sort.by` comparator is your code. It can trap in its own body. The sort calls add no trap code of their own.
 

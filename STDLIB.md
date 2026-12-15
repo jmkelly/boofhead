@@ -24,12 +24,10 @@ a line in the manual a solver must read inside its attempt.
 
 ## 2. What exists
 
-Thirteen builtin modules and 92 functions, all of them C text in
+Thirteen builtin modules and 101 functions, all of them C text in
 `selfhost/runtime_text.bh` pasted into the one translation unit.
 `compiler/CONTRACT.md` holds the signatures and `selfhost/library.bh` resolves a call
-from a name table. The runtime holds 125 `boofhead_*` symbols, and 92 of them are the
-library. The rest is core, which is allocation, traps, checked arithmetic, and number
-text.
+from a name table; the rest of the runtime is core allocation, traps, checked arithmetic, and number text.
 
 Adding a function is a row in that table and a function in that text. `SIMD.md` measured
 such a change at 50 lines with no checker, parser, spec, or emitter change. That is the
@@ -129,8 +127,7 @@ Tier A, in the order the evidence puts them.
 | `str.lines(s: str) -> Vec[str]` | 32 programs | the `str`s point into the input, so they keep its depth and nothing is copied |
 | `str.split(s: str, sep: str) -> Vec[str]` | 11 programs | needs one spec sentence for an empty or overlapping separator |
 | `str.parse_u64_radix(s: str, radix: u64) -> Res[u64, ParseErr]` | 2 programs | the most error prone hand written loop in the set |
-| `os.listdir(path: str) -> Res[Vec[str], OsErr]` | landed | with `os.lstat` and `Stat`, `bench/rg`, `bench/fd`, and `bench/du` walk real trees |
-| `os.listdir_kind(path: str) -> Res[Vec[DirEnt], OsErr]` | landed | exposes dirent kind from `readdir`; `bench/fd` falls back to `os.lstat` when kind is 0 unknown |
+| `os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]` | landed | exposes dirent kind from `readdir`; with `os.lstat` and `Stat`, `bench/rg`, `bench/fd`, and `bench/du` walk real trees |
 | `io.open` gains `Append` | no caller yet | the mode is a builtin enum, so this is a type change, not a table row |
 
 Deferred with a rule. Each lands with a caller, and a caller is a program in `eval/`,

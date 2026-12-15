@@ -817,14 +817,14 @@ inference across statements.
 
 ```
 vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve
-map   init, with_cap, get, set, del, has, clear, keys
+map   init, get, set, del, has, clear, keys
 buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str
 str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
 io    print, eprint, open, close, read_all, read_deadline, write_all, stdin_bytes
-os    args, env, exit, trap, spawn, listdir, listdir_kind, lstat
+os    args, env, exit, trap, spawn, listdir, lstat
 time  mono, wall
 rand  pcg32, next
 sort  by, u64, i64, str
@@ -886,7 +886,7 @@ number of arguments.
 
 The library also reserves these type names, so a program cannot shadow them: `File`, `OpenMode`, `IoErr`, `OsErr`, `ParseErr`, `Rng`, `Stat`, and `DirEnt`.
 `os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino` (u64), with `blocks` in 512-byte units.
-`os.listdir(path) -> Res[Vec[str], OsErr]` returns entry names without `.` or `..` in directory order; `os.listdir_kind(path) -> Res[Vec[DirEnt], OsErr]` returns `DirEnt { name: str, kind: u8 }` with kind 0 unknown, 1 regular, 2 directory, 3 symlink, 4 other; both return `Err(OsErr)` carrying the errno, and everything else is declared by the program.
+`os.listdir(path) -> Res[Vec[DirEnt], OsErr]` returns entries without `.` or `..` in directory order, each `DirEnt { name: str, kind: u8 }` with kind 0 unknown, 1 regular, 2 directory, 3 symlink, 4 other, and `Err(OsErr)` carries the errno; everything else is declared by the program.
 
 `io.print` and `io.eprint` are the only variadic forms in the language. They accept any
 number of `str`, integer, `bool`, and float arguments and write their canonical text.

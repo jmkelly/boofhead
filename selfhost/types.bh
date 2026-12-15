@@ -75,7 +75,7 @@ struct Look {
 fn types_init() -> Types {
   let t: Types = Types {
     recs: vec.with_cap(256),
-    intern: map.with_cap(256),
+    intern: map.init(),
     fnparams: vec.with_cap(16),
   };
   call intern_text(mut t, TypeRec {

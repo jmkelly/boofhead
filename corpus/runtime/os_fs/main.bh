@@ -22,9 +22,15 @@ fn show(path: str) -> unit {
 
 fn main() -> i32 {
   match os.listdir("tree") {
-    Ok(names) => {
-      call sort.str(mut names);
+    Ok(entries) => {
+      let names: Vec[str] = vec.with_cap(entries.len);
       let i: u64 = 0;
+      while i < entries.len {
+        call vec.push(mut names, entries[i].name);
+        set i = i + 1;
+      }
+      call sort.str(mut names);
+      set i = 0;
       while i < names.len {
         call io.print("name ", names[i], "\n");
         set i = i + 1;
@@ -36,7 +42,7 @@ fn main() -> i32 {
     Ok(_) => { call io.print("absent listed\n"); },
     Err(e) => { call io.print("absent error ", e.kind, "\n"); }
   }
-  match os.listdir_kind("tree") {
+  match os.listdir("tree") {
     Ok(entries) => {
       let names: Vec[str] = vec.with_cap(entries.len);
       let kinds: Vec[u64] = vec.with_cap(entries.len);

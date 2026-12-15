@@ -39,6 +39,7 @@ code needs a minor version bump; removing or reusing one never happens.
 
 ### Changed
 
+- API review: removed `map.with_cap` and `os.listdir_kind`; `os.listdir` returns `Vec[DirEnt]`; string scans and split/lines use `memchr`/`str.find`, and `mem.fill`/`mem.swap` keep small temporaries on the stack.
 - The C emitter drops a proven index bound and a proven arithmetic check; the
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
 - Corpus 117 to 164 cases, strict targets 85 to 100, compiler source 21846 lines
