@@ -28,14 +28,9 @@ fn inode_key(dev: u64, ino: u64) -> str {
 
 fn seen_before(seen: mut Map[str, bool], dev: u64, ino: u64) -> bool {
   let key: str = inode_key(dev, ino);
-  match map.get(seen, key) {
-    Some(_) => { ret true; },
-    None => {
-      call map.set(mut seen, key, true);
-      ret false;
-    }
-  }
-  ret false;
+  let before: u64 = seen.len;
+  call map.set(mut seen, key, true);
+  ret seen.len == before;
 }
 
 fn walk(path: str, blocks: u64, seen: mut Map[str, bool]) -> u64 {
