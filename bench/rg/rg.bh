@@ -179,7 +179,7 @@ fn read_text(path: str) -> str {
 
 fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
   let path: Buf = buf.init();
-  match os.listdir_kind(dir) {
+  match os.listdir(dir) {
     Ok(entries) => {
       let i: u64 = 0;
       while i < entries.len {
@@ -321,7 +321,7 @@ fn main() -> i32 {
     let root: str = args[2];
     let dirs: Vec[str] = vec.init();
     let top_files: Vec[str] = vec.init();
-    match os.listdir_kind(root) {
+    match os.listdir(root) {
       Ok(entries) => {
         let path: Buf = buf.init();
         let i: u64 = 0;

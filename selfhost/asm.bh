@@ -157,17 +157,17 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     cold: vec.with_cap(16),
     vars: vec.with_cap(4),
     thunk_body: vec.with_cap(8),
-    strings: map.with_cap(64),
-    floats: map.with_cap(16),
-    masks: map.with_cap(4),
-    locs: map.with_cap(64),
-    temps: map.with_cap(256),
-    bases: map.with_cap(32),
-    argv: map.with_cap(32),
-    slices: map.with_cap(16),
-    coerced: map.with_cap(16),
-    saved: map.with_cap(8),
-    thunks: map.with_cap(4),
+    strings: map.init(),
+    floats: map.init(),
+    masks: map.init(),
+    locs: map.init(),
+    temps: map.init(),
+    bases: map.init(),
+    argv: map.init(),
+    slices: map.init(),
+    coerced: map.init(),
+    saved: map.init(),
+    thunks: map.init(),
     cur: vec.with_cap(256),
     breaks: vec.with_cap(4),
     conts: vec.with_cap(4),
@@ -178,7 +178,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     resids: vec.with_cap(4),
     fact_floors: vec.with_cap(4),
     bound_floors: vec.with_cap(4),
-    versions: map.with_cap(64),
+    versions: map.init(),
     write_clock: 0,
     opt: opt,
     i64_ty: i64_ty,
@@ -4896,7 +4896,7 @@ fn gen_map(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   if t.ninst > 0 {
     set mty = t.inst[0];
   }
-  if str.eq(t.name, "init") or str.eq(t.name, "with_cap") {
+  if str.eq(t.name, "init") {
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
     ret ();
   }
@@ -5519,24 +5519,6 @@ fn gen_os(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "call", "boofhead_os_listdir");
     call ins(mut a, "testl", "%eax, %eax");
     let done: str = next_label(mut a, "osl");
-    call ins(mut a, "je", done);
-    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
-    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
-    call raw(mut a, codegen.cat2(done, ":"));
-    ret ();
-  }
-  if str.eq(t.name, "listdir_kind") {
-    let arg: u32 = ast.kid(a.p.ast, id, 0);
-    call gen_expr(mut a, arg);
-    let at: u32 = store_ty(a, expr_ty(a, arg));
-    let o0: u64 = slot_of_temp(mut a, arg, at);
-    call zero_slot(mut a, out_off, type_size(a, ret_ty));
-    call load_slot_q(mut a, o0, 0, "%rdi");
-    call load_slot_q(mut a, o0, 8, "%rsi");
-    call lea_slot(mut a, out_off - 8, "%rdx");
-    call ins(mut a, "call", "boofhead_os_listdir_kind");
-    call ins(mut a, "testl", "%eax, %eax");
-    let done: str = next_label(mut a, "oslk");
     call ins(mut a, "je", done);
     call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
     call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));

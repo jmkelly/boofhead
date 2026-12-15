@@ -204,10 +204,10 @@ fn chk_init(root_dir: str) -> Chk {
     bindings: vec.with_cap(16),
     moved: vec.with_cap(4),
     used: vec.with_cap(8),
-    depths: map.with_cap(64),
+    depths: map.init(),
     const_used: vec.with_cap(4),
     evaluating: vec.with_cap(4),
-    folded: map.with_cap(64),
+    folded: map.init(),
   };
 }
 

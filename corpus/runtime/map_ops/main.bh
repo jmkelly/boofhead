@@ -23,7 +23,7 @@ fn main() -> i32 {
   call io.print(m.len, "\n");
   call map.clear(mut m);
   call io.print(m.len, "\n");
-  let n: Map[u64, i64] = map.with_cap(4);
+  let n: Map[u64, i64] = map.init();
   call map.set(mut n, 10, -1);
   call map.set(mut n, 2, -2);
   let nk: Vec[u64] = map.keys(n);

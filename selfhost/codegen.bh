@@ -171,11 +171,11 @@ fn generate(p: Program, d: view Diags) -> str {
     srcs: srcs,
     marks: marks,
     stage: vec.with_cap(64),
-    strings: map.with_cap(64),
+    strings: map.init(),
     string_data: vec.with_cap(16),
     type_decls: vec.with_cap(16),
-    declared: map.with_cap(16),
-    thunks: map.with_cap(4),
+    declared: map.init(),
+    thunks: map.init(),
     thunk_decls: vec.with_cap(4),
     thunk_bodies: vec.with_cap(4),
     indent: 0,
@@ -185,7 +185,7 @@ fn generate(p: Program, d: view Diags) -> str {
     ranges: vec.with_cap(4),
     fact_floors: vec.with_cap(4),
     range_epoch: 0,
-    versions: map.with_cap(16),
+    versions: map.init(),
     write_clock: 0,
     scratch: buf.init(),
     piece: buf.init(),
@@ -2522,7 +2522,7 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
     let st: u32 = types.str_ty(mut g.p.types);
     set m = types.map_ty(mut g.p.types, st, unit_id);
   }
-  if str.eq(t.name, "init") or str.eq(t.name, "with_cap") {
+  if str.eq(t.name, "init") {
     ret "((boofhead_map){0})";
   }
   let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
@@ -3107,18 +3107,6 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
     let path: str = temp_init(mut g, "boofhead_str", path_text);
     let out: str = temp_empty(mut g, "boofhead_vec");
     let call_text: str = cat4("boofhead_os_listdir(", path, ", &", cat2(out, ")"));
-    let result: str = temp_init(mut g, "int", call_text);
-    let st: u32 = types.str_ty(mut g.p.types);
-    let vec: u32 = types.vec_ty(mut g.p.types, st);
-    let err: u32 = types.struct_ty(mut g.p.types, "OsErr");
-    let res: u32 = res_of(mut g, vec, err);
-    ret result_value(mut g, res, result, out, true, vec);
-  }
-  if str.eq(t.name, "listdir_kind") {
-    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let path: str = temp_init(mut g, "boofhead_str", path_text);
-    let out: str = temp_empty(mut g, "boofhead_vec");
-    let call_text: str = cat4("boofhead_os_listdir_kind(", path, ", &", cat2(out, ")"));
     let result: str = temp_init(mut g, "int", call_text);
     let ent: u32 = types.struct_ty(mut g.p.types, "DirEnt");
     let vec: u32 = types.vec_ty(mut g.p.types, ent);
