@@ -1367,6 +1367,12 @@ fn c_protected(a: view Asm, off: u64) -> bool {
 // Store every dirty value and forget the map. The memory is authoritative again,
 // so any later load or label starts from a known state.
 fn c_clear(a: mut Asm) -> unit {
+  if a.p_off.len > 0 { call c_edge_clear(mut a); ret (); }
+  call c_clear_all(mut a);
+  ret ();
+}
+
+fn c_clear_all(a: mut Asm) -> unit {
   let i: u64 = 0;
   while i < a.c_off.len {
     if a.c_dirty[i] {
@@ -1387,7 +1393,7 @@ fn c_clear(a: mut Asm) -> unit {
 // the pins stay live in their registers across both edges, marked dirty.
 fn c_edge_clear(a: mut Asm) -> unit {
   if a.p_off.len == 0 {
-    call c_clear(mut a);
+    call c_clear_all(mut a);
     ret ();
   }
   let i: u64 = 0;
@@ -1675,7 +1681,7 @@ fn c_pin(a: mut Asm, uids: Vec[u64]) -> bool {
 // Put every pin back in its register from memory. A label's incoming edges all
 // arrive with memory current, so this is the same code on every path.
 fn c_repin(a: mut Asm) -> unit {
-  call c_clear(mut a);
+  call c_clear_all(mut a);
   let j: u64 = 0;
   while j < a.p_off.len {
     let off: u64 = a.p_off[j];
