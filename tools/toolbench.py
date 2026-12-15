@@ -97,19 +97,22 @@ JSON_RECORDS = 120000
 AWK_LINES = 600000
 
 
-def make_corpora():
+def make_corpora(directory=None, records=JSON_RECORDS, lines=AWK_LINES,
+                 tag=CORPUS_TAG):
     """Deterministic JSON array, NDJSON, and log inputs, cached under build/."""
-    array = BUILD / "corpus_array.json"
-    ndjson = BUILD / "corpus_ndjson.jsonl"
-    log = BUILD / "corpus_awk.log"
-    marker = BUILD / "corpus.tag"
-    expected = f"{CORPUS_TAG} {JSON_RECORDS} {AWK_LINES}\n"
+    directory = Path(directory) if directory is not None else BUILD
+    array = directory / "corpus_array.json"
+    ndjson = directory / "corpus_ndjson.jsonl"
+    log = directory / "corpus_awk.log"
+    marker = directory / "corpus.tag"
+    expected = f"{tag} {records} {lines}\n"
     if marker.exists() and marker.read_text() == expected and array.exists() \
             and ndjson.exists() and log.exists():
         return array, ndjson, log
+    directory.mkdir(parents=True, exist_ok=True)
     rng = random.Random(12345)
-    records = []
-    for i in range(JSON_RECORDS):
+    out_records = []
+    for i in range(records):
         name = f"user_{i:06d}"
         if i % 997 == 0:
             name += '_"q\\'
@@ -122,15 +125,15 @@ def make_corpora():
             ("meta", {"x": i % 17, "ok": i % 2 == 0, "note": "n"}),
         ]
         rng.shuffle(fields)
-        records.append("{" + ",".join(
+        out_records.append("{" + ",".join(
             json.dumps(k) + ":" + json.dumps(v, separators=(",", ":"))
             for k, v in fields) + "}")
-    array.write_text("[\n" + ",\n".join(records) + "\n]\n")
-    ndjson.write_text("".join(record + "\n" for record in records))
+    array.write_text("[\n" + ",\n".join(out_records) + "\n]\n")
+    ndjson.write_text("".join(record + "\n" for record in out_records))
 
     rng = random.Random(777)
     with log.open("w") as out:
-        for i in range(AWK_LINES):
+        for i in range(lines):
             ts = (f"2026-01-{(i // 86400) % 28 + 1:02d}T{(i // 3600) % 24:02d}:"
                   f"{(i // 60) % 60:02d}:{i % 60:02d}")
             host = f"host_{rng.randrange(24):02d}"

@@ -30,6 +30,7 @@ DOCS = [
     ("STDLIB.md", 262, "library scope, measured demand, gates A1 to A4"),
     ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
+    ("BENCHMARKING.md", 150, "benchmark methods, fast suite, gate cadence"),
     ("compiler/CONTRACT.md", 534, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
     ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
@@ -37,7 +38,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 306
-TOTAL_BUDGET = 4445
+TOTAL_BUDGET = 4595
 SHINGLE = 10
 
 failures = []
