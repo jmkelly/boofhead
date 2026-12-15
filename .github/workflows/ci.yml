@@ -51,21 +51,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: MSVC environment
-        uses: microsoft/setup-msdevcmd@v2
-        with:
-          arch: x64
+      - name: Locate MSVC
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -property installationPath
+          if (-not $install) { throw "vswhere found no Visual Studio" }
+          $vcvars = Join-Path @($install)[0] "VC\Auxiliary\Build\vcvars64.bat"
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+          "BOOFHEAD_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "vcvars: $vcvars"
       - name: Line endings
         run: |
           git config core.autocrlf false
           git checkout -- .
       - name: Build cc_win and true
+        shell: cmd
         run: |
-          New-Item -ItemType Directory -Force build | Out-Null
-          cl /nologo /O2 win32\cc_win.c /Fe:win32\cc_win.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cl /nologo /O2 win32\true.c /Fe:build\true.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if not exist build mkdir build
+          call "%BOOFHEAD_VCVARS%" >nul && cl /nologo /O2 win32\cc_win.c /Fe:win32\cc_win.exe && cl /nologo /O2 win32\true.c /Fe:build\true.exe
       - name: Build stage 0 through cc_win
         run: |
           win32\cc_win.exe -std=gnu11 -O2 -fno-strict-aliasing -pthread -o build\boofhead-c.exe bootstrap\boofhead-c.c -lm
