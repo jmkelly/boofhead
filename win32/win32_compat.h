@@ -342,10 +342,8 @@ static inline int clock_gettime(int clk, struct timespec *ts) {
 }
 
 /* The generated program defines main(argc, argv); rename it and supply the
- * real entry point so stdio is switched to binary before any program code.
- * cc_win defines BOOFHEAD_WIN_RUNTIME_TU for the runtime-only split TU,
- * which has no program main to rename and must not gain a second wrapper. */
-#ifndef BOOFHEAD_WIN_RUNTIME_TU
+ * real entry point so stdio is switched to binary before any program code. */
+#ifdef BOOFHEAD_WIN_HAS_MAIN
 int boofhead_win_native_main(int argc, char **argv);
 int main(int argc, char **argv) {
     (void)_setmode(_fileno(stdin), _O_BINARY);

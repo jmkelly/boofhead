@@ -677,7 +677,7 @@ fn check_elf(staged: str, out: str, root: str, target: str, want: ElfId) -> i32 
 // The executable reaches `-o` only here, after the header agreed. `mv` is the
 // rename, so a refused artifact is never named by the output path.
 fn install(staged: str, out: str) -> i32 {
-  let argv: Vec[str] = vec.with_cap(7);
+  let argv: Vec[str] = vec.with_cap(8);
   if is_windows() {
     call vec.push(mut argv, "cmd.exe");
     call vec.push(mut argv, "/d");
@@ -690,6 +690,7 @@ fn install(staged: str, out: str) -> i32 {
   }
   call vec.push(mut argv, staged);
   call vec.push(mut argv, out);
+  if is_windows() { call vec.push(mut argv, ">nul"); }
   match os.spawn(argv) {
     Ok(status) => {
       if status == 0 {

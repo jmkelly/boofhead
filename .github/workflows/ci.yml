@@ -30,62 +30,6 @@ jobs:
         run: ./boofhead --version
       - name: Bootstrap is current
         run: python3 tools/bootstrap.py --check
-      - name: Probe fifo semantics (debug)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: |
-          cat > /tmp/probe.c <<'EOF'
-          #include <stdio.h>
-          #include <stdlib.h>
-          #include <unistd.h>
-          #include <fcntl.h>
-          #include <poll.h>
-          #include <errno.h>
-          #include <sys/stat.h>
-          #include <time.h>
-          static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec / 1e9; }
-          int main(void) {
-              char fifo[256], ready[256], cmd[1024];
-              struct stat st;
-              double t0;
-              int i, fd, rc;
-              snprintf(fifo, sizeof(fifo), "/tmp/probe-%ld.fifo", (long)getpid());
-              snprintf(ready, sizeof(ready), "/tmp/probe-%ld.ready", (long)getpid());
-              snprintf(cmd, sizeof(cmd), "rm -f %s %s; mkfifo %s; ( exec 3>%s; : > %s; sleep 0.05; printf 'deadline-ok' >&3; exec 3>&-; rm -f %s ) &", fifo, ready, fifo, fifo, ready, ready);
-              printf("setup cmd: %s\n", cmd); fflush(stdout);
-              rc = system(cmd); printf("system rc=%d\n", rc); fflush(stdout);
-              fd = open(fifo, O_RDONLY | O_NONBLOCK);
-              printf("open fd=%d errno=%d\n", fd, errno); fflush(stdout);
-              if (fd < 0) return 3;
-              t0 = now_s();
-              while (stat(ready, &st) != 0) {
-                  if (now_s() - t0 > 3) { printf("ready never appeared\n"); return 2; }
-                  usleep(5000);
-              }
-              printf("ready seen at %.3f\n", now_s() - t0); fflush(stdout);
-              fstat(fd, &st);
-              printf("mode=%o isfifo=%d\n", (unsigned)st.st_mode, (int)S_ISFIFO(st.st_mode)); fflush(stdout);
-              for (i = 0; i < 20; i++) {
-                  char buf[64];
-                  struct pollfd p;
-                  ssize_t n;
-                  int e, pr0, pr100;
-                  short rev0, rev100;
-                  errno = 0;
-                  n = read(fd, buf, sizeof(buf) - 1);
-                  e = errno;
-                  p.fd = fd; p.events = POLLIN; p.revents = 0;
-                  pr0 = poll(&p, 1, 0); rev0 = p.revents;
-                  p.revents = 0;
-                  pr100 = poll(&p, 1, 100); rev100 = p.revents;
-                  printf("iter %d read=%zd errno=%d poll0=%d rev=%04x poll100=%d rev100=%04x\n", i, n, e, pr0, (unsigned)rev0, pr100, (unsigned)rev100); fflush(stdout);
-                  if (n > 0) { buf[n] = 0; printf("data: %s\n", buf); break; }
-                  usleep(100000);
-              }
-              return 0;
-          }
-          EOF
-          cc -O2 -o /tmp/probe /tmp/probe.c && /tmp/probe
       - name: Corpus
         run: python3 tools/corpus.py
       - name: Document checks
@@ -119,7 +63,7 @@ jobs:
       - name: Line endings
         run: |
           git config core.autocrlf false
-          git checkout -- .
+          git checkout-index --all --force
       - name: Build cc_win and true
         shell: cmd
         run: |

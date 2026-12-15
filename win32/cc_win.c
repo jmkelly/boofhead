@@ -405,12 +405,9 @@ int main(int argc, char **argv) {
     str_add(&clargs, "cl ");
     str_add(&clargs, "/nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /wd4068 ");
     if (source) {
-        /* The split runtime TU carries the runtime banner and no generated
-         * main; tell the compat header not to emit the main wrapper there
-         * (the combined TU has both and keeps it). */
-        if (file_contains(work, "Boofhead C runtime, concatenated") &&
-            !file_contains(work, "int main(int argc")) {
-            str_add(&clargs, "/DBOOFHEAD_WIN_RUNTIME_TU ");
+        /* The runtime owns main in both split and combined builds. */
+        if (file_contains(work, "\nint main(int argc, char **argv) {")) {
+            str_add(&clargs, "/DBOOFHEAD_WIN_HAS_MAIN ");
         }
         str_add(&clargs, "/FI");
         str_quote(&clargs, compat);
