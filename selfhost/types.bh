@@ -228,7 +228,7 @@ fn fnptr(t: mut Types, params: []u32, ret_ty: u32) -> u32 {
   }
   call buf.push_str(mut out, ") -> ");
   call disp(t, ret_ty, mut out);
-  let text: str = buf.str(out);
+  let text: str = buf.take_str(out);
   let hit: Look = lookup(t, text);
   if hit.ok {
     ret hit.id;
@@ -352,7 +352,7 @@ fn task_ty(t: mut Types, inner: u32) -> u32 {
 fn display(t: view Types, id: u32) -> str {
   let out: Buf = buf.init();
   call disp(t, id, mut out);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn disp(t: view Types, id: u32, out: mut Buf) -> unit {

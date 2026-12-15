@@ -3,7 +3,7 @@
 `SPEC.md` says what is true. This file says why, and what was rejected. It is not
 normative. `README.md` has the requirement to mechanism table.
 
-## Five decisions everything follows from
+## Six decisions everything follows from
 
 **Views last one statement.** `view` and `mut` exist only as parameter modes, and a
 `let` of a view is rejected. The checker never asks how long a borrow lives, only
@@ -24,6 +24,12 @@ uniformly vertical. A computed value needs a binding and a `set` per branch.
 impls, so there is no search and no coherence. The only instantiation is a builtin
 container, memoised by element type. Compile time stays a function of source size
 rather than program structure.
+
+**Containers own their backing run.** `Vec`, `Buf`, and `Map` keep one heap allocation
+outside the region arena. Growth and shrink transfer to a new run and release the old
+one; `vec.release`, `buf.release`, and `map.release` consume the value, so the move rule
+prevents a second free. A run links to its current region, so region exit reclaims what
+the program did not release explicitly. There is no destructor or implicit scope drop.
 
 **Determinism is correctness.** Layout is declaration ordered, overflow traps, `Map`
 iterates in key order, the PRNG and hash are specified bit for bit, and there is no
@@ -49,7 +55,7 @@ Each was rejected for a compile time or reasoning cost a model cannot afford.
 | Traits, interfaces, operator overloading | resolution cost and confusing errors |
 | User generics | more instantiations to check, and the containers cover the shapes |
 | `char` and Unicode in the core | a normalisation invariant to defend, for little gain |
-| Manual free, arenas, or `defer` | deallocation in the source, where it is forgotten or doubled |
+| Raw free, implicit destructors, or `defer` | double free or hidden dataflow across moves, branches, and traps |
 | `Box[T]` for single objects | clumsy without returned views, and indices are better |
 | A native backend before self-hosting | C is far less work and the language is under test earlier |
 
@@ -57,12 +63,13 @@ Each was rejected for a compile time or reasoning cost a model cannot afford.
 
 Not a proof. Each claim, and where it is checked.
 
-- **No dangling reference.** Program memory is never freed. Region memory is freed only
-  when its region exits, and every store, constructor, push, and return checks k <= j.
-  A view cannot be bound, stored, or returned.
+- **No dangling reference.** Program memory is never freed. Region memory and owned
+  container runs outlive every value that reaches them, freed only at region exit or by
+  consuming release, and every store, constructor, push, and return checks k <= j. A
+  view cannot be bound, stored, or returned.
 - **No use after move.** A move is a binding from an affine value, a by-value argument,
-  or a consuming `match`. State is per binding and joined with "moved" at merges. There
-  are no partial moves.
+  a consuming `match`, or a consuming `release`. State is per binding and joined with
+  "moved" at merges, so a second free is `E0410`. There are no partial moves.
 - **No aliasing.** One statement holds at most one `mut` per root, and no view of that
   root may appear in the same call. All arguments are evaluated before the call.
 - **No undefined behaviour.** No pointer arithmetic, no uninitialised value, no

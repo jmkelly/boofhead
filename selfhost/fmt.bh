@@ -56,7 +56,7 @@ fn cat2(a: str, b: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, a);
   call buf.push_str(mut out, b);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn flush(f: mut Fmt, notes: view Vec[Comment], offset: u64, indent: u64, blank: bool) -> unit {
@@ -320,7 +320,7 @@ fn emit_type(a: view Ast, id: u32, out: mut Buf) -> unit {
 fn type_text(a: view Ast, id: u32) -> str {
   let out: Buf = buf.init();
   call emit_type(a, id, mut out);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // -------------------------------------------------------------- expressions
@@ -640,13 +640,13 @@ fn emit_pattern(a: view Ast, id: u32, out: mut Buf) -> unit {
 fn pattern_text(a: view Ast, id: u32) -> str {
   let out: Buf = buf.init();
   call emit_pattern(a, id, mut out);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn expr_text(a: view Ast, id: u32) -> str {
   let out: Buf = buf.init();
   call emit_expr(a, id, mut out);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // -------------------------------------------------------------- statements
@@ -661,7 +661,7 @@ fn join_lines(lines: view Vec[str], separator: str) -> str {
     call buf.push_str(mut out, lines[i]);
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn pad(indent: u64) -> str {
@@ -671,7 +671,7 @@ fn pad(indent: u64) -> str {
     call buf.push_str(mut out, "  ");
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // The one line form of a statement, or "" when the statement is a block.
@@ -712,7 +712,7 @@ fn simple_line(a: view Ast, id: u32) -> str {
     call buf.push_str(mut out, "call ");
     call emit_expr(a, n.a, mut out);
     call buf.push_str(mut out, ";");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret "";
 }

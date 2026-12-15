@@ -344,7 +344,7 @@ fn text(d: view Diags) -> str {
   }
   // The host joins diagnostic blocks with newlines and writes the final newline
   // once in emit_diagnostics, so the block text has no trailing newline.
-  let body: str = buf.str(out);
+  let body: str = buf.take_str(out);
   if body.len > 0 and body[body.len - 1] == 10 {
     ret str.sub(body, 0, body.len - 1);
   }
@@ -356,7 +356,7 @@ fn hex_byte(v: u8) -> str {
   let b: Buf = buf.init();
   call buf.push(mut b, digits[(v as u64) / 16]);
   call buf.push(mut b, digits[(v as u64) % 16]);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn json_str(out: mut Buf, s: str) -> unit {
@@ -434,5 +434,5 @@ fn jsonl(d: view Diags) -> str {
     call buf.push_str(mut out, "}");
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }

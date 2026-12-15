@@ -1,0 +1,60 @@
+use buf;
+use io;
+use map;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.with_cap(2);
+  call vec.push(mut v, 7);
+  call vec.push(mut v, 9);
+  call vec.push(mut v, 11);
+  call io.print(v.len, " ", v.cap, "\n");
+  call vec.clear(mut v);
+  call io.print(v.len, " ", v.cap, "\n");
+  call vec.shrink(mut v);
+  call io.print(v.len, " ", v.cap, "\n");
+  call vec.push(mut v, 5);
+  call vec.push(mut v, 6);
+  call vec.push(mut v, 7);
+  call vec.shrink(mut v);
+  call io.print(v.len, " ", v.cap, " ", v[2], "\n");
+  let e: Vec[u64] = vec.init();
+  call vec.shrink(mut e);
+  call vec.release(e);
+  call vec.release(v);
+
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "abcd");
+  call buf.push_str(mut b, "efgh");
+  let s: str = buf.str(b);
+  call io.print(s, " ", b.len, " ", b.cap, "\n");
+  call buf.clear(mut b);
+  call io.print(b.len, " ", b.cap, "\n");
+  call buf.shrink(mut b);
+  call io.print(b.len, " ", b.cap, "\n");
+  call buf.push_str(mut b, "xy");
+  call buf.shrink(mut b);
+  call io.print(b.len, " ", b.cap, " ", buf.str(b), "\n");
+  let eb: Buf = buf.init();
+  call buf.release(eb);
+  call buf.release(b);
+
+  let em: Map[u64, u64] = map.init();
+  call map.shrink(mut em);
+  call map.release(em);
+  let m: Map[u64, u64] = map.init();
+  let i: u64 = 0;
+  while i < 100 {
+    call map.set(mut m, i, i * 2);
+    set i = i + 1;
+  }
+  call io.print(m.len, " ", map.has(m, 99), "\n");
+  call map.shrink(mut m);
+  call io.print(m.len, " ", map.has(m, 50), "\n");
+  call map.clear(mut m);
+  call io.print(m.len, "\n");
+  call map.shrink(mut m);
+  call io.print(m.len, "\n");
+  call map.release(m);
+  ret 0;
+}

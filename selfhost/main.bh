@@ -248,7 +248,7 @@ fn temp_path(text: str, suffix: str) -> str {
   call buf.push_str(mut out, "/tmp/boofhead-");
   call push_hex16(mut out, str.hash(text));
   call buf.push_str(mut out, suffix);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // ------------------------------------------------------------------- cache
@@ -291,7 +291,7 @@ fn cache_path(text: str, cc: str, target: str) -> str {
   call buf.push_str(mut out, "/");
   call push_hex16(mut out, cache_key(text, cc, target));
   call buf.push_str(mut out, ".bin");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn cache_copy(key: str, to: str) -> i32 {
@@ -372,7 +372,7 @@ fn emit_message(emit: str) -> str {
   call buf.push_str(mut out, "`--emit=");
   call buf.push_str(mut out, emit);
   call buf.push_str(mut out, "` is not in Boofhead-0");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn flag_message(root: str, message: str) -> unit {
@@ -436,7 +436,7 @@ fn target_message(target: str) -> str {
   call buf.push_str(mut m, "`--target=");
   call buf.push_str(mut m, target);
   call buf.push_str(mut m, "` is not a target: x86_64-linux, aarch64-linux, or riscv64-linux");
-  ret buf.str(m);
+  ret buf.take_str(m);
 }
 
 // The identity of a file, or `None` when it cannot be read or is shorter than its
@@ -474,7 +474,7 @@ fn elf_text(id: ElfId) -> str {
   call buf.push_u64(mut out, id.ei_data);
   call buf.push_str(mut out, " e_machine=");
   call buf.push_u64(mut out, id.e_machine);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn elf_mismatch(root: str, out: str, target: str, want: ElfId, found: str) -> i32 {
@@ -681,7 +681,7 @@ fn deny_import_message(name: str) -> str {
   call buf.push_str(mut out, "`--deny=nondet` rejects the import of `");
   call buf.push_str(mut out, name);
   call buf.push_str(mut out, "`");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // `io`, `os`, `rand`, and `time` are the modules whose imports are denied, and
@@ -917,7 +917,7 @@ fn path_exists(path: str) -> bool {
 fn runtime_object(cc: str, key: str) -> Opt[str] {
   let rt: Buf = buf.init();
   call runtime_text.add(mut rt);
-  let text: str = buf.str(rt);
+  let text: str = buf.take_str(rt);
   // Keyed by the program text as well, so two concurrent builds never share a
   // partial object, and by the driver, so two compilers never share one either.
   let cpath: str = temp_path(codegen.cat3(text, key, cc), ".c");

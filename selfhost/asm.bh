@@ -266,7 +266,7 @@ fn hex_text(value: u64) -> str {
       call buf.push(mut out, digits[nibble]);
     }
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // One string constant in .rodata, interned by its bytes, referenced by label.
@@ -1008,7 +1008,7 @@ fn strip_underscores(text: str) -> str {
     }
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn inf_directive(a: view Asm, t: u32, negative: bool) -> str {
@@ -4794,6 +4794,17 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "call", "boofhead_vec_clear");
     ret ();
   }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rsi"));
+    call ins(mut a, "call", "boofhead_vec_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_vec_release");
+    ret ();
+  }
   if str.eq(t.name, "reserve") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
     call gen_expr(mut a, arg);
@@ -4913,6 +4924,16 @@ fn gen_map(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "call", "boofhead_map_clear");
     ret ();
   }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_map_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_map_release");
+    ret ();
+  }
   if str.eq(t.name, "keys") {
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
     call load_slot_q(mut a, base, 0, "%rdi");
@@ -4990,9 +5011,26 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call ins(mut a, "call", "boofhead_buf_clear");
     ret ();
   }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_release");
+    ret ();
+  }
   if str.eq(t.name, "str") {
     call load_slot_q(mut a, base, 0, "%rdi");
     call ins(mut a, "call", "boofhead_buf_str");
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "take_str") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_take_str");
     call store_slot_q(mut a, out_off, 0, "%rax");
     call store_slot_q(mut a, out_off, 8, "%rdx");
     ret ();

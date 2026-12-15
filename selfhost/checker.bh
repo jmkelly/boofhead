@@ -218,14 +218,14 @@ fn bq(s: str) -> str {
   call buf.push_str(mut b, "`");
   call buf.push_str(mut b, s);
   call buf.push_str(mut b, "`");
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn cat(a: str, b: str) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, a);
   call buf.push_str(mut o, b);
-  ret buf.str(o);
+  ret buf.take_str(o);
 }
 
 fn cat3(a: str, b: str, c: str) -> str {
@@ -233,7 +233,7 @@ fn cat3(a: str, b: str, c: str) -> str {
   call buf.push_str(mut o, a);
   call buf.push_str(mut o, b);
   call buf.push_str(mut o, c);
-  ret buf.str(o);
+  ret buf.take_str(o);
 }
 
 fn cat4(a: str, b: str, c: str, e: str) -> str {
@@ -242,20 +242,20 @@ fn cat4(a: str, b: str, c: str, e: str) -> str {
   call buf.push_str(mut o, b);
   call buf.push_str(mut o, c);
   call buf.push_str(mut o, e);
-  ret buf.str(o);
+  ret buf.take_str(o);
 }
 
 fn num(v: u64) -> str {
   let o: Buf = buf.init();
   call buf.push_u64(mut o, v);
-  ret buf.str(o);
+  ret buf.take_str(o);
 }
 
 fn neg_num(v: u64) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, "-");
   call buf.push_u64(mut o, v);
-  ret buf.str(o);
+  ret buf.take_str(o);
 }
 
 // "argument"/"arguments", and the payload form the match messages use.
@@ -571,7 +571,9 @@ fn drop_top(v: mut Vec[u32]) -> unit {
 // route so that a cycle cannot loop forever.
 fn copy_shaped(p: view Program, t: u32) -> bool {
   let seen: Vec[u32] = vec.with_cap(4);
-  ret copy_shaped_in(p, t, mut seen);
+  let out: bool = copy_shaped_in(p, t, mut seen);
+  call vec.release(seen);
+  ret out;
 }
 
 fn copy_shaped_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
@@ -641,7 +643,9 @@ fn copy_shaped_children(
 
 fn contains_pointer(p: view Program, t: u32) -> bool {
   let seen: Vec[u32] = vec.with_cap(4);
-  ret pointer_in(p, t, mut seen);
+  let out: bool = pointer_in(p, t, mut seen);
+  call vec.release(seen);
+  ret out;
 }
 
 fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
@@ -722,7 +726,9 @@ fn pointer_children(
 // region exit that would join it.
 fn contains_task(p: view Program, t: u32) -> bool {
   let seen: Vec[u32] = vec.with_cap(4);
-  ret task_in(p, t, mut seen);
+  let out: bool = task_in(p, t, mut seen);
+  call vec.release(seen);
+  ret out;
 }
 
 fn task_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
@@ -848,7 +854,7 @@ fn module_path(root_dir: str, dotted: str) -> str {
     set i = i + 1;
   }
   call buf.push_str(mut b, ".bh");
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 // Read and parse one file into the shared arena. 0 when the file cannot be
@@ -931,7 +937,7 @@ fn cycle_text(stack: []str, leaf: str) -> str {
     set i = i + 1;
   }
   call buf.push_str(mut b, leaf);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn add_use_site(st: mut Chk, leaf: str, target: str, site: Sp) -> unit {
@@ -1107,7 +1113,7 @@ fn qname(module: str, name: str) -> str {
   call buf.push_str(mut b, module);
   call buf.push_str(mut b, ".");
   call buf.push_str(mut b, name);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn func_index(p: view Program, module: str, name: str) -> CLook {
@@ -3770,7 +3776,7 @@ fn lit_decimal(text: str) -> str {
     set k = k - 1;
     call buf.push(mut out, digits[k] + 0x30);
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn lit_text(n: Node) -> str {
@@ -4094,6 +4100,7 @@ fn check_direct(
     set i = i + 1;
   }
   call exclusive(mut d, roots);
+  call vec.release(roots);
   let depth: u32 = 0;
   if contains_pointer(p, f.ret_ty) {
     set depth = st.depth;
@@ -4135,6 +4142,7 @@ fn check_indirect(
     set i = i + 1;
   }
   call exclusive(mut d, roots);
+  call vec.release(roots);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_indirect, module: "", name: "", func: 0, ty: callee,
     inst: [0, 0, 0], ninst: 0, copies: 0,
@@ -4234,6 +4242,8 @@ fn check_builtin(
     set k = k + 1;
   }
   call exclusive(mut d, roots);
+  call vec.release(roots);
+  call vec.release(hints);
   if str.eq(module, "par") {
     call check_par_kernel(mut p, mut d, call_id, n.text2, args);
   }

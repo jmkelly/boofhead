@@ -1,0 +1,15 @@
+use map;
+use str;
+
+fn leak() -> Map[str, u64] {
+  region {
+    let m: Map[str, u64] = map.init();
+    call map.set(mut m, str.sub("ab", 0, 1), 1);
+    ret m;
+  }
+  ret map.init();
+}
+
+fn main() -> i32 {
+  ret 0;
+}
