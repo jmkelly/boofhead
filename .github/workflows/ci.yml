@@ -54,16 +54,15 @@ jobs:
               snprintf(cmd, sizeof(cmd), "rm -f %s %s; mkfifo %s; ( exec 3>%s; : > %s; sleep 0.05; printf 'deadline-ok' >&3; exec 3>&-; rm -f %s ) &", fifo, ready, fifo, fifo, ready, ready);
               printf("setup cmd: %s\n", cmd); fflush(stdout);
               rc = system(cmd); printf("system rc=%d\n", rc); fflush(stdout);
+              fd = open(fifo, O_RDONLY | O_NONBLOCK);
+              printf("open fd=%d errno=%d\n", fd, errno); fflush(stdout);
+              if (fd < 0) return 3;
               t0 = now_s();
               while (stat(ready, &st) != 0) {
                   if (now_s() - t0 > 3) { printf("ready never appeared\n"); return 2; }
                   usleep(5000);
               }
               printf("ready seen at %.3f\n", now_s() - t0); fflush(stdout);
-              usleep(200000);
-              fd = open(fifo, O_RDONLY | O_NONBLOCK);
-              printf("open fd=%d errno=%d\n", fd, errno); fflush(stdout);
-              if (fd < 0) return 3;
               fstat(fd, &st);
               printf("mode=%o isfifo=%d\n", (unsigned)st.st_mode, (int)S_ISFIFO(st.st_mode)); fflush(stdout);
               for (i = 0; i < 20; i++) {
