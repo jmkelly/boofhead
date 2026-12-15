@@ -535,9 +535,10 @@ fn add(out: mut Buf) -> unit {
   call buf.push_str(mut out, "    if (s.len && s.data) boofhead_buf_append(b, s.data, s.len);\n");
   call buf.push_str(mut out, "}\n");
   call buf.push_str(mut out, "\n");
+  // Twenty digits cover uint64_t; the explicit bound lets GCC prove the copy length.
   call buf.push_str(mut out, "static inline uint64_t boofhead_u64_decimal(uint64_t v, char *out) {\n");
   call buf.push_str(mut out, "    uint64_t n = 1, t = v, i;\n");
-  call buf.push_str(mut out, "    while (t >= 10) {\n");
+  call buf.push_str(mut out, "    while (t >= 10 && n < 20) {\n");
   call buf.push_str(mut out, "        t /= 10;\n");
   call buf.push_str(mut out, "        n++;\n");
   call buf.push_str(mut out, "    }\n");

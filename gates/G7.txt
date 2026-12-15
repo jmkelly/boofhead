@@ -1,15 +1,13 @@
 G7 native backend
 programs: 100
-agreement: 98 clean, 2 differ in stderr text only
+agreement: 100 clean, 0 differ in stderr text only
 unsupported: 0
 difference: 0
 broken: 0
 coverage: 100 of 100 programs
-stderr corpus/runtime/rand: stderr differs
-stderr corpus/runtime/sort_by: stderr differs
 native optimiser level: 2
 self-host: 3 native stages built
 self-host: stages 1, 2 and 3 are byte identical
 self-host: every stage runs examples/hello.bh
-elapsed 66.57s
+elapsed 67.31s
 verdict: agreement

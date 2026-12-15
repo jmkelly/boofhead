@@ -1006,7 +1006,7 @@ void boofhead_buf_push_str(boofhead_buf *b, boofhead_str s) {
 
 static inline uint64_t boofhead_u64_decimal(uint64_t v, char *out) {
     uint64_t n = 1, t = v, i;
-    while (t >= 10) {
+    while (t >= 10 && n < 20) {
         t /= 10;
         n++;
     }
@@ -3067,7 +3067,7 @@ static const uint8_t s597[] = { 118,111,105,100,32,98,111,111,102,104,101,97,100
 static const uint8_t s598[] = { 32,32,32,32,105,102,32,40,115,46,108,101,110,32,38,38,32,115,46,100,97,116,97,41,32,98,111,111,102,104,101,97,100,95,98,117,102,95,97,112,112,101,110,100,40,98,44,32,115,46,100,97,116,97,44,32,115,46,108,101,110,41,59,10 };
 static const uint8_t s599[] = { 115,116,97,116,105,99,32,105,110,108,105,110,101,32,117,105,110,116,54,52,95,116,32,98,111,111,102,104,101,97,100,95,117,54,52,95,100,101,99,105,109,97,108,40,117,105,110,116,54,52,95,116,32,118,44,32,99,104,97,114,32,42,111,117,116,41,32,123,10 };
 static const uint8_t s600[] = { 32,32,32,32,117,105,110,116,54,52,95,116,32,110,32,61,32,49,44,32,116,32,61,32,118,44,32,105,59,10 };
-static const uint8_t s601[] = { 32,32,32,32,119,104,105,108,101,32,40,116,32,62,61,32,49,48,41,32,123,10 };
+static const uint8_t s601[] = { 32,32,32,32,119,104,105,108,101,32,40,116,32,62,61,32,49,48,32,38,38,32,110,32,60,32,50,48,41,32,123,10 };
 static const uint8_t s602[] = { 32,32,32,32,32,32,32,32,116,32,47,61,32,49,48,59,10 };
 static const uint8_t s603[] = { 32,32,32,32,32,32,32,32,110,43,43,59,10 };
 static const uint8_t s604[] = { 32,32,32,32,102,111,114,32,40,105,32,61,32,110,59,32,105,32,62,32,48,59,32,105,45,45,41,32,123,10 };
@@ -16268,7 +16268,7 @@ static boofhead_unit F_runtime_text_add(boofhead_buf *v394) {
   boofhead_str t522 = ((boofhead_str){ (const uint8_t *)s600, 30 });
   boofhead_buf_push_str(&((*v394)), t522);
   (void)(((boofhead_unit){0}));
-  boofhead_str t523 = ((boofhead_str){ (const uint8_t *)s601, 22 });
+  boofhead_str t523 = ((boofhead_str){ (const uint8_t *)s601, 32 });
   boofhead_buf_push_str(&((*v394)), t523);
   (void)(((boofhead_unit){0}));
   boofhead_str t524 = ((boofhead_str){ (const uint8_t *)s602, 17 });
@@ -20338,7 +20338,7 @@ static boofhead_unit F_runtime_text_add(boofhead_buf *v394) {
 }
 
 static boofhead_unit F_runtime_text_par_add(boofhead_buf *v395) {
-  boofhead_enter("par_add", "selfhost/runtime_text.bh", 1903, 1);
+  boofhead_enter("par_add", "selfhost/runtime_text.bh", 1904, 1);
   boofhead_str t0 = ((boofhead_str){ (const uint8_t *)s1493, 77 });
   boofhead_buf_push_str(&((*v395)), t0);
   (void)(((boofhead_unit){0}));
@@ -21292,7 +21292,7 @@ static boofhead_unit F_runtime_text_par_add(boofhead_buf *v395) {
 }
 
 static boofhead_unit F_runtime_text_task_add(boofhead_buf *v396) {
-  boofhead_enter("task_add", "selfhost/runtime_text.bh", 2227, 1);
+  boofhead_enter("task_add", "selfhost/runtime_text.bh", 2228, 1);
   boofhead_str t0 = ((boofhead_str){ (const uint8_t *)s1711, 78 });
   boofhead_buf_push_str(&((*v396)), t0);
   (void)(((boofhead_unit){0}));
