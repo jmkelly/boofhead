@@ -213,6 +213,14 @@ static inline int boofhead_win_stat(const char *path, struct stat *st) {
 #define __attribute__(x)
 #endif
 
+/* GCC builtin used by the runtime's stack-limit guard. On Windows fibers
+ * the task stack limit is 0, so the compared value never fires; the symbol
+ * only has to link. Level is always 0 at the single call site. */
+static inline void *__builtin_frame_address(unsigned int level) {
+    (void)level;
+    return _AddressOfReturnAddress();
+}
+
 /* GCC atomic fetch-add used by the par work queue. */
 #ifndef __atomic_fetch_add
 #define __atomic_fetch_add(ptr, value, order) \
