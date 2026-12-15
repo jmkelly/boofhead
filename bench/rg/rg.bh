@@ -16,8 +16,11 @@
 // inside the language, without a library change.
 use buf;
 use io;
+use mem;
 use os;
 use str;
+use task;
+use vec;
 
 const nl: u8 = 10;
 
@@ -167,46 +170,56 @@ fn read_text(path: str) -> str {
   ret out;
 }
 
-fn join_path(dir: str, name: str) -> str {
-  let out: Buf = buf.init();
-  call buf.push_str(mut out, dir);
-  if dir.len == 0 or dir[dir.len - 1] != 47 {
-    call buf.push(mut out, 47);
+fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
+  let path: Buf = buf.init();
+  match os.listdir(dir) {
+    Ok(names) => {
+      let i: u64 = 0;
+      while i < names.len {
+        let name: str = names[i];
+        call buf.clear(mut path);
+        call buf.push_str(mut path, dir);
+        if dir.len == 0 or dir[dir.len - 1] != 47 {
+          call buf.push(mut path, 47);
+        }
+        call buf.push_str(mut path, name);
+        let child: str = buf.str(path);
+        match os.lstat(child) {
+          Ok(st) => {
+            if st.is_dir {
+              call collect_paths(child, mut out);
+            } else if st.is_file {
+              call vec.push(mut out, child);
+            }
+          },
+          Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+        }
+        set i = i + 1;
+      }
+    },
+    Err(e) => { call io.eprint("rg: ", dir, ": ", e.kind, "\n"); }
   }
-  call buf.push_str(mut out, name);
-  ret buf.str(out);
+  ret ();
 }
 
-fn walk(dir: str, pat: str) -> FileStat {
+struct ScanJob {
+  files: Frozen[Vec[str]],
+  pat: str,
+  start: u64,
+  step: u64,
+  count: u64
+}
+
+fn scan_stride(job: ScanJob) -> FileStat {
   let sum: FileStat = FileStat { hits: 0, bytes: 0 };
-  region {
-    match os.listdir(dir) {
-      Ok(names) => {
-        let i: u64 = 0;
-        while i < names.len {
-          let name: str = names[i];
-          let child: str = join_path(dir, name);
-          match os.lstat(child) {
-            Ok(st) => {
-              if st.is_dir {
-                let sub: FileStat = walk(child, pat);
-                set sum.hits = sum.hits + sub.hits;
-                set sum.bytes = sum.bytes + sub.bytes;
-              } else if st.is_file {
-                region {
-                  let got: FileStat = read_file(child, pat, "scan");
-                  set sum.hits = sum.hits + got.hits;
-                  set sum.bytes = sum.bytes + got.bytes;
-                }
-              }
-            },
-            Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
-          }
-          set i = i + 1;
-        }
-      },
-      Err(e) => { call io.eprint("rg: ", dir, ": ", e.kind, "\n"); }
+  let i: u64 = job.start;
+  while i < job.count {
+    region {
+      let got: FileStat = read_file(job.files[i], job.pat, "scan");
+      set sum.hits = sum.hits + got.hits;
+      set sum.bytes = sum.bytes + got.bytes;
     }
+    set i = i + job.step;
   }
   ret sum;
 }
@@ -224,7 +237,25 @@ fn main() -> i32 {
     ret 2;
   }
   if str.eq(mode, "tree") {
-    let _sum: FileStat = walk(args[2], pat);
+    let files: Vec[str] = vec.init();
+    call collect_paths(args[2], mut files);
+    let count: u64 = files.len;
+    let table: Frozen[Vec[str]] = mem.freeze(files);
+    if count > 0 {
+      let workers: u64 = 24;
+      if workers > count {
+        set workers = count;
+      }
+      let ts: Vec[Task[FileStat]] = vec.with_cap(workers);
+      let w: u64 = 0;
+      while w < workers {
+        call vec.push(mut ts, task.spawn(scan_stride, ScanJob {
+          files: table, pat: pat, start: w, step: workers, count: count
+        }));
+        set w = w + 1;
+      }
+      let _parts: Vec[FileStat] = task.join_all(ts);
+    }
     ret 0;
   }
   let list: str = read_text(args[2]);
