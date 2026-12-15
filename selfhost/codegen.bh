@@ -1124,15 +1124,41 @@ fn without_underscores(text: str) -> str {
 fn float_text_lit(g: mut Gen, text: str, t: u32, neg: bool) -> str {
   let ct: str = ctype(mut g, t);
   let out: Buf = buf.init();
+  let simple: str = without_underscores(text);
+  let zero: f64 = 0.0;
+  let one: f64 = 1.0;
+  let pinf: f64 = one / zero;
+  let value: f64 = 0.0;
+  let overflow: bool = false;
+  match str.parse_f64(simple) {
+    Ok(v) => { set value = v; },
+    Err(e) => {
+      if e.kind == 2 {
+        set overflow = true;
+      }
+    }
+  }
+  let is_f32: bool = types.is_prim_named(g.p.types, t, "f32");
+  if is_f32 and not overflow {
+    let narrow: f32 = value as f32;
+    let widened: f64 = narrow as f64;
+    if widened == pinf {
+      set overflow = true;
+    }
+  }
   call buf.push_str(mut out, "((");
   call buf.push_str(mut out, ct);
   call buf.push_str(mut out, ")");
   if neg {
     call buf.push_str(mut out, "-");
   }
-  call buf.push_str(mut out, without_underscores(text));
-  if types.is_prim_named(g.p.types, t, "f32") {
-    call buf.push_str(mut out, "f");
+  if overflow {
+    call buf.push_str(mut out, "INFINITY");
+  } else {
+    call buf.push_str(mut out, simple);
+    if is_f32 {
+      call buf.push_str(mut out, "f");
+    }
   }
   call buf.push_str(mut out, ")");
   ret buf.str(out);

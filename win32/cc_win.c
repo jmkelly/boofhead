@@ -191,6 +191,91 @@ static int run_process(Str *cmdline, int capture_output) {
     return (int)code;
 }
 
+static int env_ready(void) {
+    return GetEnvironmentVariableA("INCLUDE", NULL, 0) > 0 &&
+           GetEnvironmentVariableA("LIB", NULL, 0) > 0;
+}
+
+static int load_env_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    char *buf;
+    long len;
+    char *p;
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    len = ftell(f);
+    if (len <= 0 || len > 1024 * 1024) {
+        fclose(f);
+        return 0;
+    }
+    fseek(f, 0, SEEK_SET);
+    buf = (char *)malloc((size_t)len + 1);
+    if (!buf) {
+        fclose(f);
+        return 0;
+    }
+    if (fread(buf, 1, (size_t)len, f) != (size_t)len) {
+        free(buf);
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    buf[len] = 0;
+    p = buf;
+    while (*p) {
+        char *line = p;
+        char *end;
+        char *eq;
+        while (*p && *p != '\n') p++;
+        if (*p == '\n') *p++ = 0;
+        end = line + strlen(line);
+        while (end > line && (end[-1] == '\r' || end[-1] == ' ')) end--;
+        *end = 0;
+        if (!line[0] || line[0] == '=') continue;
+        eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        if (line[0]) SetEnvironmentVariableA(line, eq + 1);
+    }
+    free(buf);
+    return env_ready();
+}
+
+static void capture_vcvars(const char *vcvars, const char *cache) {
+    char tmp[MAX_PATH];
+    Str cmd;
+    snprintf(tmp, sizeof(tmp), "%s.%lu", cache,
+             (unsigned long)GetCurrentProcessId());
+    str_init(&cmd);
+    str_add(&cmd, "cmd.exe /d /s /c \"call ");
+    str_quote(&cmd, vcvars);
+    str_add(&cmd, " >nul && set > ");
+    str_quote(&cmd, tmp);
+    str_add(&cmd, "\"");
+    if (run_process(&cmd, 1) == 0 && GetFileAttributesA(tmp) != INVALID_FILE_ATTRIBUTES) {
+        if (!MoveFileExA(tmp, cache, MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileA(tmp);
+        }
+    } else {
+        DeleteFileA(tmp);
+    }
+    free(cmd.data);
+}
+
+static void ensure_toolchain_env(const char *vcvars) {
+    char temp_dir[MAX_PATH];
+    char cache[MAX_PATH];
+    DWORD n;
+    if (env_ready()) return;
+    n = GetTempPathA(MAX_PATH, temp_dir);
+    if (n == 0 || n >= MAX_PATH) strcpy(temp_dir, ".");
+    snprintf(cache, sizeof(cache), "%sboofhead-vcvars-env.txt", temp_dir);
+    if (!load_env_file(cache)) {
+        capture_vcvars(vcvars, cache);
+        (void)load_env_file(cache);
+    }
+}
+
 int main(int argc, char **argv) {
     char dir[MAX_PATH];
     char compat[MAX_PATH + 64];
@@ -265,7 +350,7 @@ int main(int argc, char **argv) {
     }
 
     snprintf(work, sizeof(work), "%s", source);
-    if (file_contains(source, "({") || file_contains(source, "    pid = fork();")) {
+    if (file_contains(source, "({")) {
         Str py;
         char tmp[MAX_PATH * 2];
         snprintf(tmp, sizeof(tmp), "%s.win%lu.c", source,
@@ -313,16 +398,15 @@ int main(int argc, char **argv) {
 
     str_init(&cmdline);
     {
-        const char *include_env = getenv("INCLUDE");
-        const char *lib_env = getenv("LIB");
-        if (include_env && include_env[0] && lib_env && lib_env[0]) {
+        const char *vcvars = getenv("BOOFHEAD_VCVARS");
+        if (!vcvars || !vcvars[0]) {
+            vcvars = "C:\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat";
+        }
+        ensure_toolchain_env(vcvars);
+        if (env_ready()) {
             str_add(&cmdline, "cl.exe ");
             str_addn(&cmdline, clargs.data + 3, strlen(clargs.data + 3));
         } else {
-            const char *vcvars = getenv("BOOFHEAD_VCVARS");
-            if (!vcvars || !vcvars[0]) {
-                vcvars = "C:\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat";
-            }
             str_add(&cmdline, "cmd.exe /d /s /c \"");
             str_add(&cmdline, "call ");
             str_quote(&cmdline, vcvars);
