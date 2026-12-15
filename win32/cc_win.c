@@ -299,6 +299,8 @@ int main(int argc, char **argv) {
     const char *asm_arg = NULL;
     const char *output_arg = NULL;
     const char *objects[64];
+    char copies[64][MAX_PATH * 2 + 24];
+    int n_copies = 0;
     int n_objects = 0;
     char source_buf[MAX_PATH * 2];
     char output_buf[MAX_PATH * 2];
@@ -439,17 +441,19 @@ int main(int argc, char **argv) {
             has_suffix(obj, ".res")) {
             str_quote(&clargs, obj);
         } else {
-            /* The driver names its objects .o or .o.<stamp>; cl only
-             * forwards .obj inputs to the linker, so present a copy
-             * under that suffix. */
-            char objbuf[MAX_PATH * 2 + 8];
-            snprintf(objbuf, sizeof(objbuf), "%s.obj", obj);
-            if (!CopyFileA(obj, objbuf, FALSE)) {
-                fprintf(stderr, "cc_win: cannot copy object %s to %s\n",
-                        obj, objbuf);
+            /* cl needs .obj. Concurrent links share the cached runtime
+             * object, so each invocation needs its own writable copy. */
+            char *objbuf = copies[n_copies];
+            int len = snprintf(objbuf, sizeof(copies[0]), "%s.%lu.%d.obj",
+                               obj, (unsigned long)GetCurrentProcessId(), i);
+            if (len < 0 || (size_t)len >= sizeof(copies[0]) ||
+                !CopyFileA(obj, objbuf, FALSE)) {
+                fprintf(stderr, "cc_win: cannot copy object %s to %s\n", obj, objbuf);
                 free(clargs.data);
-                return 3;
+                i = 3;
+                goto cleanup;
             }
+            n_copies++;
             str_quote(&clargs, objbuf);
         }
     }
@@ -476,5 +480,7 @@ int main(int argc, char **argv) {
     i = run_process(&cmdline, 1);
     free(clargs.data);
     free(cmdline.data);
+cleanup:
+    while (n_copies) DeleteFileA(copies[--n_copies]);
     return i;
 }
