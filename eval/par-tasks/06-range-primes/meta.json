@@ -1,0 +1,10 @@
+{
+  "id": "06-range-primes",
+  "difficulty": "medium",
+  "constructs": [
+    "par.chunks",
+    "pure kernel",
+    "primality",
+    "range partition"
+  ]
+}

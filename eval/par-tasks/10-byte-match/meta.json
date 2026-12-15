@@ -1,0 +1,10 @@
+{
+  "id": "10-byte-match",
+  "difficulty": "easy",
+  "constructs": [
+    "par.map",
+    "Frozen context",
+    "pure kernel",
+    "byte comparison"
+  ]
+}

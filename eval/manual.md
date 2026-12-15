@@ -10,7 +10,6 @@ fn main() -> i32 {
   ret 0;
 }
 ```
-
 `use vec;` imports the builtin module `vec`, or a file `vec.bh` beside the root. Calls are qualified with the module leaf name (`vec.push(...)`); types are never qualified. An unused `use` is E0205. Case is checked: bindings, params, functions, consts, fields and modules start lowercase; types and variants start uppercase. Write `const size: u64 = 3;`, never `SIZE`.
 
 ## Types
@@ -24,10 +23,8 @@ fn main() -> i32 {
 | `Vec[T] Buf str Opt[T] Res[T, E] Map[K, V]` | builtin containers |
 
 There is no tuple, no `char` (a byte is `u8`), no `i128`, no user generics, no aliases. A `let`, a parameter and a return type always carry an explicit type. Copy-shaped values duplicate on assignment, passing and return: scalars, `str`, `fn`, and arrays, structs, enums, `Opt`, `Res` whose components are all copy-shaped. Affine values move instead: `Vec`, `Buf`, `Map`, and any type containing one. Using a moved name is E0410.
-
 Construct a struct with `Point { x: 1, y: 2 }`: every field exactly once, any order, and `Point { x, y }` shorthand.
 Construct an enum variant with `Circle(4)` or `Empty`; both need an expected type, and a struct literal at the head of an `if`/`while` condition needs parentheses (E0006).
-
 ## Statements
 | Form | Notes |
 | --- | --- |
@@ -42,10 +39,8 @@ Construct an enum variant with `Circle(4)` or `Empty`; both need an expected typ
 | `call f(args);`, `region { }` | discards the return; opens an allocation scope |
 
 Blocks hold statements only: no `if` expression, no tail expression, no ternary, no expression statement. A discarded call is `call f();`. Every `let` binding is mutable; there is no `mut` on `let`. No rebinding in one block (E0207), but a nested block may shadow. `set` targets a local binding or a `mut` parameter; a value parameter and a `view` parameter are read-only (E0311), as are `.len` and `.cap`.
-
 ## Operators and traps
 Tightest first: `() [] . call`, unary `- ~`, `as`, `* / % *%`, `+ - +% -%`, `<< >>`, `&`, `^`, `|`, `== != < <= > >=` (non-associative), `not`, `and`, `or`.
-
 | Operation | Behaviour |
 | --- | --- |
 | integer `+ - *`, `/ %` | overflow T0002; zero divisor or `MIN / -1` T0003; `/` truncates toward zero, `%` keeps the dividend's sign |
@@ -205,6 +200,12 @@ fn main() -> i32 {
 ```
 
 A `str` from `buf.str` inside a region has that region's depth and cannot be stored outside; a literal has depth 0 and always escapes. Binding, passing or returning an affine value moves it; using the old name is E0410. A field or element cannot be moved out (E0411); use `mem.swap` or `vec.take`. `set v[i] = x` is fine, but `let w: Vec[i64] = v[i]` is E0412. A view is statement-scoped.
+
+## Concurrency (L0)
+A function marked `pure` after its return type calls only other `pure` functions and the pure modules `buf`, `map`, `math`, `mem`, `sort`, `str`, `test`, and `vec`, never through a function value. `use mem;` gives `mem.freeze(v)`, which consumes a `Vec` of copy-shaped elements into a copy-shaped `Frozen[T]` read as `t[i]`. Import `par` or `task` for concurrency; worker count comes from `BOOFHEAD_WORKERS` or `--workers=N` and never changes output.
+- `par.map(ctx, src, grain, k) -> Vec[U]` calls `k(ctx, i, src[i])` for a `Vec`; `par.update(ctx, mut v, grain, k)` replaces each element with `k(ctx, i, v[i])`; `par.chunks(ctx, lo, hi, grain, k) -> Vec[U]` calls `k(ctx, lo_j, hi_j)` over `[lo + j*grain, min(lo + (j+1)*grain, hi))`. Each kernel `k` is a direct function name marked `pure`, with copy-shaped parameters and a copy-shaped result (no `str`, `Vec`, or `Map`), and result order is chunk order at every worker count. `grain` zero traps T0003.
+- `task.spawn(f, arg) -> Task[U]` starts `f(arg)`; `task.join(t) -> U` consumes the handle; `task.join_all(ts) -> Vec[U]` joins in index order. Arguments and results are copy-shaped or moved affine values, and a region joins its tasks at exit.
+L0 programs share no mutable state and keep `io`, `os`, `time`, and `rand` out of kernels and tasks, so output and traps are identical at every worker count.
 
 ## Library
 | Module | Functions |

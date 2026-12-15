@@ -1,0 +1,10 @@
+{
+  "id": "07-map-words",
+  "difficulty": "medium",
+  "constructs": [
+    "par.map",
+    "str element",
+    "pure kernel",
+    "case count"
+  ]
+}

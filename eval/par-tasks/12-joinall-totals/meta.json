@@ -1,0 +1,10 @@
+{
+  "id": "12-joinall-totals",
+  "difficulty": "medium",
+  "constructs": [
+    "task.spawn",
+    "task.join_all",
+    "Frozen",
+    "fixed task count"
+  ]
+}

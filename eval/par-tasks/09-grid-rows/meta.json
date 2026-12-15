@@ -1,0 +1,10 @@
+{
+  "id": "09-grid-rows",
+  "difficulty": "medium",
+  "constructs": [
+    "par.chunks",
+    "Frozen context",
+    "pure kernel",
+    "matrix rows"
+  ]
+}
