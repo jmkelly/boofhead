@@ -47,6 +47,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # Bootstrap and corpus fixtures are compared byte for byte.
+      - name: Preserve committed line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -60,10 +63,6 @@ jobs:
           if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
           "BOOFHEAD_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "vcvars: $vcvars"
-      - name: Line endings
-        run: |
-          git config core.autocrlf false
-          git checkout-index --all --force
       - name: Build cc_win and true
         shell: cmd
         run: |
