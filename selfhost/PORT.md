@@ -47,9 +47,13 @@ grammar copy still matches the file.
 | `lexer.bh` | source bytes to tokens |
 | `ast.bh` | node arena, node kinds, builders, accessors |
 | `parser.bh` | tokens to nodes |
-| `types.bh` | type arena, interning, display, layout, copy and pointer shape |
+| `types.bh` | type arena, interning, display, and kind predicates |
 | `library.bh` | builtin signatures and builtin module tables |
-| `checker.bh` | module graph, signature tables, body checking, `Program` |
+| `program.bh` | the checked `Program` record and accessors |
+| `checker.bh` | module graph, signature tables, and body checking |
+| `analysis.bh` | shared facts, bounds, intervals, versions, and call epoch |
+| `layout.bh` | shared type sizes, field offsets, and payload selection |
+| `plan.bh` | shared builtin helpers, argument coercions, and result shapes |
 | `codegen.bh` | C text, byte identical to the host emitter |
 | `asm.bh` | x86-64 assembly, the native backend |
 | `fmt.bh` | canonical formatting, byte identical to the host |
@@ -57,8 +61,8 @@ grammar copy still matches the file.
 | `runtime_text.bh` | generated runtime C chunks |
 | `grammar_text.bh` | generated EBNF chunks |
 
-Dependencies point down this list only. `checker.bh` defines `Program`, the record
-`codegen.bh` reads. `main.bh` owns process boundaries and nothing else.
+Dependencies point down this list only. `program.bh` defines `Program`; the shared
+`analysis.bh`, `layout.bh`, and `plan.bh` modules feed both printers. `main.bh` owns process boundaries and nothing else.
 
 ## Data model
 
@@ -96,9 +100,9 @@ mask, so a grow allocates one chunk and copies nothing.
 
 `types.bh` provides interned ids for `Prim`, `Array`, `Slice`, `FnPtr`, `Struct`,
 `Enum`, `Vec`, `Buf`, `str`, `Map`, `Opt`, `Res`, and `View`, plus `display` and the
-kind predicates. Layout, copy shape, and pointer reachability need the program's
-struct and enum tables, so `checker.bh` provides `size_align`, `copy_shaped`, and
-`contains_pointer`. The fixed ids are `UNIT` 0, then the prims interned in this order:
+kind predicates. `layout.bh` owns the shared backend layout and payload offsets;
+`checker.bh` provides `size_align`, `copy_shaped`, and `contains_pointer` for checks
+and arena rules. The fixed ids are `UNIT` 0, then the prims interned in this order:
 `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit`.
 
 ### `Program`
@@ -124,8 +128,8 @@ anything else. The fields, in contract terms:
   flat arena of payload type ids for match arms.
 - `fn_refs`, `const_refs`: `Map[u64, u32]`, and `bare_variants: Map[u64, u32]` for a
   synthesized variant node. `variant_refs: Map[u64, Ref]`.
-- `sig_builtin: Map[u64, Sig]`: the resolved library signature per call node. Codegen
-  does not read it today; it is the port of the host's `builtin_signatures`.
+- `sig_builtin: Map[u64, Sig]`: the resolved library signature per call node. `plan.bh`
+  reads it to derive builtin argument, coercion, and result shapes.
 
 ## Emitter ordering
 
@@ -146,8 +150,6 @@ collection, then `let`, `for`, and pattern bindings during body checking in sour
 order. The C names are `v1..vN`, so this order is output.
 - Template counters reset per function and increase in emission order. `tN` and
 `sN` numbering is output.
-- Type declarations are emitted in first-`need` order, which follows the sorted
-`expr_types` values by display text and then function parameters and returns.
 - The header line says the host compiler. boofhead-c emits it unchanged, because the
 gate compares whole files.
 
@@ -211,10 +213,8 @@ Recorded 2026-12-13. The gate is green.
   identical. G5 records the C path from the committed bootstrap.
 - The compiler is 19,195 lines, excluding the generated text and the probes.
 
-## Known limitations to record
-- Temp files persist under `/tmp`, keyed by an FNV hash of their text. The
-  `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
-- Module paths are built from the root's directory string. Absolute roots stay
-  absolute; relative roots stay relative. There is no canonicalising filesystem call.
-- Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt
-  where the host prints U+FFFD. JSON diagnostics, codes, and spans agree.
+## Known limitations
+- Temp files persist under `/tmp` keyed by an FNV hash of their text; `BOOFHEAD_KEEP_C`
+  prints the kept path, and `compiler/DECISIONS.md` owns it.
+- Paths come from the root's directory string; there is no canonicalising filesystem call.
+  Invalid UTF-8 prints the raw byte where the host printed U+FFFD; JSON, codes, spans agree.

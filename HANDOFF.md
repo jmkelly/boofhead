@@ -9,7 +9,7 @@ lives in beads.
 ## Commands
 
 ```
-./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.23s, the dev loop
+./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.63s, the dev loop
 python3 tools/corpus.py                                    # 165 cases, 0.3s warm
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
@@ -89,11 +89,11 @@ exist in both backends, and the worker count never changes output.
 
 - The corpus has 165 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 84,918 line C text.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 86,049 line C text.
 - G7: every one of the 101 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.23s against 2s, loop 1.55s against 3s, corpus 17.06s cold
-  against 19s (re-derived for 164 cases; first median 17.19s missed 17.0s), 24,602 source lines against 25k. Four of four met.
+- G6: self-compile 1.63s against 2s, loop 1.66s against 3s, corpus 18.47s cold
+  against 19s, 24,972 source lines against 25k. Four of four met.
 - The compiler checks its own source in 0.22s and holds 72.4 MiB; a native build peaks at
   167 MiB, down from 239, after the emitter's line buffers were reused.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.

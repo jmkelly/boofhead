@@ -83,8 +83,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
   24 MiB live. A read does not re-check the arena length, because the id comes from the
   compiler's own graph. Field writes go through `ast.set_<field>`: a chunk element is
   not a place the language lets you assign through.
-- **Types intern by display text.** Two type ids are equal exactly when their `display`
-  strings match; the container rules and mangling read the interned id.
+- **Types intern by display text.** Type id equality and mangling read the interned `display` text.
 - **Emitter order is contract.** Interning, declaration order, binding uids, and temp
   numbering follow one traversal, so two builds of one source emit the same bytes.
 - **Temp files persist.** Boofhead-0 has no file removal, so the C or assembly, the object,
@@ -102,10 +101,8 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **The small runtime helpers are `static inline`.** An out-of-line call per byte cost
   the string benchmark 93ms of its 231ms; the inner helpers recover it (231ms to 138ms).
   Public `boofhead_*` entry points stay non-static so the native backend can link them.
-- **Invalid UTF-8 prints the raw byte.** A caret echoes the source bytes, and the JSON
-  diagnostics and spans agree either way; the corpus compares those.
-- **The parser keeps one unreachable node**, because comparison recovery discards an
-  operand the arena still holds.
+- **Invalid UTF-8 prints the raw byte.** A caret echoes the source bytes and JSON diagnostics and spans agree; the corpus compares those.
+- **The parser keeps one unreachable node** because comparison recovery discards an operand the arena still holds.
 - **The native loop is the development path.** G6 measured the native self-compile at
   about 1s against 26s for the C release build; `gates/G6.txt` holds the budgets.
 - **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
@@ -126,9 +123,10 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
   the same mapping. A fact dies when its binding is written, and a loop head hides what
   an enclosing block proved. `tools/optdiff.py` proves the levels agree, and G7's
   self-host must be byte identical at every level, which caught the writeback bug.
-- **The C emitter keeps the same bound fact.** `codegen.bh` reads `while i < v.len` as a
-  proof for that loop body, with the life the native one has, so the release path drops a
-  proven guard. `--opt` cannot gate it: `--opt` with `--emit=c` is `B0003`.
+- **Both backends share one bound and interval analysis.** `analysis.bh` owns index facts,
+  loop ranges, versions, and the call epoch; the C emitter proofs and native level 2
+  bounds and overflow proofs read the same facts. `--opt` cannot gate the C path:
+  `--opt` with `--emit=c` is `B0003`.
 - **The asm backend covers what it claims.** `tools/g7.py --require-all` agrees with the
   C backend on every program it covers, and its three native stages are byte identical.
   A construct outside the subset sets a reason and exits 3 with `the asm backend does not
@@ -136,8 +134,10 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **Every Boofhead function takes a hidden result pointer and one pointer per parameter.**
   Value arguments point at a caller copy, `mut` at the caller place, and `view` at the
   value. That keeps structs, arrays, and enums out of the SysV aggregate rules. Every
-  expression owns a frame slot sized by the C layout, so a slot holds a struct exactly
-  as `codegen.bh` would.
+  expression owns a frame slot sized by the shared `layout.bh`, so a slot holds a struct
+  exactly as the C printer declares it.
+- **One layout and builtin plan serve both backends.** `layout.bh` owns type sizes and
+  offsets; `plan.bh` owns builtin helpers, argument and result shapes. Printers keep their own sequences.
 - **A slot holds the canonical value.** Every scalar in a frame slot or in `%rax` is
   sign extended for a signed type and zero extended for an unsigned one, and re-normalised
   after a runtime helper call, since the C ABI only guarantees the low half of an
