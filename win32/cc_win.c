@@ -5,7 +5,9 @@
  * MSVC cl.exe with the Windows compatibility header force-included. It also
  * rewrites GNU statement expressions in old emitted C, since MSVC has no such
  * extension. On success cl's chatter is discarded; on failure it is forwarded
- * to stderr.
+ * to stderr. Link-only invocations (objects and -o, no source) are forwarded
+ * without the force-included header; object inputs named .o get an .obj copy
+ * for cl, which only forwards that suffix to the linker.
  */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -80,6 +82,18 @@ static void str_quote(Str *s, const char *arg) {
         }
     }
     str_add(s, "\"");
+}
+
+static int has_suffix(const char *s, const char *suffix) {
+    size_t n = strlen(s);
+    size_t m = strlen(suffix);
+    return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+static int is_object_input(const char *a) {
+    return has_suffix(a, ".obj") || has_suffix(a, ".o") ||
+           has_suffix(a, ".lib") || has_suffix(a, ".res") ||
+           strstr(a, ".o.") != NULL;
 }
 
 static int file_contains(const char *path, const char *needle) {
@@ -282,7 +296,10 @@ int main(int argc, char **argv) {
     char incdir[MAX_PATH + 64];
     char script[MAX_PATH + 64];
     const char *source_arg = NULL;
+    const char *asm_arg = NULL;
     const char *output_arg = NULL;
+    const char *objects[64];
+    int n_objects = 0;
     char source_buf[MAX_PATH * 2];
     char output_buf[MAX_PATH * 2];
     const char *source = NULL;
@@ -330,27 +347,39 @@ int main(int argc, char **argv) {
             /* ignore */
         } else if (a[0] == '-') {
             /* Unknown driver flag: ignore rather than passing to cl. */
-        } else if (strstr(a, ".c") != NULL && strlen(a) > 2 &&
-                   strcmp(a + strlen(a) - 2, ".c") == 0) {
+        } else if (has_suffix(a, ".c")) {
             if (!source_arg) source_arg = a;
-        } else {
-            /* object/other input; consider source if it has .c anywhere */
-            if (!source_arg && strstr(a, ".c")) source_arg = a;
+        } else if (has_suffix(a, ".s")) {
+            if (!asm_arg) asm_arg = a;
+        } else if (is_object_input(a)) {
+            if (n_objects < 64) objects[n_objects++] = a;
+        } else if (!source_arg && strstr(a, ".c")) {
+            source_arg = a;
         }
     }
-    if (!source_arg) {
-        fprintf(stderr, "cc_win: no C source on command line\n");
+    if (asm_arg && !source_arg) {
+        fprintf(stderr,
+                "cc_win: assembly input %s needs a GNU assembler; "
+                "the native backend is unsupported on Windows/MSVC\n",
+                asm_arg);
         return 3;
     }
-    normalize_path(source_arg, source_buf, sizeof(source_buf));
-    source = source_buf;
+    if (!source_arg && n_objects == 0) {
+        fprintf(stderr, "cc_win: no C source or object on command line\n");
+        return 3;
+    }
+    if (source_arg) {
+        normalize_path(source_arg, source_buf, sizeof(source_buf));
+        source = source_buf;
+    }
     if (output_arg) {
         normalize_path(output_arg, output_buf, sizeof(output_buf));
         output = output_buf;
     }
 
-    snprintf(work, sizeof(work), "%s", source);
-    if (file_contains(source, "({")) {
+    work[0] = 0;
+    if (source) snprintf(work, sizeof(work), "%s", source);
+    if (source && file_contains(source, "({")) {
         Str py;
         char tmp[MAX_PATH * 2];
         snprintf(tmp, sizeof(tmp), "%s.win%lu.c", source,
@@ -375,13 +404,15 @@ int main(int argc, char **argv) {
     str_init(&clargs);
     str_add(&clargs, "cl ");
     str_add(&clargs, "/nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /wd4068 ");
-    str_add(&clargs, "/FI");
-    str_quote(&clargs, compat);
-    str_add(&clargs, " /I");
-    str_quote(&clargs, incdir);
-    for (i = 0; i < n_extra; i++) {
-        str_add(&clargs, " ");
-        str_quote(&clargs, extra_compile[i]);
+    if (source) {
+        str_add(&clargs, "/FI");
+        str_quote(&clargs, compat);
+        str_add(&clargs, " /I");
+        str_quote(&clargs, incdir);
+        for (i = 0; i < n_extra; i++) {
+            str_add(&clargs, " ");
+            str_quote(&clargs, extra_compile[i]);
+        }
     }
     if (compile_only) {
         str_add(&clargs, " /c");
@@ -393,8 +424,31 @@ int main(int argc, char **argv) {
         str_add(&clargs, " /Fe");
         str_quote(&clargs, output);
     }
-    str_add(&clargs, " ");
-    str_quote(&clargs, work);
+    if (source) {
+        str_add(&clargs, " ");
+        str_quote(&clargs, work);
+    }
+    for (i = 0; i < n_objects; i++) {
+        const char *obj = objects[i];
+        str_add(&clargs, " ");
+        if (has_suffix(obj, ".obj") || has_suffix(obj, ".lib") ||
+            has_suffix(obj, ".res")) {
+            str_quote(&clargs, obj);
+        } else {
+            /* The driver names its objects .o or .o.<stamp>; cl only
+             * forwards .obj inputs to the linker, so present a copy
+             * under that suffix. */
+            char objbuf[MAX_PATH * 2 + 8];
+            snprintf(objbuf, sizeof(objbuf), "%s.obj", obj);
+            if (!CopyFileA(obj, objbuf, FALSE)) {
+                fprintf(stderr, "cc_win: cannot copy object %s to %s\n",
+                        obj, objbuf);
+                free(clargs.data);
+                return 3;
+            }
+            str_quote(&clargs, objbuf);
+        }
+    }
 
     str_init(&cmdline);
     {

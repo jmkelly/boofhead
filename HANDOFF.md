@@ -74,7 +74,7 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 
 - M12 is closed: suspending I/O landed, G12 passed 8 of 8, and G20 refused the design on first-attempt cost; channels, `select`, and cancellation stay unscheduled.
 - Target and SIMD follow-ups stay behind `TARGETS.md` and `SIMD.md`; S1, S2, S3, and S4
-  are recorded.
+  are recorded. CI builds Linux x86_64/arm64, macOS, and Windows (MSVC via `win32/cc_win`).
 
 The issue tracker owns the backlog, the order, and the acceptance criteria.
 `ROADMAP.md` owns milestone intent. This file does not list tasks.

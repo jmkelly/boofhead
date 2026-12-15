@@ -6,10 +6,19 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
       - name: Toolchain
         run: |
           cc --version
@@ -30,4 +39,54 @@ jobs:
           python3 docs/check_guide.py
           python3 eval/check_manual.py
       - name: Strict build
+        if: runner.os == 'Linux'
         run: python3 tools/strict.py --cc cc
+
+  windows:
+    name: windows (MSVC via cc_win)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: MSVC environment
+        uses: microsoft/setup-msdevcmd@v2
+        with:
+          arch: x64
+      - name: Line endings
+        run: |
+          git config core.autocrlf false
+          git checkout -- .
+      - name: Build cc_win and true
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          cl /nologo /O2 win32\cc_win.c /Fe:win32\cc_win.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl /nologo /O2 win32\true.c /Fe:build\true.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build stage 0 through cc_win
+        run: |
+          win32\cc_win.exe -std=gnu11 -O2 -fno-strict-aliasing -pthread -o build\boofhead-c.exe bootstrap\boofhead-c.c -lm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Version and hello
+        env:
+          CC: ${{ github.workspace }}\win32\cc_win.exe
+        run: |
+          build\boofhead-c.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          build\boofhead-c.exe run examples\hello.bh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Bootstrap is current
+        run: |
+          $env:PATH = "${PWD}\build;$env:PATH"
+          python tools/bootstrap.py --check --compiler build\boofhead-c.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Corpus
+        env:
+          CC: ${{ github.workspace }}\win32\cc_win.exe
+        run: |
+          $env:PATH = "${PWD}\build;$env:PATH"
+          python tools/corpus.py --boofhead build\boofhead-c.exe -j 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

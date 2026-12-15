@@ -139,7 +139,7 @@ paths stay byte for byte as they are. The flag is additive.
 | a bundled cross toolchain | a cross toolchain per target, and the user's package manager already owns toolchains |
 | one invocation for several targets | Go does not do it; it needs one `-o` and one compiler run per target |
 | fat or universal binaries | a Mach-O shape, and Boofhead has one artifact per target |
-| Windows and macOS in v1 | the runtime is POSIX (`fork`, `execvp`, `clock_gettime`, `open`) and no machine here records them; X4 is where the first non-Linux target goes |
+| Windows and macOS as `--target` rows | they build in CI on their own hosts through the C emitter (MSVC via `win32/cc_win`, clang on macOS), which needs no target row; `--target` stays the three Linux ELF rows the artifact check can prove |
 | `-march` or a target-specific ISA flag | the artifact stops running on other machines of the same arch, and the flags would enter the cache key |
 | `--emit=wasm` | already unscheduled in `ROADMAP.md`, and it is a runtime and ABI project, not a label |
 
