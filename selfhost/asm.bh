@@ -1698,15 +1698,20 @@ fn c_settle(a: mut Asm) -> unit {
   let i: u64 = 0;
   while i < a.c_off.len {
     if c_protected(a, a.c_off[i]) {
-      if a.c_dirty[i] {
-        call store_cache_reg(mut a, a.c_ty[i], a.c_off[i], a.c_reg[i]);
-        set a.c_dirty[i] = false;
-      }
       set i = i + 1;
     } else {
       call c_flush_slot(mut a, a.c_off[i]);
       call c_drop_at(mut a, i);
     }
+  }
+  ret ();
+}
+
+fn c_flush_pins(a: mut Asm) -> unit {
+  let j: u64 = 0;
+  while j < a.p_off.len {
+    call c_flush_slot(mut a, a.p_off[j]);
+    set j = j + 1;
   }
   ret ();
 }
@@ -4816,6 +4821,34 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   if str.eq(t.name, "push") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
+    if is_scalar_ty(a, elem) and esize > 0 and esize <= 8 {
+      // Inline the growth-checked store; only the rare grow path calls the runtime.
+      call gen_value(mut a, arg);
+      call load_slot_q(mut a, base, 0, "%rdi");
+      call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+      call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+      call ins(mut a, "cmpq", "%rdx, %rcx");
+      let slow: str = next_label(mut a, "vp");
+      let done: str = next_label(mut a, "vp");
+      call jcold(mut a, "je", slow);
+      call load_ptr_q(mut a, "%rdi", 0, "%r11");
+      if esize > 1 {
+        call ins(mut a, "shlq", codegen.cat3("$", codegen.deci(log2_u64(esize) as u64), ", %rcx"));
+      }
+      call ins(mut a, "addq", "%r11, %rcx");
+      call store_mem(mut a, elem, mem_reg(0, "%rcx"));
+      call ins(mut a, "addq", "$1, 8(%rdi)");
+      call keep_label(mut a, done);
+      let off: u64 = slot_of_temp(mut a, arg, elem);
+      let op: str = store_op(a, elem);
+      call cold(mut a, codegen.cat2(slow, ":"));
+      call cold(mut a, codegen.cat4("  ", op, codegen.cat3(" ", store_src(op), ", "), mem(off)));
+      call cold(mut a, codegen.cat3("  leaq ", mem(off), ", %rsi"));
+      call cold(mut a, codegen.cat3("  movq $", codegen.deci(esize), ", %rdx"));
+      call cold(mut a, "  call boofhead_vec_push");
+      call cold(mut a, codegen.cat2("  jmp ", done));
+      ret ();
+    }
     call prepare_arg(mut a, id, 1, arg, elem, mode_none);
     call ins(mut a, "movq", "%rax, %rsi");
     call load_slot_q(mut a, base, 0, "%rdi");
@@ -5033,12 +5066,22 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   }
   if str.eq(t.name, "push") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
-    call gen_expr(mut a, arg);
-    let at: u32 = store_ty(a, expr_ty(a, arg));
-    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
-    call ins(mut a, "movl", "%eax, %esi");
+    call gen_value(mut a, arg);
     call load_slot_q(mut a, base, 0, "%rdi");
-    call ins(mut a, "call", "boofhead_buf_push");
+    call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+    call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+    call ins(mut a, "cmpq", "%rdx, %rcx");
+    let slow: str = next_label(mut a, "bp");
+    let done: str = next_label(mut a, "bp");
+    call jcold(mut a, "je", slow);
+    call load_ptr_q(mut a, "%rdi", 0, "%r11");
+    call ins(mut a, "movb", "%al, (%r11,%rcx)");
+    call ins(mut a, "addq", "$1, 8(%rdi)");
+    call keep_label(mut a, done);
+    call cold(mut a, codegen.cat2(slow, ":"));
+    call cold(mut a, "  movl %eax, %esi");
+    call cold(mut a, "  call boofhead_buf_push");
+    call cold(mut a, codegen.cat2("  jmp ", done));
     ret ();
   }
   if str.eq(t.name, "push_str") {
@@ -6699,6 +6742,7 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   if pinned {
     set a.c_keep_a = "";
     set a.c_keep_b = "";
+    call c_flush_pins(mut a);
     call c_unpin(mut a);
   }
   let _b: Opt[str] = vec.pop(mut a.breaks);
