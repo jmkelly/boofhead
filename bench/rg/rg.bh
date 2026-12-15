@@ -231,6 +231,71 @@ fn scan_stride(job: ScanJob) -> FileStat {
   ret sum;
 }
 
+struct WalkJob {
+  dirs: Frozen[Vec[str]],
+  files: Frozen[Vec[str]],
+  pat: str,
+  start: u64,
+  step: u64,
+  dir_count: u64,
+  file_count: u64
+}
+
+fn scan_roots(job: WalkJob) -> FileStat {
+  let sum: FileStat = FileStat { hits: 0, bytes: 0 };
+  let i: u64 = job.start;
+  while i < job.dir_count {
+    region {
+      let found: Vec[str] = vec.init();
+      call collect_paths(job.dirs[i], mut found);
+      let count: u64 = found.len;
+      if count > 1024 {
+        let parts: u64 = (count + 1023) / 1024;
+        if parts > 24 {
+          set parts = 24;
+        }
+        let table: Frozen[Vec[str]] = mem.freeze(found);
+        let ts: Vec[Task[FileStat]] = vec.with_cap(parts);
+        let s: u64 = 0;
+        while s < parts {
+          call vec.push(mut ts, task.spawn(scan_stride, ScanJob {
+            files: table, pat: job.pat, start: s, step: parts, count: count
+          }));
+          set s = s + 1;
+        }
+        let got_parts: Vec[FileStat] = task.join_all(ts);
+        let p: u64 = 0;
+        while p < got_parts.len {
+          set sum.hits = sum.hits + got_parts[p].hits;
+          set sum.bytes = sum.bytes + got_parts[p].bytes;
+          set p = p + 1;
+        }
+      } else {
+        let j: u64 = 0;
+        while j < count {
+          region {
+            let got: FileStat = read_file(found[j], job.pat, "scan");
+            set sum.hits = sum.hits + got.hits;
+            set sum.bytes = sum.bytes + got.bytes;
+          }
+          set j = j + 1;
+        }
+      }
+    }
+    set i = i + job.step;
+  }
+  let f: u64 = job.start;
+  while f < job.file_count {
+    region {
+      let got: FileStat = read_file(job.files[f], job.pat, "scan");
+      set sum.hits = sum.hits + got.hits;
+      set sum.bytes = sum.bytes + got.bytes;
+    }
+    set f = f + job.step;
+  }
+  ret sum;
+}
+
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len != 3 {
@@ -244,20 +309,59 @@ fn main() -> i32 {
     ret 2;
   }
   if str.eq(mode, "tree") {
-    let files: Vec[str] = vec.init();
-    call collect_paths(args[2], mut files);
-    let count: u64 = files.len;
-    let table: Frozen[Vec[str]] = mem.freeze(files);
-    if count > 0 {
+    let root: str = args[2];
+    let dirs: Vec[str] = vec.init();
+    let top_files: Vec[str] = vec.init();
+    match os.listdir_kind(root) {
+      Ok(entries) => {
+        let path: Buf = buf.init();
+        let i: u64 = 0;
+        while i < entries.len {
+          let ent: DirEnt = entries[i];
+          call buf.clear(mut path);
+          call buf.push_str(mut path, root);
+          if root.len == 0 or root[root.len - 1] != 47 {
+            call buf.push(mut path, 47);
+          }
+          call buf.push_str(mut path, ent.name);
+          let child: str = buf.str(path);
+          if ent.kind == 2 {
+            call vec.push(mut dirs, child);
+          } else if ent.kind == 1 {
+            call vec.push(mut top_files, child);
+          } else if ent.kind == 0 {
+            match os.lstat(child) {
+              Ok(st) => {
+                if st.is_dir {
+                  call vec.push(mut dirs, child);
+                } else if st.is_file {
+                  call vec.push(mut top_files, child);
+                }
+              },
+              Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+            }
+          }
+          set i = i + 1;
+        }
+      },
+      Err(e) => { call io.eprint("rg: ", root, ": ", e.kind, "\n"); }
+    }
+    let dir_count: u64 = dirs.len;
+    let file_count: u64 = top_files.len;
+    let total: u64 = dir_count + file_count;
+    if total > 0 {
       let workers: u64 = 24;
-      if workers > count {
-        set workers = count;
+      if workers > total {
+        set workers = total;
       }
+      let dir_table: Frozen[Vec[str]] = mem.freeze(dirs);
+      let file_table: Frozen[Vec[str]] = mem.freeze(top_files);
       let ts: Vec[Task[FileStat]] = vec.with_cap(workers);
       let w: u64 = 0;
       while w < workers {
-        call vec.push(mut ts, task.spawn(scan_stride, ScanJob {
-          files: table, pat: pat, start: w, step: workers, count: count
+        call vec.push(mut ts, task.spawn(scan_roots, WalkJob {
+          dirs: dir_table, files: file_table, pat: pat,
+          start: w, step: workers, dir_count: dir_count, file_count: file_count
         }));
         set w = w + 1;
       }
