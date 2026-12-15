@@ -23,7 +23,7 @@ DOCS = [
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 191, "milestones, gates, Boofhead-0 subset"),
-    ("SPEC.md", 1414, "normative language specification"),
+    ("SPEC.md", 1415, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
