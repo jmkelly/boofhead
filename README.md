@@ -1,5 +1,9 @@
 # Boofhead 0.1.0
 
+> **Experimental.** Boofhead is a research language and compiler, not a supported
+> product. Syntax, semantics, libraries, and tooling change without notice, and some
+> features remain incomplete.
+
 ![Boofhead: a systems language for language models](brand/art/hero.svg)
 
 A systems language for language models. Static safety, no garbage collector,
@@ -8,6 +12,22 @@ the same answer every time.
 
 `SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide.
 `HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; beads holds the backlog. `CHANGELOG.md` holds the release history.
+
+## For agents
+
+1. Read `AGENTS.md` for session rules and the document map. Then read `HANDOFF.md` for
+   measured state, commands, and loop traps, and `compiler/DECISIONS.md` for checker
+   choices that fail silently.
+2. Sync beads with `bd sync`, then use `bd ready` for the start set and
+   `bd graph --all --open` for the dependency graph.
+3. Run `./boofhead run examples/hello.bh` to check the toolchain works, then build the
+   self-hosted compiler with
+   `./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c`.
+4. Run `python3 tools/corpus.py` for conformance and
+   `python3 tools/speclint.py && python3 tools/priming.py` before changing documents.
+   Run the relevant gate from `HANDOFF.md` before declaring work done.
+5. Follow `compiler/CONTRACT.md` for launcher commands and exit codes. Regenerate brand
+   assets with `cd brand && npm run build`.
 
 ## The trade
 
@@ -81,6 +101,25 @@ ELF artifact for `x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=as
 on the host. G20 refused the parallel authoring gate on first-attempt cost, so channels,
 `select`, and cancellation stay unscheduled.
 
+## Tool benchmarks
+
+Five standalone Boofhead tools against the programs they replace, using medians of 11
+runs on `/usr/include` (41,225 entries), 120,000 JSON records, and 600,000 CSV lines.
+All output pairs matched. Speedup is original time divided by Boofhead time; RAM is
+original RSS divided by Boofhead RSS (above 1x means Boofhead uses less). Recorded on an
+x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolbench.txt`.
+
+| Tool | Workload | Original | Boofhead | Speedup | Original RSS | Boofhead RSS | RAM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rg` | grep `/usr/include`, 1 thread | 482.3 ms | 55.3 ms | 8.72x | 5.8 MiB | 69.7 MiB | 0.08x |
+| `rg` | grep `/usr/include`, all cores | 56.0 ms | 54.8 ms | 1.02x | 9.6 MiB | 71.9 MiB | 0.13x |
+| `fd` | find `/usr/include`, 1 thread | 59.0 ms | 14.0 ms | 4.21x | 9.1 MiB | 4.2 MiB | 2.16x |
+| `fd` | find `/usr/include`, default threads | 14.6 ms | 12.8 ms | 1.14x | 15.4 MiB | 4.2 MiB | 3.66x |
+| `du` | disk usage, `/usr/include` | 127.7 ms | 113.0 ms | 1.13x | 3.1 MiB | 13.8 MiB | 0.23x |
+| `jq` | 120,000 JSON records | 752.9 ms | 107.8 ms | 6.99x | 203.7 MiB | 29.4 MiB | 6.94x |
+| `jq` | same records as NDJSON | 514.5 ms | 107.2 ms | 4.80x | 3.9 MiB | 29.0 MiB | 0.13x |
+| `gawk` | 600,000-line CSV aggregate | 1,049.2 ms | 209.7 ms | 5.00x | 4.5 MiB | 60.8 MiB | 0.07x |
+
 ## The repository
 
 - `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, rationale, and plan; `CONCURRENCY.md`, `SIMD.md`, `TARGETS.md`, and `STDLIB.md` are the studies; `HANDOFF.md` is the brief for the next agent.
@@ -97,5 +136,5 @@ warm artifact cache makes a repeat build free. The corpus holds 165 cases throug
 0, 2, and 3, and `strict.py` builds 101 targets under sanitizers. `gates/G6.txt` holds the
 loop budget, `gates/bench.txt` seven benchmark pairs against C (1.04x to 1.46x),
 `gates/bench-native.txt` those pairs against clang -O2 (1.37x to 3.89x), `gates/rg.txt`
-a search tool against ripgrep, `gates/toolbench.txt` the five tools against their originals,
-`gates/G9.txt` the authoring evaluation, and `gates/G8.txt` the v1 surface check.
+a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
+the v1 surface check.

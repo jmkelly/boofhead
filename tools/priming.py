@@ -19,7 +19,7 @@ DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
     ("CHANGELOG.md", 80, "version history and release record"),
     ("HANDOFF.md", 108, "current state, commands, loop traps"),
-    ("README.md", 101, "overview for a newcomer"),
+    ("README.md", 140, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 191, "milestones, gates, Boofhead-0 subset"),
@@ -37,7 +37,7 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 306
-TOTAL_BUDGET = 4405
+TOTAL_BUDGET = 4445
 SHINGLE = 10
 
 failures = []
