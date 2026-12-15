@@ -185,22 +185,22 @@ fn walk(dir: str, pat: str) -> FileStat {
         let i: u64 = 0;
         while i < names.len {
           let name: str = names[i];
-          region {
-            let child: str = join_path(dir, name);
-            match os.lstat(child) {
-              Ok(st) => {
-                if st.is_dir {
-                  let sub: FileStat = walk(child, pat);
-                  set sum.hits = sum.hits + sub.hits;
-                  set sum.bytes = sum.bytes + sub.bytes;
-                } else if st.is_file {
+          let child: str = join_path(dir, name);
+          match os.lstat(child) {
+            Ok(st) => {
+              if st.is_dir {
+                let sub: FileStat = walk(child, pat);
+                set sum.hits = sum.hits + sub.hits;
+                set sum.bytes = sum.bytes + sub.bytes;
+              } else if st.is_file {
+                region {
                   let got: FileStat = read_file(child, pat, "scan");
                   set sum.hits = sum.hits + got.hits;
                   set sum.bytes = sum.bytes + got.bytes;
                 }
-              },
-              Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
-            }
+              }
+            },
+            Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
           }
           set i = i + 1;
         }
