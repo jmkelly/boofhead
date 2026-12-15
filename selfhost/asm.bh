@@ -2835,23 +2835,40 @@ fn emit_residue_init(a: mut Asm, r: Resid, coff: u64, cty: u32) -> unit {
     call ins(mut a, "divq", "%rcx");
     call ins(mut a, "movq", "%rdx, %rax");
   }
-  call store_slot_q(mut a, r.off, 0, "%rax");
+  if a.opt >= 2 and a.c_keep_a.len > 0 and a.p_off.len < 5 and a.c_off.len == a.p_off.len {
+    call c_set(mut a, r.off, a.i64_ty);
+    call vec.push(mut a.p_off, r.off);
+    call vec.push(mut a.p_reg, cache_reg(a.c_off.len - 1));
+    call vec.push(mut a.p_ty, a.i64_ty);
+  } else {
+    call store_slot_q(mut a, r.off, 0, "%rax");
+  }
   ret ();
 }
 
-// One write to the counter, so one step. The slot is never in the register
-// cache, so the add and the subtract go straight to memory, and both ends of the
-// branch carry the same map, which is why the label is not a cache boundary.
+// One write to the counter, so one step. A carried residue sits in a free pin
+// register; otherwise the add and the conditional subtract go to memory.
 fn advance_residues(a: mut Asm, uid: u64) -> unit {
   let i: u64 = 0;
   while i < a.resids.len {
     let r: Resid = a.resids[i];
     if r.uid == uid and r.step > 0 {
-      call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat3(", ", mem(r.off), "")));
-      call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
       let ok: str = next_label(mut a, "rs");
-      call jcold(mut a, "jb", ok);
-      call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      let reg: str = "";
+      if a.opt >= 2 { set reg = c_reg_of(a, r.off); }
+      if reg.len > 0 {
+        call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat2(", ", reg)));
+        call c_mark(mut a, r.off);
+        call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat2(", ", reg)));
+        call jcold(mut a, "jb", ok);
+        call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat2(", ", reg)));
+        call c_mark(mut a, r.off);
+      } else {
+        call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat3(", ", mem(r.off), "")));
+        call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+        call jcold(mut a, "jb", ok);
+        call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      }
       call keep_label(mut a, ok);
     }
     set i = i + 1;
@@ -2870,7 +2887,12 @@ fn residue_use(a: mut Asm, id: u32, t: u32, off: u64) -> bool {
   while i < a.resids.len {
     let r: Resid = a.resids[i];
     if r.node == id as u64 {
-      if off != r.off {
+      if off == r.off {
+        if a.opt >= 2 and c_has(a, r.off) { call c_flush_slot(mut a, r.off); }
+      } else if a.opt >= 2 and c_has(a, r.off) {
+        call c_load(mut a, r.off);
+        call put(mut a, off, t);
+      } else {
         call load_slot_q(mut a, r.off, 0, "%rax");
         call put(mut a, off, t);
       }
