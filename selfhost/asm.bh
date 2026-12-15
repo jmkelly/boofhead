@@ -3278,18 +3278,16 @@ fn const_div(a: mut Asm, op: str, t: u32, d: u64, band: Opt[Band]) -> bool {
   let max: u64 = 0 -% 1;
   let magic: u64 = max / d + 1;
   let plain: bool = false;
-  if signed {
-    match band {
-      Some(bd) => {
-        if bd.lo >= 0 {
-          let e: u64 = d *% magic;
-          if e == 0 or (bd.hi as u64) <= max / e {
-            set plain = true;
-          }
+  match band {
+    Some(bd) => {
+      if bd.lo >= 0 {
+        let e: u64 = d *% magic;
+        if e == 0 or (bd.hi as u64) <= max / e {
+          set plain = true;
         }
-      },
-      None => {}
-    }
+      }
+    },
+    None => {}
   }
   // %rax holds the dividend. %rcx is the sign mask, %r10 the divisor or the
   // magic, %r11 the magnitude and then the remainder.
@@ -3766,24 +3764,40 @@ fn gen_shift(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
     set width = 64;
   }
   let rt: u32 = store_ty(a, expr_ty(a, n.b));
-  call gen_operands(mut a, n.a, lt, n.b, rt);
-  // %rcx holds the amount; T0006 when it does not fit the width.
-  call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rcx"));
-  let bad: str = next_label(mut a, "sh");
-  call ins(mut a, "jae", bad);
-  call cold(mut a, codegen.cat2(bad, ":"));
-  call cold(mut a, "  movq %rcx, %rdi");
-  call cold(mut a, codegen.cat3("  movq $", codegen.deci(width), ", %rsi"));
-  call cold_loc(mut a, n, "%rdx", "%ecx", "%r8d");
-  call cold(mut a, "  call boofhead_shift");
-  call cold(mut a, "  ud2");
-  if str.eq(n.text, "<<") {
-    call ins(mut a, "shlq", "%cl, %rax");
-  } else if types.is_signed(a.p.types, lt) {
-    call ins(mut a, "sarq", "%cl, %rax");
-  } else {
-    call ins(mut a, "shrq", "%cl, %rax");
+  let imm: u64 = 0;
+  let has_imm: bool = false;
+  match literal_of(a, n.b) {
+    Some(k) => {
+      if k < width {
+        set imm = k;
+        set has_imm = true;
+      }
+    },
+    None => {}
   }
+  let amount: str = "%cl";
+  if has_imm {
+    call gen_value(mut a, n.a);
+    set amount = codegen.cat3("$", codegen.deci(imm), "");
+  } else {
+    call gen_operands(mut a, n.a, lt, n.b, rt);
+    // %rcx holds the amount; T0006 when it does not fit the width.
+    call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rcx"));
+    let bad: str = next_label(mut a, "sh");
+    call ins(mut a, "jae", bad);
+    call cold(mut a, codegen.cat2(bad, ":"));
+    call cold(mut a, "  movq %rcx, %rdi");
+    call cold(mut a, codegen.cat3("  movq $", codegen.deci(width), ", %rsi"));
+    call cold_loc(mut a, n, "%rdx", "%ecx", "%r8d");
+    call cold(mut a, "  call boofhead_shift");
+    call cold(mut a, "  ud2");
+  }
+  let op: str = "shlq";
+  if str.eq(n.text, ">>") {
+    set op = "shrq";
+    if types.is_signed(a.p.types, lt) { set op = "sarq"; }
+  }
+  call ins(mut a, op, codegen.cat2(amount, ", %rax"));
   call normalize(mut a, t);
   call put(mut a, off, t);
   ret ();
@@ -4191,6 +4205,7 @@ fn reg_ok(a: view Asm, id: u32) -> bool {
     ret reg_ok(a, n.a) and reg_ok(a, n.b);
   }
   if str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*")
+    or str.eq(op, "/") or str.eq(op, "%")
     or str.eq(op, "+%") or str.eq(op, "-%") or str.eq(op, "*%") {
     ret types.is_integer(a.p.types, t) and reg_ok(a, n.a) and reg_ok(a, n.b);
   }
@@ -4271,6 +4286,25 @@ fn literal_of(a: view Asm, id: u32) -> Opt[u64] {
   let n: Node = ast.node(a.p.ast, at);
   if n.kind == nk_int or n.kind == nk_byte or n.kind == nk_bool {
     ret Some(n.n);
+  }
+  if n.kind == nk_cast {
+    let inner: u32 = ast.unparen(a.p.ast, n.a);
+    let inn: Node = ast.node(a.p.ast, inner);
+    let tt: u32 = store_ty(a, expr_ty(a, at));
+    if (inn.kind == nk_int or inn.kind == nk_byte or inn.kind == nk_bool)
+      and types.is_integer(a.p.types, tt) {
+      let bits: u32 = types.int_bits(a.p.types, tt);
+      if bits == 64 and types.is_signed(a.p.types, tt) {
+        if inn.n <= 9223372036854775807 { ret Some(inn.n); }
+      } else if bits == 64 or not types.is_signed(a.p.types, tt) {
+        if bits == 64 or inn.n <= ((1 as u64) << (bits as u64)) - 1 {
+          ret Some(inn.n);
+        }
+      } else if inn.n < (1 as u64) << (bits as u64 - 1) {
+        ret Some(inn.n);
+      }
+    }
+    ret None;
   }
   match map.get(a.p.const_refs, at as u64) {
     Some(index) => {
