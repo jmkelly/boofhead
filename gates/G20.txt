@@ -1,0 +1,169 @@
+G20 authoring cost does not regress
+recorded: 2026-12-15T01:30:38Z
+corpus: 12 tasks (2 easy, 10 medium, 0 hard), 36 public and 85 hidden cases
+task set: twelve L0 concurrency tasks under the M8 protocol
+model: opencode-go/deepseek-v4.1-flash, thinking high
+pi: 1.9.1  rustc: rustc 1.100.1 (20ddd0171 2026-11-25)  python: 3.14.10
+boofhead: f69c98703e6effd2 launcher, workspace ./boofhead sha256:fb67aaca0e25881c17a250ef2497c246e31fc36d8f2fcaeb0a3ebff3d4b343cc (1071888 bytes)
+sandbox: bwrap --unshare-all --share-net; the repository and ~/.pi are not mounted
+check: ./check.sh (0964ecacbae58754), prompt 8d96e7d89efb20d6, manual 55cfb459b024599d
+run: 12 tasks x 2 arms x 3 trial(s), repairs 5, timeout 600s, jobs 12
+baseline A1: gates/G9-A1.txt, gates/g9-results-a1.json (2026-12-14T13:43:24Z), model opencode-go/deepseek-v4.1-flash thinking high, manual ff8f02bb4caed0ef, compiler 8ce30f8237e0f3ad
+outside paths named: 0 (all visible: toolchain and scratch)
+unmounted paths named: 0
+
+arm results
+  boofhead: 36 runs
+    first attempt hidden pass: 31/36 (86.1%)
+    solved after 5 repair(s): 36/36 (100.0%)
+    mean repairs to green on solved: 0.25
+    tokens per solved task: 27219 (11882..125028) [p25 19895, p75 36128]
+    seconds per solved task: 73 (19..343) [p25 47.2, p75 92.5]
+    totals: 1154056 tokens, 2911.5s model, 2928.6s run wall, 45 attempts
+  rust: 36 runs
+    first attempt hidden pass: 35/36 (97.2%)
+    solved after 5 repair(s): 36/36 (100.0%)
+    mean repairs to green on solved: 0.06
+    tokens per solved task: 5410 (3579..13897) [p25 4836, p75 6951]
+    seconds per solved task: 14 (7..63) [p25 12.4, p75 16.5]
+    totals: 222679 tokens, 613.7s model, 629.7s run wall, 38 attempts
+
+tasks (3 trial(s) per arm)
+  task                         arm    first  solved  race-free
+  01-chunk-stats               boofhead 3/3    3/3     3/3
+  01-chunk-stats               rust   3/3    3/3     3/3
+  02-map-transform             boofhead 3/3    3/3     3/3
+  02-map-transform             rust   3/3    3/3     3/3
+  03-map-dotdiff               boofhead 3/3    3/3     3/3
+  03-map-dotdiff               rust   3/3    3/3     3/3
+  04-update-sequence           boofhead 3/3    3/3     3/3
+  04-update-sequence           rust   3/3    3/3     3/3
+  05-chunk-vowels              boofhead 3/3    3/3     3/3
+  05-chunk-vowels              rust   3/3    3/3     3/3
+  06-range-primes              boofhead 3/3    3/3     3/3
+  06-range-primes              rust   3/3    3/3     3/3
+  07-map-words                 boofhead 3/3    3/3     3/3
+  07-map-words                 rust   3/3    3/3     3/3
+  08-task-tree                 boofhead 3/3    3/3     3/3
+  08-task-tree                 rust   3/3    3/3     3/3
+  09-grid-rows                 boofhead 3/3    3/3     3/3
+  09-grid-rows                 rust   3/3    3/3     3/3
+  10-byte-match                boofhead 3/3    3/3     3/3
+  10-byte-match                rust   3/3    3/3     3/3
+  11-chunk-kadane              boofhead 1/3    3/3     3/3
+  11-chunk-kadane              rust   3/3    3/3     3/3
+  12-joinall-totals            boofhead 0/3    3/3     3/3
+  12-joinall-totals            rust   2/3    3/3     3/3
+
+race freedom (pass condition)
+  method: source audit plus runtime matrix; Boofhead runs every public and hidden case at worker counts 1 2 3 5 8 and compares stdout, stderr, and exit bytes; Rust runs every case twice and rejects unsafe and static mut
+  source audit: Boofhead requires par or task calls, rejects os, time, and rand imports, and rejects L1 calls in pure functions and spawned task functions; Rust requires std::thread and rejects unsafe and static mut
+  compiler isolation: gates/G11.txt records that shared mutable locations are rejected and pure kernels receive copy-shaped values and return pointer-free results
+  boofhead: final runs race-free 36/36, built attempts race-free 36/36 of 45 attempts, first attempts race-free 31/36, race violations 0
+  rust: final runs race-free 36/36, built attempts race-free 36/36 of 38 attempts, first attempts race-free 35/36, race violations 0
+  race freedom verdict: PASS
+
+failure classes (final run)
+  arm       compile_error trap          wrong_output  timeout       no_answer     l0            race          solved
+  boofhead  0             0             0             0             0             0             0             36
+  rust      0             0             0             0             0             0             0             36
+
+first attempt classes
+  arm       compile_error trap          wrong_output  timeout       no_answer     l0            race          solved        
+  boofhead  3             0             0             0             2             0             0             31
+  rust      0             0             0             0             1             0             0             35
+
+attempt classes (every attempt)
+  arm       compile_error trap          wrong_output  timeout       no_answer     l0            race          solved        
+  boofhead  5             0             0             0             4             0             0             36
+  rust      0             0             0             0             2             0             0             36
+
+per run
+  task                         arm    trial first solved race repairs    in    out seconds wall class
+  01-chunk-stats               boofhead     1     T      T    T       0  17527   6628    82.0 82.1 -
+  01-chunk-stats               boofhead     2     T      T    T       0  41487  11477   133.5 136.2 -
+  01-chunk-stats               boofhead     3     T      T    T       0  32081   5357    73.7 73.8 -
+  02-map-transform             boofhead     1     T      T    T       0  12597   2256    36.4 38.8 -
+  02-map-transform             boofhead     2     T      T    T       0  11795   1904    30.4 33.0 -
+  02-map-transform             boofhead     3     T      T    T       0  11333   1977    24.8 25.0 -
+  03-map-dotdiff               boofhead     1     T      T    T       0  12943   3696    46.8 46.9 -
+  03-map-dotdiff               boofhead     2     T      T    T       0  17662   5737    76.7 76.9 -
+  03-map-dotdiff               boofhead     3     T      T    T       0  20789   7910   100.8 100.9 -
+  04-update-sequence           boofhead     1     T      T    T       0  30345   3768    63.4 63.5 -
+  04-update-sequence           boofhead     2     T      T    T       0  29273   2289    46.1 46.2 -
+  04-update-sequence           boofhead     3     T      T    T       0  10630   1252    19.3 19.4 -
+  05-chunk-vowels              boofhead     1     T      T    T       0  14169   3524    43.5 43.7 -
+  05-chunk-vowels              boofhead     2     T      T    T       0  38468   5183    86.6 89.2 -
+  05-chunk-vowels              boofhead     3     T      T    T       0  13491   3747    47.4 47.5 -
+  06-range-primes              boofhead     1     T      T    T       0  13867   3910    51.1 51.2 -
+  06-range-primes              boofhead     2     T      T    T       0  28259   2919    46.4 46.5 -
+  06-range-primes              boofhead     3     T      T    T       0  24939   2495    43.8 43.9 -
+  07-map-words                 boofhead     1     T      T    T       0  19148   7819    99.7 102.3 -
+  07-map-words                 boofhead     2     T      T    T       0  15547   5678    73.2 73.3 -
+  07-map-words                 boofhead     3     T      T    T       0  17805   6331    86.8 86.9 -
+  08-task-tree                 boofhead     1     T      T    T       0  25119   5342    73.3 73.4 -
+  08-task-tree                 boofhead     2     T      T    T       0  28836   6856    90.1 90.3 -
+  08-task-tree                 boofhead     3     T      T    T       0  15781   5519    78.3 78.4 -
+  09-grid-rows                 boofhead     1     T      T    T       0  15462   5002    57.9 58.0 -
+  09-grid-rows                 boofhead     2     T      T    T       0  15002   4409    57.9 58.1 -
+  09-grid-rows                 boofhead     3     T      T    T       0  56355   4800    56.0 56.1 -
+  10-byte-match                boofhead     1     T      T    T       0  45344   4570    53.4 53.5 -
+  10-byte-match                boofhead     2     T      T    T       0  14261   5795    85.2 85.3 -
+  10-byte-match                boofhead     3     T      T    T       0  25882   3767    52.4 52.5 -
+  11-chunk-kadane              boofhead     1     F      T    T       1  49340   8362   138.2 138.3 -
+  11-chunk-kadane              boofhead     2     T      T    T       0 117421   7607   343.4 343.6 -
+  11-chunk-kadane              boofhead     3     F      T    T       2  34709   7374   112.8 113.0 -
+  12-joinall-totals            boofhead     1     F      T    T       2  44434   8240   157.3 157.4 -
+  12-joinall-totals            boofhead     2     F      T    T       2  21384   5620   103.7 103.8 -
+  12-joinall-totals            boofhead     3     F      T    T       2  24222   7229   139.3 139.4 -
+  01-chunk-stats               rust       1     T      T    T       0   4174    694    12.4 12.8 -
+  01-chunk-stats               rust       2     T      T    T       0   4763   1195    19.3 19.7 -
+  01-chunk-stats               rust       3     T      T    T       0   4170    672    12.3 12.8 -
+  02-map-transform             rust       1     T      T    T       0   3285   1039    12.3 12.9 -
+  02-map-transform             rust       2     T      T    T       0   4210    925    13.4 13.9 -
+  02-map-transform             rust       3     T      T    T       0   4477    839    13.4 13.9 -
+  03-map-dotdiff               rust       1     T      T    T       0   3467    704    12.5 12.9 -
+  03-map-dotdiff               rust       2     T      T    T       0   4244   1271    16.3 16.8 -
+  03-map-dotdiff               rust       3     T      T    T       0   3871    737    10.0 10.4 -
+  04-update-sequence           rust       1     T      T    T       0   3986    742    13.5 13.9 -
+  04-update-sequence           rust       2     T      T    T       0   4864   1061    14.0 14.5 -
+  04-update-sequence           rust       3     T      T    T       0   4390   1096    14.6 15.2 -
+  05-chunk-vowels              rust       1     T      T    T       0   4555    902    16.2 16.7 -
+  05-chunk-vowels              rust       2     T      T    T       0   4200    676     9.9 10.3 -
+  05-chunk-vowels              rust       3     T      T    T       0   5685   1455    23.6 24.1 -
+  06-range-primes              rust       1     T      T    T       0   4028    788    12.8 13.2 -
+  06-range-primes              rust       2     T      T    T       0   4735    885    12.7 13.0 -
+  06-range-primes              rust       3     T      T    T       0   4255    811    14.6 14.9 -
+  07-map-words                 rust       1     T      T    T       0   5106   1413    16.5 16.9 -
+  07-map-words                 rust       2     T      T    T       0   3943    752    12.9 13.3 -
+  07-map-words                 rust       3     T      T    T       0   4234   1063    12.8 13.1 -
+  08-task-tree                 rust       1     T      T    T       0   4163    900    12.1 12.5 -
+  08-task-tree                 rust       2     T      T    T       0   5547   1650    23.9 24.3 -
+  08-task-tree                 rust       3     T      T    T       0   4307   1056    14.5 15.0 -
+  09-grid-rows                 rust       1     T      T    T       0   7755    739     9.8 10.3 -
+  09-grid-rows                 rust       2     T      T    T       0   6786    589     7.5  7.9 -
+  09-grid-rows                 rust       3     T      T    T       0  10786    731    14.4 14.9 -
+  10-byte-match                rust       1     T      T    T       0  11660    843    15.3 15.8 -
+  10-byte-match                rust       2     T      T    T       0   6639    796    16.5 17.0 -
+  10-byte-match                rust       3     T      T    T       0   6079    809    15.3 15.8 -
+  11-chunk-kadane              rust       1     T      T    T       0   3043   1291    37.5 37.9 -
+  11-chunk-kadane              rust       2     T      T    T       0  12422   1475    35.9 36.4 -
+  11-chunk-kadane              rust       3     T      T    T       0   7476   1595    20.2 20.6 -
+  12-joinall-totals            rust       1     T      T    T       0   3409    673     9.4  9.9 -
+  12-joinall-totals            rust       2     T      T    T       0   2989    590    23.2 23.6 -
+  12-joinall-totals            rust       3     F      T    T       2   4198   1321    62.6 62.9 -
+
+commands
+  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:8d96e7d89efb20d6>
+  boofhead:  ./boofhead build main.bh --opt=2 -o prog
+  rust:   /home/james/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
+  check:  ./check.sh (public cases and worker matrix)
+
+wall: results loaded from gates/g20-results.json; summed run wall 3558.3s, model calls 3525.3s (99.1% of run wall)
+limiter: model calls are 99.1% of summed run wall; boofhead costs 5.03x rust's tokens per solved task (27219 against 5410); 1.15 attempts per run
+
+acceptance
+  sequential instrument A1 (boofhead): 30/30 (100.0%)
+  L0 par arm first-attempt rate: 31/36 (86.1%)
+  difference: -13.9 points; required at least 90.0% (within 10 points of A1)
+verdict: refused (first-attempt rate 86.1% falls 13.9 points below the sequential A1 rate 100.0%)

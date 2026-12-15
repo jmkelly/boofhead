@@ -1,0 +1,10 @@
+{
+  "id": "03-map-dotdiff",
+  "difficulty": "medium",
+  "constructs": [
+    "par.map",
+    "Frozen context",
+    "pure kernel",
+    "absolute difference"
+  ]
+}

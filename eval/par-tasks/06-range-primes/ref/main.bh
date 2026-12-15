@@ -1,0 +1,95 @@
+use buf;
+use io;
+use par;
+use str;
+use vec;
+
+struct PrimeOut {
+  count: u64,
+  sum: u64,
+  max: u64
+}
+
+fn is_prime(n: u64) -> bool pure {
+  if n < 2 {
+    ret false;
+  }
+  if n == 2 {
+    ret true;
+  }
+  if n % 2 == 0 {
+    ret false;
+  }
+  let d: u64 = 3;
+  while d <= n / d {
+    if n % d == 0 {
+      ret false;
+    }
+    set d = d + 2;
+  }
+  ret true;
+}
+
+fn scan(ctx: u64, lo: u64, hi: u64) -> PrimeOut pure {
+  let count: u64 = 0;
+  let sum: u64 = 0;
+  let mx: u64 = 0;
+  let n: u64 = lo;
+  while n < hi {
+    if is_prime(n) {
+      set count = count + 1;
+      set sum = sum + n;
+      if n > mx {
+        set mx = n;
+      }
+    }
+    set n = n + 1;
+  }
+  ret PrimeOut { count: count, sum: sum, max: mx };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(4);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_u64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n as i64); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let lo: u64 = vals[0] as u64;
+  let hi: u64 = vals[1] as u64;
+  let zero: u64 = 0;
+  let parts: Vec[PrimeOut] = par.chunks(zero, lo, hi, 128, scan);
+  let count: u64 = 0;
+  let sum: u64 = 0;
+  let mx: u64 = 0;
+  let i: u64 = 0;
+  while i < parts.len {
+    set count = count + parts[i].count;
+    set sum = sum + parts[i].sum;
+    if parts[i].max > mx {
+      set mx = parts[i].max;
+    }
+    set i = i + 1;
+  }
+  call io.print("count ", count, " sum ", sum, " max ", mx, "\n");
+  ret 0;
+}

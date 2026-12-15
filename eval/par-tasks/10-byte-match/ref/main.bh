@@ -1,0 +1,65 @@
+use buf;
+use io;
+use mem;
+use par;
+use str;
+use vec;
+
+struct Match {
+  matched: u64,
+  diff: u64,
+  first: i64
+}
+
+fn mark(right: Frozen[Vec[u8]], i: u64, x: u8) -> u64 pure {
+  if x == right[i] {
+    ret 0;
+  }
+  ret 1;
+}
+
+fn to_bytes(s: str) -> Vec[u8] {
+  let bytes: Vec[u8] = vec.with_cap(s.len);
+  let i: u64 = 0;
+  while i < s.len {
+    call vec.push(mut bytes, s[i]);
+    set i = i + 1;
+  }
+  ret bytes;
+}
+
+fn summarize(marks: Vec[u64]) -> Match {
+  let matched: u64 = 0;
+  let diff: u64 = 0;
+  let first: i64 = -1;
+  let j: u64 = 0;
+  while j < marks.len {
+    if marks[j] == 0 {
+      set matched = matched + 1;
+    } else {
+      set diff = diff + 1;
+      if first < 0 {
+        set first = j as i64;
+      }
+    }
+    set j = j + 1;
+  }
+  ret Match { matched: matched, diff: diff, first: first };
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let lines: Vec[str] = str.lines(text);
+  let left: str = lines[0];
+  let right: str = lines[1];
+  let n: u64 = left.len;
+  let a: Vec[u8] = to_bytes(left);
+  let b: Vec[u8] = to_bytes(right);
+  let table: Frozen[Vec[u8]] = mem.freeze(b);
+  let marks: Vec[u64] = par.map(table, a, 32, mark);
+  let out: Match = summarize(marks);
+  call io.print("len ", n, " match ", out.matched, " diff ", out.diff,
+    " first ", out.first, "\n");
+  ret 0;
+}

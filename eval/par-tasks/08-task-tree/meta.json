@@ -1,0 +1,10 @@
+{
+  "id": "08-task-tree",
+  "difficulty": "medium",
+  "constructs": [
+    "task.spawn",
+    "task.join",
+    "Frozen",
+    "recursive range split"
+  ]
+}

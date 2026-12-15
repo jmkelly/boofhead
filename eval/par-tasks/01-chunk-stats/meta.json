@@ -1,0 +1,10 @@
+{
+  "id": "01-chunk-stats",
+  "difficulty": "medium",
+  "constructs": [
+    "par.chunks",
+    "Frozen",
+    "pure kernel",
+    "fixed partition"
+  ]
+}

@@ -1,0 +1,119 @@
+use buf;
+use io;
+use mem;
+use par;
+use str;
+use vec;
+
+struct Agg {
+  total: i64,
+  pre: i64,
+  suf: i64,
+  best: i64
+}
+
+fn chunk_agg(t: Frozen[Vec[i64]], lo: u64, hi: u64) -> Agg pure {
+  let total: i64 = 0;
+  let pre: i64 = t[lo];
+  let best: i64 = t[lo];
+  let run: i64 = 0;
+  let i: u64 = lo;
+  while i < hi {
+    let x: i64 = t[i];
+    set total = total + x;
+    if total > pre {
+      set pre = total;
+    }
+    set run = run + x;
+    if run > best {
+      set best = run;
+    }
+    if run < 0 {
+      set run = 0;
+    }
+    set i = i + 1;
+  }
+  let suf: i64 = t[hi - 1];
+  let back: i64 = 0;
+  let k: u64 = hi;
+  while k > lo {
+    set k = k - 1;
+    let x: i64 = t[k];
+    set back = back + x;
+    if back > suf {
+      set suf = back;
+    }
+  }
+  ret Agg { total: total, pre: pre, suf: suf, best: best };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let n: u64 = vals[0] as u64;
+  let data: Vec[i64] = vec.with_cap(n);
+  let k: u64 = 1;
+  while k <= n {
+    call vec.push(mut data, vals[k]);
+    set k = k + 1;
+  }
+  let table: Frozen[Vec[i64]] = mem.freeze(data);
+  let parts: Vec[Agg] = par.chunks(table, 0, n, 64, chunk_agg);
+  let total: i64 = parts[0].total;
+  let pre: i64 = parts[0].pre;
+  let suf: i64 = parts[0].suf;
+  let best: i64 = parts[0].best;
+  let j: u64 = 1;
+  while j < parts.len {
+    let b: Agg = parts[j];
+    let ntotal: i64 = total + b.total;
+    let nbest: i64 = best;
+    if b.best > nbest {
+      set nbest = b.best;
+    }
+    let cross: i64 = suf + b.pre;
+    if cross > nbest {
+      set nbest = cross;
+    }
+    let npre: i64 = pre;
+    let alt_pre: i64 = total + b.pre;
+    if alt_pre > npre {
+      set npre = alt_pre;
+    }
+    let nsuf: i64 = b.suf;
+    let alt_suf: i64 = b.total + suf;
+    if alt_suf > nsuf {
+      set nsuf = alt_suf;
+    }
+    set total = ntotal;
+    set pre = npre;
+    set suf = nsuf;
+    set best = nbest;
+    set j = j + 1;
+  }
+  call io.print("best ", best, " total ", total, "\n");
+  ret 0;
+}

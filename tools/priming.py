@@ -142,11 +142,13 @@ def repo_documents():
          "--exclude-standard", "*.md"],
         capture_output=True, text=True, check=True,
     )
-    # eval/tasks/*/task.md and eval/manual.md are solver input, not maintained
-    # documents: they have no budget here, are never cited from the start set, and
-    # are copied into a workspace. eval/check_manual.py holds the manual's budget.
+    # eval/tasks/*/task.md, eval/par-tasks/*/task.md, and eval/manual.md are
+    # solver input, not maintained documents: they have no budget here, are never
+    # cited from the start set, and are copied into a workspace.
+    # eval/check_manual.py holds the manual's budget.
     return {path for path in result.stdout.split("\0")
-            if path and not path.startswith("eval/tasks/") and path != "eval/manual.md"}
+            if path and not path.startswith(("eval/tasks/", "eval/par-tasks/"))
+            and path != "eval/manual.md"}
 
 
 def run():

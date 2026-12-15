@@ -1,0 +1,90 @@
+use buf;
+use io;
+use mem;
+use par;
+use str;
+use vec;
+
+struct Grid {
+  data: Frozen[Vec[i64]],
+  cols: u64
+}
+
+struct RowOut {
+  sum: i64,
+  min: i64,
+  max: i64
+}
+
+fn row_sum(g: Grid, lo: u64, hi: u64) -> RowOut pure {
+  let base: u64 = lo * g.cols;
+  let sum: i64 = 0;
+  let mn: i64 = g.data[base];
+  let mx: i64 = g.data[base];
+  let r: u64 = lo;
+  while r < hi {
+    let at: u64 = r * g.cols;
+    let j: u64 = 0;
+    while j < g.cols {
+      let x: i64 = g.data[at + j];
+      set sum = sum + x;
+      if x < mn {
+        set mn = x;
+      }
+      if x > mx {
+        set mx = x;
+      }
+      set j = j + 1;
+    }
+    set r = r + 1;
+  }
+  ret RowOut { sum: sum, min: mn, max: mx };
+}
+
+fn parse_ints(s: str) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(8);
+  let i: u64 = 0;
+  while i < s.len {
+    while i < s.len and (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    if i >= s.len {
+      break;
+    }
+    let start: u64 = i;
+    while i < s.len and not (s[i] == 32 or s[i] == 10 or s[i] == 13 or s[i] == 9) {
+      set i = i + 1;
+    }
+    match str.parse_i64(str.sub(s, start, i)) {
+      Ok(n) => { call vec.push(mut out, n); },
+      Err(_) => { }
+    }
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let raw: Buf = io.stdin_bytes();
+  let text: str = buf.str(raw);
+  let vals: Vec[i64] = parse_ints(text);
+  let rows: u64 = vals[0] as u64;
+  let cols: u64 = vals[1] as u64;
+  let data: Vec[i64] = vec.with_cap(rows * cols);
+  let k: u64 = 2;
+  while k < 2 + rows * cols {
+    call vec.push(mut data, vals[k]);
+    set k = k + 1;
+  }
+  let table: Frozen[Vec[i64]] = mem.freeze(data);
+  let parts: Vec[RowOut] = par.chunks(Grid { data: table, cols: cols }, 0, rows, 1, row_sum);
+  let total: i64 = 0;
+  let r: u64 = 0;
+  while r < parts.len {
+    call io.print("row ", r, " sum ", parts[r].sum, " min ", parts[r].min,
+      " max ", parts[r].max, "\n");
+    set total = total + parts[r].sum;
+    set r = r + 1;
+  }
+  call io.print("total ", total, "\n");
+  ret 0;
+}
