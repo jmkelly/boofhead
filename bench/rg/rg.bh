@@ -69,17 +69,25 @@ fn match_at(data: str, at: u64, pat: str) -> bool {
   ret true;
 }
 
-fn find_first(data: str, from: u64, pat: str, first: u8) -> Opt[u64] {
+fn find_first(data: str, from: u64, pat: str) -> Opt[u64] {
   if pat.len > data.len {
     ret None;
   }
   let limit: u64 = data.len - pat.len;
+  let one: str = str.sub(pat, 0, 1);
   let i: u64 = from;
   while i <= limit {
-    if data[i] == first and match_at(data, i, pat) {
-      ret Some(i);
+    let rest: str = str.sub(data, i, data.len);
+    match str.find(rest, one) {
+      None => { ret None; },
+      Some(delta) => {
+        let at: u64 = i + delta;
+        if at <= limit and match_at(data, at, pat) {
+          ret Some(at);
+        }
+        set i = at + 1;
+      }
     }
-    set i = i + 1;
   }
   ret None;
 }
@@ -90,11 +98,10 @@ fn scan_text(path: str, data: str, pat: str, fast: bool, quiet: bool) -> u64 {
   let counted: u64 = 0;
   let line: u64 = 1;
   let done: bool = false;
-  let first: u8 = pat[0];
   while not done {
     let found: Opt[u64] = None;
     if fast {
-      set found = find_first(data, from, pat, first);
+      set found = find_first(data, from, pat);
     } else {
       let rest: str = str.sub(data, from, data.len);
       match str.find(rest, pat) {
