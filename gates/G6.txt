@@ -3,20 +3,20 @@ runs: 5
 compiler: boofhead-c.s3
 cpus: 24
 artifact cache: cleared before every cold sample, kept for the warm ones
-native self-compile: 5 runs, min 1.07s, median 1.08s, max 4.28s, spread 3.20s
-release build, C emit: 1 runs, min 45.39s, median 45.39s, max 45.39s, spread 0.00s
-front end: 5 runs, min 0.16s, median 0.17s, max 0.18s, spread 0.01s
-front end and asm emit, no toolchain: 5 runs, min 0.43s, median 0.44s, max 0.44s, spread 0.01s
-cc at -O2: 5 runs, min 39.20s, median 40.42s, max 41.83s, spread 2.63s
-cc at -O0: 5 runs, min 8.57s, median 8.70s, max 8.78s, spread 0.21s
-split: front end 0.17s, with asm emit 0.44s, assembler and linker 0.65s, 60 percent is the native toolchain
-self-compile: budget 2.0s, median 1.08s, met
-edit rebuild, asm: 5 runs, min 1.08s, median 1.10s, max 1.18s, spread 0.10s
-corpus, cold artifacts: 5 runs, min 1.84s, median 1.86s, max 1.91s, spread 0.07s
-corpus, warm cache: 5 runs, min 0.32s, median 0.34s, max 0.36s, spread 0.04s
-edit rebuild corpus: 5 runs, min 1.40s, median 1.44s, max 1.54s, spread 0.14s
-edit rebuild corpus: budget 3.0s, median 1.44s, met
-full corpus: budget 19.0s, median 1.86s, met
-compiler source: 25000 lines, budget 25000, met
+native self-compile: 5 runs, min 1.19s, median 1.24s, max 5.26s, spread 4.07s
+release build, C emit: 1 runs, min 46.05s, median 46.05s, max 46.05s, spread 0.00s
+front end: 5 runs, min 0.18s, median 0.19s, max 0.19s, spread 0.01s
+front end and asm emit, no toolchain: 5 runs, min 0.42s, median 0.43s, max 0.45s, spread 0.02s
+cc at -O2: 5 runs, min 41.23s, median 41.63s, max 42.26s, spread 1.02s
+cc at -O0: 5 runs, min 8.42s, median 8.51s, max 8.53s, spread 0.11s
+split: front end 0.19s, with asm emit 0.43s, assembler and linker 0.81s, 66 percent is the native toolchain
+self-compile: budget 2.0s, median 1.24s, met
+edit rebuild, asm: 5 runs, min 1.08s, median 1.09s, max 1.11s, spread 0.03s
+corpus, cold artifacts: 5 runs, min 2.51s, median 2.56s, max 2.59s, spread 0.08s
+corpus, warm cache: 5 runs, min 0.34s, median 0.34s, max 0.35s, spread 0.01s
+edit rebuild corpus: 5 runs, min 1.42s, median 1.43s, max 1.46s, spread 0.04s
+edit rebuild corpus: budget 3.0s, median 1.43s, met
+full corpus: budget 21.0s, median 2.56s, met
+compiler source: 26043 lines, budget 25000, missed
 peak child RSS: 349.6 MiB over every process this run
-budgets: 4 of 4 met
+budgets: 3 of 4 met

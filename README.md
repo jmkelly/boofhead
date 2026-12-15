@@ -112,12 +112,12 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 
 | Tool | Workload | Original | Boofhead | Speedup | Original RSS | Boofhead RSS | RAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rg` | grep `/usr/include`, 1 thread | 539.6 ms | 60.9 ms | 8.86x | 5.9 MiB | 67.2 MiB | 0.09x |
-| `rg` | grep `/usr/include`, all cores | 58.9 ms | 57.4 ms | 1.03x | 9.7 MiB | 67.5 MiB | 0.14x |
-| `fd` | find `/usr/include`, 1 thread | 60.7 ms | 13.3 ms | 4.58x | 9.1 MiB | 4.2 MiB | 2.17x |
-| `fd` | find `/usr/include`, default threads | 15.0 ms | 13.7 ms | 1.09x | 15.4 MiB | 4.2 MiB | 3.66x |
-| `du` | disk usage, `/usr/include` | 128.2 ms | 116.3 ms | 1.10x | 3.2 MiB | 13.8 MiB | 0.23x |
-| `jq` | 120,000 JSON records | 813.8 ms | 109.4 ms | 7.44x | 203.7 MiB | 29.4 MiB | 6.94x |
+| `rg` | grep `/usr/include`, 1 thread | 481.0 ms | 189.8 ms | 2.53x | 5.9 MiB | 7.7 MiB | 0.77x |
+| `rg` | grep `/usr/include`, all cores | 57.3 ms | 186.4 ms | 0.31x | 9.7 MiB | 8.0 MiB | 1.21x |
+| `fd` | find `/usr/include`, 1 thread | 65.2 ms | 15.2 ms | 4.29x | 9.1 MiB | 3.8 MiB | 2.36x |
+| `fd` | find `/usr/include`, default threads | 14.2 ms | 12.9 ms | 1.10x | 15.6 MiB | 3.9 MiB | 4.03x |
+| `du` | disk usage, `/usr/include` | 126.1 ms | 112.1 ms | 1.12x | 3.2 MiB | 5.4 MiB | 0.60x |
+| `jq` | 120,000 JSON records | 756.0 ms | 144.4 ms | 5.23x | 203.7 MiB | 6.4 MiB | 32.03x |
 | `jq` | same records as NDJSON | 556.7 ms | 109.5 ms | 5.08x | 3.8 MiB | 29.0 MiB | 0.13x |
 | `gawk` | 600,000-line CSV aggregate | 1,110.1 ms | 220.7 ms | 5.03x | 4.5 MiB | 60.8 MiB | 0.07x |
 
@@ -132,10 +132,10 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 
 ## Numbers
 
-The compiler checks its own 24,810 lines in 0.23s and builds itself natively in 1.31s; a
-warm artifact cache makes a repeat build free. The corpus holds 166 cases through stages
+The compiler checks its own 26,043 lines in 0.18s and builds itself natively in 1.24s; a
+warm artifact cache makes a repeat build free. The corpus holds 187 cases through stages
 0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
-loop budget, `gates/bench.txt` seven benchmark pairs against C (1.09x to 1.51x),
-`gates/bench-native.txt` those pairs against clang -O2 (1.53x to 5.62x), `gates/rg.txt`
+loop budget, `gates/bench.txt` seven benchmark pairs against C (0.45x to 1.23x),
+`gates/bench-native.txt` those pairs against clang -O2 (0.98x to 2.55x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
 the v1 surface check.

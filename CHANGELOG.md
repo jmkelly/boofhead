@@ -48,8 +48,8 @@ code needs a minor version bump; removing or reusing one never happens.
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
 - Optimiser review: split cached runtime object, inline hot helpers, overflow builtins,
   map maxima, single-copy file reads, region-scoped du paths, and native peepholes.
-- Corpus 117 to 176 cases, strict targets 85 to 108, compiler source 21846 lines
-  to 24933.
+- Corpus 117 to 187 cases, strict targets 85 to 113, compiler source 21846 lines
+  to 26043.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
@@ -64,14 +64,14 @@ code needs a minor version bump; removing or reusing one never happens.
 
 - G9 authoring record: model opencode-go/deepseek-v4.1-flash, 2026-12-14, 118 of
   120 first attempts (98.3%), 17034 tokens per solved task, 62 seconds per task.
-- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.78x, array_access 1.97x, map_ops 1.62x, map_random 1.53x,
-  region_churn 1.88x, small_regions 1.84x, string_scan 5.62x; RSS ratio 0.91 to 1.00.
-- C table, default `--emit=c`: ratios 1.09x to 1.51x on the same seven pairs.
-- G6 loop budget: self-compile 1.31s / 2.0s, edit rebuild 1.64s / 3.0s, full corpus 18.30s / 21.0s
-  (re-derived at 166 cases after medians of 19.15s and 18.72s against the old 19.0s), source 24810 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 2 and 3 byte identical, 85443 C lines identical from
+- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 0.98x, array_access 1.79x, map_ops 1.33x, map_random 1.13x,
+  region_churn 1.33x, small_regions 1.11x, string_scan 2.55x; RSS ratio 0.68 to 1.00.
+- C table, default `--emit=c`: ratios 0.45x to 1.23x on the same seven pairs.
+- G6 loop budget: self-compile 1.24s / 2.0s, edit rebuild 1.43s / 3.0s, full corpus 2.56s / 21.0s,
+  source 26043 / 25000 lines. Three of four met; the source budget missed.
+- G5 fixpoint: stages 2 and 3 byte identical, 89294 C lines identical from
   stages 0, 1 and 2.
-- G7 native parity: 102 of 102 programs agree at opt 2, zero unsupported,
+- G7 native parity: 113 of 113 programs agree at opt 2, zero unsupported,
   and the three native self-host stages are byte identical.
 - G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers, and chunk bounds are
   a source function. G12: all eight pairs stayed under the 1.20 ratio bound, measured 1.017 to 1.107.

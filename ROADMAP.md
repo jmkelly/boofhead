@@ -111,11 +111,11 @@ block proved. `tools/optdiff.py` proves the levels agree with the C backend, and
 self-host is byte identical at 0, 1 and 2.
 
 `gates/bench-native.txt` is the table: seven pairs at `--emit=asm --opt=2 --cc clang`,
-ratios 0.66x to 1.54x against `clang -O2` with median 1.06x, meeting the 20 percent
-target. Residues ride free pin registers, cached-left operations drop temporary slots,
+ratios 0.98x to 2.55x against `clang -O2` with median 1.33x, so the 20 percent
+target is not met on the median row. Residues ride free pin registers, cached-left operations drop temporary slots,
 vec and buf pushes inline, and the runtime recycles region chunks and specializes Map
-block maxima. The rows still over 20 percent are `array_access` 1.54x, `string_scan`
-1.41x, and `map_ops` 1.29x, limited by loop bounds checks and runtime lookup traffic.
+block maxima. The rows still over 20 percent are `array_access` 1.79x, `string_scan`
+2.55x, `region_churn` 1.33x, and `map_ops` 1.33x, limited by loop bounds checks and runtime lookup traffic.
 The stack depth check stays T0005 at entry. SIMD's S1 has
 landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
 two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing (265 MiB/s
@@ -181,10 +181,10 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.31s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.64s |
-| full corpus | under 21 seconds | 18.30s cold, 0.32s warm |
-| compiler source, excluding the library | under 25k lines | 24,810 |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.24s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.43s |
+| full corpus | under 21 seconds | 2.56s cold, 0.34s warm |
+| compiler source, excluding the library | under 25k lines | 26,043 |
 
 ## Stop line
 

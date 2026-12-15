@@ -105,7 +105,7 @@ fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
         }
         set i = i + 1;
       }
-      call vec.release(names);
+      call vec.release(entries);
     },
     Err(e) => { call io.eprint("du: ", path, ": ", e.kind, "\n"); }
   }

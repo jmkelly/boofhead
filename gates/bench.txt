@@ -6,27 +6,27 @@ cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
 nproc: 24
 kernel: 7.3.6-17-omarchy
 cc: /usr/bin/cc (cc (GCC) 16.2.1 20260810)
-load at start: 17.76 11.33 11.60
+load at start: 2.90 1.69 1.37
 rss: peak ru_maxrss via bench/measure.c, one process per run
 outputs: 7 of 7 pairs matched byte for byte
 rss floor: 1.4 MiB, /bin/true through the same launcher
 
 name           boofhead ms      c ms    ratio boofhead RSS MiB   c RSS MiB   RSS ratio
-arith              156.5    131.9    1.19            2.0        2.0       0.99
-array_access       134.9    125.5    1.08           47.8       47.5       1.01
-map_ops            191.0    198.8    0.96            8.6        9.2       0.93
-map_random         205.3    256.2    0.80            5.5        5.4       1.02
-region_churn       426.6    406.7    1.05           33.1       33.1       1.00
-small_regions      116.3    135.5    0.86            2.0        2.0       0.97
-string_scan        130.4    133.6    0.98           50.0       50.0       1.00
+arith              148.0    125.2    1.18            2.0        2.0       1.00
+array_access       121.9    114.8    1.06           47.7       47.6       1.00
+map_ops            233.3    189.3    1.23            8.4        9.1       0.91
+map_random         226.7    233.3    0.97            5.4        5.4       1.00
+region_churn       372.5    364.3    1.02           33.2       33.1       1.00
+small_regions       57.2    126.1    0.45            2.0        2.0       0.98
+string_scan        125.6    119.9    1.05           34.3       50.0       0.69
 ratio is boofhead ms / c ms; RSS ratio is boofhead / c. Above 1 means Boofhead costs more.
 
 compiler workload
 workload                                    median ms   RSS MiB  input lines  input KiB
-compiler: boofhead check selfhost/main.bh      173.6      69.7        25156        943
-compiler: cc -fsyntax-only generated C        1081.0      83.5        75694       3400
+compiler: boofhead check selfhost/main.bh      178.9      65.7        26199        993
+compiler: cc -fsyntax-only generated C        1006.2      85.1        89294       3719
 boofhead reads Boofhead sources and stops before code generation; cc parses the C boofhead-c emits for the same program.
-check control: broken source rejected, error[E0001] /home/james/.paseo/worktrees/130syvha/chatty-dingo/build/bench/broken.bh:2:16: expected an expression, got `;`
+check control: broken source rejected, error[E0001] build/bench/broken.bh:2:16: expected an expression, got `;`
 
 arith: output arith acc=3759999724 div=6006764 outer=40000000
 array_access: output array_access acc=73846153148624 n=3000000 passes=32
@@ -35,12 +35,12 @@ map_random: output 73828 130750357416
 region_churn: output region_churn total=120000320000000 rounds=20 n=2000000
 small_regions: output small_regions acc=2000017000000 iters=2000000
 string_scan: output string_scan bytes=16777216 total=1771267901 letters=16245515 spaces=257067 lines=274634 hits=4096
-arith: 5 runs, boofhead 155.5 / 156.5 / 157.8 ms (spread 1.4%), c 129.9 / 131.9 / 132.8 ms (spread 2.2%), RSS boofhead 2.0 / 2.0 / 2.0 MiB, c 2.0 / 2.0 / 2.2 MiB
-array_access: 5 runs, boofhead 131.7 / 134.9 / 147.8 ms (spread 11.9%), c 123.7 / 125.5 / 135.7 ms (spread 9.6%), RSS boofhead 47.7 / 47.8 / 47.8 MiB, c 47.3 / 47.5 / 47.6 MiB
-map_ops: 5 runs, boofhead 189.1 / 191.0 / 204.4 ms (spread 8.0%), c 197.1 / 198.8 / 206.1 ms (spread 4.5%), RSS boofhead 8.5 / 8.6 / 8.6 MiB, c 9.1 / 9.2 / 9.3 MiB
-map_random: 5 runs, boofhead 201.0 / 205.3 / 210.3 ms (spread 4.5%), c 249.2 / 256.2 / 261.0 ms (spread 4.6%), RSS boofhead 5.4 / 5.5 / 5.6 MiB, c 5.4 / 5.4 / 5.6 MiB
-region_churn: 5 runs, boofhead 425.1 / 426.6 / 453.6 ms (spread 6.7%), c 384.4 / 406.7 / 416.5 ms (spread 7.9%), RSS boofhead 33.1 / 33.1 / 33.3 MiB, c 32.9 / 33.1 / 33.2 MiB
-small_regions: 5 runs, boofhead 111.6 / 116.3 / 116.7 ms (spread 4.4%), c 132.1 / 135.5 / 137.4 ms (spread 3.9%), RSS boofhead 1.9 / 2.0 / 2.0 MiB, c 2.0 / 2.0 / 2.0 MiB
-string_scan: 5 runs, boofhead 124.2 / 130.4 / 137.1 ms (spread 9.9%), c 126.4 / 133.6 / 156.8 ms (spread 22.7%), RSS boofhead 49.9 / 50.0 / 50.0 MiB, c 50.0 / 50.0 / 50.0 MiB
-compiler: boofhead check selfhost/main.bh: 5 runs, 171.3 / 173.6 / 178.6 ms (spread 4.2%), RSS 69.5 / 69.7 / 69.7 MiB, 25156 lines and 966589 bytes in 16 files
-compiler: cc -fsyntax-only generated C: 5 runs, 1002.2 / 1081.0 / 1120.9 ms (spread 11.0%), RSS 83.4 / 83.5 / 83.5 MiB, 75694 lines and 3482103 bytes in 1 file
+arith: 5 runs, boofhead 146.7 / 148.0 / 152.2 ms (spread 3.7%), c 122.5 / 125.2 / 131.3 ms (spread 7.0%), RSS boofhead 2.0 / 2.0 / 2.0 MiB, c 2.0 / 2.0 / 2.0 MiB
+array_access: 5 runs, boofhead 115.7 / 121.9 / 128.1 ms (spread 10.2%), c 108.7 / 114.8 / 117.8 ms (spread 8.0%), RSS boofhead 47.7 / 47.7 / 47.8 MiB, c 47.5 / 47.6 / 47.6 MiB
+map_ops: 5 runs, boofhead 226.3 / 233.3 / 253.4 ms (spread 11.6%), c 182.9 / 189.3 / 211.6 ms (spread 15.2%), RSS boofhead 8.2 / 8.4 / 8.4 MiB, c 9.1 / 9.1 / 9.3 MiB
+map_random: 5 runs, boofhead 223.3 / 226.7 / 231.2 ms (spread 3.5%), c 226.4 / 233.3 / 234.4 ms (spread 3.4%), RSS boofhead 5.3 / 5.4 / 5.4 MiB, c 5.3 / 5.4 / 5.4 MiB
+region_churn: 5 runs, boofhead 367.7 / 372.5 / 376.5 ms (spread 2.3%), c 362.5 / 364.3 / 366.8 ms (spread 1.2%), RSS boofhead 33.1 / 33.2 / 33.2 MiB, c 33.1 / 33.1 / 33.2 MiB
+small_regions: 5 runs, boofhead 56.3 / 57.2 / 75.8 ms (spread 34.1%), c 125.0 / 126.1 / 128.8 ms (spread 3.0%), RSS boofhead 2.0 / 2.0 / 2.0 MiB, c 2.0 / 2.0 / 2.2 MiB
+string_scan: 5 runs, boofhead 124.4 / 125.6 / 127.0 ms (spread 2.1%), c 114.8 / 119.9 / 123.1 ms (spread 7.0%), RSS boofhead 34.2 / 34.3 / 34.3 MiB, c 50.0 / 50.0 / 50.0 MiB
+compiler: boofhead check selfhost/main.bh: 5 runs, 173.8 / 178.9 / 180.3 ms (spread 3.6%), RSS 65.6 / 65.7 / 65.7 MiB, 26199 lines and 1017750 bytes in 19 files
+compiler: cc -fsyntax-only generated C: 5 runs, 986.6 / 1006.2 / 1046.1 ms (spread 5.9%), RSS 85.1 / 85.1 / 85.3 MiB, 89294 lines and 3808629 bytes in 1 file

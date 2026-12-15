@@ -87,18 +87,18 @@ exist in both backends, and the worker count never changes output.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus has 176 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+- The corpus has 187 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 86,780 line C text.
-- G7: every one of the 101 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 89,294 line C text.
+- G7: every one of the 113 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.28s against 2s, loop 1.58s against 3s, corpus 18.62s cold
-  against 19s (shared-host outliers in spread), 24,999 source lines against 25k. Four of four met.
-- The compiler checks its own source in 0.23s and holds 78.7 MiB; a native build peaks at
-  167 MiB, down from 239, after the emitter's line buffers were reused.
+- G6: self-compile 1.24s against 2s, loop 1.43s against 3s, corpus 2.56s cold
+  against 21s, 26,043 source lines against 25k. Three of four met; the source budget missed.
+- The compiler checks its own source in 0.18s and holds 65.7 MiB; G6's peak child RSS was
+  349.6 MiB over every process in the run, cc at -O2 on the generated C included.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
-- `strict.py` builds 101 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 0.66x to 1.54x `clang -O2` on the seven pairs (median 1.06x); the C path is 0.38x to 1.25x.
+- `strict.py` builds 113 targets at `-Werror` with `-fsanitize=address,undefined`.
+- Native is 0.98x to 2.55x `clang -O2` on the seven pairs (median 1.33x); the C path is 0.45x to 1.23x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
   `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,
