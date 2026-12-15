@@ -81,7 +81,7 @@ set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one ite
 
 ## State
 
-M0 through M12 are in; M8 and M9 miss acceptance, while M12 ended with G20's refusal.
+M0 through M12 are in; M8 misses acceptance, while M12 ended with G20's refusal.
 The host is gone, so `boofhead-c` is the only compiler. `pure`, `Frozen`, `par`, and `task`
 exist in both backends, and the worker count never changes output.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
@@ -89,16 +89,16 @@ exist in both backends, and the worker count never changes output.
 
 - The corpus has 165 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 84,918 line C text.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 86,780 line C text.
 - G7: every one of the 101 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.23s against 2s, loop 1.55s against 3s, corpus 17.06s cold
-  against 19s (re-derived for 164 cases; first median 17.19s missed 17.0s), 24,602 source lines against 25k. Four of four met.
-- The compiler checks its own source in 0.22s and holds 72.4 MiB; a native build peaks at
+- G6: self-compile 1.28s against 2s, loop 1.58s against 3s, corpus 18.62s cold
+  against 19s (shared-host outliers in spread), 24,999 source lines against 25k. Four of four met.
+- The compiler checks its own source in 0.23s and holds 78.7 MiB; a native build peaks at
   167 MiB, down from 239, after the emitter's line buffers were reused.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
 - `strict.py` builds 101 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 1.37x to 3.89x `clang -O2` on the seven pairs; the C path is 1.04x to 1.46x.
+- Native is 0.66x to 1.54x `clang -O2` on the seven pairs (median 1.06x); the C path is 0.38x to 1.25x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
   `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,
