@@ -2871,11 +2871,15 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
     let _t: u32 = check_expr(mut st, mut p, mut d, n.b, library.no_hint());
     ret ();
   }
+  let root: BindLook = lookup_root(st, p, place);
+  let whole: bool = ast.node(p.ast, place).kind == nk_name;
+  let revive: bool = whole and root.ok and in_set(st.moved, root.b.uid);
   let saved: bool = st.quiet;
-  set st.quiet = true;
+  if revive {
+    set st.quiet = true;
+  }
   let target: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
   set st.quiet = saved;
-  let root: BindLook = lookup_root(st, p, place);
   if root.ok {
     call add_set(mut st.used, root.b.uid);
   } else {
@@ -2893,7 +2897,7 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
     set dest = root.b.depth as u32;
   }
   call check_store_depth(mut st, mut p, mut d, n.b, dest, "E0302");
-  if root.ok {
+  if root.ok and whole {
     call drop_set(mut st.moved, root.b.uid);
   }
   ret ();
@@ -2965,6 +2969,80 @@ fn is_borrow(st: view Chk, p: view Program, id: u32) -> bool {
   ret false;
 }
 
+fn diag_rollback(d: mut Diags, items: u64, notes: u64) -> unit {
+  while d.items.len > items {
+    let _item: Opt[DiagRec] = vec.pop(mut d.items);
+  }
+  while d.notes.len > notes {
+    let _note: Opt[str] = vec.pop(mut d.notes);
+  }
+  ret ();
+}
+
+fn bindings_truncate(st: mut Chk, n: u64) -> unit {
+  while st.bindings.len > n {
+    let _b: Opt[Bind] = vec.pop(mut st.bindings);
+  }
+  ret ();
+}
+
+fn used_truncate(st: mut Chk, n: u64) -> unit {
+  while st.used.len > n {
+    let _u: Opt[u64] = vec.pop(mut st.used);
+  }
+  ret ();
+}
+
+fn env_truncate(st: mut Chk, n: u64) -> unit {
+  while st.env.len > n {
+    let _b: Opt[SBind] = vec.pop(mut st.env);
+  }
+  ret ();
+}
+
+fn outer_uids(st: view Chk) -> Vec[u64] {
+  let out: Vec[u64] = vec.with_cap(st.env.len);
+  let i: u64 = 0;
+  while i < st.env.len {
+    call vec.push(mut out, st.env[i].b.uid);
+    set i = i + 1;
+  }
+  ret out;
+}
+
+fn new_outer_moved(st: view Chk, outer: []u64, base: []u64) -> bool {
+  let i: u64 = 0;
+  while i < st.moved.len {
+    let uid: u64 = st.moved[i];
+    if in_set(outer, uid) and not in_set(base, uid) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn merge_outer_moved(st: view Chk, outer: []u64, head: mut Vec[u64]) -> bool {
+  let changed: bool = false;
+  let i: u64 = 0;
+  while i < st.moved.len {
+    let uid: u64 = st.moved[i];
+    if in_set(outer, uid) and not in_set(head, uid) {
+      call vec.push(mut head, uid);
+      set changed = true;
+    }
+    set i = i + 1;
+  }
+  ret changed;
+}
+
+fn scratch_diags(d: view Diags) -> Diags {
+  let sd: Diags = diag.diag_init();
+  set sd.sources = diag.snapshot_sources(d);
+  set sd.lines = diag.snapshot_lines(d);
+  ret sd;
+}
+
 fn check_if(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let bool_ty: u32 = prim_id(p, "bool");
@@ -2991,13 +3069,53 @@ fn check_if(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
 fn check_while(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let bool_ty: u32 = prim_id(p, "bool");
+  let outer: Vec[u64] = outer_uids(st);
+  let entry: Vec[u64] = clone_u64(st.moved);
+  let items0: u64 = d.items.len;
+  let notes0: u64 = d.notes.len;
+  let binds0: u64 = st.bindings.len;
+  let used0: u64 = st.used.len;
   let cond: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
   call coerce(mut st, mut p, mut d, cond, bool_ty, sp(ast.node(p.ast, n.a)));
   let saved: Vec[u64] = clone_u64(st.moved);
   set st.loop_depth = st.loop_depth + 1;
   call check_block(mut st, mut p, mut d, n.b, true);
   set st.loop_depth = st.loop_depth - 1;
-  set st.moved = union_u64(saved, st.moved);
+  if not new_outer_moved(st, outer, entry) {
+    set st.moved = union_u64(saved, st.moved);
+    ret ();
+  }
+  call diag_rollback(mut d, items0, notes0);
+  call bindings_truncate(mut st, binds0);
+  call used_truncate(mut st, used0);
+  let head: Vec[u64] = clone_u64(entry);
+  let sd: Diags = scratch_diags(d);
+  let changed: bool = true;
+  while changed {
+    set changed = false;
+    set st.moved = clone_u64(head);
+    call bindings_truncate(mut st, binds0);
+    call used_truncate(mut st, used0);
+    let _c: u32 = check_expr(mut st, mut p, mut sd, n.a, library.hint(bool_ty));
+    call coerce(mut st, mut p, mut sd, _c, bool_ty,
+      sp(ast.node(p.ast, n.a)));
+    set st.loop_depth = st.loop_depth + 1;
+    call check_block(mut st, mut p, mut sd, n.b, true);
+    set st.loop_depth = st.loop_depth - 1;
+    if merge_outer_moved(st, outer, mut head) {
+      set changed = true;
+    }
+  }
+  call bindings_truncate(mut st, binds0);
+  call used_truncate(mut st, used0);
+  set st.moved = clone_u64(head);
+  let c2: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(bool_ty));
+  call coerce(mut st, mut p, mut d, c2, bool_ty, sp(ast.node(p.ast, n.a)));
+  let cond_state: Vec[u64] = clone_u64(st.moved);
+  set st.loop_depth = st.loop_depth + 1;
+  call check_block(mut st, mut p, mut d, n.b, true);
+  set st.loop_depth = st.loop_depth - 1;
+  set st.moved = union_u64(cond_state, st.moved);
   ret ();
 }
 
@@ -3031,6 +3149,7 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   } else {
     call err_at(mut d, "E0101", sp(n), "bad `for` source");
   }
+  let outer: Vec[u64] = outer_uids(st);
   let saved: Vec[u64] = clone_u64(st.moved);
   let b: Bind = Bind {
     uid: program.new_uid(mut p),
@@ -3052,11 +3171,48 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   call map.set(mut p.bindings, id as u64, b);
   call push_scope(mut st);
   call declare(mut st, b);
+  let items0: u64 = d.items.len;
+  let notes0: u64 = d.notes.len;
+  let binds0: u64 = st.bindings.len;
+  let used0: u64 = st.used.len;
+  let env0: u64 = st.env.len;
   set st.loop_depth = st.loop_depth + 1;
   call check_block(mut st, mut p, mut d, n.b, false);
   set st.loop_depth = st.loop_depth - 1;
-  call pop_scope(mut st);
+  if not new_outer_moved(st, outer, saved) {
+    set st.moved = union_u64(saved, st.moved);
+    call pop_scope(mut st);
+    ret ();
+  }
+  call diag_rollback(mut d, items0, notes0);
+  call bindings_truncate(mut st, binds0);
+  call used_truncate(mut st, used0);
+  call env_truncate(mut st, env0);
+  let head: Vec[u64] = clone_u64(saved);
+  let sd: Diags = scratch_diags(d);
+  let changed: bool = true;
+  while changed {
+    set changed = false;
+    set st.moved = clone_u64(head);
+    call bindings_truncate(mut st, binds0);
+    call used_truncate(mut st, used0);
+    call env_truncate(mut st, env0);
+    set st.loop_depth = st.loop_depth + 1;
+    call check_block(mut st, mut p, mut sd, n.b, false);
+    set st.loop_depth = st.loop_depth - 1;
+    if merge_outer_moved(st, outer, mut head) {
+      set changed = true;
+    }
+  }
+  call bindings_truncate(mut st, binds0);
+  call used_truncate(mut st, used0);
+  call env_truncate(mut st, env0);
+  set st.moved = clone_u64(head);
+  set st.loop_depth = st.loop_depth + 1;
+  call check_block(mut st, mut p, mut d, n.b, false);
+  set st.loop_depth = st.loop_depth - 1;
   set st.moved = union_u64(saved, st.moved);
+  call pop_scope(mut st);
   ret ();
 }
 
@@ -4238,6 +4394,9 @@ fn check_builtin(
   if str.eq(module, "par") {
     call check_par_kernel(mut p, mut d, call_id, n.text2, args);
   }
+  if in_pure_body(st, p) and str.eq(module, "sort") and str.eq(n.text2, "by") {
+    call check_pure_sort_callback(mut p, mut d, call_id, args);
+  }
   if str.eq(module, "task") {
     call check_task_spawn(mut p, mut d, call_id, n.text2, args);
   }
@@ -4352,6 +4511,40 @@ fn check_task_spawn(
       }
     },
     None => {}
+  }
+  ret ();
+}
+
+// A pure body may use sort.by only with a direct pure comparator. The callback
+// is invoked through sort.by just as a par kernel is invoked through par, so
+// the same direct-name and purity rule keeps the body pure.
+fn check_pure_sort_callback(
+  p: mut Program, d: mut Diags, call_id: u32, args: u64
+) -> unit {
+  if args < 2 {
+    ret ();
+  }
+  let arg: u32 = ast.kid(p.ast, call_id, 1);
+  let node: u32 = ast.unparen(p.ast, arg);
+  let n: Node = ast.node(p.ast, node);
+  let found: u32 = 0;
+  let have: bool = false;
+  match map.get(p.fn_refs, node as u64) {
+    Some(fi) => {
+      set found = fi;
+      set have = true;
+    },
+    None => {}
+  }
+  if not have {
+    call err_at(mut d, "E0604", sp(n), cat3(
+      bq("sort.by"), " needs a `pure` function as its callback, found a function value", ""));
+    ret ();
+  }
+  let f: FuncRec = program.func_at(p, found);
+  if not f.pure_fn {
+    call err_at(mut d, "E0604", sp(n), cat3(bq(f.name),
+      " is not `pure`, and a `sort.by` callback in a `pure` function must be", ""));
   }
   ret ();
 }
@@ -4994,7 +5187,10 @@ fn check_cast(
   let n: Node = ast.node(p.ast, id);
   let target: u32 = resolve_type(mut st, mut p, mut d, n.b, st.cur_module, pos_stored);
   let operand: Node = ast.node(p.ast, ast.unparen(p.ast, n.a));
-  let hint: Hint = library.hint(target);
+  let hint: Hint = library.no_hint();
+  if operand.kind == nk_int or operand.kind == nk_float {
+    set hint = library.hint(target);
+  }
   if operand.kind == nk_float and not types.is_float(p.types, target) {
     let f64_ty: u32 = prim_id(p, "f64");
     let wider: Hint = library.hint(f64_ty);

@@ -1,0 +1,21 @@
+use sort;
+use vec;
+
+fn cmp(a: i64, b: i64) -> i32 {
+  if a < b { ret -1; }
+  if a > b { ret 1; }
+  ret 0;
+}
+
+fn k(x: i64) -> i64 pure {
+  let v: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut v, 2);
+  call vec.push(mut v, 1);
+  call sort.by(mut v, cmp);
+  ret v[0] + x;
+}
+
+fn main() -> i32 {
+  let _r: i64 = k(1);
+  ret 0;
+}

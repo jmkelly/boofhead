@@ -1,0 +1,1 @@
+{"code":"E0604","severity":"error","file":"main.bh","line":14,"col":23,"start":249,"end":252,"message":"`cmp` is not `pure`, and a `sort.by` callback in a `pure` function must be","notes":[]}

@@ -1,0 +1,14 @@
+use io;
+use vec;
+
+fn main() -> i32 {
+  let outer: Vec[Vec[i64]] = vec.with_cap(2);
+  let inner: Vec[i64] = vec.with_cap(1);
+  let i: u64 = 0;
+  while i < 2 {
+    call vec.push(mut outer, inner);
+    set i = i + 1;
+  }
+  call io.print(outer.len, "\n");
+  ret 0;
+}

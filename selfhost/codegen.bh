@@ -3288,24 +3288,23 @@ fn thunk(g: mut Gen, elem: u32) -> Thunk {
   let i32_ty: u32 = prim_id(mut g, "i32");
   let ft: u32 = fnptr2(mut g, elem, elem, i32_ty);
   let fct: str = ctype(mut g, ft);
-  let var_name: str = cat2("boofhead_sort_fn_", mg);
   let wrap: str = cat2("boofhead_sort_wrap_", mg);
-  let decl: str = cat4("static ", fct, " ", cat2(var_name, ";"));
-  call vec.push(mut g.thunk_decls, decl);
   let ect: str = ctype(mut g, elem);
   let out: Buf = buf.init();
   call buf.push_str(mut out, "static int ");
   call buf.push_str(mut out, wrap);
-  call buf.push_str(mut out, "(const void *a, const void *b) { return ");
-  call buf.push_str(mut out, var_name);
-  call buf.push_str(mut out, "(*(const ");
+  call buf.push_str(mut out, "(const void *a, const void *b, void *ctx) { ");
+  call buf.push_str(mut out, fct);
+  call buf.push_str(mut out, " f = *(");
+  call buf.push_str(mut out, fct);
+  call buf.push_str(mut out, " *)ctx; return f(*(const ");
   call buf.push_str(mut out, ect);
   call buf.push_str(mut out, " *)a, *(const ");
   call buf.push_str(mut out, ect);
   call buf.push_str(mut out, " *)b); }");
   let body: str = buf.str(out);
   call vec.push(mut g.thunk_decls, body);
-  let made: Thunk = Thunk { name: var_name, wrap: wrap };
+  let made: Thunk = Thunk { name: "", wrap: wrap };
   call map.set(mut g.thunks, mg, made);
   ret made;
 }
@@ -3515,10 +3514,8 @@ fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
   let i32_ty: u32 = prim_id(mut g, "i32");
   let ft: u32 = fnptr2(mut g, elem, elem, i32_ty);
   let fct: str = ctype(mut g, ft);
-  let old: str = temp_init(mut g, fct, th.name);
   let fn_text: str = emit(mut g, arg_at(mut g, call_id, 1));
   let fnv: str = temp_init(mut g, fct, fn_text);
-  call w(mut g, cat4(th.name, " = ", fnv, ";"));
   let size: str = esize(mut g, elem);
   let out: Buf = buf.init();
   call buf.push_str(mut out, "boofhead_sort_by(");
@@ -3527,10 +3524,11 @@ fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
   call buf.push_str(mut out, size);
   call buf.push_str(mut out, ", ");
   call buf.push_str(mut out, th.wrap);
+  call buf.push_str(mut out, ", &");
+  call buf.push_str(mut out, fnv);
   call buf.push_str(mut out, ");");
   let line: str = buf.str(out);
   call w(mut g, line);
-  call w(mut g, cat4(th.name, " = ", old, ";"));
   ret "((boofhead_unit){0})";
 }
 
