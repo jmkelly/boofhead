@@ -2,6 +2,9 @@ name alpha.txt
 name beta.txt
 name nested
 absent error 2
+kind alpha.txt 1
+kind beta.txt 1
+kind nested 2
 tree file=false dir=true
   blocks readable=true
 tree/alpha.txt file=true dir=false size=6

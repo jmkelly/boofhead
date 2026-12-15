@@ -1,6 +1,8 @@
 use io;
 use os;
 use sort;
+use str;
+use vec;
 
 fn show(path: str) -> unit {
   match os.lstat(path) {
@@ -33,6 +35,41 @@ fn main() -> i32 {
   match os.listdir("absent") {
     Ok(_) => { call io.print("absent listed\n"); },
     Err(e) => { call io.print("absent error ", e.kind, "\n"); }
+  }
+  match os.listdir_kind("tree") {
+    Ok(entries) => {
+      let names: Vec[str] = vec.with_cap(entries.len);
+      let kinds: Vec[u64] = vec.with_cap(entries.len);
+      let i: u64 = 0;
+      while i < entries.len {
+        let e: DirEnt = entries[i];
+        call vec.push(mut names, e.name);
+        call vec.push(mut kinds, e.kind as u64);
+        set i = i + 1;
+      }
+      let j: u64 = 0;
+      while j < names.len {
+        let m: u64 = j;
+        let k: u64 = j + 1;
+        while k < names.len {
+          if str.cmp(names[k], names[m]) < 0 {
+            set m = k;
+          }
+          set k = k + 1;
+        }
+        if m != j {
+          let tn: str = names[j];
+          let tk: u64 = kinds[j];
+          set names[j] = names[m];
+          set kinds[j] = kinds[m];
+          set names[m] = tn;
+          set kinds[m] = tk;
+        }
+        call io.print("kind ", names[j], " ", kinds[j], "\n");
+        set j = j + 1;
+      }
+    },
+    Err(e) => { call io.print("kind error ", e.kind, "\n"); }
   }
   call show("tree");
   call show("tree/alpha.txt");

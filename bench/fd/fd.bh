@@ -17,11 +17,12 @@ fn contains(hay: str, needle: str) -> bool {
 }
 
 fn walk(dir: str, pat: str, path: mut Buf) -> unit {
-  match os.listdir(dir) {
-    Ok(names) => {
+  match os.listdir_kind(dir) {
+    Ok(entries) => {
       let i: u64 = 0;
-      while i < names.len {
-        let name: str = names[i];
+      while i < entries.len {
+        let ent: DirEnt = entries[i];
+        let name: str = ent.name;
         call buf.clear(mut path);
         call buf.push_str(mut path, dir);
         if dir.len == 0 or dir[dir.len - 1] != 47 {
@@ -29,15 +30,23 @@ fn walk(dir: str, pat: str, path: mut Buf) -> unit {
         }
         call buf.push_str(mut path, name);
         let child: str = buf.str(path);
-        match os.lstat(child) {
-          Ok(st) => {
-            if st.is_dir {
-              call walk(child, pat, mut path);
-            } else if st.is_file and contains(name, pat) {
-              call io.print(child, "\n");
-            }
-          },
-          Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
+        if ent.kind == 2 {
+          call walk(child, pat, mut path);
+        } else if ent.kind == 1 {
+          if contains(name, pat) {
+            call io.print(child, "\n");
+          }
+        } else if ent.kind == 0 {
+          match os.lstat(child) {
+            Ok(st) => {
+              if st.is_dir {
+                call walk(child, pat, mut path);
+              } else if st.is_file and contains(name, pat) {
+                call io.print(child, "\n");
+              }
+            },
+            Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
+          }
         }
         set i = i + 1;
       }

@@ -130,6 +130,7 @@ Tier A, in the order the evidence puts them.
 | `str.split(s: str, sep: str) -> Vec[str]` | 11 programs | needs one spec sentence for an empty or overlapping separator |
 | `str.parse_u64_radix(s: str, radix: u64) -> Res[u64, ParseErr]` | 2 programs | the most error prone hand written loop in the set |
 | `os.listdir(path: str) -> Res[Vec[str], OsErr]` | landed | with `os.lstat` and `Stat`, `bench/rg`, `bench/fd`, and `bench/du` walk real trees |
+| `os.listdir_kind(path: str) -> Res[Vec[DirEnt], OsErr]` | landed | exposes dirent kind from `readdir`; `bench/fd` falls back to `os.lstat` when kind is 0 unknown |
 | `io.open` gains `Append` | no caller yet | the mode is a builtin enum, so this is a type change, not a table row |
 
 Deferred with a rule. Each lands with a caller, and a caller is a program in `eval/`,

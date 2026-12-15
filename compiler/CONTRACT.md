@@ -125,13 +125,13 @@ io.read_all(f: File) -> Res[Buf, IoErr]
 io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
-
 os.args() -> Vec[str]
 os.env(name: str) -> Opt[str]
 os.exit(code: i32) -> unit
 os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
 os.listdir(path: str) -> Res[Vec[str], OsErr]
+os.listdir_kind(path: str) -> Res[Vec[DirEnt], OsErr]
 os.lstat(path: str) -> Res[Stat, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
@@ -437,7 +437,7 @@ _Noreturn void boofhead_os_exit(int32_t code);
 void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
 _Noreturn void boofhead_os_trap(boofhead_str msg);
 int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
-typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
+typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_kind(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
 
 void boofhead_mem_swap(void *a, void *b, uint64_t size);
 void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);
@@ -472,7 +472,7 @@ the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..`; `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..`; `os.listdir_kind` exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; all three return 0 or errno.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically, from 64
 KiB, the same way `boofhead_buf_append` does. A whole file read is therefore linear in
