@@ -12,7 +12,6 @@ use str;
 use tokens;
 use types;
 use vec;
-
 // Module loading, signature collection, and body checking, ported from
 // compiler/boofhead/checker.py. SPEC.md owns the rules and selfhost/PORT.md owns
 // the shape of `Program`.
@@ -24,58 +23,48 @@ use vec;
 // A failure appends a diagnostic and returns a recovery type, exactly as the
 // host does: `unit` where a type could not be resolved, `i64` for a bad
 // integer literal, and so on. Nothing here stops at the first error.
-
 // `program.bh` numbers the constant kinds; a float one carries the literal text,
 // because the compiler does not parse it, the C compiler does.
 const const_float: u32 = 4;
-
 // How a type node is being resolved. A slice is legal only in a parameter, and
 // a `let` reports its own view type so the type node stays quiet.
 const pos_stored: u32 = 0;
 const pos_param: u32 = 1;
 const pos_return: u32 = 2;
 const pos_quiet: u32 = 3;
-
 // Which shape `variants_of` found.
 const vs_none: u32 = 0;
 const vs_enum: u32 = 1;
 const vs_opt: u32 = 2;
 const vs_res: u32 = 3;
 const vs_bool: u32 = 4;
-
 // An argument's access mode at one call, for the exclusivity rule.
 const access_view: u32 = 0;
 const access_mut: u32 = 1;
-
 // A file, start, and end, so a diagnostic site is one value to pass around.
 struct Sp {
   file: u32,
   start: u64,
   end: u64
 }
-
 struct Hit {
   ok: bool,
   start: u64,
   end: u64
 }
-
 struct Pair {
   a: u32,
   b: u32
 }
-
 struct RegMod {
   leaf: str,
   node: u32,
   path: str
 }
-
 struct Imp {
   leaf: str,
   target: str
 }
-
 struct UseSite {
   leaf: str,
   target: str,
@@ -83,23 +72,19 @@ struct UseSite {
   start: u64,
   end: u64
 }
-
 struct ModUse {
   leaf: str,
   target: str
 }
-
 // One binding in the scope stack.
 struct SBind {
   b: Bind,
   scope: u32
 }
-
 struct CKey {
   module: str,
   name: str
 }
-
 struct Root {
   mode: u32,
   name: str,
@@ -107,12 +92,10 @@ struct Root {
   start: u64,
   end: u64
 }
-
 struct TagSeen {
   tag: u32,
   covered: bool
 }
-
 // The variants of a match subject: an enum by name, `Opt` and `Res` by their
 // payload ids, `bool` by nothing.
 struct VarSet {
@@ -121,18 +104,15 @@ struct VarSet {
   a: u32,
   b: u32
 }
-
 struct CLook {
   ok: bool,
   index: u32
 }
-
 // A resolved local binding. `ok` false is the host's `None`.
 struct BindLook {
   ok: bool,
   b: Bind
 }
-
 // A constant value during evaluation. `has` false is the host's `None`.
 struct CVal {
   has: bool,
@@ -142,14 +122,12 @@ struct CVal {
   bval: bool,
   sval: str
 }
-
 // A folded integer constant. `bits` is sign-extended for a signed type and
 // zero-extended for an unsigned one, so a parent reads it with the child's type.
 struct Fold {
   has: bool,
   bits: u64
 }
-
 struct FinRec {
   name: str,
   dep_start: u32,
@@ -158,7 +136,6 @@ struct FinRec {
   start: u64,
   end: u64
 }
-
 struct Chk {
   root_dir: str,
   cur_module: str,
@@ -183,7 +160,6 @@ struct Chk {
   evaluating: Vec[CKey],
   folded: Map[u64, Fold]
 }
-
 fn chk_init(root_dir: str) -> Chk {
   ret Chk {
     root_dir: root_dir,
@@ -210,9 +186,7 @@ fn chk_init(root_dir: str) -> Chk {
     folded: map.with_cap(64),
   };
 }
-
 // ------------------------------------------------------------------- messages
-
 fn bq(s: str) -> str {
   let b: Buf = buf.init();
   call buf.push_str(mut b, "`");
@@ -220,14 +194,12 @@ fn bq(s: str) -> str {
   call buf.push_str(mut b, "`");
   ret buf.take_str(b);
 }
-
 fn cat(a: str, b: str) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, a);
   call buf.push_str(mut o, b);
   ret buf.take_str(o);
 }
-
 fn cat3(a: str, b: str, c: str) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, a);
@@ -235,7 +207,6 @@ fn cat3(a: str, b: str, c: str) -> str {
   call buf.push_str(mut o, c);
   ret buf.take_str(o);
 }
-
 fn cat4(a: str, b: str, c: str, e: str) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, a);
@@ -244,20 +215,17 @@ fn cat4(a: str, b: str, c: str, e: str) -> str {
   call buf.push_str(mut o, e);
   ret buf.take_str(o);
 }
-
 fn num(v: u64) -> str {
   let o: Buf = buf.init();
   call buf.push_u64(mut o, v);
   ret buf.take_str(o);
 }
-
 fn neg_num(v: u64) -> str {
   let o: Buf = buf.init();
   call buf.push_str(mut o, "-");
   call buf.push_u64(mut o, v);
   ret buf.take_str(o);
 }
-
 // "argument"/"arguments", and the payload form the match messages use.
 fn arg_word(n: u64) -> str {
   if n == 1 {
@@ -265,46 +233,38 @@ fn arg_word(n: u64) -> str {
   }
   ret " arguments";
 }
-
 fn elem_word(n: u64) -> str {
   if n == 1 {
     ret " element";
   }
   ret " elements";
 }
-
 fn payload_word(n: u64) -> str {
   if n == 1 {
     ret " payload";
   }
   ret " payloads";
 }
-
 fn sp(n: Node) -> Sp {
   ret Sp { file: n.file, start: n.start, end: n.end };
 }
-
 fn err_at(d: mut Diags, code: str, s: Sp, msg: str) -> unit {
   call diag.error(mut d, code, s.file, s.start, s.end, msg);
   ret ();
 }
-
 fn warn_at(d: mut Diags, code: str, s: Sp, msg: str) -> unit {
   call diag.warning(mut d, code, s.file, s.start, s.end, msg);
   ret ();
 }
-
 fn is_upper(b: u8) -> bool {
   ret b >= 0x41 and b <= 0x5a;
 }
-
 fn starts_underscore(s: str) -> bool {
   if s.len == 0 {
     ret false;
   }
   ret s[0] == 0x5f;
 }
-
 // --------------------------------------------------------------- identifier
 // spans
 //
@@ -312,11 +272,9 @@ fn starts_underscore(s: str) -> bool {
 // diagnostic span is the identifier inside the statement span. The host scans
 // the decoded source text with a regular expression; here the source is bytes
 // and the scan is the same maximal-identifier walk over them.
-
 fn is_ident_byte(b: u8) -> bool {
   ret byte.is_alpha(b) or b == 0x5f or byte.is_digit(b);
 }
-
 fn ident_eq(text: str, start: u64, end: u64, name: str) -> bool {
   if end - start != name.len {
     ret false;
@@ -330,7 +288,6 @@ fn ident_eq(text: str, start: u64, end: u64, name: str) -> bool {
   }
   ret true;
 }
-
 fn find_ident(text: str, from: u64, hi: u64, name: str, last: bool) -> Hit {
   let out: Hit = Hit { ok: false, start: 0, end: 0 };
   let i: u64 = from;
@@ -353,7 +310,6 @@ fn find_ident(text: str, from: u64, hi: u64, name: str, last: bool) -> Hit {
   }
   ret out;
 }
-
 fn find_sub(text: str, from: u64, hi: u64, needle: str) -> Hit {
   let out: Hit = Hit { ok: false, start: 0, end: 0 };
   if needle.len == 0 or hi < needle.len {
@@ -368,7 +324,6 @@ fn find_sub(text: str, from: u64, hi: u64, needle: str) -> Hit {
   }
   ret out;
 }
-
 fn ident_span(d: view Diags, s: Sp, keyword: str, name: str) -> Sp {
   let text: str = d.sources[s.file as u64].data;
   let lo: u64 = s.start;
@@ -389,7 +344,6 @@ fn ident_span(d: view Diags, s: Sp, keyword: str, name: str) -> Sp {
   }
   ret s;
 }
-
 fn ident_span_last(d: view Diags, s: Sp, name: str) -> Sp {
   let text: str = d.sources[s.file as u64].data;
   let lo: u64 = s.start;
@@ -403,19 +357,16 @@ fn ident_span_last(d: view Diags, s: Sp, name: str) -> Sp {
   }
   ret ident_span(d, s, "", name);
 }
-
 // -------------------------------------------------------------- type shapes
-
 fn align_up(v: u64, a: u64) -> u64 {
   ret (v + a - 1) / a * a;
 }
-
 fn prim_size(name: str) -> Size {
   if str.eq(name, "i8") or str.eq(name, "u8") or str.eq(name, "bool") {
     ret Size { size: 1, align: 1 };
   }
   if str.eq(name, "unit") {
-    ret Size { size: 0, align: 1 };
+    ret Size { size: 1, align: 1 };
   }
   if str.eq(name, "i16") or str.eq(name, "u16") {
     ret Size { size: 2, align: 2 };
@@ -425,7 +376,6 @@ fn prim_size(name: str) -> Size {
   }
   ret Size { size: 8, align: 8 };
 }
-
 // The tag plus the payload area, rounded as types._enum_size_align rounds it.
 fn enum_frame(payload_size: u64, payload_align: u64) -> Size {
   let offset: u64 = align_up(4, payload_align);
@@ -435,7 +385,6 @@ fn enum_frame(payload_size: u64, payload_align: u64) -> Size {
   }
   ret Size { size: align_up(offset + payload_size, align), align: align };
 }
-
 // One variant's payload, laid out in declaration order.
 fn variant_payload(p: view Program, vr: VariantRec, start_align: u64) -> Size {
   let off: u64 = 0;
@@ -451,7 +400,6 @@ fn variant_payload(p: view Program, vr: VariantRec, start_align: u64) -> Size {
   }
   ret Size { size: off, align: align };
 }
-
 fn named_enum_size_align(p: view Program, name: str) -> Size {
   let info: EnumRec = program.enum_rec(p, name);
   let ps: u64 = 0;
@@ -469,13 +417,11 @@ fn named_enum_size_align(p: view Program, name: str) -> Size {
   }
   ret enum_frame(ps, pa);
 }
-
 fn opt_size_align(p: view Program, elem: u32) -> Size {
   let s: Size = size_align(p, elem);
   let ps: u64 = align_up(s.size, s.align);
   ret enum_frame(ps, s.align);
 }
-
 fn res_size_align(p: view Program, ok: u32, err: u32) -> Size {
   let a: Size = size_align(p, ok);
   let b: Size = size_align(p, err);
@@ -497,7 +443,6 @@ fn res_size_align(p: view Program, ok: u32, err: u32) -> Size {
   }
   ret enum_frame(ps, pa);
 }
-
 fn size_align(p: view Program, t: u32) -> Size {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_prim {
@@ -517,12 +462,15 @@ fn size_align(p: view Program, t: u32) -> Size {
     ret Size { size: 8, align: 8 };
   }
   if r.kind == ty_vec or r.kind == ty_buf {
-    ret Size { size: 32, align: 8 };
+    ret Size { size: 24, align: 8 };
   }
   if r.kind == ty_map {
     ret Size { size: 16, align: 8 };
   }
   if r.kind == ty_struct {
+    if str.eq(r.name, "File") {
+      ret Size { size: 4, align: 4 };
+    }
     let info: StructRec = program.struct_rec(p, r.name);
     let offset: u64 = 0;
     let align: u64 = 1;
@@ -542,6 +490,12 @@ fn size_align(p: view Program, t: u32) -> Size {
     ret named_enum_size_align(p, r.name);
   }
   if r.kind == ty_opt {
+    if types.is_prim_named(p.types, r.a, "bool") {
+      ret Size { size: 1, align: 1 };
+    }
+    if types.is_str(p.types, r.a) {
+      ret Size { size: 16, align: 8 };
+    }
     ret opt_size_align(p, r.a);
   }
   if r.kind == ty_res {
@@ -549,7 +503,6 @@ fn size_align(p: view Program, t: u32) -> Size {
   }
   ret Size { size: 8, align: 8 };
 }
-
 fn has_id(v: []u32, id: u32) -> bool {
   let i: u64 = 0;
   while i < v.len {
@@ -560,12 +513,10 @@ fn has_id(v: []u32, id: u32) -> bool {
   }
   ret false;
 }
-
 fn drop_top(v: mut Vec[u32]) -> unit {
   let _dropped: Opt[u32] = vec.pop(mut v);
   ret ();
 }
-
 // A named type is assumed copy shaped while it is being visited. A recursive
 // type is rejected later for having no finite size, and the host takes the same
 // route so that a cycle cannot loop forever.
@@ -575,7 +526,6 @@ fn copy_shaped(p: view Program, t: u32) -> bool {
   call vec.release(seen);
   ret out;
 }
-
 fn copy_shaped_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_prim or r.kind == ty_fnptr or r.kind == ty_str
@@ -609,7 +559,6 @@ fn copy_shaped_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   }
   ret false;
 }
-
 fn copy_shaped_children(
   p: view Program, kind: u32, name: str, seen: mut Vec[u32]
 ) -> bool {
@@ -640,14 +589,12 @@ fn copy_shaped_children(
   }
   ret true;
 }
-
 fn contains_pointer(p: view Program, t: u32) -> bool {
   let seen: Vec[u32] = vec.with_cap(4);
   let out: bool = pointer_in(p, t, mut seen);
   call vec.release(seen);
   ret out;
 }
-
 fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_prim or r.kind == ty_fnptr {
@@ -688,7 +635,6 @@ fn pointer_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   }
   ret true;
 }
-
 fn pointer_children(
   p: view Program, kind: u32, name: str, seen: mut Vec[u32]
 ) -> bool {
@@ -719,7 +665,6 @@ fn pointer_children(
   }
   ret false;
 }
-
 // A binding carries a task when its type is a Task handle or a container or
 // aggregate that can hold one. Such a binding at depth 0 must be consumed by a
 // join (or moved onward); leaving it unjoined abandons the handle outside any
@@ -730,7 +675,6 @@ fn contains_task(p: view Program, t: u32) -> bool {
   call vec.release(seen);
   ret out;
 }
-
 fn task_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_task {
@@ -758,7 +702,6 @@ fn task_in(p: view Program, t: u32, seen: mut Vec[u32]) -> bool {
   }
   ret false;
 }
-
 fn task_children(
   p: view Program, kind: u32, name: str, seen: mut Vec[u32]
 ) -> bool {
@@ -789,9 +732,7 @@ fn task_children(
   }
   ret false;
 }
-
 // --------------------------------------------------------------- module load
-
 fn dir_name(path: str) -> str {
   let at: u64 = 0;
   let cut: u64 = 0;
@@ -808,7 +749,6 @@ fn dir_name(path: str) -> str {
   }
   ret str.sub(path, 0, cut);
 }
-
 fn stem(path: str) -> str {
   let at: u64 = 0;
   let cut: u64 = 0;
@@ -832,7 +772,6 @@ fn stem(path: str) -> str {
   }
   ret str.sub(base, 0, dot);
 }
-
 // A module file's path. The dotted use path becomes directory steps, and the
 // root's own directory prefix is kept verbatim so a relative root yields
 // relative module paths, which is what the diagnostics compare.
@@ -856,7 +795,6 @@ fn module_path(root_dir: str, dotted: str) -> str {
   call buf.push_str(mut b, ".bh");
   ret buf.take_str(b);
 }
-
 // Read and parse one file into the shared arena. 0 when the file cannot be
 // read, which is the host loader returning None.
 //
@@ -888,7 +826,6 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
   }
   ret 0;
 }
-
 fn reg_index(st: view Chk, leaf: str) -> CLook {
   let i: u64 = 0;
   while i < st.reg.len {
@@ -899,7 +836,6 @@ fn reg_index(st: view Chk, leaf: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 fn reg_node(st: view Chk, leaf: str) -> u32 {
   let hit: CLook = reg_index(st, leaf);
   if hit.ok {
@@ -907,8 +843,6 @@ fn reg_node(st: view Chk, leaf: str) -> u32 {
   }
   ret 0;
 }
-
-
 fn in_stack(stack: []str, leaf: str) -> bool {
   let i: u64 = 0;
   while i < stack.len {
@@ -919,7 +853,6 @@ fn in_stack(stack: []str, leaf: str) -> bool {
   }
   ret false;
 }
-
 fn cycle_text(stack: []str, leaf: str) -> str {
   let b: Buf = buf.init();
   let from: u64 = 0;
@@ -939,7 +872,6 @@ fn cycle_text(stack: []str, leaf: str) -> str {
   call buf.push_str(mut b, leaf);
   ret buf.take_str(b);
 }
-
 fn add_use_site(st: mut Chk, leaf: str, target: str, site: Sp) -> unit {
   call vec.push(mut st.use_sites, UseSite {
     leaf: leaf, target: target, file: site.file, start: site.start,
@@ -947,7 +879,6 @@ fn add_use_site(st: mut Chk, leaf: str, target: str, site: Sp) -> unit {
   });
   ret ();
 }
-
 fn has_import(st: view Chk, leaf: str, target: str) -> bool {
   let i: u64 = 0;
   while i < st.imports.len {
@@ -958,7 +889,6 @@ fn has_import(st: view Chk, leaf: str, target: str) -> bool {
   }
   ret false;
 }
-
 fn add_used_mod(st: mut Chk, leaf: str, target: str) -> unit {
   let i: u64 = 0;
   while i < st.used_mods.len {
@@ -972,7 +902,6 @@ fn add_used_mod(st: mut Chk, leaf: str, target: str) -> unit {
   call vec.push(mut st.used_mods, ModUse { leaf: leaf, target: target });
   ret ();
 }
-
 fn check_leaf_case(p: view Program, d: mut Diags, use_node: u32, leaf: str) -> bool {
   if leaf.len > 0 and is_upper(leaf[0]) {
     let n: Node = ast.node(p.ast, use_node);
@@ -986,7 +915,6 @@ fn check_leaf_case(p: view Program, d: mut Diags, use_node: u32, leaf: str) -> b
   }
   ret true;
 }
-
 fn visit_module(
   st: mut Chk, p: mut Program, d: mut Diags, module: u32, stack: mut Vec[str],
   order: mut Vec[str]
@@ -1058,7 +986,6 @@ fn visit_module(
   call vec.push(mut order, leaf);
   ret ();
 }
-
 fn load_graph(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
   let stack: Vec[str] = vec.with_cap(4);
   let order: Vec[str] = vec.with_cap(8);
@@ -1074,12 +1001,9 @@ fn load_graph(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
   }
   ret ();
 }
-
-
 fn module_leaf(p: view Program, mi: u64) -> str {
   ret ast.node(p.ast, p.module_nodes[mi]).text;
 }
-
 fn module_order_index(p: view Program, leaf: str) -> CLook {
   match map.get(p.module_names, leaf) {
     Some(i) => { ret CLook { ok: true, index: i }; },
@@ -1087,9 +1011,7 @@ fn module_order_index(p: view Program, leaf: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 // ------------------------------------------------------------- syntax errors
-
 // The host stops before item collection when the lexer or parser reported a
 // syntax error, because a broken tree has no useful item list.
 fn has_syntax_error(d: view Diags) -> bool {
@@ -1105,9 +1027,7 @@ fn has_syntax_error(d: view Diags) -> bool {
   }
   ret false;
 }
-
 // -------------------------------------------------------------- name helpers
-
 fn qname(module: str, name: str) -> str {
   let b: Buf = buf.init();
   call buf.push_str(mut b, module);
@@ -1115,7 +1035,6 @@ fn qname(module: str, name: str) -> str {
   call buf.push_str(mut b, name);
   ret buf.take_str(b);
 }
-
 fn func_index(p: view Program, module: str, name: str) -> CLook {
   match map.get(p.fn_names, qname(module, name)) {
     Some(i) => { ret CLook { ok: true, index: i }; },
@@ -1123,7 +1042,6 @@ fn func_index(p: view Program, module: str, name: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 fn const_index(p: view Program, module: str, name: str) -> CLook {
   match map.get(p.const_names, qname(module, name)) {
     Some(i) => { ret CLook { ok: true, index: i }; },
@@ -1131,7 +1049,6 @@ fn const_index(p: view Program, module: str, name: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 fn struct_index(p: view Program, name: str) -> CLook {
   match map.get(p.struct_names, name) {
     Some(i) => { ret CLook { ok: true, index: i }; },
@@ -1139,7 +1056,6 @@ fn struct_index(p: view Program, name: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 fn enum_index(p: view Program, name: str) -> CLook {
   match map.get(p.enum_names, name) {
     Some(i) => { ret CLook { ok: true, index: i }; },
@@ -1147,14 +1063,11 @@ fn enum_index(p: view Program, name: str) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 fn prim_id(p: view Program, name: str) -> u32 {
   let hit: Look = types.lookup(p.types, name);
   ret hit.id;
 }
-
 // ------------------------------------------------------------------ case rule
-
 fn check_case(
   d: mut Diags, s: Sp, kind: str, name: str, upper: bool
 ) -> unit {
@@ -1175,9 +1088,7 @@ fn check_case(
   }
   ret ();
 }
-
 // ---------------------------------------------------------------- type syntax
-
 fn resolve_type(
   st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str, pos: u32
 ) -> u32 {
@@ -1237,7 +1148,6 @@ fn resolve_type(
   }
   ret unit_id;
 }
-
 fn named_type(
   st: mut Chk, p: mut Program, d: mut Diags, name: str, s: Sp, leaf: str
 ) -> u32 {
@@ -1292,7 +1202,6 @@ fn named_type(
   }
   ret unit_id;
 }
-
 fn mark_type_use(st: mut Chk, owner: str, leaf: str) -> unit {
   if owner.len == 0 or leaf.len == 0 or str.eq(owner, leaf) {
     ret ();
@@ -1300,7 +1209,6 @@ fn mark_type_use(st: mut Chk, owner: str, leaf: str) -> unit {
   call add_used_mod(mut st, leaf, owner);
   ret ();
 }
-
 fn generic_type(
   st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str
 ) -> u32 {
@@ -1354,9 +1262,7 @@ fn generic_type(
   call err_at(mut d, "E0201", sp(n), cat("unresolved type ", bq(name)));
   ret unit_id;
 }
-
 // ---------------------------------------------------------------- constants
-
 fn const_used(st: view Chk, module: str, name: str) -> bool {
   let i: u64 = 0;
   while i < st.const_used.len {
@@ -1369,7 +1275,6 @@ fn const_used(st: view Chk, module: str, name: str) -> bool {
   }
   ret false;
 }
-
 fn mark_const_used(st: mut Chk, rec: ConstRec) -> unit {
   if const_used(st, rec.module, rec.name) {
     ret ();
@@ -1379,7 +1284,6 @@ fn mark_const_used(st: mut Chk, rec: ConstRec) -> unit {
   });
   ret ();
 }
-
 fn lookup_const(st: view Chk, p: view Program, leaf: str, name: str) -> CLook {
   let hit: CLook = const_index(p, leaf, name);
   if hit.ok {
@@ -1403,28 +1307,24 @@ fn lookup_const(st: view Chk, p: view Program, leaf: str, name: str) -> CLook {
   }
   ret CLook { ok: found, index: index };
 }
-
 fn const_scalar_ok(p: view Program, t: u32) -> bool {
   if types.is_prim(p.types, t) {
     ret not str.eq(types.name_of(p.types, t), "unit");
   }
   ret types.is_str(p.types, t);
 }
-
 fn none_val() -> CVal {
   ret CVal {
     has: false, kind: const_int, ival: 0, negative: false, bval: false,
     sval: "",
   };
 }
-
 fn int_val(v: u64) -> CVal {
   ret CVal {
     has: true, kind: const_int, ival: v, negative: false, bval: false,
     sval: "",
   };
 }
-
 fn eval_const(
   st: mut Chk, p: mut Program, d: mut Diags, expr: u32, leaf: str
 ) -> CVal {
@@ -1515,14 +1415,12 @@ fn eval_const(
     "a constant expression is a literal or another constant");
   ret none_val();
 }
-
 fn load_const(rec: ConstRec) -> CVal {
   ret CVal {
     has: rec.has_value, kind: rec.kind, ival: rec.ival, negative: rec.negative,
     bval: rec.bval, sval: rec.sval,
   };
 }
-
 fn store_const(p: mut Program, index: u32, v: CVal) -> unit {
   let at: u64 = index as u64;
   set p.consts[at].kind = v.kind;
@@ -1533,9 +1431,7 @@ fn store_const(p: mut Program, index: u32, v: CVal) -> unit {
   set p.consts[at].has_value = v.has;
   ret ();
 }
-
 // ------------------------------------------------------------- item collection
-
 fn declare_type(
   p: mut Program, d: mut Diags, name: str, s: Sp, module: str, decl: u32,
   is_enum: bool
@@ -1571,7 +1467,6 @@ fn declare_type(
   });
   ret ();
 }
-
 fn add_builtin_types(p: mut Program) -> unit {
   let i: u64 = 0;
   while i < library.builtin_struct_count() {
@@ -1612,11 +1507,9 @@ fn add_builtin_types(p: mut Program) -> unit {
   }
   ret ();
 }
-
 fn decl_span(a: view Ast, id: u32) -> Sp {
   ret sp(ast.node(a, id));
 }
-
 fn collect_items(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   call add_builtin_types(mut p);
   call collect_decls(mut st, mut p, mut d);
@@ -1624,10 +1517,40 @@ fn collect_items(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   call collect_consts(mut st, mut p, mut d);
   call collect_fields(mut st, mut p, mut d);
   call check_finite_types(mut st, mut p, mut d);
+  if diag.error_count(d) == 0 {
+    call canonical_fields(mut p);
+  }
   call collect_const_values(mut st, mut p, mut d);
   ret ();
 }
-
+// Struct fields are placed in canonical order: nonincreasing alignment, ties by
+// declaration order. Program field indexes follow that order so both backends read it.
+fn canonical_fields(p: mut Program) -> unit {
+  let si: u64 = 0;
+  while si < p.structs.len {
+    let info: StructRec = p.structs[si];
+    let count: u64 = info.nfields as u64;
+    if count > 1 {
+      let start: u64 = info.fields_start as u64;
+      let i: u64 = 0;
+      while i < count {
+        let j: u64 = 0;
+        while j + 1 < count - i {
+          let a: FieldRec = p.fields[start + j];
+          let b: FieldRec = p.fields[start + j + 1];
+          if size_align(p, b.ty).align > size_align(p, a.ty).align {
+            set p.fields[start + j] = b;
+            set p.fields[start + j + 1] = a;
+          }
+          set j = j + 1;
+        }
+        set i = i + 1;
+      }
+    }
+    set si = si + 1;
+  }
+  ret ();
+}
 // Type names are declared in module order, a module's structs before its enums.
 // That order decides which declaration of a duplicate name keeps the entry.
 fn collect_decls(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
@@ -1640,7 +1563,6 @@ fn collect_decls(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 fn declare_kind(
   _st: mut Chk, p: mut Program, d: mut Diags, mi: u64, leaf: str,
   want_enum: bool
@@ -1661,7 +1583,6 @@ fn declare_kind(
   }
   ret ();
 }
-
 fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
@@ -1719,7 +1640,6 @@ fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 fn param_decl_of(flags: u32) -> u32 {
   let mode: u32 = flags & mode_mask;
   if mode == mode_mut {
@@ -1730,7 +1650,6 @@ fn param_decl_of(flags: u32) -> u32 {
   }
   ret decl_param;
 }
-
 // A seen-name set for one module plus the offset of each first definition.
 // Returns true when the name is new.
 fn seen_put(
@@ -1747,7 +1666,6 @@ fn seen_put(
   call vec.push(mut first, start);
   ret true;
 }
-
 fn seen_start(seen: view Vec[CKey], first: view Vec[u64], name: str) -> u64 {
   let i: u64 = 0;
   while i < seen.len {
@@ -1758,7 +1676,6 @@ fn seen_start(seen: view Vec[CKey], first: view Vec[u64], name: str) -> u64 {
   }
   ret 0;
 }
-
 fn collect_consts(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
@@ -1793,7 +1710,6 @@ fn collect_consts(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 // A module's struct fields, then its enum variants, in module order.
 fn collect_fields(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
@@ -1805,7 +1721,6 @@ fn collect_fields(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 fn collect_field_kind(
   st: mut Chk, p: mut Program, d: mut Diags, mi: u64, leaf: str,
   want_enum: bool
@@ -1830,7 +1745,6 @@ fn collect_field_kind(
   }
   ret ();
 }
-
 fn collect_struct_fields(
   st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
 ) -> unit {
@@ -1860,7 +1774,6 @@ fn collect_struct_fields(
   );
   ret ();
 }
-
 fn collect_enum_variants(
   st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
 ) -> unit {
@@ -1901,7 +1814,6 @@ fn collect_enum_variants(
   );
   ret ();
 }
-
 fn collect_const_values(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
@@ -1923,7 +1835,6 @@ fn collect_const_values(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 fn resolve_const_value(
   st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
 ) -> unit {
@@ -1942,7 +1853,6 @@ fn resolve_const_value(
   }
   ret ();
 }
-
 fn check_const_value(
   st: mut Chk, p: mut Program, d: mut Diags, expr: u32, leaf: str, kind: u32
 ) -> unit {
@@ -1959,9 +1869,7 @@ fn check_const_value(
   call coerce(mut st, mut p, mut d, actual, kind, sp(ast.node(p.ast, expr)));
   ret ();
 }
-
 // ------------------------------------------------------------- finite types
-
 fn value_deps(p: view Program, tys: view Vec[u32], out: mut Vec[str]) -> unit {
   let i: u64 = 0;
   while i < tys.len {
@@ -1970,7 +1878,6 @@ fn value_deps(p: view Program, tys: view Vec[u32], out: mut Vec[str]) -> unit {
   }
   ret ();
 }
-
 fn dep_walk(p: view Program, t: u32, out: mut Vec[str]) -> unit {
   let r: TypeRec = p.types.recs[t as u64];
   if r.kind == ty_struct or r.kind == ty_enum {
@@ -1989,7 +1896,6 @@ fn dep_walk(p: view Program, t: u32, out: mut Vec[str]) -> unit {
   }
   ret ();
 }
-
 fn has_str(v: []str, s: str) -> bool {
   let i: u64 = 0;
   while i < v.len {
@@ -2000,7 +1906,6 @@ fn has_str(v: []str, s: str) -> bool {
   }
   ret false;
 }
-
 fn reaches(
   fins: view Vec[FinRec], deps: []str, start: str, at: str, seen: mut Vec[str]
 ) -> bool {
@@ -2021,7 +1926,6 @@ fn reaches(
   }
   ret false;
 }
-
 fn fin_of(fins: view Vec[FinRec], name: str) -> FinRec {
   let i: u64 = 0;
   while i < fins.len {
@@ -2034,7 +1938,6 @@ fn fin_of(fins: view Vec[FinRec], name: str) -> FinRec {
     name: "", dep_start: 0, ndeps: 0, file: 0, start: 0, end: 0,
   };
 }
-
 fn check_finite_types(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let fins: Vec[FinRec] = vec.with_cap(8);
   let deps: Vec[str] = vec.with_cap(8);
@@ -2097,9 +2000,7 @@ fn check_finite_types(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 // -------------------------------------------------------- signature resolution
-
 fn resolve_signatures(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
@@ -2121,7 +2022,6 @@ fn resolve_signatures(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 fn resolve_fn_signature(
   st: mut Chk, p: mut Program, d: mut Diags, decl: u32, leaf: str, index: u32
 ) -> unit {
@@ -2151,7 +2051,6 @@ fn resolve_fn_signature(
   set p.funcs[index as u64].ret_ty = ret_ty;
   ret ();
 }
-
 fn check_entry(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let root: str = p.root;
   let found: CLook = func_index(p, root, "main");
@@ -2175,21 +2074,17 @@ fn check_entry(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 // ------------------------------------------------------------------- scopes
-
 fn push_scope(st: mut Chk) -> unit {
   call vec.push(mut st.bases, st.env.len as u32);
   ret ();
 }
-
 fn scope_base(st: view Chk) -> u64 {
   if st.bases.len == 0 {
     ret 0;
   }
   ret st.bases[st.bases.len - 1] as u64;
 }
-
 fn pop_scope(st: mut Chk) -> unit {
   let base: u64 = scope_base(st);
   while st.env.len > base {
@@ -2200,12 +2095,10 @@ fn pop_scope(st: mut Chk) -> unit {
   }
   ret ();
 }
-
 fn declare(st: mut Chk, b: Bind) -> unit {
   call vec.push(mut st.env, SBind { b: b, scope: st.bases.len as u32 });
   ret ();
 }
-
 fn in_current_scope(st: view Chk, name: str) -> bool {
   let base: u64 = scope_base(st);
   let i: u64 = st.env.len;
@@ -2217,7 +2110,6 @@ fn in_current_scope(st: view Chk, name: str) -> bool {
   }
   ret false;
 }
-
 fn lookup_binding(st: view Chk, name: str) -> BindLook {
   let i: u64 = st.env.len;
   while i > 0 {
@@ -2228,14 +2120,12 @@ fn lookup_binding(st: view Chk, name: str) -> BindLook {
   }
   ret BindLook { ok: false, b: null_bind() };
 }
-
 fn null_bind() -> Bind {
   ret Bind {
     uid: 0, name: "", ty: 0, depth: 0, mutable: false, decl: decl_let,
     mode: 0, has_span: false, file: 0, start: 0, end: 0,
   };
 }
-
 fn in_set(v: []u64, uid: u64) -> bool {
   let i: u64 = 0;
   while i < v.len {
@@ -2246,14 +2136,12 @@ fn in_set(v: []u64, uid: u64) -> bool {
   }
   ret false;
 }
-
 fn add_set(v: mut Vec[u64], uid: u64) -> unit {
   if not in_set(v, uid) {
     call vec.push(mut v, uid);
   }
   ret ();
 }
-
 fn drop_set(v: mut Vec[u64], uid: u64) -> unit {
   let i: u64 = 0;
   while i < v.len {
@@ -2265,7 +2153,6 @@ fn drop_set(v: mut Vec[u64], uid: u64) -> unit {
   }
   ret ();
 }
-
 fn clone_u64(v: []u64) -> Vec[u64] {
   let out: Vec[u64] = vec.with_cap(v.len);
   let i: u64 = 0;
@@ -2275,7 +2162,6 @@ fn clone_u64(v: []u64) -> Vec[u64] {
   }
   ret out;
 }
-
 fn union_u64(a: []u64, b: []u64) -> Vec[u64] {
   let out: Vec[u64] = clone_u64(a);
   let i: u64 = 0;
@@ -2285,7 +2171,6 @@ fn union_u64(a: []u64, b: []u64) -> Vec[u64] {
   }
   ret out;
 }
-
 fn depth_of(st: view Chk, id: u32) -> u32 {
   match map.get(st.depths, id as u64) {
     Some(d) => { ret d; },
@@ -2293,31 +2178,25 @@ fn depth_of(st: view Chk, id: u32) -> u32 {
   }
   ret 0;
 }
-
 fn record(st: mut Chk, p: mut Program, id: u32, t: u32, depth: u32) -> u32 {
   call map.set(mut p.expr_types, id as u64, t);
   call map.set(mut st.depths, id as u64, depth);
   ret t;
 }
-
-
 // ------------------------------------------------------- constant folding
 // An expression whose operands are all literals or `const` values is evaluated
 // here, and a trap it would take is a build error instead. The fold is a
 // diagnostic only: codegen still emits the runtime check and the runtime still
 // traps, so a value that stops being constant restores the old behavior.
-
 fn no_fold() -> Fold {
   ret Fold { has: false, bits: 0 };
 }
-
 fn fold_put(st: mut Chk, id: u32, f: Fold) -> unit {
   if f.has {
     call map.set(mut st.folded, id as u64, f);
   }
   ret ();
 }
-
 fn fold_get(st: view Chk, p: view Program, id: u32) -> Fold {
   let at: u32 = ast.unparen(p.ast, id);
   match map.get(st.folded, at as u64) {
@@ -2326,7 +2205,6 @@ fn fold_get(st: view Chk, p: view Program, id: u32) -> Fold {
   }
   ret no_fold();
 }
-
 // Truncate to the width, then sign-extend, which is the form a parent reads.
 fn fold_signed(v: u64, bits: u64) -> u64 {
   let m: u64 = uint_max(bits);
@@ -2336,18 +2214,15 @@ fn fold_signed(v: u64, bits: u64) -> u64 {
   }
   ret x;
 }
-
 fn fold_unsigned(v: u64, bits: u64) -> u64 {
   ret v & uint_max(bits);
 }
-
 fn fold_norm(v: u64, bits: u64, signed: bool) -> u64 {
   if signed {
     ret fold_signed(v, bits);
   }
   ret fold_unsigned(v, bits);
 }
-
 fn fold_smin(bits: u64) -> i64 {
   if bits >= 64 {
     ret (0x8000000000000000 as u64) as i64;
@@ -2355,13 +2230,11 @@ fn fold_smin(bits: u64) -> i64 {
   let mag: u64 = (1 as u64) << (bits - 1);
   ret 0 - (mag as i64);
 }
-
 fn fold_trap(d: mut Diags, s: Sp, code: str, cause: str, tail: str) -> unit {
   call err_at(mut d, "E0108", s, cat4("constant expression traps ", code,
     cat(" ", cause), cat(" ", tail)));
   ret ();
 }
-
 fn fold_binary(
   st: mut Chk, p: mut Program, d: mut Diags, n: Node, id: u32, t: u32
 ) -> unit {
@@ -2529,7 +2402,6 @@ fn fold_binary(
   }
   ret ();
 }
-
 fn fold_unary(
   st: mut Chk, p: mut Program, d: mut Diags, n: Node, id: u32, t: u32
 ) -> unit {
@@ -2564,7 +2436,6 @@ fn fold_unary(
     bits: fold_norm(~f.bits, bits, signed) });
   ret ();
 }
-
 fn fold_cast(st: mut Chk, p: mut Program, n: Node, id: u32, target: u32) -> unit {
   if not types.is_integer(p.types, target) {
     ret ();
@@ -2579,7 +2450,6 @@ fn fold_cast(st: mut Chk, p: mut Program, n: Node, id: u32, target: u32) -> unit
     bits: fold_norm(f.bits, bits, signed) });
   ret ();
 }
-
 fn fold_const_name(st: mut Chk, p: view Program, id: u32, rec: ConstRec) -> unit {
   if not rec.has_value {
     ret ();
@@ -2597,7 +2467,6 @@ fn fold_const_name(st: mut Chk, p: view Program, id: u32, rec: ConstRec) -> unit
     bits: fold_norm(v, bits, signed) });
   ret ();
 }
-
 fn fold_index(
   st: mut Chk, p: mut Program, d: mut Diags, n: Node, base: u32
 ) -> unit {
@@ -2626,7 +2495,6 @@ fn fold_index(
   }
   ret ();
 }
-
 fn place_of(p: view Ast, id: u32) -> u32 {
   let at: u32 = ast.unparen(p, id);
   let n: Node = ast.node(p, at);
@@ -2635,9 +2503,7 @@ fn place_of(p: view Ast, id: u32) -> u32 {
   }
   ret 0;
 }
-
 // -------------------------------------------------------------------- bodies
-
 fn check_abandoned_tasks(
   st: mut Chk, p: mut Program, d: mut Diags, body: u32
 ) -> unit {
@@ -2656,7 +2522,6 @@ fn check_abandoned_tasks(
   }
   ret ();
 }
-
 fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   let f: FuncRec = program.func_at(p, index);
   set st.cur_fn = index;
@@ -2700,11 +2565,9 @@ fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   }
   ret ();
 }
-
 fn body_span(a: view Ast, id: u32) -> Sp {
   ret sp(ast.node(a, id));
 }
-
 fn check_return_path(
   _st: mut Chk, p: mut Program, d: mut Diags, index: u32
 ) -> unit {
@@ -2720,7 +2583,6 @@ fn check_return_path(
   ));
   ret ();
 }
-
 fn block_returns(p: view Program, block: u32) -> bool {
   let n: Node = ast.node(p.ast, block);
   let count: u64 = n.list_len as u64;
@@ -2733,7 +2595,6 @@ fn block_returns(p: view Program, block: u32) -> bool {
   }
   ret false;
 }
-
 fn stmt_returns(p: view Program, id: u32) -> bool {
   let n: Node = ast.node(p.ast, id);
   if n.kind == nk_ret {
@@ -2769,7 +2630,6 @@ fn stmt_returns(p: view Program, id: u32) -> bool {
   }
   ret false;
 }
-
 fn check_block(
   st: mut Chk, p: mut Program, d: mut Diags, block: u32, push: bool
 ) -> unit {
@@ -2788,7 +2648,6 @@ fn check_block(
   }
   ret ();
 }
-
 fn check_stmt(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   if n.kind == nk_let {
@@ -2832,7 +2691,6 @@ fn check_stmt(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   }
   ret ();
 }
-
 fn check_let(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let s: Sp = ident_span(d, sp(n), "let", n.text);
@@ -2868,7 +2726,6 @@ fn check_let(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   call map.set(mut p.bindings, id as u64, b);
   ret ();
 }
-
 fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let place: u32 = place_of(p.ast, n.a);
@@ -2904,8 +2761,6 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   }
   ret ();
 }
-
-
 fn place_mutable(st: mut Chk, p: mut Program, id: u32) -> bool {
   let at: u32 = ast.unparen(p.ast, id);
   let n: Node = ast.node(p.ast, at);
@@ -2944,7 +2799,6 @@ fn place_mutable(st: mut Chk, p: mut Program, id: u32) -> bool {
   }
   ret false;
 }
-
 fn lookup_root(st: view Chk, p: view Program, place: u32) -> BindLook {
   let name: str = ast.place_root(p.ast, place);
   if name.len == 0 {
@@ -2952,7 +2806,6 @@ fn lookup_root(st: view Chk, p: view Program, place: u32) -> BindLook {
   }
   ret lookup_binding(st, name);
 }
-
 fn is_borrow(st: view Chk, p: view Program, id: u32) -> bool {
   let at: u32 = ast.unparen(p.ast, id);
   let n: Node = ast.node(p.ast, at);
@@ -2970,7 +2823,6 @@ fn is_borrow(st: view Chk, p: view Program, id: u32) -> bool {
   }
   ret false;
 }
-
 fn check_if(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let bool_ty: u32 = prim_id(p, "bool");
@@ -2993,7 +2845,6 @@ fn check_if(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.moved = union_u64(then_moved, else_moved);
   ret ();
 }
-
 fn check_while(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let bool_ty: u32 = prim_id(p, "bool");
@@ -3006,7 +2857,6 @@ fn check_while(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.moved = union_u64(saved, st.moved);
   ret ();
 }
-
 fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let s: Sp = ident_span(d, sp(n), "for", n.text);
@@ -3065,7 +2915,6 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.moved = union_u64(saved, st.moved);
   ret ();
 }
-
 fn iter_elem(st: mut Chk, p: mut Program, d: mut Diags, place: u32) -> u32 {
   let t: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
   let elem: u32 = unit_id;
@@ -3089,7 +2938,6 @@ fn iter_elem(st: mut Chk, p: mut Program, d: mut Diags, place: u32) -> u32 {
   }
   ret elem;
 }
-
 fn check_ret(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let ret_ty: u32 = unit_id;
@@ -3111,9 +2959,7 @@ fn check_ret(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   call check_store_depth(mut st, mut p, mut d, n.a, 0, "E0301");
   ret ();
 }
-
 // -------------------------------------------------------------- match variants
-
 fn variants_of(p: view Program, t: u32) -> VarSet {
   if types.is_enum(p.types, t) {
     ret VarSet { kind: vs_enum, name: types.name_of(p.types, t), a: 0, b: 0 };
@@ -3132,7 +2978,6 @@ fn variants_of(p: view Program, t: u32) -> VarSet {
   }
   ret VarSet { kind: vs_none, name: "", a: 0, b: 0 };
 }
-
 fn vset_count(p: view Program, vs: VarSet) -> u64 {
   if vs.kind == vs_bool or vs.kind == vs_opt or vs.kind == vs_res {
     ret 2;
@@ -3142,7 +2987,6 @@ fn vset_count(p: view Program, vs: VarSet) -> u64 {
   }
   ret 0;
 }
-
 fn vset_name(p: view Program, vs: VarSet, tag: u64) -> str {
   if vs.kind == vs_bool {
     if tag == 0 {
@@ -3164,7 +3008,6 @@ fn vset_name(p: view Program, vs: VarSet, tag: u64) -> str {
   }
   ret program.variant_at(p, vs.name, tag).name;
 }
-
 fn vset_param_count(p: view Program, vs: VarSet, tag: u64) -> u64 {
   if vs.kind == vs_bool {
     ret 0;
@@ -3180,7 +3023,6 @@ fn vset_param_count(p: view Program, vs: VarSet, tag: u64) -> u64 {
   }
   ret program.variant_at(p, vs.name, tag).nparams as u64;
 }
-
 fn vset_param(p: view Program, vs: VarSet, tag: u64, i: u64) -> u32 {
   if vs.kind == vs_opt {
     ret vs.a;
@@ -3194,7 +3036,6 @@ fn vset_param(p: view Program, vs: VarSet, tag: u64, i: u64) -> u32 {
   let vr: VariantRec = program.variant_at(p, vs.name, tag);
   ret program.variant_param(p, vr, i);
 }
-
 // The first tag with this variant name, or -1.
 fn vset_find(p: view Program, vs: VarSet, name: str) -> i32 {
   let count: u64 = vset_count(p, vs);
@@ -3207,7 +3048,6 @@ fn vset_find(p: view Program, vs: VarSet, name: str) -> i32 {
   }
   ret -1;
 }
-
 fn tag_seen(seen: []TagSeen, tag: u32) -> bool {
   let i: u64 = 0;
   while i < seen.len {
@@ -3218,7 +3058,6 @@ fn tag_seen(seen: []TagSeen, tag: u32) -> bool {
   }
   ret false;
 }
-
 fn tag_present(seen: []TagSeen, tag: u32) -> bool {
   let i: u64 = 0;
   while i < seen.len {
@@ -3229,7 +3068,6 @@ fn tag_present(seen: []TagSeen, tag: u32) -> bool {
   }
   ret false;
 }
-
 fn tag_put(seen: mut Vec[TagSeen], tag: u32, covered: bool) -> unit {
   let i: u64 = 0;
   while i < seen.len {
@@ -3242,7 +3080,6 @@ fn tag_put(seen: mut Vec[TagSeen], tag: u32, covered: bool) -> unit {
   call vec.push(mut seen, TagSeen { tag: tag, covered: covered });
   ret ();
 }
-
 fn tags_complete(seen: []TagSeen, count: u64) -> bool {
   let i: u64 = 0;
   while i < count {
@@ -3253,7 +3090,6 @@ fn tags_complete(seen: []TagSeen, count: u64) -> bool {
   }
   ret true;
 }
-
 // Append one arm's payload types and return where they start, so ArmRec can
 // address a flat arena.
 fn arm_payloads(_st: mut Chk, p: mut Program, vs: VarSet, tag: u64) -> u32 {
@@ -3266,9 +3102,7 @@ fn arm_payloads(_st: mut Chk, p: mut Program, vs: VarSet, tag: u64) -> u32 {
   }
   ret start;
 }
-
 // -------------------------------------------------------------------- match
-
 fn check_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let n: Node = ast.node(p.ast, id);
   let subject: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
@@ -3304,7 +3138,6 @@ fn check_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.match_depth = saved_depth;
   ret ();
 }
-
 fn check_int_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32,
   subject: u32
 ) -> unit {
@@ -3358,7 +3191,6 @@ fn check_int_match(st: mut Chk, p: mut Program, d: mut Diags, id: u32,
   }
   ret ();
 }
-
 fn check_int_range(p: view Program, d: mut Diags, id: u32, subject: u32) -> unit {
   if not types.is_integer(p.types, subject) {
     ret ();
@@ -3489,7 +3321,6 @@ fn check_enum_match(
   }
   ret ();
 }
-
 fn check_pattern(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, subject: u32
 ) -> unit {
@@ -3540,7 +3371,6 @@ fn check_pattern(
   call err_at(mut d, "E0101", sp(n), "unsupported pattern");
   ret ();
 }
-
 fn bind_pattern(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, subject: u32
 ) -> unit {
@@ -3579,9 +3409,7 @@ fn bind_pattern(
   call declare(mut st, b);
   ret ();
 }
-
 // ---------------------------------------------------------------- expressions
-
 fn check_expr(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -3650,7 +3478,6 @@ fn check_expr(
   }
   ret record(mut st, mut p, id, unit_id, 0);
 }
-
 fn digit_val(b: u8) -> u32 {
   if b >= 0x30 and b <= 0x39 {
     ret (b as u32) - 0x30;
@@ -3663,7 +3490,6 @@ fn digit_val(b: u8) -> u32 {
   }
   ret 99;
 }
-
 fn lit_base(text: str) -> u64 {
   if text.len > 2 and text[0] == 0x30 {
     let m: u8 = text[1];
@@ -3679,7 +3505,6 @@ fn lit_base(text: str) -> u64 {
   }
   ret 10;
 }
-
 // True when the exact value of the literal text is above u64 max, which is the
 // one case the saturated node value cannot answer.
 fn lit_overflow(text: str) -> bool {
@@ -3708,28 +3533,24 @@ fn lit_overflow(text: str) -> bool {
   }
   ret v > 0;
 }
-
 fn pos_max(bits: u64) -> u64 {
   if bits >= 64 {
     ret 0x7fffffffffffffff;
   }
   ret (1 << (bits - 1)) - 1;
 }
-
 fn neg_max(bits: u64) -> u64 {
   if bits >= 64 {
     ret 0x8000000000000000;
   }
   ret 1 << (bits - 1);
 }
-
 fn uint_max(bits: u64) -> u64 {
   if bits >= 64 {
     ret 0xffffffffffffffff;
   }
   ret (1 << bits) - 1;
 }
-
 fn int_fits_lit(p: view Program, n: Node, t: u32) -> bool {
   if lit_overflow(n.text) {
     ret false;
@@ -3740,7 +3561,6 @@ fn int_fits_lit(p: view Program, n: Node, t: u32) -> bool {
   }
   ret n.n <= uint_max(bits);
 }
-
 // The exact decimal value of a literal, which is above u64 max only on the
 // path `lit_overflow` reports. Written as little-endian decimal digits.
 fn lit_decimal(text: str) -> str {
@@ -3778,14 +3598,12 @@ fn lit_decimal(text: str) -> str {
   }
   ret buf.take_str(out);
 }
-
 fn lit_text(n: Node) -> str {
   if lit_overflow(n.text) {
     ret lit_decimal(n.text);
   }
   ret num(n.n);
 }
-
 fn check_int_lit(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -3812,7 +3630,6 @@ fn check_int_lit(
     types.display(p.types, expected.ty), ", found an integer"));
   ret record(mut st, mut p, id, prim_id(p, "i64"), 0);
 }
-
 // A float literal needs a float expected type, and it takes that type whole: an
 // integer literal in the same position is converted, so this one is not.
 fn check_float_lit(
@@ -3830,7 +3647,6 @@ fn check_float_lit(
     types.display(p.types, expected.ty), ", found a float literal"));
   ret record(mut st, mut p, id, prim_id(p, "f64"), 0);
 }
-
 fn fnptr_of(p: mut Program, f: FuncRec) -> u32 {
   let ps: Vec[u32] = vec.with_cap(f.nparams as u64);
   let i: u64 = 0;
@@ -3840,7 +3656,6 @@ fn fnptr_of(p: mut Program, f: FuncRec) -> u32 {
   }
   ret types.fnptr(mut p.types, ps, f.ret_ty);
 }
-
 fn check_name(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -3884,14 +3699,12 @@ fn check_name(
   call err_at(mut d, "E0201", sp(n), cat("unresolved name ", bq(n.text)));
   ret record(mut st, mut p, id, unit_id, 0);
 }
-
 fn no_field(d: mut Diags, p: view Program, s: Sp, base: u32, name: str) -> unit {
   call err_at(mut d, "E0201", s, cat4(
     types.display(p.types, base), " has no field ", bq(name), ""
   ));
   ret ();
 }
-
 fn check_field(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   let n: Node = ast.node(p.ast, id);
   let base: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
@@ -3931,7 +3744,6 @@ fn check_field(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   call no_field(mut d, p, s, base, n.text);
   ret record(mut st, mut p, id, unit_id, 0);
 }
-
 fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   let n: Node = ast.node(p.ast, id);
   let base: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
@@ -3967,7 +3779,6 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   call fold_index(mut st, mut p, mut d, n, base);
   ret record(mut st, mut p, id, elem, edepth);
 }
-
 // SPEC.md 9.1. The callee's declaration is the answer, so a `pure` function may
 // call itself and no fixpoint is needed. A builtin is judged by its module: the
 // world modules in `library.is_pure_module` are the only impure ones.
@@ -3977,7 +3788,6 @@ fn in_pure_body(st: view Chk, p: view Program) -> bool {
   }
   ret program.func_at(p, st.cur_fn).pure_fn;
 }
-
 fn check_call(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4011,7 +3821,6 @@ fn check_call(
   call check_args_plain(mut st, mut p, mut d, id);
   ret record(mut st, mut p, id, unit_id, 0);
 }
-
 fn direct_target(p: view Program, index: u32) -> Target {
   let f: FuncRec = program.func_at(p, index);
   ret Target {
@@ -4019,7 +3828,6 @@ fn direct_target(p: view Program, index: u32) -> Target {
     inst: [0, 0, 0], ninst: 0, copies: 0,
   };
 }
-
 fn check_args_plain(st: mut Chk, p: mut Program, d: mut Diags, call_id: u32) -> unit {
   let count: u64 = ast.kid_count(p.ast, call_id);
   let i: u64 = 0;
@@ -4030,7 +3838,6 @@ fn check_args_plain(st: mut Chk, p: mut Program, d: mut Diags, call_id: u32) -> 
   }
   ret ();
 }
-
 fn check_qualified_call(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4061,12 +3868,10 @@ fn check_qualified_call(
   call map.set(mut p.call_targets, id as u64, direct_target(p, f.index));
   ret check_direct(mut st, mut p, mut d, id, f.index, expected);
 }
-
 fn arity_message(name: str, want: u64, got: u64) -> str {
   ret cat4(bq(name), " takes ", num(want),
     cat3(arg_word(want), ", got ", num(got)));
 }
-
 fn check_direct(
   st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, index: u32,
   _expected: Hint
@@ -4107,7 +3912,6 @@ fn check_direct(
   }
   ret record(mut st, mut p, call_id, f.ret_ty, depth);
 }
-
 fn check_indirect(
   st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, callee: u32
 ) -> u32 {
@@ -4154,7 +3958,6 @@ fn check_indirect(
   }
   ret record(mut st, mut p, call_id, ret_ty, depth);
 }
-
 fn check_builtin(
   st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, module: str,
   expected: Hint
@@ -4267,7 +4070,6 @@ fn check_builtin(
   }
   ret record(mut st, mut p, call_id, sig.ret_ty, depth);
 }
-
 // SPEC.md 10.2 and 12. The language has no `pure` marker on a function-pointer
 // type, so the kernel rule is local to the call site: the argument is a direct
 // reference to a function declared `pure`, and its three parameters are copies.
@@ -4336,7 +4138,6 @@ fn check_par_kernel(
   }
   ret ();
 }
-
 // A direct task function is run by value through its function value, so its one
 // parameter must be an ordinary value parameter. A function value already has
 // that shape; this catches the direct reference whose declaration used `mut` or
@@ -4364,7 +4165,6 @@ fn check_task_spawn(
   }
   ret ();
 }
-
 fn check_argument(
   st: mut Chk, p: mut Program, d: mut Diags, arg: u32, param: u32, mode: u32,
   roots: mut Vec[Root], enforce_depth: bool
@@ -4454,7 +4254,6 @@ fn check_argument(
   call consume(mut st, mut p, mut d, arg, actual);
   ret ();
 }
-
 fn slice_ok(p: view Program, actual: u32, param: u32) -> bool {
   let want: u32 = types.elem(p.types, param);
   if types.is_slice(p.types, actual) or types.is_vec(p.types, actual)
@@ -4467,7 +4266,6 @@ fn slice_ok(p: view Program, actual: u32, param: u32) -> bool {
   }
   ret false;
 }
-
 fn coerce_slice(
   p: view Program, d: mut Diags, actual: u32, param: u32, s: Sp
 ) -> unit {
@@ -4495,7 +4293,6 @@ fn coerce_slice(
     types.display(p.types, actual)));
   ret ();
 }
-
 fn builtin_depths(
   st: mut Chk, p: mut Program, d: mut Diags, module: str, name: str, call_id: u32
 ) -> unit {
@@ -4521,7 +4318,6 @@ fn builtin_depths(
   }
   ret ();
 }
-
 fn store_depth(d: mut Diags, value: u32, place: u32, s: Sp) -> unit {
   if value > place {
     call err_at(mut d, "E0302", s, cat4("value at depth ", num(value as u64),
@@ -4529,7 +4325,6 @@ fn store_depth(d: mut Diags, value: u32, place: u32, s: Sp) -> unit {
   }
   ret ();
 }
-
 fn exclusive(d: mut Diags, roots: []Root) -> unit {
   let i: u64 = 0;
   while i < roots.len {
@@ -4555,9 +4350,7 @@ fn exclusive(d: mut Diags, roots: []Root) -> unit {
   }
   ret ();
 }
-
 // --------------------------------------------------------------- constructors
-
 fn check_struct_lit(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4646,7 +4439,6 @@ fn check_struct_lit(
   }
   ret record(mut st, mut p, id, types.struct_ty(mut p.types, name), depth);
 }
-
 fn check_field_inits_plain(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32
 ) -> unit {
@@ -4659,7 +4451,6 @@ fn check_field_inits_plain(
   }
   ret ();
 }
-
 fn check_variant_lit(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4738,7 +4529,6 @@ fn check_variant_lit(
   }
   ret record(mut st, mut p, id, expected.ty, depth);
 }
-
 fn check_array_lit(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4800,7 +4590,6 @@ fn check_array_lit(
   }
   ret record(mut st, mut p, id, expected.ty, depth);
 }
-
 // The repeat count as a constant integer. `index` carries the value.
 fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CLook {
   let at: u32 = ast.unparen(p.ast, id);
@@ -4820,9 +4609,7 @@ fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CLook {
   }
   ret CLook { ok: false, index: 0 };
 }
-
 // ---------------------------------------------------------------- operators
-
 fn check_unary(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4878,12 +4665,10 @@ fn check_unary(
   }
   ret out;
 }
-
 // `%` and the bitwise operators are integer only, so float arithmetic is `+ - * /`.
 fn is_float_arith(op: str) -> bool {
   ret str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*") or str.eq(op, "/");
 }
-
 fn check_binary(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4972,7 +4757,6 @@ fn check_binary(
   }
   ret out;
 }
-
 fn operands(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> Pair {
@@ -4996,7 +4780,6 @@ fn operands(
   let right: u32 = check_expr(mut st, mut p, mut d, n.b, right_expected);
   ret Pair { a: left, b: right };
 }
-
 fn check_cast(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, _expected: Hint
 ) -> u32 {
@@ -5030,9 +4813,7 @@ fn check_cast(
   }
   ret out;
 }
-
 // ---------------------------------------------------------------- utilities
-
 fn coerce(
   _st: mut Chk, p: mut Program, d: mut Diags, actual: u32, expected: u32, s: Sp
 ) -> unit {
@@ -5085,7 +4866,6 @@ fn coerce(
     types.display(p.types, expected), ", found ", types.display(p.types, actual)));
   ret ();
 }
-
 fn consume(st: mut Chk, p: mut Program, d: mut Diags, id: u32, t: u32) -> unit {
   if types.is_view_type(p.types, t) {
     ret ();
@@ -5125,7 +4905,6 @@ fn consume(st: mut Chk, p: mut Program, d: mut Diags, id: u32, t: u32) -> unit {
   }
   ret ();
 }
-
 fn check_store_depth(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, dest: u32, code: str
 ) -> unit {
@@ -5138,7 +4917,6 @@ fn check_store_depth(
   }
   ret ();
 }
-
 fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
   let at: u32 = ast.unparen(p.ast, id);
   let n: Node = ast.node(p.ast, at);
@@ -5311,9 +5089,7 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
   }
   ret library.no_hint();
 }
-
 // ------------------------------------------------------------------- unused
-
 fn used_mod(st: view Chk, leaf: str, target: str) -> bool {
   let i: u64 = 0;
   while i < st.used_mods.len {
@@ -5326,7 +5102,6 @@ fn used_mod(st: view Chk, leaf: str, target: str) -> bool {
   }
   ret false;
 }
-
 fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
@@ -5359,9 +5134,7 @@ fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   }
   ret ();
 }
-
 // -------------------------------------------------------------- entry points
-
 fn check_module_bodies(
   st: mut Chk, p: mut Program, d: mut Diags, mi: u64
 ) -> unit {
@@ -5381,7 +5154,6 @@ fn check_module_bodies(
   }
   ret ();
 }
-
 fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
   set p.root = ast.node(p.ast, root).text;
   call load_graph(mut st, mut p, mut d, root);
@@ -5405,7 +5177,6 @@ fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
   call check_unused(mut st, mut p, mut d);
   ret ();
 }
-
 fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
   let st: Chk = chk_init(dir_name(root_path));
   let root: u32 = load_module(mut p, mut d, root_path);

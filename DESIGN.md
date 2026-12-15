@@ -31,10 +31,10 @@ one; `vec.release`, `buf.release`, and `map.release` consume the value, so the m
 prevents a second free. A run links to its current region, so region exit reclaims what
 the program did not release explicitly. There is no destructor or implicit scope drop.
 
-**Determinism is correctness.** Layout is declaration ordered, overflow traps, `Map`
-iterates in key order, the PRNG and hash are specified bit for bit, and there is no
-`unsafe`. Sorted iteration, trapping arithmetic, and padding are accepted costs, each
-a line item in the performance gate.
+**Determinism is correctness.** Layout is canonical field order with two fixed
+niches, overflow traps, `Map` iterates in key order, the PRNG and hash are specified
+bit for bit, and there is no `unsafe`. Sorted iteration, trapping arithmetic, and
+padding are accepted costs, each a line item in the performance gate.
 
 ## Rejected designs
 

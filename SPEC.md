@@ -329,27 +329,17 @@ is the type of an expression, which is computed bottom up.
 
 ### 4.6 Layout
 
-Layout is specified, not chosen by the compiler. `size(a)` is the size of a value and
-`align(a)` its alignment. Scalars use their width and alignment. `bool` is one byte
-with valid values `0` and `1`. `unit` is zero bytes.
+Layout is specified, not chosen by the compiler. `size(a)` is the size of a value and `align(a)` its alignment. Scalars use their width and alignment. `bool` is one byte with valid values `0` and `1`; `unit` occupies one byte in layout.
 
-A struct places its fields in declaration order. Each field starts at the next multiple
-of its own alignment. The struct's alignment is the maximum field alignment. Its size
-is the offset after the last field rounded up to that alignment.
+A struct places its fields in canonical order: nonincreasing alignment, ties by declaration order. Each field starts at the next multiple of its own alignment. The struct's alignment is the maximum field alignment. Its size is the offset after the last field rounded up to that alignment.
 
 An array is its element repeated with no padding between elements.
 
-An enum is a `u32` tag followed by the payload area, aligned to the maximum payload
-alignment. The tag value of a variant is its zero-based declaration index. The payload
-area is sized for the largest variant. `Opt[T]` and `Res[T, E]` follow the same rule,
-with `None` as tag 0 and `Some` as tag 1, and `Ok` as tag 0 and `Err` as tag 1.
+An enum is a `u32` tag followed by the payload area, aligned to the maximum payload alignment. The tag value of a variant is its zero-based declaration index, and variant payload fields keep declaration order. The payload area is sized for the largest variant. `Opt[T]` and `Res[T, E]` follow the same rule, with `None` as tag 0 and `Some` as tag 1, and `Ok` as tag 0 and `Err` as tag 1, except for the two permitted niches.
 
-There is no field reordering, no niche packing, and no randomised layout. `size` and
-`align` are therefore computable by a reader from the declaration alone. This is a
-determinism requirement, not an optimisation choice.
+The permitted niche encodings are exhaustive: `Opt[bool]` is one byte, align one, with `None` as value `2`, `Some(false)` as `0`, and `Some(true)` as `1`; `Opt[str]` is the 16-byte `str` with align eight, with `None` as a null `data` pointer and `Some(s)` as `str` `s`, whose valid `data` pointer is never null. No other type uses a niche and no other packing exists, so `size` and `align` are computable from the declaration alone.
 
-`Vec`, `Buf`, `str`, and `Map` have a specified header size in Section 10.1. Their
-headers are the value; `Vec`, `Buf`, and `Map` own storage outside the region arena.
+`Vec`, `Buf`, `str`, and `Map` have a specified header size in Section 10.1. Their headers are the value; `Vec`, `Buf`, and `Map` own storage outside the region arena.
 
 ---
 
@@ -1040,7 +1030,7 @@ mechanism.
 | Property | Mechanism |
 | --- | --- |
 | Evaluation order | Left to right, specified, not reordered (6.1) |
-| Struct and enum layout | Declaration order, no packing (4.6) |
+| Struct and enum layout | Canonical field order and permitted niches (4.6) |
 | Integer overflow | Traps in every build mode, never wraps silently (6.2) |
 | Float results | Strict IEEE-754, no fast math, no reassociation, no contraction across statements |
 | Transcendentals | The target C library's libm through `-lm`, one implementation per target; cross-target equality is measured by X2, not guaranteed |
@@ -1317,9 +1307,10 @@ change the grouping.
 | `Vec` `Buf` | 24 | 8 |
 | `Map` | 16 | 8 |
 | `[T; N]` | `size(T) * N` | `align(T)` |
-| struct | declared order | max field |
+| struct | canonical field order | max field |
 | enum | `4 + max payload`, rounded | max payload align |
-| `unit` | 0 | 1 |
+| `Opt[bool]` / `Opt[str]` | 1 / 16 | 1 / 8 |
+| `unit` | 1 | 1 |
 
 ## Appendix C. Diagnostic codes
 

@@ -596,6 +596,20 @@ fn ctype(g: mut Gen, t: u32) -> str {
   ret cat2("T_", name);
 }
 
+fn opt_niche(p: view Program, t: u32) -> u32 {
+  if not types.is_opt(p.types, t) {
+    ret 0;
+  }
+  let e: u32 = types.elem(p.types, t);
+  if types.is_prim_named(p.types, e, "bool") {
+    ret 1;
+  }
+  if types.is_str(p.types, e) {
+    ret 2;
+  }
+  ret 0;
+}
+
 fn need(g: mut Gen, t: u32) -> unit {
   let r: TypeRec = types.rec(g.p.types, t);
   let k: u32 = r.kind;
@@ -721,6 +735,15 @@ fn need(g: mut Gen, t: u32) -> unit {
     ret ();
   }
   if k == ty_opt {
+    let niche: u32 = opt_niche(g.p, t);
+    if niche == 1 {
+      call vec.push(mut g.type_decls, cat3("typedef uint8_t ", name, ";"));
+      ret ();
+    }
+    if niche == 2 {
+      call vec.push(mut g.type_decls, cat3("typedef boofhead_str ", name, ";"));
+      ret ();
+    }
     call need(mut g, r.a);
     let elem: str = ctype(mut g, r.a);
     let out: Buf = buf.init();
@@ -2095,6 +2118,21 @@ fn emit_variant_lit(g: mut Gen, id: u32) -> str {
   let ct: str = ctype(mut g, t);
   let tag: u32 = variant_tag(mut g, t, n.text);
   let name: str = temp_empty(mut g, ct);
+  let niche: u32 = opt_niche(g.p, t);
+  if niche != 0 {
+    if tag == 0 {
+      if niche == 1 {
+        call w(mut g, cat2(name, " = 2;"));
+      } else {
+        call w(mut g, cat2(name, " = (boofhead_str){NULL, 0};"));
+      }
+    } else {
+      let arg: u32 = ast.kid(g.p.ast, id, 0);
+      let value_text: str = emit(mut g, arg);
+      call w(mut g, cat4(name, " = ", value_text, ";"));
+    }
+    ret name;
+  }
   call w(mut g, cat4(name, ".tag = ", deci(tag as u64), ";"));
   let kind: u32 = types.kind_of(g.p.types, t);
   let params: Vec[u32] = payload_types(mut g, t, tag);
@@ -2489,8 +2527,20 @@ fn vec_optional(g: mut Gen, elem: u32, v: str, has_index: bool, index: str,
   let opt: u32 = types.opt_ty(mut g.p.types, elem);
   let ct: str = ctype(mut g, opt);
   let held: str = temp_empty(mut g, ct);
-  call w(mut g, cat2(held, ".tag = 0;"));
+  let niche: u32 = opt_niche(g.p, opt);
   let inner: str = cat2(held, ".u.some.e");
+  let tag_line: str = cat2(held, ".tag = 1; }");
+  if niche != 0 {
+    set inner = held;
+    if niche == 1 {
+      call w(mut g, cat2(held, " = 2;"));
+    } else {
+      call w(mut g, cat4(held, " = (", ct, "){0};"));
+    }
+    set tag_line = "}";
+  } else {
+    call w(mut g, cat2(held, ".tag = 0;"));
+  }
   let out: Buf = buf.init();
   call buf.push_str(mut out, "if (");
   call buf.push_str(mut out, fn_name);
@@ -2511,8 +2561,7 @@ fn vec_optional(g: mut Gen, elem: u32, v: str, has_index: bool, index: str,
     call buf.push_str(mut out, where);
   }
   call buf.push_str(mut out, ")) { ");
-  call buf.push_str(mut out, held);
-  call buf.push_str(mut out, ".tag = 1; }");
+  call buf.push_str(mut out, tag_line);
   let line: str = buf.take_str(out);
   call w(mut g, line);
   ret held;
@@ -2613,12 +2662,24 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
     let opt: u32 = types.opt_ty(mut g.p.types, value_ty);
     let ct: str = ctype(mut g, opt);
     let held: str = temp_empty(mut g, ct);
-    call w(mut g, cat2(held, ".tag = 0;"));
+    let niche: u32 = opt_niche(g.p, opt);
+    let inner: str = cat2(held, ".u.some.e");
+    let tag_line: str = cat2(held, ".tag = 1; }");
+    if niche != 0 {
+      set inner = held;
+      if niche == 1 {
+        call w(mut g, cat2(held, " = 2;"));
+      } else {
+        call w(mut g, cat4(held, " = (", ct, "){0};"));
+      }
+      set tag_line = "}";
+    } else {
+      call w(mut g, cat2(held, ".tag = 0;"));
+    }
     let fn_name: str = "boofhead_map_del";
     if str.eq(t.name, "get") {
       set fn_name = "boofhead_map_get";
     }
-    let inner: str = cat2(held, ".u.some.e");
     let out: Buf = buf.init();
     call buf.push_str(mut out, "if (");
     call buf.push_str(mut out, fn_name);
@@ -2635,8 +2696,7 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, cmp);
     call buf.push_str(mut out, ")) { ");
-    call buf.push_str(mut out, held);
-    call buf.push_str(mut out, ".tag = 1; }");
+    call buf.push_str(mut out, tag_line);
     let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
@@ -3100,8 +3160,7 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
     let ct: str = ctype(mut g, opt);
     let held: str = temp_empty(mut g, ct);
     let out: str = temp_empty(mut g, "boofhead_str");
-    call w(mut g, cat2(held, ".tag = 0;"));
-    let inner: str = cat2(held, ".u.some.e");
+    call w(mut g, cat4(held, " = (", ct, "){0};"));
     let line: Buf = buf.init();
     call buf.push_str(mut line, "if (boofhead_os_env(");
     call buf.push_str(mut line, key);
@@ -3109,8 +3168,6 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
     call buf.push_str(mut line, out);
     call buf.push_str(mut line, ")) { ");
     call buf.push_str(mut line, held);
-    call buf.push_str(mut line, ".tag = 1; ");
-    call buf.push_str(mut line, inner);
     call buf.push_str(mut line, " = ");
     call buf.push_str(mut line, out);
     call buf.push_str(mut line, "; }");
@@ -4092,8 +4149,24 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
   }
   if n.kind == nk_pvariant {
     let tag: u32 = variant_tag(mut g, stype, n.text);
+    let niche: u32 = opt_niche(g.p, stype);
     let parts: Vec[str] = vec.with_cap(4);
     let head: str = cat3(source, ".tag == ", deci(tag as u64));
+    if niche != 0 {
+      if niche == 1 {
+        if tag == 0 {
+          set head = cat2(source, " == 2");
+        } else {
+          set head = cat2(source, " != 2");
+        }
+      } else {
+        if tag == 0 {
+          set head = cat3(source, ".data == ", "NULL");
+        } else {
+          set head = cat3(source, ".data != ", "NULL");
+        }
+      }
+    }
     call vec.push(mut parts, head);
     let params: Vec[u32] = payload_types(mut g, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
@@ -4103,6 +4176,9 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
       let sub: u32 = ast.kid(g.p.ast, pat, i);
       let path: str = payload_path(kind, tag, i);
       let inner: str = cat3(source, ".", path);
+      if niche != 0 {
+        set inner = source;
+      }
       let text: str = pattern_condition(mut g, sub, inner, params[i]);
       call vec.push(mut parts, text);
       set i = i + 1;
@@ -4139,6 +4215,7 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
   }
   if n.kind == nk_pvariant {
     let tag: u32 = variant_tag(mut g, stype, n.text);
+    let niche: u32 = opt_niche(g.p, stype);
     let params: Vec[u32] = payload_types(mut g, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
@@ -4147,6 +4224,9 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
       let sub: u32 = ast.kid(g.p.ast, pat, i);
       let path: str = payload_path(kind, tag, i);
       let inner: str = cat3(source, ".", path);
+      if niche != 0 {
+        set inner = source;
+      }
       call emit_pattern(mut g, sub, inner, params[i]);
       set i = i + 1;
     }

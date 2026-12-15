@@ -33,6 +33,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | `unit` in C | a one byte struct, not zero; no size operator observes it |
 | `os.args` | excludes `argv[0]` |
 | `vec.take` past the end | returns `None`; `vec.remove` traps |
+| layout | struct fields sort by nonincreasing alignment with declaration-order ties; variant payload fields keep declaration order; only `Opt[bool]` (byte 2 `None`) and `Opt[str]` (null `data` `None`) use niches |
 | `io.read_chunk` | clears the `Buf`, reads at most `cap` bytes once into it, returns the count, and keeps capacity for the next call; `0` means EOF |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |

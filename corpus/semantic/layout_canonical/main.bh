@@ -1,0 +1,47 @@
+use io;
+use os;
+
+struct Mixed {
+  a: u8,
+  b: f64,
+  c: u16,
+  d: f32
+}
+
+struct Nested {
+  flag: bool,
+  inner: Mixed,
+  tail: u8
+}
+
+enum Tagged {
+  Pair(u8, f64),
+  One(u16),
+  None
+}
+
+fn sum_pair(t: Tagged) -> f64 {
+  match t {
+    Pair(x, y) => { ret x as f64 + y; },
+    One(x) => { ret x as f64; },
+    None => { ret 0.0; }
+  }
+  ret 0.0;
+}
+
+fn main() -> i32 {
+  let m: Mixed = Mixed { a: 7, b: 1.5, c: 300, d: 2.5 };
+  let n: Nested = Nested { flag: true, inner: m, tail: 9 };
+  call io.print(m.a, " ", m.b, " ", m.c, " ", m.d, "\n");
+  call io.print(n.flag, " ", n.inner.a, " ", n.inner.b, " ", n.inner.d, " ", n.tail, "\n");
+  let arr: [Mixed; 2] = [Mixed { a: 1, b: 2.5, c: 3, d: 4.5 }, Mixed { a: 5, b: 6.5, c: 7, d: 8.5 }];
+  call io.print(arr[1].c, " ", arr[0].d, "\n");
+  call io.print(sum_pair(Pair(4, 0.5)), " ", sum_pair(One(8)), " ", sum_pair(None), "\n");
+  match os.lstat("main.bh") {
+    Ok(st) => {
+      call io.print(st.is_file, " ", st.is_dir, " ", st.size > 0, "\n");
+    },
+    Err(e) => { call io.print("stat err ", e.kind, "\n"); }
+  }
+  ret 0;
+}

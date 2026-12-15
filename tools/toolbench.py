@@ -406,9 +406,9 @@ def main():
                    f"({ms(ts['median']):.0f} ms vs {ms(bs['median']):.0f} ms), "
                    f"RAM {ramx:.2f}x tool/bh ({mib(tr['median']):.1f} vs "
                    f"{mib(br['median']):.1f} MiB; below 1 means Boofhead uses more)")
-    report.say("Boofhead jq/awk read and copy the whole input; Boofhead du keeps its seen "
-               "inode map and path strings in the program region; Boofhead grep peaks at "
-               "the largest file read and copied.")
+    report.say("Boofhead jq/awk stream bounded chunks into reused Bufs with per-record or "
+               "per-line regions; Boofhead grep streams per file with a reused line Buf; "
+               "Boofhead du reuses key Bufs and retains its seen map and path strings.")
     report.write()
     return 0
 

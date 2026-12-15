@@ -1,16 +1,16 @@
 G5 fixpoint
 host: absent
-stage 0 bootstrap: 40.44s 1b97b88b9b53c087 boofhead-c.s0
-stage 1: 38.86s 7463f065ae4a1694 boofhead-c.s1
-stage 2: 0.38s 7463f065ae4a1694 boofhead-c.s2
-stage 3: 0.38s 7463f065ae4a1694 boofhead-c.s3
+stage 0 bootstrap: 41.11s 8d75517f37a22407 boofhead-c.s0
+stage 1: 41.68s 22e2d40c505f2627 boofhead-c.s1
+stage 2: 0.40s 22e2d40c505f2627 boofhead-c.s2
+stage 3: 0.39s 22e2d40c505f2627 boofhead-c.s3
 fixpoint: stage 2 and stage 3 are byte identical
-emit: 87259 C lines identical from stages 0, 1 and 2
-corpus stage 0: corpus: 174 cases, 174 passed, 0 failed in 24.94s (j=24)
-corpus stage 2: corpus: 174 cases, 174 passed, 0 failed in 0.22s (j=24)
-corpus stage 3: corpus: 174 cases, 174 passed, 0 failed in 0.22s (j=24)
+emit: 87873 C lines identical from stages 0, 1 and 2
+corpus stage 0: corpus: 176 cases, 176 passed, 0 failed in 26.22s (j=24)
+corpus stage 2: corpus: 176 cases, 176 passed, 0 failed in 0.23s (j=24)
+corpus stage 3: corpus: 176 cases, 176 passed, 0 failed in 0.22s (j=24)
 examples: 9 of 9 match their recorded output
-fmt parity against stage 0: 207 files, canonical text and --check verdicts agree
+fmt parity against stage 0: 209 files, canonical text and --check verdicts agree
 grammar parity against stage 0: 6640 bytes agree
 launcher: ./boofhead checks examples/hello.bh
 verdict: fixpoint
