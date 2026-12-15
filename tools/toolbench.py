@@ -331,7 +331,7 @@ def main():
         Pair("grep-par", "grep tree: rg (all cores)",
              [rg, *rg_common, GREP_PATTERN, str(TREE)],
              [str(builds["rg"]), "tree", GREP_PATTERN, str(TREE)], ordered=False,
-             note="rg default threads; Boofhead tool is single-threaded"),
+             note="rg default threads; Boofhead scan uses 24 worker tasks"),
         Pair("find-j1", "find tree: fd -j1",
              [fd, *fd_common, "-j1", FD_PATTERN, str(TREE)],
              [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False,
