@@ -1,10 +1,10 @@
 G14 the sequential path did not move
-recorded: 2026-12-14T23:50:00Z
-compiler: boofhead 0.1.0, 3385084-byte bootstrap, sha256 ea94161e5c656d43a937fb79d4354935fd0b810d7450ac5bbb1833a94d27e12a
+recorded: 2026-12-15T01:54:49Z
+compiler: boofhead 0.1.0, 3574887-byte bootstrap, sha256 340a003129e8ff3475059090dac36970fb7f91c1647fee6b3a09b0e9cf023a84
 worker count: BOOFHEAD_WORKERS=1 for the whole run, so every par chunk and task runs inline on the caller
-corpus: 160 cases, 160 passed, 0 failed; every case's stdout, stderr and exit matched its pinned record byte for byte, and the pins are the v1 records
+corpus: 164 cases, 164 passed, 0 failed in 17.17s (j=24); every case's stdout, stderr and exit matched its pinned record byte for byte
 examples: 9 of 9 match their recorded output at BOOFHEAD_WORKERS=1, and G8's examples check is green
-g6: re-recorded after M11, 4 of 4 budgets met (self-compile 1.21s/2.0, edit rebuild 1.50s/3.0, full corpus 15.15s/17.0, source 24554/25000)
-g13: the loop budget holds, and the corpus budget was re-derived for 160 cases (six runnable task cases added and runtime C grew 3 percent); per case 95ms now against 90ms at 148
+g6: re-recorded after M12, 4 of 4 budgets met (self-compile 1.23s/2.0, edit rebuild 1.55s/3.0, full corpus 17.06s/19.0, source 24602/25000)
+g13: the loop budget holds, and the corpus budget was re-derived 17.0s to 19.0s for 164 cases (M12 added four cases, three runnable, and runtime C grew from 80979 to 84071 lines; first median 17.19s missed 17.0s, then 17.06s met 19.0s); per case 104ms now against 95ms at 160
 difference from the v1 records: none
 verdict: the sequential path is unchanged

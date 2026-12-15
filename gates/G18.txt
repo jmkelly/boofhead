@@ -13,5 +13,5 @@ zero grain: source bench/par/chunk_zero.bh
   run: trap: T0003 division by zero at bench/par/chunk_zero.bh:26:25 (op par.grain)
   run: trap T0003, exit 101, identical at 1 2 3 5 8
 differences: 0
-elapsed 4.74s
+elapsed 5.83s
 verdict: source function

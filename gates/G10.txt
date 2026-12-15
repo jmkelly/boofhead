@@ -10,5 +10,5 @@ case corpus/runtime/par_map: every count equal, pinned record holds
 case corpus/runtime/par_trap: every count equal, pinned record holds
 case corpus/runtime/par_update: every count equal, pinned record holds
 differences: 0
-elapsed 4.74s
+elapsed 5.83s
 verdict: deterministic

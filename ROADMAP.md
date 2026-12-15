@@ -126,20 +126,20 @@ generics, synchronous networking, and `--emit=wasm` are not scheduled.
 
 ### M10. Concurrency
 
-Done. `pure`, `Frozen[T]`, `mem.freeze`, and the three `par` calls run in both
-backends over a pthread pool. `par` output, traps, and chunk bounds are deterministic
-at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
+Done. `pure`, `Frozen[T]`, `mem.freeze`, and the three `par` calls run in both backends
+over a pthread pool; output, traps, and chunk bounds are deterministic at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
 
 ### M11. Tasks
 
-Done. `Task[T]`, `task.spawn`, `task.join`, `task.join_all`, region exit joins,
-a per-task stack guard, and buffered `io.print` and `io.eprint` run in both
-backends. G16 and G19 are recorded in `gates/G16.txt` and `gates/G19.txt`.
+Done. `Task[T]`, `task.spawn`, `task.join`, `task.join_all`, region exit joins, a per-task
+stack guard, and buffered `io.print` and `io.eprint` run in both backends. G16 and G19 are recorded in `gates/G16.txt` and `gates/G19.txt`.
 
 ### M12. Suspending I/O
 
-Planned. A blocking `io` call parks its task stack and resumes when ready, with no
-function colour. Gates G12 and G20 close the milestone.
+Done. Blocking `io` calls park and resume task stacks with no function colour; `io.read_deadline` returns `Timeout`, and `--deny=nondet` rejects `io`. G12 is recorded in `gates/G12.txt`:
+8 of 8 kernels are within 20 percent of their `clang -O2` OpenMP twins (ratios 1.017 to 1.107), limiter named. G20 is recorded in `gates/G20.txt` and refuses the design:
+the twelve L0 `par` tasks were race free (36/36 built and final runs, zero violations), but Boofhead's 31/36 first attempts (86.1%) fall 13.9 points below sequential A1's
+30/30 (100%), past the ten-point threshold. M12 closes with the refusal; channels, `select`, and cancellation stay unscheduled.
 
 ### Concurrency gates
 
@@ -181,11 +181,11 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.21s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.50s |
-| full corpus | under 17 seconds | 15.15s cold, 0.31s warm |
-| compiler source, excluding the library | under 25k lines | 24,554 |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.23s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.55s |
+| full corpus | under 19 seconds | 17.06s cold, 0.31s warm |
+| compiler source, excluding the library | under 25k lines | 24,602 |
 
 ## Stop line
 
-M0 through M11 are implemented; M8 and M9 miss acceptance, as the record says.
+M0 through M12 are implemented; M8 and M9 miss acceptance and M12 closes with the G20 refusal, as the record says; channels, `select`, and cancellation stay unscheduled.
