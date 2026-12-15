@@ -791,7 +791,7 @@ fn dir_name(path: str) -> str {
   let cut: u64 = 0;
   let found: bool = false;
   while at < path.len {
-    if path[at] == 0x2f {
+    if path[at] == 0x2f or path[at] == 0x5c {
       set cut = at;
       set found = true;
     }
@@ -807,7 +807,7 @@ fn stem(path: str) -> str {
   let at: u64 = 0;
   let cut: u64 = 0;
   while at < path.len {
-    if path[at] == 0x2f {
+    if path[at] == 0x2f or path[at] == 0x5c {
       set cut = at + 1;
     }
     set at = at + 1;
@@ -834,7 +834,7 @@ fn module_path(root_dir: str, dotted: str) -> str {
   let b: Buf = buf.init();
   if root_dir.len > 0 {
     call buf.push_str(mut b, root_dir);
-    if root_dir[root_dir.len - 1] != 0x2f {
+    if root_dir[root_dir.len - 1] != 0x2f and root_dir[root_dir.len - 1] != 0x5c {
       call buf.push_str(mut b, "/");
     }
   }

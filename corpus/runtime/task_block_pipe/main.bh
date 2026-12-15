@@ -1,8 +1,36 @@
 use buf;
 use io;
 use os;
+use str;
 use task;
 use time;
+
+fn is_windows() -> bool {
+  match os.env("OS") {
+    Some(v) => { ret str.eq(v, "Windows_NT"); },
+    None => {}
+  }
+  ret false;
+}
+
+fn file_exists(path: str) -> bool {
+  match os.lstat(path) {
+    Ok(_st) => { ret true; },
+    Err(_e) => { ret false; }
+  }
+  ret false;
+}
+
+fn write_text_file(path: str, text: str) -> unit {
+  match io.open(path, Write) {
+    Ok(f) => {
+      let _w: Res[unit, IoErr] = io.write_all(f, text);
+      let _c: Res[unit, IoErr] = io.close(f);
+    },
+    Err(_e) => {}
+  }
+  ret ();
+}
 
 fn reader(path: str) -> i64 {
   match io.open(path, Read) {
@@ -44,48 +72,97 @@ fn main() -> i32 {
     call buf.push(mut tag, (zero + digit) as u8);
     set place = place / ten;
   }
+  let tag_text: str = buf.str(tag);
   let fifo_buf: Buf = buf.init();
-  call buf.push_str(mut fifo_buf, "/tmp/");
-  call buf.push_str(mut fifo_buf, buf.str(tag));
-  call buf.push_str(mut fifo_buf, ".fifo");
   let marker_buf: Buf = buf.init();
-  call buf.push_str(mut marker_buf, "/tmp/");
-  call buf.push_str(mut marker_buf, buf.str(tag));
-  call buf.push_str(mut marker_buf, ".marker");
+  if is_windows() {
+    call buf.push_str(mut fifo_buf, "\\\\.\\pipe\\");
+    call buf.push_str(mut fifo_buf, tag_text);
+    call buf.push_str(mut marker_buf, "marker-");
+    call buf.push_str(mut marker_buf, tag_text);
+  } else {
+    call buf.push_str(mut fifo_buf, "/tmp/");
+    call buf.push_str(mut fifo_buf, tag_text);
+    call buf.push_str(mut fifo_buf, ".fifo");
+    call buf.push_str(mut marker_buf, "/tmp/");
+    call buf.push_str(mut marker_buf, tag_text);
+    call buf.push_str(mut marker_buf, ".marker");
+  }
   let fifo: str = buf.str(fifo_buf);
   let marker: str = buf.str(marker_buf);
-  let setup: Buf = buf.init();
-  call buf.push_str(mut setup, "rm -f ");
-  call buf.push_str(mut setup, fifo);
-  call buf.push_str(mut setup, " ");
-  call buf.push_str(mut setup, marker);
-  call buf.push_str(mut setup, "; mkfifo ");
-  call buf.push_str(mut setup, fifo);
-  call buf.push_str(mut setup, "; ( exec 3>");
-  call buf.push_str(mut setup, fifo);
-  call buf.push_str(mut setup, "; while [ ! -f ");
-  call buf.push_str(mut setup, marker);
-  call buf.push_str(mut setup, " ]; do sleep 0.01; done; printf 'pipe-data' >&3; exec 3>&- ) &");
-  let setup_argv: [str; 3] = ["/bin/sh", "-c", buf.str(setup)];
-  match os.spawn(setup_argv) {
-    Ok(_s) => {
-    },
-    Err(e) => { call io.print("setup error ", e.kind, "\n"); }
+  if is_windows() {
+    let ready_buf: Buf = buf.init();
+    call buf.push_str(mut ready_buf, "ready-");
+    call buf.push_str(mut ready_buf, tag_text);
+    let ready: str = buf.str(ready_buf);
+    let script_buf: Buf = buf.init();
+    call buf.push_str(mut script_buf, "_pipe-");
+    call buf.push_str(mut script_buf, tag_text);
+    call buf.push_str(mut script_buf, ".ps1");
+    let script: str = buf.str(script_buf);
+    let ps: Buf = buf.init();
+    call buf.push_str(mut ps, "param([string]$pipe,[string]$marker,[string]$ready)\n");
+    call buf.push_str(mut ps, "$bytes=[System.Text.Encoding]::ASCII.GetBytes('pipe-data')\n");
+    call buf.push_str(mut ps, "$s=New-Object System.IO.Pipes.NamedPipeServerStream($pipe,[System.IO.Pipes.PipeDirection]::Out,1)\n");
+    call buf.push_str(mut ps, "[System.IO.File]::WriteAllText($ready,'')\n");
+    call buf.push_str(mut ps, "$s.WaitForConnection()\n");
+    call buf.push_str(mut ps, "while(-not (Test-Path -LiteralPath $marker)){Start-Sleep -Milliseconds 5}\n");
+    call buf.push_str(mut ps, "$s.Write($bytes,0,$bytes.Length)\n");
+    call buf.push_str(mut ps, "$s.Flush()\n");
+    call buf.push_str(mut ps, "$s.Dispose()\n");
+    call buf.push_str(mut ps, "Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue\n");
+    call buf.push_str(mut ps, "Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue\n");
+    call buf.push_str(mut ps, "Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue\n");
+    call write_text_file(script, buf.str(ps));
+    let server_argv: [str; 17] = [
+      "cmd.exe", "/d", "/c", "start", "", "/b", "powershell",
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+      script, tag_text, marker, ready, ">nul", "2>nul"
+    ];
+    match os.spawn(server_argv) {
+      Ok(_s) => {},
+      Err(e) => { call io.print("setup error ", e.kind, "\n"); }
+    }
+    let spin: u64 = 0;
+    while not file_exists(ready) and spin < 10000000 {
+      set spin = spin + 1;
+    }
+  } else {
+    let setup: Buf = buf.init();
+    call buf.push_str(mut setup, "rm -f ");
+    call buf.push_str(mut setup, fifo);
+    call buf.push_str(mut setup, " ");
+    call buf.push_str(mut setup, marker);
+    call buf.push_str(mut setup, "; mkfifo ");
+    call buf.push_str(mut setup, fifo);
+    call buf.push_str(mut setup, "; ( exec 3>");
+    call buf.push_str(mut setup, fifo);
+    call buf.push_str(mut setup, "; while [ ! -f ");
+    call buf.push_str(mut setup, marker);
+    call buf.push_str(mut setup, " ]; do sleep 0.01; done; printf 'pipe-data' >&3; exec 3>&- ) &");
+    let setup_argv: [str; 3] = ["/bin/sh", "-c", buf.str(setup)];
+    match os.spawn(setup_argv) {
+      Ok(_s) => {
+      },
+      Err(e) => { call io.print("setup error ", e.kind, "\n"); }
+    }
   }
   let a: Task[i64] = task.spawn(reader, fifo);
   let b: Task[i64] = task.spawn(worker, marker);
   let x: i64 = task.join(a);
   let y: i64 = task.join(b);
-  let clean: Buf = buf.init();
-  call buf.push_str(mut clean, "rm -f ");
-  call buf.push_str(mut clean, fifo);
-  call buf.push_str(mut clean, " ");
-  call buf.push_str(mut clean, marker);
-  let clean_argv: [str; 3] = ["/bin/sh", "-c", buf.str(clean)];
-  match os.spawn(clean_argv) {
-    Ok(_s) => {
-    },
-    Err(e) => { call io.print("clean error ", e.kind, "\n"); }
+  if not is_windows() {
+    let clean: Buf = buf.init();
+    call buf.push_str(mut clean, "rm -f ");
+    call buf.push_str(mut clean, fifo);
+    call buf.push_str(mut clean, " ");
+    call buf.push_str(mut clean, marker);
+    let clean_argv: [str; 3] = ["/bin/sh", "-c", buf.str(clean)];
+    match os.spawn(clean_argv) {
+      Ok(_s) => {
+      },
+      Err(e) => { call io.print("clean error ", e.kind, "\n"); }
+    }
   }
   call io.print("done ", x, " ", y, "\n");
   ret 0;

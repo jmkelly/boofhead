@@ -30,6 +30,7 @@ const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json]\n  b
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
 const char_slash: u8 = 0x2f;
+const char_bslash: u8 = 0x5c;
 
 // ------------------------------------------------------------------- usage
 
@@ -242,18 +243,76 @@ fn push_hex16(out: mut Buf, value: u64) -> unit {
   ret ();
 }
 
+fn is_windows() -> bool {
+  match os.env("OS") {
+    Some(v) => { ret str.eq(v, "Windows_NT"); },
+    None => {}
+  }
+  ret false;
+}
+
+fn path_sep() -> str {
+  if is_windows() {
+    ret "\\";
+  }
+  ret "/";
+}
+
+// The caller's temp directory: BOOFHEAD_TMPDIR wins, then TMPDIR, then the
+// platform default. Linux keeps `/tmp` so existing build paths stay unchanged.
+fn temp_dir() -> str {
+  match os.env("BOOFHEAD_TMPDIR") {
+    Some(v) => {
+      if v.len > 0 {
+        ret v;
+      }
+    },
+    None => {}
+  }
+  match os.env("TMPDIR") {
+    Some(v) => {
+      if v.len > 0 {
+        ret v;
+      }
+    },
+    None => {}
+  }
+  if is_windows() {
+    match os.env("TEMP") {
+      Some(v) => {
+        if v.len > 0 {
+          ret v;
+        }
+      },
+      None => {}
+    }
+    match os.env("TMP") {
+      Some(v) => {
+        if v.len > 0 {
+          ret v;
+        }
+      },
+      None => {}
+    }
+    ret ".";
+  }
+  ret "/tmp";
+}
+
 // $TMPDIR/boofhead-<hash><suffix>, or /tmp when TMPDIR is unset. There is no
 // unlink in Boofhead-0, so these persist; a hash of the bytes keeps rebuilds idempotent.
 fn temp_path_hash(h: u64, suffix: str) -> str {
   let out: Buf = buf.init();
-  match os.env("TMPDIR") {
-    Some(v) => { if v.len > 0 { call buf.push_str(mut out, v); } else { call buf.push_str(mut out, "/tmp"); } },
-    None => { call buf.push_str(mut out, "/tmp"); }
-  }
-  call buf.push_str(mut out, "/boofhead-");
+  call buf.push_str(mut out, temp_dir());
+  call buf.push_str(mut out, path_sep());
+  call buf.push_str(mut out, "boofhead-");
   call push_hex16(mut out, h);
   call buf.push_str(mut out, suffix);
   ret buf.str(out);
+}
+
+fn temp_path(text: str, suffix: str) -> str {
+  ret temp_path_hash(str.hash(text), suffix);
 }
 
 // ------------------------------------------------------------------- cache
@@ -272,6 +331,20 @@ fn cache_dir() -> str {
     },
     None => {}
   }
+  if is_windows() {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, temp_dir());
+    call buf.push_str(mut out, path_sep());
+    call buf.push_str(mut out, "boofhead-cache");
+    ret buf.str(out);
+  }
+  if is_windows() {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, temp_dir());
+    call buf.push_str(mut out, path_sep());
+    call buf.push_str(mut out, "boofhead-cache");
+    ret buf.str(out);
+  }
   ret "/tmp/boofhead-cache";
 }
 
@@ -289,18 +362,81 @@ fn cache_key_hash(h: u64, cc: str, target: str) -> u64 {
   ret h ^ d ^ t ^ 0x636169726e636163;
 }
 
+fn exe_suffix() -> str {
+  if is_windows() {
+    ret ".exe";
+  }
+  ret "";
+}
+
+fn with_exe(path: str) -> str {
+  if is_windows() and not ends_with(path, ".exe") {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, path);
+    call buf.push_str(mut out, ".exe");
+    ret buf.str(out);
+  }
+  ret path;
+}
+
 fn cache_path_hash(h: u64, cc: str, target: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, cache_dir());
-  call buf.push_str(mut out, "/");
+  call buf.push_str(mut out, path_sep());
   call push_hex16(mut out, cache_key_hash(h, cc, target));
-  call buf.push_str(mut out, ".bin");
+  if is_windows() {
+    call buf.push_str(mut out, ".exe");
+  } else {
+    call buf.push_str(mut out, ".bin");
+  }
   ret buf.str(out);
+}
+
+fn copy_file(from: str, to: str) -> bool {
+  match io.open(from, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          let data: str = str.from_bytes(bytes);
+          match io.open(to, Write) {
+            Ok(g) => {
+              match io.write_all(g, data) {
+                Ok(_w) => {
+                  match io.close(g) {
+                    Ok(_c) => { ret true; },
+                    Err(_e) => { ret false; }
+                  }
+                },
+                Err(_e) => {
+                  let _c: Res[unit, IoErr] = io.close(g);
+                  ret false;
+                }
+              }
+            },
+            Err(_e) => { ret false; }
+          }
+        },
+        Err(_e) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          ret false;
+        }
+      }
+    },
+    Err(_e) => { ret false; }
+  }
+  ret false;
 }
 
 fn cache_copy(key: str, to: str) -> i32 {
   if str.eq(key, to) {
     ret 0;
+  }
+  if is_windows() {
+    if copy_file(key, to) {
+      ret 0;
+    }
+    ret 3;
   }
   let argv: Vec[str] = vec.with_cap(3);
   call vec.push(mut argv, "cp");
@@ -317,10 +453,34 @@ fn cache_copy(key: str, to: str) -> i32 {
   ret 3;
 }
 
-// The copy lands beside the destination and is renamed into place, so a second
-// build reading the entry never sees a partial file. A failure is silent: the
-// cache is an optimisation, never a precondition.
+fn windows_make_cache_dir() -> unit {
+  let argv: Vec[str] = vec.with_cap(7);
+  call vec.push(mut argv, "cmd.exe");
+  call vec.push(mut argv, "/d");
+  call vec.push(mut argv, "/c");
+  call vec.push(mut argv, "mkdir");
+  call vec.push(mut argv, cache_dir());
+  call vec.push(mut argv, ">nul");
+  call vec.push(mut argv, "2>nul");
+  match os.spawn(argv) {
+    Ok(_status) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+// A failure is silent: the cache is an optimisation, never a precondition.
+// POSIX keeps cp/mv through sh so the artifact's execute bits survive. Windows
+// has no POSIX commands here, so the copy is done through the stream API.
 fn cache_store(key: str, from: str) -> unit {
+  if is_windows() {
+    if copy_file(from, key) {
+      ret ();
+    }
+    call windows_make_cache_dir();
+    let _ok: bool = copy_file(from, key);
+    ret ();
+  }
   let argv: Vec[str] = vec.with_cap(7);
   call vec.push(mut argv, "sh");
   call vec.push(mut argv, "-c");
@@ -353,7 +513,7 @@ fn default_out(root: str) -> str {
   let has_dir: bool = false;
   let i: u64 = 0;
   while i < root.len {
-    if root[i] == char_slash {
+    if root[i] == char_slash or root[i] == char_bslash {
       set last = i;
       set has_dir = true;
     }
@@ -515,9 +675,17 @@ fn check_elf(staged: str, out: str, root: str, target: str, want: ElfId) -> i32 
 // The executable reaches `-o` only here, after the header agreed. `mv` is the
 // rename, so a refused artifact is never named by the output path.
 fn install(staged: str, out: str) -> i32 {
-  let argv: Vec[str] = vec.with_cap(4);
-  call vec.push(mut argv, "mv");
-  call vec.push(mut argv, "-f");
+  let argv: Vec[str] = vec.with_cap(7);
+  if is_windows() {
+    call vec.push(mut argv, "cmd.exe");
+    call vec.push(mut argv, "/d");
+    call vec.push(mut argv, "/c");
+    call vec.push(mut argv, "move");
+    call vec.push(mut argv, "/Y");
+  } else {
+    call vec.push(mut argv, "mv");
+    call vec.push(mut argv, "-f");
+  }
   call vec.push(mut argv, staged);
   call vec.push(mut argv, out);
   match os.spawn(argv) {
@@ -1139,6 +1307,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if out.len == 0 {
     set out = default_out(root);
   }
+  set out = with_exe(out);
   let combined: bool = keep_c();
   let text: Opt[str] = compile_c(root, combined);
   let c: str = "";
@@ -1217,7 +1386,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let key: str = cache_path_hash(body_hash, cc, "");
   let bin: str = cached_binary_hash(body_hash, cc, "");
   if bin.len == 0 {
-    set bin = temp_path_hash(body_hash, "");
+    set bin = temp_path_hash(body_hash, exe_suffix());
     let status: i32 = assemble_text(body, body_hash, bin, cc);
     if status != 0 {
       ret status;
@@ -1265,7 +1434,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     if hit.len > 0 {
       set bin = hit;
     } else {
-      set bin = temp_path_hash(split_h, "");
+      set bin = temp_path_hash(split_h, exe_suffix());
       let status: i32 = split_build(c, c_hash, rt_text, rt_h, bin, cc);
       if status != 0 {
         ret status;
@@ -1282,7 +1451,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
       if not publish_text(cpath, c) {
         ret 3;
       }
-      set bin = temp_path_hash(c_hash, "");
+      set bin = temp_path_hash(c_hash, exe_suffix());
       let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
       if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
         ret 3;

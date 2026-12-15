@@ -1040,15 +1040,41 @@ fn without_underscores(text: str) -> str {
 fn float_text_lit(g: mut Gen, text: str, t: u32, neg: bool) -> str {
   let ct: str = ctype(mut g, t);
   let out: Buf = buf.init();
+  let simple: str = without_underscores(text);
+  let zero: f64 = 0.0;
+  let one: f64 = 1.0;
+  let pinf: f64 = one / zero;
+  let value: f64 = 0.0;
+  let overflow: bool = false;
+  match str.parse_f64(simple) {
+    Ok(v) => { set value = v; },
+    Err(e) => {
+      if e.kind == 2 {
+        set overflow = true;
+      }
+    }
+  }
+  let is_f32: bool = types.is_prim_named(g.p.types, t, "f32");
+  if is_f32 and not overflow {
+    let narrow: f32 = value as f32;
+    let widened: f64 = narrow as f64;
+    if widened == pinf {
+      set overflow = true;
+    }
+  }
   call buf.push_str(mut out, "((");
   call buf.push_str(mut out, ct);
   call buf.push_str(mut out, ")");
   if neg {
     call buf.push_str(mut out, "-");
   }
-  call buf.push_str(mut out, without_underscores(text));
-  if types.is_prim_named(g.p.types, t, "f32") {
-    call buf.push_str(mut out, "f");
+  if overflow {
+    call buf.push_str(mut out, "INFINITY");
+  } else {
+    call buf.push_str(mut out, simple);
+    if is_f32 {
+      call buf.push_str(mut out, "f");
+    }
   }
   call buf.push_str(mut out, ")");
   ret buf.str(out);
@@ -1225,34 +1251,6 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
   ret cat4("((", base, ").data[", cat2(idx, "])"));
 }
 
-fn isolated(g: mut Gen, id: u32) -> str {
-  let start: u64 = g.stage.len;
-  let text: str = emit(mut g, id);
-  if g.stage.len == start {
-    ret text;
-  }
-  let parts: Vec[str] = vec.with_cap(g.stage.len - start);
-  let i: u64 = start;
-  while i < g.stage.len {
-    let line: str = g.stage[i];
-    let k: u64 = 0;
-    while k < line.len and line[k] == 32 {
-      set k = k + 1;
-    }
-    let body: str = str.sub(line, k, line.len);
-    call vec.push(mut parts, body);
-    set i = i + 1;
-  }
-  while g.stage.len > start {
-    match vec.pop(mut g.stage) {
-      Some(_) => {},
-      None => {}
-    }
-  }
-  let body: str = join(parts, " ");
-  ret cat3("({ ", body, cat3(" ", text, "; })"));
-}
-
 fn emit_unary(g: mut Gen, id: u32) -> str {
   let n: Node = ast.node(g.p.ast, id);
   let i64_ty: u32 = prim_id(mut g, "i64");
@@ -1374,24 +1372,48 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
       call proof_record(mut g, n.a);
       call proof_range(mut g, n.a, epoch);
     }
-    let right: str = isolated(mut g, n.b);
+    let start: u64 = g.stage.len;
+    let right_text: str = emit(mut g, n.b);
+    let parts: Vec[str] = vec.with_cap(g.stage.len - start);
+    let k: u64 = start;
+    while k < g.stage.len {
+      call vec.push(mut parts, g.stage[k]);
+      set k = k + 1;
+    }
+    while g.stage.len > start {
+      match vec.pop(mut g.stage) {
+        Some(_) => {},
+        None => {}
+      }
+    }
     if is_and {
       call analysis.drop_facts(mut g.facts, fact_mark);
       call analysis.drop_bounds(mut g.facts, bound_mark);
     }
-    let c_op: str = "||";
-    if is_and {
-      set c_op = "&&";
+    let result: str = temp_new(mut g);
+    call w(mut g, cat3("uint8_t ", result, ";"));
+    call w(mut g, cat3("if (", left, ") {"));
+    let ri: u64 = 0;
+    if str.eq(n.text, "or") {
+      call w(mut g, cat3("  ", result, " = ((uint8_t)1);"));
+      call w(mut g, "} else {");
+      while ri < parts.len {
+        call w(mut g, cat3("  ", parts[ri], ""));
+        set ri = ri + 1;
+      }
+      call w(mut g, cat4("  ", result, " = ((uint8_t)(", cat2(right_text, "));")));
+      call w(mut g, "}");
+    } else {
+      while ri < parts.len {
+        call w(mut g, cat3("  ", parts[ri], ""));
+        set ri = ri + 1;
+      }
+      call w(mut g, cat4("  ", result, " = ((uint8_t)(", cat2(right_text, "));")));
+      call w(mut g, "} else {");
+      call w(mut g, cat3("  ", result, " = ((uint8_t)0);"));
+      call w(mut g, "}");
     }
-    let out: Buf = buf.init();
-    call buf.push_str(mut out, "((uint8_t)(");
-    call buf.push_str(mut out, left);
-    call buf.push_str(mut out, " ");
-    call buf.push_str(mut out, c_op);
-    call buf.push_str(mut out, " (");
-    call buf.push_str(mut out, right);
-    call buf.push_str(mut out, ")))");
-    ret buf.str(out);
+    ret result;
   }
   let lt: u32 = expr_type(mut g, n.a, rt);
   let ct: str = ctype(mut g, lt);

@@ -9,5 +9,5 @@ native optimiser level: 2
 self-host: 3 native stages built
 self-host: stages 1, 2 and 3 are byte identical
 self-host: every stage runs examples/hello.bh
-elapsed 3.94s
+elapsed 3.95s
 verdict: agreement
