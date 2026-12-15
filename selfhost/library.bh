@@ -142,7 +142,7 @@ fn qualified(module: str, name: str) -> str {
   call buf.push_str(mut b, module);
   call buf.push_str(mut b, ".");
   call buf.push_str(mut b, name);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 // "`key`tail", for the two forms that name the builtin they reject.
@@ -152,7 +152,7 @@ fn ticked(key: str, tail: str) -> str {
   call buf.push_str(mut b, key);
   call buf.push_str(mut b, "`");
   call buf.push_str(mut b, tail);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn arity_message(want: u64, got: u64) -> str {
@@ -165,7 +165,7 @@ fn arity_message(want: u64, got: u64) -> str {
     call buf.push_str(mut b, " arguments, got ");
   }
   call buf.push_u64(mut b, got);
-  ret buf.str(b);
+  ret buf.take_str(b);
 }
 
 fn arity_fail(want: u64, got: u64) -> Sig {
@@ -554,6 +554,20 @@ fn resolve_vec(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
     call inst1(mut s, v);
     ret s;
   }
+  if str.eq(name, "shrink") or str.eq(name, "release") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let e: Elem = elem_of(t, args, 1, expected);
+    if not e.ok { ret no_elem(); }
+    let v: u32 = types.vec_ty(mut t, e.ty);
+    let s: Sig = ok_sig(unit_id);
+    if str.eq(name, "release") {
+      call put(mut s, v, arg_none);
+    } else {
+      call put(mut s, v, arg_mut);
+    }
+    call inst1(mut s, v);
+    ret s;
+  }
   ret unresolved();
 }
 
@@ -637,6 +651,19 @@ fn resolve_map(t: mut Types, name: str, args: []Hint, expected: Hint) -> Sig {
     call inst1(mut s, m.ty);
     ret s;
   }
+  if str.eq(name, "shrink") or str.eq(name, "release") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let m: Elem = map_of(mut t, args, 1, expected);
+    if not m.ok { ret no_map(); }
+    let s: Sig = ok_sig(unit_id);
+    if str.eq(name, "release") {
+      call put(mut s, m.ty, arg_none);
+    } else {
+      call put(mut s, m.ty, arg_mut);
+    }
+    call inst1(mut s, m.ty);
+    ret s;
+  }
   ret unresolved();
 }
 
@@ -672,10 +699,26 @@ fn resolve_buf(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, bt, arg_mut);
     ret s;
   }
+  if str.eq(name, "shrink") or str.eq(name, "release") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(unit_id);
+    if str.eq(name, "release") {
+      call put(mut s, bt, arg_none);
+    } else {
+      call put(mut s, bt, arg_mut);
+    }
+    ret s;
+  }
   if str.eq(name, "str") {
     if args.len != 1 { ret arity_fail(1, args.len); }
     let s: Sig = ok_sig(types.str_ty(mut t));
     call put(mut s, bt, arg_view);
+    ret s;
+  }
+  if str.eq(name, "take_str") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let s: Sig = ok_sig(types.str_ty(mut t));
+    call put(mut s, bt, arg_none);
     ret s;
   }
   ret unresolved();
@@ -882,6 +925,19 @@ fn resolve_io(t: mut Types, name: str, args: []Hint) -> Sig {
     let r: u32 = types.res_ty(mut t, bt, err);
     let s: Sig = ok_sig(r);
     call put(mut s, file, arg_none);
+    call put(mut s, u64_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "read_chunk") {
+    if args.len != 3 { ret arity_fail(3, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let u64_ty: u32 = types.prim(mut t, "u64");
+    let bt: u32 = types.buf_ty(mut t);
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let r: u32 = types.res_ty(mut t, u64_ty, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    call put(mut s, bt, arg_mut);
     call put(mut s, u64_ty, arg_none);
     ret s;
   }
@@ -1419,6 +1475,7 @@ fn is_allocating_mut(key: str) -> bool {
   if str.eq(key, "buf.push_u64") { ret true; }
   if str.eq(key, "buf.push_i64") { ret true; }
   if str.eq(key, "buf.push_f64") { ret true; }
+  if str.eq(key, "io.read_chunk") { ret true; }
   if str.eq(key, "sort.u64") { ret true; }
   if str.eq(key, "sort.i64") { ret true; }
   if str.eq(key, "sort.str") { ret true; }

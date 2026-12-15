@@ -264,12 +264,12 @@ None means the module raises no trap of its own in this table.
 
 | Module | Functions | Trap |
 | --- | --- | --- |
-| `vec` | `init`, `with_cap`, `push`, `pop`, `clear`, `insert`, `remove`, `take`, `copy`, `reserve` | T0001 from `insert` or `remove` past the end |
-| `map` | `init`, `get`, `set`, `del`, `has`, `clear`, `keys` | none |
-| `buf` | `init`, `push`, `push_str`, `push_u64`, `push_i64`, `push_f64`, `clear`, `str` | none |
+| `vec` | `init`, `with_cap`, `push`, `pop`, `clear`, `insert`, `remove`, `take`, `copy`, `reserve`, `shrink`, `release` | T0001 from `insert` or `remove` past the end |
+| `map` | `init`, `with_cap`, `get`, `set`, `del`, `has`, `clear`, `keys`, `shrink`, `release` | none |
+| `buf` | `init`, `push`, `push_str`, `push_u64`, `push_i64`, `push_f64`, `clear`, `str`, `shrink`, `release`, `take_str` | none |
 | `str` | `eq`, `cmp`, `sub`, `from_bytes`, `find`, `scan`, `trim`, `lines`, `split`, `parse_i64`, `parse_u64`, `parse_f64`, `hash`, `utf8_valid` | T0001 from `sub` or `scan` past the end |
 | `byte` | `is_digit`, `is_alpha`, `is_alnum`, `is_space`, `is_upper`, `is_lower`, `to_lower`, `to_upper`, `hex_value` | none |
-| `io` | `print`, `eprint`, `open`, `close`, `read_all`, `read_str`, `read_deadline`, `write_all`, `stdin_bytes` | none |
+| `io` | `print`, `eprint`, `open`, `close`, `read_all`, `read_str`, `read_deadline`, `read_chunk`, `write_all`, `stdin_bytes` | none |
 | `os` | `args`, `env`, `exit`, `trap`, `spawn`, `listdir`, `lstat` | T0004 from `trap` |
 | `time` | `mono`, `wall` | none |
 | `rand` | `pcg32`, `next` | none |

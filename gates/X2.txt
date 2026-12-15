@@ -1,9 +1,10 @@
 TARGETS X2 cross-target conformance
+target: aarch64-linux
 host: x86_64-linux, cc (GCC) 16.2.1 20260810
 toolchain: boofhead-x2-aarch64:3.25 image=sha256:490cfd10d89c645d0973d2cedf90cb02bb55c48c56df5dcd2d32d0e36a3cff0b; Alpine 3.25.0; binutils-2.45.1-r1, gcc-15.2.0-r9, musl-1.2.6-r7, musl-dev-1.2.6-r7, musl-utils-1.2.6-r7; gcc (Alpine 15.2.0) 15.2.0
 qemu: /usr/bin/qemu-aarch64-static, qemu-aarch64 version 11.1.3
-cases: 148 corpus, 9 examples, 157 total
-kinds: 82 accept, 2 warning, 61 diagnostic, 2 deny_nondet, 1 build_flags, 9 example
-elapsed: 315.57s (j=12)
+cases: 176 corpus, 9 examples, 185 total
+kinds: 99 accept, 2 warning, 71 diagnostic, 3 deny_nondet, 1 build_flags, 9 example
+elapsed: 608.75s (j=12)
 differences: none
 verdict: the program is the same

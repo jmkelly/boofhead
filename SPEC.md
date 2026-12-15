@@ -278,8 +278,8 @@ These eight are known to the compiler. They are not user definable and they are 
 only parameterised types in the language.
 
 ```
-Vec[T]      growable run, region allocated
-Buf         growable bytes, region allocated
+Vec[T]      growable run, owned heap storage
+Buf         growable bytes, owned heap storage
 str         immutable bytes plus length
 Opt[T]      None or Some(T)
 Res[T, E]   Ok(T) or Err(E)
@@ -329,27 +329,17 @@ is the type of an expression, which is computed bottom up.
 
 ### 4.6 Layout
 
-Layout is specified, not chosen by the compiler. `size(a)` is the size of a value and
-`align(a)` its alignment. Scalars use their width and alignment. `bool` is one byte
-with valid values `0` and `1`. `unit` is zero bytes.
+Layout is specified, not chosen by the compiler. `size(a)` is the size of a value and `align(a)` its alignment. Scalars use their width and alignment. `bool` is one byte with valid values `0` and `1`; `unit` occupies one byte in layout.
 
-A struct places its fields in declaration order. Each field starts at the next multiple
-of its own alignment. The struct's alignment is the maximum field alignment. Its size
-is the offset after the last field rounded up to that alignment.
+A struct places its fields in canonical order: nonincreasing alignment, ties by declaration order. Each field starts at the next multiple of its own alignment. The struct's alignment is the maximum field alignment. Its size is the offset after the last field rounded up to that alignment.
 
 An array is its element repeated with no padding between elements.
 
-An enum is a `u32` tag followed by the payload area, aligned to the maximum payload
-alignment. The tag value of a variant is its zero-based declaration index. The payload
-area is sized for the largest variant. `Opt[T]` and `Res[T, E]` follow the same rule,
-with `None` as tag 0 and `Some` as tag 1, and `Ok` as tag 0 and `Err` as tag 1.
+An enum is a `u32` tag followed by the payload area, aligned to the maximum payload alignment. The tag value of a variant is its zero-based declaration index, and variant payload fields keep declaration order. The payload area is sized for the largest variant. `Opt[T]` and `Res[T, E]` follow the same rule, with `None` as tag 0 and `Some` as tag 1, and `Ok` as tag 0 and `Err` as tag 1, except for the two permitted niches.
 
-There is no field reordering, no niche packing, and no randomised layout. `size` and
-`align` are therefore computable by a reader from the declaration alone. This is a
-determinism requirement, not an optimisation choice.
+The permitted niche encodings are exhaustive: `Opt[bool]` is one byte, align one, with `None` as value `2`, `Some(false)` as `0`, and `Some(true)` as `1`; `Opt[str]` is the 16-byte `str` with align eight, with `None` as a null `data` pointer and `Some(s)` as `str` `s`, whose valid `data` pointer is never null. No other type uses a niche and no other packing exists, so `size` and `align` are computable from the declaration alone.
 
-`Vec`, `Buf`, `str`, and `Map` have a specified header size in Section 10.1.
-Their contents are region memory and are not part of the value.
+`Vec`, `Buf`, `str`, and `Map` have a specified header size in Section 10.1. Their headers are the value; `Vec`, `Buf`, and `Map` own storage outside the region arena.
 
 ---
 
@@ -364,7 +354,7 @@ temporary within a statement. Ownership of an affine value transfers on move. A 
 leaves the source binding *moved*, and using a moved binding is an error (`E0410`).
 
 There is no pointer type at the source level. `Vec`, `Buf`, `str`, and `Map` are the
-only types whose representation refers to other memory.
+only types that refer to other memory; containers own their storage, `str` does not.
 
 ### 5.2 No holes
 
@@ -378,32 +368,33 @@ while leaving the slot valid.
 
 The invariant this buys is worth its cost. There are no drop flags, no partially
 initialised values, no "use of moved value in a branch that did not run" cascade, and
-no case where a container holds a hole. The cost is that an affine field cannot be
-lifted out by name. The fix is a swap, which is one line.
+no case where a container holds a hole. An affine field cannot be lifted out by name; the fix is a swap, which is one line.
 
 ### 5.3 Regions
 
-Heap memory is allocated in a region. A region is a bump allocator with a list of open
-resources. It is created by a `region` block and destroyed when that block exits.
+Region memory is allocated by a bump allocator with a list of open resources. A
+region is created by a `region` block and destroyed when that block exits.
 
 - Without an enclosing `region` block, the region is the one belonging to the current
   call, which lives as long as the caller's innermost region.
-- Every allocation made during a call, including allocations by nested calls, goes to
+- Every region allocation during a call, including allocations by nested calls, goes to
   the innermost region active at that point.
 - Leaving a `region` block frees all its memory at once and closes, in reverse order,
   every resource opened in it.
 
-There is no free, no destructor, and no per-object deallocation. `region` is the only
-deallocation primitive.
+`Vec`, `Buf`, and `Map` own their storage outside the bump allocator. Growth and
+`shrink` release the old run, and consuming `release` operations return storage at once.
+A backing run is linked to its current region, so region exit returns any storage still
+owned. `str` points only at region memory. There is no destructor or automatic ordinary
+scope release; use `vec.release`, `buf.release`, or `map.release` to reclaim early.
 
 The three allocation patterns are:
 
 1. Per-iteration region. `while c { region { ... } }` bounds memory at one iteration.
 2. Retained container. A `Vec` or `Map` declared outside the loop, reused with
    `vec.clear` and `map.clear`, which keep capacity. Growing it inside a deeper
-   `region` is rejected (`E0302`), because the new data would live in that region and
-   the outer header would outlive it. Reserve before the region, or keep the container
-   at the region's depth.
+   `region` is rejected (`E0302`), because its elements can carry pointers from the
+   current depth and one symbolic depth is cheaper than per-element comparison.
 3. Program region. One long lived arena for data that lives for the whole run.
 
 ### 5.4 Depth and escape
@@ -411,8 +402,8 @@ The three allocation patterns are:
 A value's depth is the depth of the memory its pointers reach, not the depth of the
 binding that holds it. A scalar has no pointers, so its depth is 0 and it can be stored
 anywhere. A `str` over a literal has depth 0. A `str` copied out of a `Buf` inside a
-region block has that block's depth. A `Vec` has the depth of its allocation plus the
-maximum depth of the values it holds.
+region block has that block's depth. A `Vec` has the depth of its allocation site plus
+the maximum depth of the values it holds.
 
 Depth 0 is program memory, meaning literals and `const` values. Entering a `region`
 block increases the depth by one for that block. A function body is checked at a single
@@ -484,7 +475,7 @@ Each hazard has exactly one mechanism that removes it.
 | Hazard | Mechanism |
 | --- | --- |
 | Dangling pointer | Region memory outlives every value that can reach it (5.4) |
-| Double free | There is no free; regions are destroyed once by scope |
+| Double free | Release consumes the header once; moves reject a second use (`E0410`) |
 | Use after move | Move state per binding, joined at control flow (5.1) |
 | Null dereference | No null exists |
 | Uninitialised read | Every binding requires an initialiser |
@@ -816,14 +807,14 @@ arguments is resolved from the expected type or the argument types, and never fr
 inference across statements.
 
 ```
-vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve
-map   init, get, set, del, has, clear, keys
-buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str
+vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve, shrink, release
+map   init, with_cap, get, set, del, has, clear, keys, shrink, release
+buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str, shrink, release, take_str
 str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
-io    print, eprint, open, close, read_all, read_str, read_deadline, write_all, stdin_bytes
+io    print, eprint, open, close, read_all, read_str, read_deadline, read_chunk, write_all, stdin_bytes
 os    args, env, exit, trap, spawn, listdir, lstat
 time  mono, wall
 rand  pcg32, next
@@ -871,7 +862,7 @@ copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `
 `task.join_all(ts)` consumes `Vec[Task[U]]`, joins the handles in index order, and returns
 `Vec[U]` in the same order. A depth-0 handle MUST be joined or moved onward; abandoning it is `E0412`, and a handle inside a `region` is joined when the region exits.
 
-`io.read_deadline(f, deadline) -> Res[Buf, IoErr]` reads like `io.read_all` with an absolute `CLOCK_MONOTONIC` deadline in `time.mono()` nanoseconds; if EOF has not arrived when the deadline passes it returns `Err(IoErr { kind: 110 })`, the `Timeout` kind, otherwise any failure carries the errno value or 1 for an unsupported operation. `io.read_str(f) -> Res[str, IoErr]` reads a whole file into a `str` by adopting the read buffer without copying it.
+`io.read_deadline(f, deadline) -> Res[Buf, IoErr]` reads like `io.read_all` with an absolute `CLOCK_MONOTONIC` deadline in `time.mono()` nanoseconds; if EOF has not arrived when the deadline passes it returns `Err(IoErr { kind: 110 })`, the `Timeout` kind, otherwise any failure carries the errno value or 1 for an unsupported operation. `io.read_str(f) -> Res[str, IoErr]` reads a whole file into a `str` by adopting the read buffer without copying it. chunk(f, mut b, cap) -> Res[u64, IoErr]` clears `b`, reads at most `cap` bytes into it, returns the count (`0` at EOF), and reuses its capacity.
 
 A builtin module is imported like any other: `use sort;`.
 
@@ -927,13 +918,12 @@ space.
 
 ### 10.4 Containers
 
-`Vec`, `Map`, and `Buf` are region allocated. Growth allocates a new run in the same
-region and copies. Old runs stay in the region until it exits, so a `Vec` that doubles
-32 times holds about twice its final size in region memory. This is the documented
-cost of freeing in bulk.
-
-`vec.clear` and `map.clear` keep capacity. This is the intended reuse pattern for
-loops that outlive a region block.
+`Vec`, `Map`, and `Buf` own their storage in a heap run outside the region. Growth
+allocates a new run, copies, and releases the old run. `vec.clear`, `map.clear`, and
+`buf.clear` keep capacity; `vec.shrink`, `map.shrink`, and `buf.shrink` release spare
+capacity; consuming `vec.release(v)`, `map.release(m)`, and `buf.release(b)` return all
+storage at once. `buf.take_str(b)` copies bytes to the current region and consumes the
+buffer. Elements keep the depth and escape rules, and region exit releases owned runs.
 
 `Map` iteration order is key order, always. Keys are integers, `str`, or `bool`. There
 is no hash ordering, no randomised seed, and no user-defined hash. `map.keys(m: view
@@ -1041,7 +1031,7 @@ mechanism.
 | Property | Mechanism |
 | --- | --- |
 | Evaluation order | Left to right, specified, not reordered (6.1) |
-| Struct and enum layout | Declaration order, no packing (4.6) |
+| Struct and enum layout | Canonical field order and permitted niches (4.6) |
 | Integer overflow | Traps in every build mode, never wraps silently (6.2) |
 | Float results | Strict IEEE-754, no fast math, no reassociation, no contraction across statements |
 | Transcendentals | The target C library's libm through `-lm`, one implementation per target; cross-target equality is measured by X2, not guaranteed |
@@ -1319,9 +1309,10 @@ change the grouping.
 | `Vec` `Buf` | 24 | 8 |
 | `Map` | 16 | 8 |
 | `[T; N]` | `size(T) * N` | `align(T)` |
-| struct | declared order | max field |
+| struct | canonical field order | max field |
 | enum | `4 + max payload`, rounded | max payload align |
-| `unit` | 0 | 1 |
+| `Opt[bool]` / `Opt[str]` | 1 / 16 | 1 / 8 |
+| `unit` | 1 | 1 |
 
 ## Appendix C. Diagnostic codes
 

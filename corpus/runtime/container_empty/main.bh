@@ -1,0 +1,29 @@
+use buf;
+use io;
+use map;
+use str;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.init();
+  call io.print(v.len, " ", v.cap, "\n");
+  match vec.pop(mut v) {
+    Some(x) => { call io.print("bad ", x, "\n"); },
+    None => { call io.print("empty pop\n"); }
+  }
+  call vec.shrink(mut v);
+  call vec.release(v);
+  let lines: Vec[str] = str.lines("");
+  call io.print(lines.len, "\n");
+  call vec.release(lines);
+  let m: Map[u64, u64] = map.init();
+  let keys: Vec[u64] = map.keys(m);
+  call io.print(m.len, " ", keys.len, "\n");
+  call vec.release(keys);
+  call map.shrink(mut m);
+  call map.release(m);
+  let t: Buf = buf.init();
+  call buf.push_str(mut t, "z");
+  call io.print(buf.take_str(t), "\n");
+  ret 0;
+}

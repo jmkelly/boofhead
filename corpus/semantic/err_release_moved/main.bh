@@ -1,0 +1,8 @@
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.with_cap(1);
+  call vec.release(v);
+  call vec.release(v);
+  ret 0;
+}

@@ -1,0 +1,118 @@
+use io;
+use map;
+use os;
+use str;
+use vec;
+
+struct OptPair {
+  flag: Opt[bool],
+  label: Opt[str],
+  tail: u8
+}
+
+fn pick_bool(o: Opt[bool]) -> str {
+  match o {
+    None => { ret "N"; },
+    Some(v) => {
+      if v {
+        ret "T";
+      }
+      ret "F";
+    }
+  }
+  ret "?";
+}
+
+fn pick_str(o: Opt[str]) -> str {
+  match o {
+    None => { ret "<none>"; },
+    Some(s) => { ret s; }
+  }
+  ret "?";
+}
+
+fn flag(n: u8) -> Opt[bool] {
+  if n == 0 {
+    ret None;
+  }
+  if n == 1 {
+    ret Some(false);
+  }
+  ret Some(true);
+}
+
+fn label(n: u8) -> Opt[str] {
+  if n == 0 {
+    ret None;
+  }
+  if n == 1 {
+    ret Some("");
+  }
+  ret Some("label");
+}
+
+fn main() -> i32 {
+  let b: bool = true;
+  let f: bool = false;
+  let ob: Opt[bool] = Some(b);
+  let of: Opt[bool] = Some(f);
+  let on: Opt[bool] = None;
+  call io.print(pick_bool(ob), pick_bool(of), pick_bool(on), "\n");
+  call io.print(pick_bool(flag(0)), pick_bool(flag(1)), pick_bool(flag(2)), "\n");
+  let s: str = "hello";
+  let os1: Opt[str] = Some(s);
+  let os2: Opt[str] = Some("");
+  let os3: Opt[str] = None;
+  call io.print(pick_str(os1), " ", pick_str(os2), " ", pick_str(os3), "\n");
+  call io.print(pick_str(label(0)), " ", pick_str(label(1)), " ", pick_str(label(2)), "\n");
+  let gp: OptPair = OptPair { flag: Some(true), label: Some("x"), tail: 3 };
+  let gp2: OptPair = OptPair { flag: None, label: None, tail: 4 };
+  call io.print(pick_bool(gp.flag), " ", pick_str(gp.label), " ", gp.tail, " ", pick_bool(gp2.flag), " ", pick_str(gp2.label), " ", gp2.tail, "\n");
+  let vb: Vec[bool] = vec.with_cap(2);
+  call vec.push(mut vb, true);
+  call vec.push(mut vb, f);
+  let pb: Opt[bool] = vec.pop(mut vb);
+  match pb { Some(x) => { call io.print("popb ", x, "\n"); }, None => { call io.print("empty\n"); } }
+  let eb: Vec[bool] = vec.init();
+  match vec.pop(mut eb) { Some(x) => { call io.print("bad ", x, "\n"); }, None => { call io.print("popb none\n"); } }
+  let vs: Vec[str] = vec.with_cap(2);
+  call vec.push(mut vs, s);
+  call vec.push(mut vs, "");
+  let ps: Opt[str] = vec.pop(mut vs);
+  call io.print(pick_str(ps), "\n");
+  let ps2: Opt[str] = vec.pop(mut vs);
+  call io.print(pick_str(ps2), "\n");
+  let vo: Vec[Opt[bool]] = vec.with_cap(2);
+  call vec.push(mut vo, Some(false));
+  call vec.push(mut vo, None);
+  match vo[0] { Some(x) => { call io.print("vo0 ", x, "\n"); }, None => { call io.print("vo0 none\n"); } }
+  match vo[1] { Some(x) => { call io.print("bad ", x, "\n"); }, None => { call io.print("vo1 none\n"); } }
+  let nested: Opt[Opt[bool]] = Some(None);
+  match nested {
+    Some(inner) => { call io.print("nested ", pick_bool(inner), "\n"); },
+    None => { call io.print("nested none\n"); }
+  }
+  let m: Map[str, str] = map.init();
+  call map.set(mut m, "k", "v");
+  call map.set(mut m, "e", "");
+  match map.get(m, "k") { Some(v) => { call io.print("m ", v, "\n"); }, None => { call io.print("m none\n"); } }
+  match map.get(m, "e") { Some(v) => { call io.print("me [", v, "]\n"); }, None => { call io.print("me none\n"); } }
+  match map.get(m, "x") { Some(v) => { call io.print("bad ", v, "\n"); }, None => { call io.print("mx none\n"); } }
+  match map.del(mut m, "k") { Some(v) => { call io.print("del ", v, "\n"); }, None => { call io.print("del none\n"); } }
+  let mb: Map[str, bool] = map.init();
+  call map.set(mut mb, "t", true);
+  call map.set(mut mb, "f", f);
+  match map.get(mb, "t") { Some(v) => { call io.print("mb t ", v, "\n"); }, None => { call io.print("mb none\n"); } }
+  match map.get(mb, "f") { Some(v) => { call io.print("mb f ", v, "\n"); }, None => { call io.print("mb none\n"); } }
+  match map.get(mb, "z") { Some(v) => { call io.print("bad ", v, "\n"); }, None => { call io.print("mb none\n"); } }
+  let mut_flag: Opt[bool] = None;
+  set mut_flag = Some(true);
+  call io.print("set ", pick_bool(mut_flag), "\n");
+  region {
+    let part: str = str.sub("abcdef", 1, 5);
+    let ro: Opt[str] = Some(part);
+    call io.print("region ", pick_str(ro), "\n");
+  }
+  call io.print("env ", pick_str(os.env("BOOFHEAD_TEST_EMPTY")), " ", pick_str(os.env("BOOFHEAD_TEST_VAL")), " ", pick_str(os.env("BOOFHEAD_TEST_MISSING")), "\n");
+  ret 0;
+}

@@ -1,0 +1,15 @@
+use str;
+use vec;
+
+fn leak() -> Vec[str] {
+  region {
+    let v: Vec[str] = vec.with_cap(1);
+    call vec.push(mut v, str.sub("abc", 0, 1));
+    ret v;
+  }
+  ret vec.with_cap(0);
+}
+
+fn main() -> i32 {
+  ret 0;
+}

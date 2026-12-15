@@ -39,14 +39,14 @@ fn bt(s: str) -> str {
   call buf.push_str(mut out, "`");
   call buf.push_str(mut out, s);
   call buf.push_str(mut out, "`");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn join2(a: str, b: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, a);
   call buf.push_str(mut out, b);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn want(what: str) -> str {

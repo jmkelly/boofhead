@@ -5,10 +5,8 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 
 ## Rules with a soundness reason
 
-- **Equal depth for allocating builtins.** `vec.push`, `vec.insert`, `vec.copy`,
-  `vec.reserve`, `map.set`, and allocating `buf.push*` need the container at the caller's
-  depth (`ALLOCATING_MUT`), because growth allocates in the current region and a
-  shallower header would outlive its data. `clear` is safe because it keeps capacity.
+- **Equal depth for allocating builtins.** `vec.push`, `vec.insert`, `vec.copy`, `vec.reserve`, `map.set`, and allocating `buf.push*` need the container at the caller's depth (`ALLOCATING_MUT`), because a pointer from the current depth must not enter a shallower container; one integer keeps that local. `clear` is safe.
+- **Container storage is owned heap memory, released explicitly.** `Vec`, `Buf`, and `Map` own a backing run outside the region arena; grow and shrink release the old run, and `vec.release`, `buf.release`, `map.release` consume the value under the affine move rule. No implicit destructor runs at scope exit; region exit also releases any linked run, and `buf.take_str` copies to the region then releases.
 - **A `mut` argument is at the caller's depth**, scalars too, so a `mut` scalar inside a
   region is `E0302`; `mem.swap` is exempt. One symbolic depth, no per-parameter symbols.
 - **`File` counts as pointer carrying.** An empty nominal type mapped to `int32_t`, and
@@ -18,16 +16,15 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
   used as a `mut` place.
 - **Float text is the C library's.** `boofhead_f64_text` keeps the first `%.{p}e` text that
   `strtod` reads back as the same value; printf and strtod bound the round trip.
-- **`Frozen[T]` is a two word handle.** It is `{ const void *data; uint64_t len; }`, the
-  `boofhead_str` shape, and the element type lives only in the Boofhead type: an index
-  casts `data`. `mem.freeze` consumes the `Vec`, so the storage outlives the handle and
-  nothing is copied, and the handle is copy-shaped because it can only point at memory
-  no one may write again.
+- **`Frozen[T]` is a two word handle.** It is `{ const void *data; uint64_t len; }`; the
+  element type lives only in the Boofhead type and an index casts `data`. `mem.freeze`
+  consumes the `Vec`, so the storage outlives the handle with no copy; the handle is
+  copy-shaped because it only points at memory no one may write again.
 - **A `Frozen` index is a read, not a place.** `f[i]` bounds checks and copies one
-  element out. The checker records the element type, but the index never becomes a
-  mutable place, so `set f[i]`, a `mut` argument on it, `mem.fill`, and `mem.copy`
-  are rejected by the read-only place rule or by resolving to no run at all, and a
-  `str` view of the data is rejected because a `Frozen` is not a `[]u8`, `Buf`, or `str`.
+  element out. The index never becomes a mutable place, so `set f[i]`, a `mut` argument
+  on it, `mem.fill`, and `mem.copy` are rejected by the read-only place rule or by
+  resolving to no run at all; a `str` view is rejected because a `Frozen` is not
+  `[]u8`, `Buf`, or `str`.
 
 ## Choices the spec leaves open
 
@@ -36,6 +33,8 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | `unit` in C | a one byte struct, not zero; no size operator observes it |
 | `os.args` | excludes `argv[0]` |
 | `vec.take` past the end | returns `None`; `vec.remove` traps |
+| layout | struct fields sort by nonincreasing alignment with declaration-order ties; variant payload fields keep declaration order; only `Opt[bool]` (byte 2 `None`) and `Opt[str]` (null `data` `None`) use niches |
+| `io.read_chunk` | clears the `Buf`, reads at most `cap` bytes once into it, returns the count, and keeps capacity for the next call; `0` means EOF |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |

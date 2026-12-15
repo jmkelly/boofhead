@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("CHANGELOG.md", 88, "version history and release record"),
+    ("CHANGELOG.md", 89, "version history and release record"),
     ("HANDOFF.md", 108, "current state, commands, loop traps"),
     ("README.md", 141, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),

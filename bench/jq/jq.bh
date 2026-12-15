@@ -291,24 +291,89 @@ fn emit(r: Rec) -> unit {
   ret ();
 }
 
-fn read_text(path: str) -> str {
-  let out: str = "";
+fn process_record(rec: view Buf) -> unit {
+  region {
+    let text: str = buf.str(rec);
+    let p: P = P { src: text, pos: 0 };
+    let r: Rec = parse_record(mut p);
+    call emit(r);
+  }
+  ret ();
+}
+
+fn run_stream(path: str, mode: str) -> i32 {
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_str(f) {
-        Ok(text) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          set out = text;
-        },
-        Err(e) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          call io.eprint("jq: ", path, ": ", e.kind, "\n");
+      let chunk: Buf = buf.init();
+      let rec: Buf = buf.init();
+      let started: bool = false;
+      let depth: u64 = 0;
+      let in_str: bool = false;
+      let esc: bool = false;
+      let done: bool = false;
+      let eof: bool = false;
+      let seen_open: bool = not str.eq(mode, "array");
+      while not eof and not done {
+        match io.read_chunk(f, mut chunk, 65536) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              let i: u64 = 0;
+              while i < chunk.len and not done {
+                let b: u8 = chunk[i];
+                if not started {
+                  if b == 123 {
+                    set started = true;
+                    set depth = 1;
+                    set in_str = false;
+                    set esc = false;
+                    call buf.clear(mut rec);
+                    call buf.push(mut rec, b);
+                  } else if str.eq(mode, "array") and b == 93 and seen_open {
+                    set done = true;
+                  } else if b == 91 and str.eq(mode, "array") and not seen_open {
+                    set seen_open = true;
+                  }
+                } else {
+                  call buf.push(mut rec, b);
+                  if in_str {
+                    if esc {
+                      set esc = false;
+                    } else if b == 92 {
+                      set esc = true;
+                    } else if b == 34 {
+                      set in_str = false;
+                    }
+                  } else if b == 34 {
+                    set in_str = true;
+                  } else if b == 123 {
+                    set depth = depth + 1;
+                  } else if b == 125 {
+                    set depth = depth - 1;
+                    if depth == 0 {
+                      call process_record(rec);
+                      set started = false;
+                    }
+                  }
+                }
+                set i = i + 1;
+              }
+            }
+          },
+          Err(e) => {
+            call io.eprint("jq: ", path, ": ", e.kind, "\n");
+            set eof = true;
+          }
         }
       }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(chunk);
+      call buf.release(rec);
     },
     Err(e) => { call io.eprint("jq: ", path, ": ", e.kind, "\n"); }
   }
-  ret out;
+  ret 0;
 }
 
 fn main() -> i32 {
@@ -318,40 +383,9 @@ fn main() -> i32 {
     ret 2;
   }
   let mode: str = args[0];
-  let text: str = read_text(args[1]);
-  let p: P = P { src: text, pos: 0 };
-  call skip_ws(mut p);
-  if str.eq(mode, "array") {
-    call expect(mut p, 91);
-    call skip_ws(mut p);
-    if p.pos < p.src.len and p.src[p.pos] == 93 {
-      set p.pos = p.pos + 1;
-    } else {
-      let done: bool = false;
-      while not done and p.pos < p.src.len {
-        let r: Rec = parse_record(mut p);
-        call emit(r);
-        call skip_ws(mut p);
-        if p.pos < p.src.len and p.src[p.pos] == 44 {
-          set p.pos = p.pos + 1;
-        } else {
-          set done = true;
-        }
-      }
-      call expect(mut p, 93);
-    }
-  } else if str.eq(mode, "ndjson") {
-    while p.pos < p.src.len {
-      call skip_ws(mut p);
-      if p.pos >= p.src.len {
-        break;
-      }
-      let r: Rec = parse_record(mut p);
-      call emit(r);
-    }
-  } else {
+  if not str.eq(mode, "array") and not str.eq(mode, "ndjson") {
     call io.eprint("jq: mode must be array or ndjson\n");
     ret 2;
   }
-  ret 0;
+  ret run_stream(args[1], mode);
 }

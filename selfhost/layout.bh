@@ -142,6 +142,13 @@ fn layout(p: view Program, t: u32) -> Size {
     ret enum_layout(p, r.name);
   }
   if r.kind == ty_opt {
+    let niche: u32 = opt_niche(p, t);
+    if niche == 1 {
+      ret Size { size: 1, align: 1 };
+    }
+    if niche == 2 {
+      ret Size { size: 16, align: 8 };
+    }
     let s: Size = layout(p, r.a);
     ret frame_layout(align_up(s.size, s.align), s.align);
   }
@@ -228,6 +235,20 @@ fn payload_types(p: view Program, t: u32, tag: u32) -> Vec[u32] {
   ret out;
 }
 
+fn opt_niche(p: view Program, t: u32) -> u32 {
+  if not types.is_opt(p.types, t) {
+    ret 0;
+  }
+  let e: u32 = types.elem(p.types, t);
+  if types.is_prim_named(p.types, e, "bool") {
+    ret 1;
+  }
+  if types.is_str(p.types, e) {
+    ret 2;
+  }
+  ret 0;
+}
+
 fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
   let r: TypeRec = types.rec(p.types, t);
   if r.kind == ty_opt {
@@ -259,6 +280,9 @@ fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
 fn payload_offset(p: view Program, t: u32, tag: u32, index: u64) -> u64 {
   let r: TypeRec = types.rec(p.types, t);
   if r.kind == ty_opt {
+    if opt_niche(p, t) != 0 {
+      ret 0;
+    }
     let s: Size = layout(p, r.a);
     ret align_up(4, s.align) + index * 0;
   }

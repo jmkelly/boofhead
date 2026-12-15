@@ -227,7 +227,7 @@ fn hex_text(value: u64) -> str {
       call buf.push(mut out, digits[nibble]);
     }
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // One string constant in .rodata, interned by its bytes, referenced by label.
@@ -697,7 +697,7 @@ fn strip_underscores(text: str) -> str {
     }
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn inf_directive(a: view Asm, t: u32, negative: bool) -> str {
@@ -2701,6 +2701,22 @@ fn gen_variant_body(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   call zero_slot(mut a, off, type_size(a, t));
   let tag: u32 = layout.variant_tag(a.p, t, n.text);
+  let niche: u32 = layout.opt_niche(a.p, t);
+  if niche != 0 {
+    if tag == 0 {
+      if niche == 1 {
+        call ins(mut a, "movb", codegen.cat2("$2, ", mem(off)));
+      }
+      ret ();
+    }
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    call gen_expr(mut a, arg);
+    let aty: u32 = store_ty(a, expr_ty(a, arg));
+    let src_off: u64 = slot_of_temp(mut a, arg, aty);
+    let esize: u64 = layout.layout(a.p, types.elem(a.p.types, t)).size;
+    call copy_slot_slot(mut a, src_off, off, esize);
+    ret ();
+  }
   call ins(mut a, "movl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
   let params: Vec[u32] = layout.payload_types(a.p, t, tag);
   let count: u64 = ast.kid_count(a.p.ast, id);
@@ -3863,6 +3879,17 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     call ins(mut a, "call", pn.helper);
     ret ();
   }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "movq", codegen.cat3("$", codegen.deci(esize), ", %rsi"));
+    call ins(mut a, "call", "boofhead_vec_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_vec_release");
+    ret ();
+  }
   if str.eq(t.name, "reserve") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
     call gen_expr(mut a, arg);
@@ -3913,8 +3940,12 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     ret ();
   }
   if str.eq(t.name, "pop") or str.eq(t.name, "take") {
+    let opt_ty: u32 = types.opt_ty(mut a.p.types, elem);
     call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
-    let poff: u64 = layout.payload_offset(a.p, pn.ret_ty, 1, 0);
+    if layout.opt_niche(a.p, opt_ty) == 1 {
+      call ins(mut a, "movb", codegen.cat2("$2, ", mem(out_off)));
+    }
+    let poff: u64 = layout.payload_offset(a.p, opt_ty, 1, 0);
     call load_slot_q(mut a, base, 0, "%rdi");
     if str.eq(t.name, "pop") {
       call lea_slot(mut a, out_off - poff, "%rsi");
@@ -3940,7 +3971,9 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     call ins(mut a, "testl", "%eax, %eax");
     let done: str = next_label(mut a, "vp");
     call ins(mut a, "je", done);
-    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    if layout.opt_niche(a.p, opt_ty) == 0 {
+      call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    }
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
@@ -3975,6 +4008,16 @@ fn gen_map(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   if str.eq(t.name, "clear") {
     call load_slot_q(mut a, base, 0, "%rdi");
     call ins(mut a, "call", pn.helper);
+    ret ();
+  }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_map_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_map_release");
     ret ();
   }
   if str.eq(t.name, "keys") {
@@ -4015,8 +4058,12 @@ fn gen_map(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     ret ();
   }
   if str.eq(t.name, "get") or str.eq(t.name, "del") {
+    let opt_ty: u32 = types.opt_ty(mut a.p.types, value_ty);
     call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
-    let poff: u64 = layout.payload_offset(a.p, pn.ret_ty, 1, 0);
+    if layout.opt_niche(a.p, opt_ty) == 1 {
+      call ins(mut a, "movb", codegen.cat2("$2, ", mem(out_off)));
+    }
+    let poff: u64 = layout.payload_offset(a.p, opt_ty, 1, 0);
     call load_slot_q(mut a, base, 0, "%rdi");
     call load_slot_q(mut a, key_slot, 0, "%rsi");
     call lea_slot(mut a, out_off - poff, "%rdx");
@@ -4027,7 +4074,9 @@ fn gen_map(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     call ins(mut a, "testl", "%eax, %eax");
     let done: str = next_label(mut a, "mg");
     call ins(mut a, "je", done);
-    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    if layout.opt_niche(a.p, opt_ty) == 0 {
+      call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    }
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
@@ -4049,9 +4098,26 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     call ins(mut a, "call", pn.helper);
     ret ();
   }
+  if str.eq(t.name, "shrink") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_shrink");
+    ret ();
+  }
+  if str.eq(t.name, "release") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_release");
+    ret ();
+  }
   if str.eq(t.name, "str") {
     call load_slot_q(mut a, base, 0, "%rdi");
     call ins(mut a, "call", pn.helper);
+    call store_slot_q(mut a, out_off, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "take_str") {
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", "boofhead_buf_take_str");
     call store_slot_q(mut a, out_off, 0, "%rax");
     call store_slot_q(mut a, out_off, 8, "%rdx");
     ret ();
@@ -4482,6 +4548,41 @@ fn gen_io(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
+  if str.eq(t.name, "read_chunk") {
+    let fd: u32 = ast.kid(a.p.ast, id, 0);
+    let buf_arg: u32 = ast.kid(a.p.ast, id, 1);
+    let cap: u32 = ast.kid(a.p.ast, id, 2);
+    call gen_expr(mut a, fd);
+    let ft: u32 = store_ty(a, expr_ty(a, fd));
+    let fo: u64 = slot_of_temp(mut a, fd, ft);
+    call gen_expr(mut a, cap);
+    let ct: u32 = store_ty(a, expr_ty(a, cap));
+    let co: u64 = slot_of_temp(mut a, cap, ct);
+    let bo: u64 = slot_of_saved(mut a, arg_key(id, 70));
+    let got: u64 = slot_of_saved(mut a, arg_key(id, 71));
+    call addr(mut a, buf_arg);
+    call store_slot_q(mut a, bo, 0, "%rax");
+    call zero_slot(mut a, out_off, type_size(a, ret_ty));
+    call load_slot_scalar(mut a, fo, ft);
+    call ins(mut a, "movl", "%eax, %edi");
+    call load_slot_q(mut a, bo, 0, "%rsi");
+    call load_slot_scalar(mut a, co, ct);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call lea_slot(mut a, got, "%rcx");
+    call ins(mut a, "call", "boofhead_io_read_chunk");
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "io");
+    let end: str = next_label(mut a, "ioe");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call ins(mut a, "jmp", end);
+    call raw(mut a, codegen.cat2(done, ":"));
+    call load_slot_q(mut a, got, 0, "%rax");
+    call store_slot_q(mut a, out_off, 8, "%rax");
+    call raw(mut a, codegen.cat2(end, ":"));
+    ret ();
+  }
   if str.eq(t.name, "write_all") {
     let fd: u32 = ast.kid(a.p.ast, id, 0);
     let data: u32 = ast.kid(a.p.ast, id, 1);
@@ -4522,13 +4623,9 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
     call load_slot_q(mut a, o0, 0, "%rdi");
     call load_slot_q(mut a, o0, 8, "%rsi");
-    call lea_slot(mut a, out_off - 8, "%rdx");
+    call lea_slot(mut a, out_off, "%rdx");
     call ins(mut a, "call", pn.helper);
-    call ins(mut a, "testl", "%eax, %eax");
-    let done: str = next_label(mut a, "oe");
-    call ins(mut a, "je", done);
-    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
-    call raw(mut a, codegen.cat2(done, ":"));
+    call raw(mut a, codegen.cat2(next_label(mut a, "oe"), ":"));
     ret ();
   }
   if str.eq(t.name, "exit") {
@@ -4610,18 +4707,25 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
     call ins(mut a, "jmp", done);
     call raw(mut a, codegen.cat2(ok, ":"));
+    let base: u64 = layout.payload_offset(a.p, ret_ty, 0, 0);
+    let fi: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "is_file"));
+    let fd: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "is_dir"));
+    let fb: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "blocks"));
+    let fs: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "size"));
+    let fv: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "dev"));
+    let fino: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "ino"));
     call ins(mut a, "movb", codegen.cat2(memk(scratch, 0), ", %al"));
-    call ins(mut a, "movb", codegen.cat3("%al, ", memk(out_off, 8), ""));
+    call ins(mut a, "movb", codegen.cat3("%al, ", memk(out_off, base + fi), ""));
     call ins(mut a, "movb", codegen.cat2(memk(scratch, 1), ", %al"));
-    call ins(mut a, "movb", codegen.cat3("%al, ", memk(out_off, 9), ""));
+    call ins(mut a, "movb", codegen.cat3("%al, ", memk(out_off, base + fd), ""));
     call ins(mut a, "movq", codegen.cat3(memk(scratch, 8), ", %rax", ""));
-    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, 16), ""));
+    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fb), ""));
     call ins(mut a, "movq", codegen.cat3(memk(scratch, 16), ", %rax", ""));
-    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, 24), ""));
+    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fs), ""));
     call ins(mut a, "movq", codegen.cat3(memk(scratch, 24), ", %rax", ""));
-    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, 32), ""));
+    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fv), ""));
     call ins(mut a, "movq", codegen.cat3(memk(scratch, 32), ", %rax", ""));
-    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, 40), ""));
+    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fino), ""));
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
@@ -5852,6 +5956,38 @@ fn pat_cond(a: mut Asm, pat: u32, off: u64, t: u32, skip: str) -> unit {
   }
   if n.kind == nk_pvariant {
     let tag: u32 = layout.variant_tag(a.p, t, n.text);
+    let niche: u32 = layout.opt_niche(a.p, t);
+    if niche != 0 {
+      if niche == 1 {
+        call ins(mut a, "movzbl", codegen.cat2(mem(off), ", %eax"));
+        call ins(mut a, "cmpl", "$2, %eax");
+      } else {
+        call ins(mut a, "movq", codegen.cat2(mem(off), ", %rax"));
+        call ins(mut a, "testq", "%rax, %rax");
+      }
+      if tag == 0 {
+        if niche == 1 {
+          call ins(mut a, "jne", skip);
+        } else {
+          call ins(mut a, "jne", skip);
+        }
+      } else {
+        if niche == 1 {
+          call ins(mut a, "je", skip);
+        } else {
+          call ins(mut a, "je", skip);
+        }
+      }
+      let params: Vec[u32] = layout.payload_types(a.p, t, tag);
+      let count: u64 = ast.kid_count(a.p.ast, pat);
+      let i: u64 = 0;
+      while i < count and i < params.len {
+        let sub: u32 = ast.kid(a.p.ast, pat, i);
+        call pat_cond(mut a, sub, off, params[i], skip);
+        set i = i + 1;
+      }
+      ret ();
+    }
     call ins(mut a, "cmpl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
     call ins(mut a, "jne", skip);
     let params: Vec[u32] = layout.payload_types(a.p, t, tag);

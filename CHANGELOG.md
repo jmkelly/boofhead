@@ -39,6 +39,7 @@ code needs a minor version bump; removing or reusing one never happens.
   `brand/fonts/OFL-IBMPlexMono.txt`).
 - SIMD: `boofhead_str_find` uses `memchr` for a one byte needle and an SSE2 two
   byte filter under `__SSE2__`, with the scalar loop as the fallback and tail.
+- Memory ownership: container-owned heap runs with shrink/release, bounded `io.read_chunk` streaming in tools, canonical struct field order, and `Opt[bool]`/`Opt[str]` niches.
 
 ### Changed
 
@@ -47,8 +48,8 @@ code needs a minor version bump; removing or reusing one never happens.
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
 - Optimiser review: split cached runtime object, inline hot helpers, overflow builtins,
   map maxima, single-copy file reads, region-scoped du paths, and native peepholes.
-- Corpus 117 to 166 cases, strict targets 85 to 102, compiler source 21846 lines
-  to 24810.
+- Corpus 117 to 176 cases, strict targets 85 to 108, compiler source 21846 lines
+  to 24933.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
@@ -76,9 +77,9 @@ code needs a minor version bump; removing or reusing one never happens.
   a source function. G12: all eight pairs stayed under the 1.20 ratio bound, measured 1.017 to 1.107.
   G20: the authoring threshold refused the design; race-freedom checks still cleared 36 of 36 built
   and final runs with no violations. G15: the native backend covers par. G16/G19: task guard and
-  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 157 programs (148 corpus cases at that record) agree on aarch64 under qemu.
-- `boofhead_str_find`: 7846 MiB/s on the SSE2 two byte filter and 1631 MiB/s on
-  `memchr`, against 265 MiB/s for a memcmp per byte (the `SIMD.md` probe table).
+  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 185 programs agree on aarch64 under qemu.
+- `boofhead_str_find`: 7.5 GiB/s on the SSE2 two byte filter and 1.7 GiB/s on
+  `memchr`, against 268 MiB/s for a memcmp per byte.
 - DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus
   cases recorded then, with no difference.
 - The native build peak fell from 239 MiB to 167 MiB when the emitter's line buffers were reused

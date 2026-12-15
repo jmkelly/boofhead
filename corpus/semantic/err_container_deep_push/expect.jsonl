@@ -1,0 +1,1 @@
+{"code":"E0302","severity":"error","file":"main.bh","line":10,"col":23,"start":203,"end":206,"message":"a `mut` argument must live at the current depth","notes":[]}

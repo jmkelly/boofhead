@@ -238,6 +238,10 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       call fill_arg(mut pn, 1, pn.elem, arg_value);
     } else if str.eq(nm, "clear") {
       set pn.helper = "boofhead_vec_clear";
+    } else if str.eq(nm, "shrink") {
+      set pn.helper = "boofhead_vec_shrink";
+    } else if str.eq(nm, "release") {
+      set pn.helper = "boofhead_vec_release";
     } else if str.eq(nm, "reserve") {
       set pn.helper = "boofhead_vec_reserve";
       set pn.needs_loc = false;
@@ -289,6 +293,10 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       set pn.helper = "boofhead_map_has";
     } else if str.eq(nm, "clear") {
       set pn.helper = "boofhead_map_clear";
+    } else if str.eq(nm, "shrink") {
+      set pn.helper = "boofhead_map_shrink";
+    } else if str.eq(nm, "release") {
+      set pn.helper = "boofhead_map_release";
     } else if str.eq(nm, "keys") {
       set pn.helper = "boofhead_map_keys";
     }
@@ -312,6 +320,12 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       set pn.helper = "boofhead_buf_clear";
     } else if str.eq(nm, "str") {
       set pn.helper = "boofhead_buf_str";
+    } else if str.eq(nm, "shrink") {
+      set pn.helper = "boofhead_buf_shrink";
+    } else if str.eq(nm, "release") {
+      set pn.helper = "boofhead_buf_release";
+    } else if str.eq(nm, "take_str") {
+      set pn.helper = "boofhead_buf_take_str";
     }
     if pn.arg_n > 0 {
       call fill_arg(mut pn, 0, pn.arg_ty[0], arg_place);
@@ -383,6 +397,8 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       set pn.helper = "boofhead_io_read_all";
     } else if str.eq(nm, "read_deadline") {
       set pn.helper = "boofhead_io_read_deadline";
+    } else if str.eq(nm, "read_chunk") {
+      set pn.helper = "boofhead_io_read_chunk";
     } else if str.eq(nm, "write_all") {
       set pn.helper = "boofhead_io_write_all";
       call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);

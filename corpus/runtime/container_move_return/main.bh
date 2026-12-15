@@ -1,0 +1,54 @@
+use io;
+use str;
+use vec;
+
+fn build(n: u64) -> Vec[u64] {
+  let v: Vec[u64] = vec.with_cap(1);
+  let i: u64 = 0;
+  while i < n {
+    call vec.push(mut v, i);
+    set i = i + 1;
+  }
+  call vec.shrink(mut v);
+  ret v;
+}
+
+fn passthrough(v: Vec[u64]) -> Vec[u64] {
+  ret v;
+}
+
+fn take(v: Vec[u64]) -> u64 {
+  let n: u64 = v.len;
+  call vec.release(v);
+  ret n;
+}
+
+fn main() -> i32 {
+  let a: Vec[u64] = build(5);
+  let b: Vec[u64] = passthrough(a);
+  call io.print(b.len, " ", b.cap, " ", b[4], "\n");
+  let moved: Vec[u64] = b;
+  call io.print(take(moved), "\n");
+  let flag: bool = true;
+  let c: Vec[u64] = vec.with_cap(1);
+  call vec.push(mut c, 42);
+  if flag {
+    call io.print(take(c), "\n");
+  } else {
+    call vec.release(c);
+  }
+  let d: Vec[u64] = vec.with_cap(1);
+  call vec.push(mut d, 3);
+  if not flag {
+    call io.print(take(d), "\n");
+  } else {
+    call vec.release(d);
+  }
+  region {
+    let words: Vec[str] = vec.with_cap(1);
+    call vec.push(mut words, str.sub("hello", 0, 2));
+    call io.print(words[0], "\n");
+    call vec.release(words);
+  }
+  ret 0;
+}

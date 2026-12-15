@@ -1,0 +1,13 @@
+use buf;
+use vec;
+
+fn main() -> i32 {
+  let out: Vec[str] = vec.with_cap(1);
+  region {
+    let b: Buf = buf.init();
+    call buf.push_str(mut b, "x");
+    let s: str = buf.str(b);
+    call vec.push(mut out, s);
+  }
+  ret 0;
+}

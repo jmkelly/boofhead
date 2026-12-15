@@ -184,7 +184,7 @@ fn grammar_json(version: str) -> str {
   call push_member(mut out, "traps");
   call push_object(mut out, 1, traps);
   call buf.push_str(mut out, "\n}");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn print_grammar(version: str) -> unit {

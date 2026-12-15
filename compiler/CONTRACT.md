@@ -1,8 +1,6 @@
 # Boofhead compiler contract
 
-`SPEC.md` is normative and wins over this file. This file fixes the command line, the
-library signatures the spec leaves open, the C ABI, and the corpus format. The
-compiler's own modules and data model are `selfhost/PORT.md`'s.
+`SPEC.md` is normative and wins over this file. This file fixes the command line, the library signatures the spec leaves open, the C ABI, and the corpus format. The compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
 `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
@@ -55,12 +53,10 @@ and `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache`. A hit copies the entry t
 stores the result. The store writes beside the entry and renames it into place, so a
 concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache,
 because it asks for the emitted text. The key covers the generated program, not the
-toolchain's version, so a different `cc` at the same path is not detected; point
-`BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
+toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current
-working directory when possible. `Span.file` is that string. Sort diagnostics by
-`(file, start, code)`.
+working directory when possible. `Span.file` is that string. Sort diagnostics by `(file, start, code)`.
 
 ## Front end phases
 
@@ -73,12 +69,10 @@ next item keyword, so the checker only runs on a tree with no lexical or syntax 
 
 This table is the implementation's choice where `SPEC.md` Section 10.2 gives only
 names. It is normative for this compiler. `T` is any copy-shaped or affine type as
-noted. Builtin calls resolve from argument types and the expected type. There is no
-inference across statements.
+noted. Builtin calls resolve from argument types and the expected type. There is no inference across statements.
 
 Call argument modes. `SPEC.md` Section 5.5 owns the rule. The parser stores `mut` or
-`view` on an argument expression as the dynamic attribute `arg_mode`, and the checker
-enforces it.
+`view` on an argument expression as the dynamic attribute `arg_mode`, and the checker enforces it.
 
 ```
 vec.init() -> Vec[T]
@@ -91,6 +85,8 @@ vec.remove(mut v: Vec[T], i: u64) -> T
 vec.take(mut v: Vec[T], i: u64) -> Opt[T]
 vec.copy(mut dst: Vec[T], src: Vec[T]) -> unit
 vec.reserve(mut v: Vec[T], n: u64) -> unit
+vec.shrink(mut v: Vec[T]) -> unit
+vec.release(v: Vec[T]) -> unit
 
 map.init() -> Map[K, V]
 map.get(m: view Map[K, V], k: K) -> Opt[V]        # V copy-shaped
@@ -99,6 +95,8 @@ map.del(mut m: Map[K, V], k: K) -> Opt[V]
 map.has(m: view Map[K, V], k: K) -> bool
 map.clear(mut m: Map[K, V]) -> unit
 map.keys(m: view Map[K, V]) -> Vec[K]
+map.shrink(mut m: Map[K, V]) -> unit
+map.release(m: Map[K, V]) -> unit
 
 buf.init() -> Buf
 buf.push(mut b: Buf, byte: u8) -> unit
@@ -108,6 +106,9 @@ buf.push_i64(mut b: Buf, v: i64) -> unit
 buf.push_f64(mut b: Buf, v: f64) -> unit
 buf.clear(mut b: Buf) -> unit
 buf.str(b: view Buf) -> str
+buf.shrink(mut b: Buf) -> unit
+buf.release(b: Buf) -> unit
+buf.take_str(b: Buf) -> str
 
 str.eq(a: str, b: str) -> bool
 str.cmp(a: str, b: str) -> i32
@@ -143,6 +144,7 @@ io.close(f: File) -> Res[unit, IoErr]
 io.read_all(f: File) -> Res[Buf, IoErr]
 io.read_str(f: File) -> Res[str, IoErr]
 io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
+io.read_chunk(f: File, mut b: Buf, cap: u64) -> Res[u64, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
 os.args() -> Vec[str]
@@ -197,12 +199,10 @@ DirEnt = struct { name: str, kind: u8 }, Stat = struct { is_file, is_dir: bool, 
 ```
 
 `io.print` accepts `str`, every integer width, `bool`, and the two float types. It
-writes the value with no padding and no separator. `bool` prints `true` or `false`, and
-a float prints its shortest round-trip text.
+writes the value with no padding and no separator. `bool` prints `true` or `false`, and a float prints its shortest round-trip text.
 
 Depth rules. `SPEC.md` Sections 5.3 and 5.4 state the model. The implementation
-choices that keep it sound, including the allocating set and the equal-depth rule, are
-in `DECISIONS.md`.
+choices that keep it sound, including the allocating set and the equal-depth rule, are in `DECISIONS.md`.
 
 ## C ABI between codegen and runtime
 
@@ -210,8 +210,7 @@ in `DECISIONS.md`.
 one translation unit. It is a C11 source fragment with no `main` symbol conflict. A
 vector path in a helper sits behind `__SSE2__` with the scalar C11 loop as the fallback,
 and the helper's answers are the same on both. It defines `int32_t boofhead_main(void)` as an external declaration and a
-`int main(int argc, char **argv)` that calls `boofhead_init(argc, argv)` then
-`boofhead_main()`, returning its result.
+`int main(int argc, char **argv)` that calls `boofhead_init(argc, argv)` then `boofhead_main()`, returning its result.
 
 Types.
 
@@ -280,8 +279,7 @@ boofhead_vec boofhead_par_chunks(const void *ctx, uint64_t lo, uint64_t hi, uint
 
 Codegen emits one thunk per call site, above the function bodies and below the
 prototypes, and calls the kernel by name from it. The checker has already required a
-direct reference to a `pure` function, so no function pointer crosses the boundary, and
-the thunk is the only pointer the runtime holds.
+direct reference to a `pure` function, so no function pointer crosses the boundary, and the thunk is the only pointer the runtime holds.
 
 ```c
 static void boofhead_par_thunk_<call id>(const void *c, uint64_t i, const void *e, void *o) {
@@ -310,8 +308,7 @@ same kernel thunk as assembly: it copies the context and the element into its ow
 and calls the kernel with its own convention, so the runtime sees the C signature on
 both paths and `boofhead-c` itself uses no `par` or `task`.
 
-Checked arithmetic. One function per signed and unsigned width. Codegen emits these
-for `+ - * / %` and unary `-`.
+Checked arithmetic. One function per signed and unsigned width. Codegen emits these for `+ - * / %` and unary `-`.
 
 ```c
 int8_t boofhead_add_i8(int8_t a, int8_t b, const char *f, int l, int c);
@@ -324,8 +321,7 @@ Shift is `(T)((UT)a << b)` after a `boofhead_shift` check.
 
 Floats. Codegen emits the C operator for float `+ - * /` and for the six
 comparisons, and a C cast for integer to float and float to float. Nothing else is
-inlined: text, the integer cast, and `math` are runtime calls, so a second backend
-emits the same names.
+inlined: text, the integer cast, and `math` are runtime calls, so a second backend emits the same names.
 
 ```c
 void boofhead_f64_text(double v, char *out, size_t cap);
@@ -354,8 +350,7 @@ trailing junk, a hex float, `inf`, `nan`, whitespace, and `_` are malformed.
 Float to integer truncates toward zero and raises T0007 outside the target range or on
 NaN, with the value written by the text function. Float division follows IEEE-754 and
 takes no helper. `math.min` and `math.max` on floats are `fmin` and `fmax`. Integer
-`math.abs` raises T0002 on the minimum value and takes the location; the float one does
-not.
+`math.abs` raises T0002 on the minimum value and takes the location; the float one does not.
 
 Vec.
 
@@ -371,15 +366,16 @@ void boofhead_vec_remove(boofhead_vec *v, uint64_t idx, void *out,
 int  boofhead_vec_take(boofhead_vec *v, uint64_t idx, void *out,
                     uint64_t esize, const char *f, int l, int c);
 void boofhead_vec_clear(boofhead_vec *v);
+void boofhead_vec_shrink(boofhead_vec *v, uint64_t esize);
+void boofhead_vec_release(boofhead_vec *v);
 void boofhead_vec_copy(boofhead_vec *dst, const boofhead_vec *src, uint64_t esize);
 ```
 
 `vec.init()` is `(boofhead_vec){0}`. `pop` returns 1 when an element was copied to `out`.
-`take` swap-removes and returns 1 when found. `remove` shifts later elements down.
-`copy` replaces `dst` with copies of `src` elements.
+`take` swap-removes and returns 1 when found. `remove` shifts later elements down. `copy` replaces `dst` with copies of `src` elements.
 
 Map. Values are copied in and out. Keys are compared by the given function and stored
-inline in region nodes. Iteration order is ascending key order.
+inline in owned nodes. Iteration order is ascending key order.
 
 ```c
 void boofhead_map_set(boofhead_map *m, const void *key, const void *value,
@@ -394,6 +390,8 @@ int  boofhead_map_del(boofhead_map *m, const void *key, void *out,
 int  boofhead_map_has(const boofhead_map *m, const void *key, uint64_t ksize,
                    int (*cmp)(const void *, const void *));
 void boofhead_map_clear(boofhead_map *m);
+void boofhead_map_shrink(boofhead_map *m);
+void boofhead_map_release(boofhead_map *m);
 void boofhead_map_keys(const boofhead_map *m, boofhead_vec *out, uint64_t ksize);
 
 int boofhead_cmp_u8(const void *a, const void *b);
@@ -409,7 +407,10 @@ void boofhead_buf_push_str(boofhead_buf *b, boofhead_str s);
 void boofhead_buf_push_u64(boofhead_buf *b, uint64_t v);
 void boofhead_buf_push_i64(boofhead_buf *b, int64_t v);
 void boofhead_buf_clear(boofhead_buf *b);
+void boofhead_buf_shrink(boofhead_buf *b);
+void boofhead_buf_release(boofhead_buf *b);
 boofhead_str boofhead_buf_str(boofhead_buf *b);
+boofhead_str boofhead_buf_take_str(boofhead_buf *b);
 
 int boofhead_str_eq(boofhead_str a, boofhead_str b);
 int32_t boofhead_str_cmp(boofhead_str a, boofhead_str b);
@@ -428,8 +429,7 @@ uint8_t boofhead_byte_to_lower(uint8_t b); uint8_t boofhead_byte_to_upper(uint8_
 ```
 
 Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` returns
-1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or
-`end > s.len`.
+1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or `end > s.len`.
 
 Printing. `io.print` and `io.eprint` format all arguments into one `boofhead_out`
 buffer and flush it once. `boofhead_out_i64` and `boofhead_out_u64` print canonical
@@ -452,6 +452,7 @@ int boofhead_io_close(int32_t fd);
 int boofhead_io_read_all(int32_t fd, boofhead_buf *out);
 int boofhead_io_read_str(int32_t fd, boofhead_str *out);
 int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
+int boofhead_io_read_chunk(int32_t fd, boofhead_buf *out, uint64_t cap, uint64_t *got);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
 
@@ -498,7 +499,7 @@ Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
 `ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..` and exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
 
-`boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically from 64 KiB, the same way `boofhead_buf_append` does; a known regular file reserves `st_size + 1` once and grows geometrically if it grows. A whole file read is linear, and the runs it grows through leave less than twice the file size in the region. `io.read_str` adopts that `Buf` buffer as a `str` without a second allocation or copy; it is admitted under the caller rule for `bench/awk`, `bench/jq`, and `bench/rg`. A short read is a partial `Buf`, not an error.
+`boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically from 64 KiB, the same way `boofhead_buf_append` does, and each grow releases the old run; a known regular file reserves `st_size + 1` once and grows geometrically if it grows. A whole file read is linear, and the runs it grows through leave less than twice the file size in the region. `io.read_str` adopts that `Buf` buffer as a `str` without a second allocation or copy; it is admitted under the caller rule for `bench/awk`, `bench/jq`, and `bench/rg`. A short read is a partial `Buf`, not an error.
 `io.open` on a FIFO, `read_all`, `read_str`, `read_deadline`, and `write_all` try the descriptor nonblocking and park the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:
 reserving the exact length per read instead holds `N*N/16384` bytes in the region, which is 6 GiB for a 10 MiB file.
 
@@ -540,8 +541,7 @@ environment, because `boofhead run` builds with `cc` and needs `PATH`. `cflags` 
 the one case whose behaviour is a warning the strict build must otherwise reject,
 which is `-Wno-infinite-recursion` on the stack exhaustion case. `tools/strict.py`
 builds every example and every accepting case with `-Wall -Wextra -Werror` and
-`-fsanitize=address,undefined`, runs the binary, and compares the same recorded
-stdout, stderr, and exit code the corpus uses.
+`-fsanitize=address,undefined`, runs the binary, and compares the same recorded stdout, stderr, and exit code the corpus uses.
 
 A case with an `expect.jsonl` must match it exactly, in both directions, and the
 expected codes decide what the case asks of `boofhead check`. Any `E` or `B` code makes the
@@ -551,5 +551,4 @@ the program then runs like an acceptance case, with `stdout`, `stderr`, and `exi
 compared the same way. That is how the corpus asserts a warning, and the absence of a
 warning for a `_` prefixed name, without a second expectation file. A case without
 `expect.jsonl` must check with no diagnostics at all and then run. The runner resolves
-`file` in `expect.jsonl` relative to the case directory, accepting the same display
-path the compiler prints.
+`file` in `expect.jsonl` relative to the case directory, accepting the same display path the compiler prints.

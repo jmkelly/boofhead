@@ -87,20 +87,20 @@ fn cstring(text: str) -> str {
     set i = i + 1;
   }
   call buf.push_str(mut out, "\"");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn deci(v: u64) -> str {
   let out: Buf = buf.init();
   call buf.push_u64(mut out, v);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn cat2(a: str, b: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, a);
   call buf.push_str(mut out, b);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn cat3(a: str, b: str, c: str) -> str {
@@ -108,7 +108,7 @@ fn cat3(a: str, b: str, c: str) -> str {
   call buf.push_str(mut out, a);
   call buf.push_str(mut out, b);
   call buf.push_str(mut out, c);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn cat4(a: str, b: str, c: str, d: str) -> str {
@@ -117,7 +117,7 @@ fn cat4(a: str, b: str, c: str, d: str) -> str {
   call buf.push_str(mut out, b);
   call buf.push_str(mut out, c);
   call buf.push_str(mut out, d);
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn join(v: []str, sep: str) -> str {
@@ -130,7 +130,7 @@ fn join(v: []str, sep: str) -> str {
     call buf.push_str(mut out, v[i]);
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // `&(x)`, which the host writes around every place it passes by address.
@@ -288,7 +288,7 @@ fn data_line(name: str, value: str) -> str {
     set i = i + 1;
   }
   call buf.push_str(mut out, " };");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn intern(g: mut Gen, value: str) -> str {
@@ -311,7 +311,7 @@ fn str_lit(g: mut Gen, value: str) -> str {
   call buf.push_str(mut out, ", ");
   call buf.push_u64(mut out, value.len);
   call buf.push_str(mut out, " })");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // The host's `intern_strings`: for each module in load order, the function
@@ -572,6 +572,20 @@ fn ctype(g: mut Gen, t: u32) -> str {
   ret cat2("T_", name);
 }
 
+fn opt_niche(p: view Program, t: u32) -> u32 {
+  if not types.is_opt(p.types, t) {
+    ret 0;
+  }
+  let e: u32 = types.elem(p.types, t);
+  if types.is_prim_named(p.types, e, "bool") {
+    ret 1;
+  }
+  if types.is_str(p.types, e) {
+    ret 2;
+  }
+  ret 0;
+}
+
 fn need(g: mut Gen, t: u32) -> unit {
   let r: TypeRec = types.rec(g.p.types, t);
   let k: u32 = r.kind;
@@ -600,7 +614,7 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, "]; } ");
     call buf.push_str(mut out, name);
     call buf.push_str(mut out, ";");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
     ret ();
   }
@@ -637,7 +651,7 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, " } ");
     call buf.push_str(mut out, name);
     call buf.push_str(mut out, ";");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
     ret ();
   }
@@ -674,7 +688,7 @@ fn need(g: mut Gen, t: u32) -> unit {
         call buf.push_str(mut member, " } v");
         call buf.push_u64(mut member, i);
         call buf.push_str(mut member, ";");
-        let text: str = buf.str(member);
+        let text: str = buf.take_str(member);
         call vec.push(mut members, text);
       }
       set i = i + 1;
@@ -692,11 +706,20 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, " } ");
     call buf.push_str(mut out, name);
     call buf.push_str(mut out, ";");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
     ret ();
   }
   if k == ty_opt {
+    let niche: u32 = layout.opt_niche(g.p, t);
+    if niche == 1 {
+      call vec.push(mut g.type_decls, cat3("typedef uint8_t ", name, ";"));
+      ret ();
+    }
+    if niche == 2 {
+      call vec.push(mut g.type_decls, cat3("typedef boofhead_str ", name, ";"));
+      ret ();
+    }
     call need(mut g, r.a);
     let elem: str = ctype(mut g, r.a);
     let out: Buf = buf.init();
@@ -707,7 +730,7 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, " e; } some; } u; } ");
     call buf.push_str(mut out, name);
     call buf.push_str(mut out, ";");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
     ret ();
   }
@@ -726,7 +749,7 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, " e; } err; } u; } ");
     call buf.push_str(mut out, name);
     call buf.push_str(mut out, ";");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
     ret ();
   }
@@ -759,7 +782,7 @@ fn need(g: mut Gen, t: u32) -> unit {
     call buf.push_str(mut out, ")(");
     call buf.push_str(mut out, list);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call vec.push(mut g.type_decls, line);
   }
   ret ();
@@ -831,7 +854,7 @@ fn prototype(g: mut Gen, f: FuncRec) -> str {
   call buf.push_str(mut out, "(");
   call buf.push_str(mut out, list);
   call buf.push_str(mut out, ")");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn binding_ref(g: mut Gen, b: Bind) -> str {
@@ -893,7 +916,7 @@ fn temp_empty(g: mut Gen, ct: str) -> str {
   call buf.push_str(mut out, ", 0, sizeof ");
   call buf.push_str(mut out, name);
   call buf.push_str(mut out, ");");
-  let line: str = buf.str(out);
+  let line: str = buf.take_str(out);
   call w(mut g, line);
   ret name;
 }
@@ -1034,7 +1057,7 @@ fn without_underscores(text: str) -> str {
     }
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn float_text_lit(g: mut Gen, text: str, t: u32, neg: bool) -> str {
@@ -1077,7 +1100,7 @@ fn float_text_lit(g: mut Gen, text: str, t: u32, neg: bool) -> str {
     }
   }
   call buf.push_str(mut out, ")");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn float_lit(g: mut Gen, id: u32) -> str {
@@ -1223,7 +1246,7 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
     call buf.push_str(mut line, ", ");
     call buf.push_str(mut line, where);
     call buf.push_str(mut line, "); }");
-    let text: str = buf.str(line);
+    let text: str = buf.take_str(line);
     call w(mut g, text);
   }
   if types.is_array(g.p.types, bt) {
@@ -1246,7 +1269,7 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
     call buf.push_str(mut out, ").data)[");
     call buf.push_str(mut out, idx);
     call buf.push_str(mut out, "]");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret cat4("((", base, ").data[", cat2(idx, "])"));
 }
@@ -1275,7 +1298,7 @@ fn emit_unary(g: mut Gen, id: u32) -> str {
       call buf.push_str(mut out, ")-(double)");
       call buf.push_str(mut out, deci(inn.n));
       call buf.push_str(mut out, "ULL)");
-      ret buf.str(out);
+      ret buf.take_str(out);
     }
     if inn.n == 0 {
       ret cast_lit(ct, false, 0);
@@ -1298,7 +1321,7 @@ fn emit_unary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, ")");
     call buf.push_str(mut out, operand);
     call buf.push_str(mut out, "))");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   let where: str = node_loc(mut g, n);
   let out: Buf = buf.init();
@@ -1309,7 +1332,7 @@ fn emit_unary(g: mut Gen, id: u32) -> str {
   call buf.push_str(mut out, ", ");
   call buf.push_str(mut out, where);
   call buf.push_str(mut out, ")");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn arith_name(op: str) -> str {
@@ -1354,7 +1377,7 @@ fn wrap_unsigned(ct: str, unsigned: str, left: str, op: str, right: str) -> str 
   call buf.push_str(mut out, ")");
   call buf.push_str(mut out, right);
   call buf.push_str(mut out, "))");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn emit_binary(g: mut Gen, id: u32) -> str {
@@ -1430,7 +1453,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, " ");
     call buf.push_str(mut out, right);
     call buf.push_str(mut out, "))");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if types.is_float(g.p.types, lt) {
     let right_text: str = emit(mut g, n.b);
@@ -1443,7 +1466,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, " ");
     call buf.push_str(mut out, right);
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if str.eq(n.text, "<<") or str.eq(n.text, ">>") {
     let amount_text: str = emit(mut g, n.b);
@@ -1466,7 +1489,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut line, ", ");
     call buf.push_str(mut line, where);
     call buf.push_str(mut line, "); }");
-    let text: str = buf.str(line);
+    let text: str = buf.take_str(line);
     call w(mut g, text);
     let unsigned: str = unsigned_name(name);
     if str.eq(n.text, "<<") {
@@ -1480,7 +1503,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
       call buf.push_str(mut out, " << ");
       call buf.push_str(mut out, amount);
       call buf.push_str(mut out, "))");
-      ret buf.str(out);
+      ret buf.take_str(out);
     }
     if types.is_signed(g.p.types, lt) {
       ret cat4("((", ct, ")(", cat3(left, " >> ", cat2(amount, "))")));
@@ -1495,7 +1518,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, " >> ");
     call buf.push_str(mut out, amount);
     call buf.push_str(mut out, "))");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if str.eq(n.text, "+%") or str.eq(n.text, "-%") or str.eq(n.text, "*%") {
     let right_text: str = emit(mut g, n.b);
@@ -1535,7 +1558,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret left;
 }
@@ -1577,7 +1600,7 @@ fn emit_cast(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, node_loc(mut g, n));
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret cat3("((", ct, cat3(")(", value, "))"));
 }
@@ -1634,6 +1657,21 @@ fn emit_variant_lit(g: mut Gen, id: u32) -> str {
   let ct: str = ctype(mut g, t);
   let tag: u32 = layout.variant_tag(g.p, t, n.text);
   let name: str = temp_empty(mut g, ct);
+  let niche: u32 = layout.opt_niche(g.p, t);
+  if niche != 0 {
+    if tag == 0 {
+      if niche == 1 {
+        call w(mut g, cat2(name, " = 2;"));
+      } else {
+        call w(mut g, cat2(name, " = (boofhead_str){NULL, 0};"));
+      }
+    } else {
+      let arg: u32 = ast.kid(g.p.ast, id, 0);
+      let value_text: str = emit(mut g, arg);
+      call w(mut g, cat4(name, " = ", value_text, ";"));
+    }
+    ret name;
+  }
   call w(mut g, cat4(name, ".tag = ", deci(tag as u64), ";"));
   let kind: u32 = types.kind_of(g.p.types, t);
   let params: Vec[u32] = layout.payload_types(g.p, t, tag);
@@ -1683,7 +1721,7 @@ fn emit_array_lit(g: mut Gen, id: u32) -> str {
     call buf.push_str(mut out, "] = ");
     call buf.push_str(mut out, held);
     call buf.push_str(mut out, "; }");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret name;
   }
@@ -1751,7 +1789,7 @@ fn direct_args(g: mut Gen, call_id: u32, f: FuncRec) -> str {
     call buf.push_str(mut out, text);
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn indirect_args(g: mut Gen, call_id: u32, fn_ty: u32) -> str {
@@ -1769,7 +1807,7 @@ fn indirect_args(g: mut Gen, call_id: u32, fn_ty: u32) -> str {
     call buf.push_str(mut out, text);
     set i = i + 1;
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn arg_text(g: mut Gen, arg: u32, ptype: u32, mode: u32) -> str {
@@ -1810,7 +1848,7 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
     call buf.push_str(mut out, ").data, (");
     call buf.push_str(mut out, base);
     call buf.push_str(mut out, ").len })");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if types.is_array(g.p.types, at) {
     let len: str = deci(types.array_len(g.p.types, at));
@@ -1820,7 +1858,7 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
     call buf.push_str(mut out, ").e, ");
     call buf.push_str(mut out, len);
     call buf.push_str(mut out, " })");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if types.is_buf(g.p.types, at) or types.is_str(g.p.types, at) {
     let out: Buf = buf.init();
@@ -1829,7 +1867,7 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
     call buf.push_str(mut out, ").data, (");
     call buf.push_str(mut out, base);
     call buf.push_str(mut out, ").len })");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret container_ref(mut g, arg);
 }
@@ -1930,12 +1968,27 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, size);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "clear") {
     call w(mut g, cat3(cat2(pn.helper, "("), amp(v), ");"));
+    ret "((boofhead_unit){0})";
+  }
+  if str.eq(t.name, "shrink") {
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, "boofhead_vec_shrink(");
+    call buf.push_str(mut out, amp(v));
+    call buf.push_str(mut out, ", ");
+    call buf.push_str(mut out, size);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.take_str(out);
+    call w(mut g, line);
+    ret "((boofhead_unit){0})";
+  }
+  if str.eq(t.name, "release") {
+    call w(mut g, cat3("boofhead_vec_release(", amp(v), ");"));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "reserve") {
@@ -1949,7 +2002,7 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, size);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -1972,7 +2025,7 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -1995,7 +2048,7 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
   }
@@ -2018,7 +2071,7 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, size);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2029,8 +2082,20 @@ fn vec_optional(g: mut Gen, v: str, has_index: bool, index: str,
                 size: str, pn: Plan, call_id: u32) -> str {
   let ct: str = ctype(mut g, pn.ret_ty);
   let held: str = temp_empty(mut g, ct);
-  call w(mut g, cat2(held, ".tag = 0;"));
+  let niche: u32 = layout.opt_niche(g.p, pn.ret_ty);
   let inner: str = cat2(held, ".u.some.e");
+  let tag_line: str = cat2(held, ".tag = 1; }");
+  if niche != 0 {
+    set inner = held;
+    if niche == 1 {
+      call w(mut g, cat2(held, " = 2;"));
+    } else {
+      call w(mut g, cat4(held, " = (", ct, "){0};"));
+    }
+    set tag_line = "}";
+  } else {
+    call w(mut g, cat2(held, ".tag = 0;"));
+  }
   let out: Buf = buf.init();
   call buf.push_str(mut out, "if (");
   call buf.push_str(mut out, pn.helper);
@@ -2051,9 +2116,8 @@ fn vec_optional(g: mut Gen, v: str, has_index: bool, index: str,
     call buf.push_str(mut out, where);
   }
   call buf.push_str(mut out, ")) { ");
-  call buf.push_str(mut out, held);
-  call buf.push_str(mut out, ".tag = 1; }");
-  let line: str = buf.str(out);
+  call buf.push_str(mut out, tag_line);
+  let line: str = buf.take_str(out);
   call w(mut g, line);
   ret held;
 }
@@ -2069,6 +2133,14 @@ fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call w(mut g, cat3(cat2(pn.helper, "("), amp(v), ");"));
     ret "((boofhead_unit){0})";
   }
+  if str.eq(t.name, "shrink") {
+    call w(mut g, cat3("boofhead_map_shrink(", amp(v), ");"));
+    ret "((boofhead_unit){0})";
+  }
+  if str.eq(t.name, "release") {
+    call w(mut g, cat3("boofhead_map_release(", amp(v), ");"));
+    ret "((boofhead_unit){0})";
+  }
   if str.eq(t.name, "keys") {
     let vec: str = temp_init(mut g, ctype(mut g, pn.ret_ty), "((boofhead_vec){0})");
     let out: Buf = buf.init();
@@ -2080,7 +2152,7 @@ fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, ksize);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret vec;
   }
@@ -2105,7 +2177,7 @@ fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, cmp);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2121,15 +2193,27 @@ fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut call_text, ", ");
     call buf.push_str(mut call_text, cmp);
     call buf.push_str(mut call_text, ")");
-    let text: str = buf.str(call_text);
+    let text: str = buf.take_str(call_text);
     let held: str = temp_init(mut g, "int", text);
     ret cat3("((uint8_t)(", held, " != 0))");
   }
   if str.eq(t.name, "get") or str.eq(t.name, "del") {
     let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
-    call w(mut g, cat2(held, ".tag = 0;"));
+    let niche: u32 = layout.opt_niche(g.p, pn.ret_ty);
     let inner: str = cat2(held, ".u.some.e");
+    let tag_line: str = cat2(held, ".tag = 1; }");
+    if niche != 0 {
+      set inner = held;
+      if niche == 1 {
+        call w(mut g, cat2(held, " = 2;"));
+      } else {
+        call w(mut g, cat4(held, " = (", ct, "){0};"));
+      }
+      set tag_line = "}";
+    } else {
+      call w(mut g, cat2(held, ".tag = 0;"));
+    }
     let out: Buf = buf.init();
     call buf.push_str(mut out, "if (");
     call buf.push_str(mut out, pn.helper);
@@ -2146,9 +2230,8 @@ fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, cmp);
     call buf.push_str(mut out, ")) { ");
-    call buf.push_str(mut out, held);
-    call buf.push_str(mut out, ".tag = 1; }");
-    let line: str = buf.str(out);
+    call buf.push_str(mut out, tag_line);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
   }
@@ -2164,8 +2247,19 @@ fn b_buf(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call w(mut g, cat3(cat2(pn.helper, "("), amp(b), ");"));
     ret "((boofhead_unit){0})";
   }
+  if str.eq(t.name, "shrink") {
+    call w(mut g, cat3("boofhead_buf_shrink(", amp(b), ");"));
+    ret "((boofhead_unit){0})";
+  }
+  if str.eq(t.name, "release") {
+    call w(mut g, cat3("boofhead_buf_release(", amp(b), ");"));
+    ret "((boofhead_unit){0})";
+  }
   if str.eq(t.name, "str") {
     ret cat4(pn.helper, "((boofhead_buf *)", amp(b), ")");
+  }
+  if str.eq(t.name, "take_str") {
+    ret cat3("boofhead_buf_take_str((boofhead_buf *)", amp(b), ")");
   }
   if str.eq(t.name, "push") {
     let byte_text: str = emit(mut g, arg_at(mut g, call_id, 1));
@@ -2231,7 +2325,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if str.eq(t.name, "trim") {
     let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0]);
@@ -2259,7 +2353,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if str.eq(t.name, "lines") or str.eq(t.name, "split") {
     let st: u32 = pn.arg_ty[0];
@@ -2281,7 +2375,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", &");
     call buf.push_str(mut out, held);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
   }
@@ -2315,7 +2409,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, " = ");
     call buf.push_str(mut out, at);
     call buf.push_str(mut out, "; }");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
   }
@@ -2337,7 +2431,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut call_text, ", &");
     call buf.push_str(mut call_text, out);
     call buf.push_str(mut call_text, ");");
-    let text: str = buf.str(call_text);
+    let text: str = buf.take_str(call_text);
     call w(mut g, cat3(result, " = ", text));
     let line: Buf = buf.init();
     call buf.push_str(mut line, "if (");
@@ -2355,7 +2449,7 @@ fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut line, ".u.err.e.f_kind = ");
     call buf.push_str(mut line, result);
     call buf.push_str(mut line, "; }");
-    let body: str = buf.str(line);
+    let body: str = buf.take_str(line);
     call w(mut g, body);
     ret held;
   }
@@ -2396,7 +2490,7 @@ fn b_byte(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, " = ");
     call buf.push_str(mut out, at);
     call buf.push_str(mut out, "; }");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret held;
   }
@@ -2458,7 +2552,7 @@ fn b_io(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", &");
     call buf.push_str(mut out, fd);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret result_value(mut g, pn.ret_ty, result, fd, true, pn.ok_ty);
   }
@@ -2498,6 +2592,20 @@ fn b_io(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let result: str = temp_init(mut g, "int", call_text);
     ret result_value(mut g, pn.ret_ty, result, buf_value, true, pn.ok_ty);
   }
+  if str.eq(t.name, "read_chunk") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let fd: str = temp_init(mut g, "int32_t", fd_text);
+    let b: str = place_lvalue(mut g, arg_at(mut g, call_id, 1));
+    let cap_text: str = emit(mut g, arg_at(mut g, call_id, 2));
+    let cap: str = temp_init(mut g, "uint64_t", cap_text);
+    let got: str = temp_empty(mut g, "uint64_t");
+    let call_text: str = cat3(cat4("boofhead_io_read_chunk(", fd, ", &", b), ", ", cat4(cap, ", &", got, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    let u64_ty: u32 = prim_id(mut g, "u64");
+    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
+    let res: u32 = types.res_ty(mut g.p.types, u64_ty, err_ty);
+    ret result_value(mut g, res, result, got, true, u64_ty);
+  }
   if str.eq(t.name, "write_all") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let fd: str = temp_init(mut g, "int32_t", fd_text);
@@ -2533,7 +2641,7 @@ fn result_value(g: mut Gen, t: u32, result: str, ok: str, has_ok: bool,
   call buf.push_str(mut out, ".u.err.e.f_kind = ");
   call buf.push_str(mut out, result);
   call buf.push_str(mut out, "; }");
-  let line: str = buf.str(out);
+  let line: str = buf.take_str(out);
   call w(mut g, line);
   ret held;
 }
@@ -2549,8 +2657,7 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let out: str = temp_empty(mut g, "boofhead_str");
-    call w(mut g, cat2(held, ".tag = 0;"));
-    let inner: str = cat2(held, ".u.some.e");
+    call w(mut g, cat4(held, " = (", ct, "){0};"));
     let line: Buf = buf.init();
     call buf.push_str(mut line, "if (");
     call buf.push_str(mut line, pn.helper);
@@ -2560,12 +2667,10 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut line, out);
     call buf.push_str(mut line, ")) { ");
     call buf.push_str(mut line, held);
-    call buf.push_str(mut line, ".tag = 1; ");
-    call buf.push_str(mut line, inner);
     call buf.push_str(mut line, " = ");
     call buf.push_str(mut line, out);
     call buf.push_str(mut line, "; }");
-    let text: str = buf.str(line);
+    let text: str = buf.take_str(line);
     call w(mut g, text);
     ret held;
   }
@@ -2645,7 +2750,7 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut line, ".u.err.e.f_kind = ");
     call buf.push_str(mut line, result);
     call buf.push_str(mut line, "; }");
-    let text: str = buf.str(line);
+    let text: str = buf.take_str(line);
     call w(mut g, text);
     ret held;
   }
@@ -2671,7 +2776,7 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, size);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2692,7 +2797,7 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2709,7 +2814,7 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, size);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2744,7 +2849,7 @@ fn thunk(g: mut Gen, elem: u32) -> Thunk {
   call buf.push_str(mut out, " *)a, *(const ");
   call buf.push_str(mut out, ect);
   call buf.push_str(mut out, " *)b); }");
-  let body: str = buf.str(out);
+  let body: str = buf.take_str(out);
   call vec.push(mut g.thunk_decls, body);
   let made: Thunk = Thunk { name: "", wrap: wrap };
   call map.set(mut g.thunks, mg, made);
@@ -2802,7 +2907,7 @@ fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   let body: str = cat3("*(", cres, cat3(" *)o = ", kern, cat3("(*(const ", cctx, cat3(" *)c, i, *(const ", cval, " *)e);"))));
   call par_thunk(mut g, th, "const void *c, uint64_t i, const void *e, void *o", body);
@@ -2845,7 +2950,7 @@ fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   call buf.push_str(mut out, ", ");
   call buf.push_str(mut out, where);
   call buf.push_str(mut out, ")");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // SPEC.md 10.2. A task thunk takes the function value, the copied argument, and
@@ -2886,7 +2991,7 @@ fn b_task(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, esize(mut g, ret_ty));
     call buf.push_str(mut out, ")");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   if str.eq(t.name, "join") {
     let u_ty: u32 = pn.ret_elem;
@@ -2954,7 +3059,7 @@ fn b_sort(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   call buf.push_str(mut out, ", &");
   call buf.push_str(mut out, fnv);
   call buf.push_str(mut out, ");");
-  let line: str = buf.str(out);
+  let line: str = buf.take_str(out);
   call w(mut g, line);
   ret "((boofhead_unit){0})";
 }
@@ -2976,7 +3081,7 @@ fn b_test(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -2998,7 +3103,7 @@ fn b_test(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -3016,7 +3121,7 @@ fn b_test(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -3032,7 +3137,7 @@ fn b_test(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, where);
     call buf.push_str(mut out, ");");
-    let line: str = buf.str(out);
+    let line: str = buf.take_str(out);
     call w(mut g, line);
     ret "((boofhead_unit){0})";
   }
@@ -3070,7 +3175,7 @@ fn b_math(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut out, node_loc(mut g, ast.node(g.p.ast, call_id)));
   }
   call buf.push_str(mut out, ")");
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 // The state lives in the user's `Rng`, so the runtime takes a `void *` and the
@@ -3330,7 +3435,7 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
     call buf.push_str(mut out, "; ");
     call buf.push_str(mut out, loop_var);
     call buf.push_str(mut out, "++) {");
-    let loop_head: str = buf.str(out);
+    let loop_head: str = buf.take_str(out);
     call w(mut g, loop_head);
     set g.indent = g.indent + 1;
     let base: u64 = g.regions;
@@ -3378,7 +3483,7 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
   call buf.push_str(mut out, "; ");
   call buf.push_str(mut out, index);
   call buf.push_str(mut out, "++) {");
-  let loop_head: str = buf.str(out);
+  let loop_head: str = buf.take_str(out);
   call w(mut g, loop_head);
   set g.indent = g.indent + 1;
   let decl: str = cat3(ct, " ", cat3(loop_var, " = ", data));
@@ -3492,8 +3597,24 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
   }
   if n.kind == nk_pvariant {
     let tag: u32 = layout.variant_tag(g.p, stype, n.text);
+    let niche: u32 = layout.opt_niche(g.p, stype);
     let parts: Vec[str] = vec.with_cap(4);
     let head: str = cat3(source, ".tag == ", deci(tag as u64));
+    if niche != 0 {
+      if niche == 1 {
+        if tag == 0 {
+          set head = cat2(source, " == 2");
+        } else {
+          set head = cat2(source, " != 2");
+        }
+      } else {
+        if tag == 0 {
+          set head = cat3(source, ".data == ", "NULL");
+        } else {
+          set head = cat3(source, ".data != ", "NULL");
+        }
+      }
+    }
     call vec.push(mut parts, head);
     let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
@@ -3503,6 +3624,9 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
       let sub: u32 = ast.kid(g.p.ast, pat, i);
       let path: str = payload_path(kind, tag, i);
       let inner: str = cat3(source, ".", path);
+      if niche != 0 {
+        set inner = source;
+      }
       let text: str = pattern_condition(mut g, sub, inner, params[i]);
       call vec.push(mut parts, text);
       set i = i + 1;
@@ -3539,6 +3663,7 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
   }
   if n.kind == nk_pvariant {
     let tag: u32 = layout.variant_tag(g.p, stype, n.text);
+    let niche: u32 = layout.opt_niche(g.p, stype);
     let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
@@ -3547,6 +3672,9 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
       let sub: u32 = ast.kid(g.p.ast, pat, i);
       let path: str = payload_path(kind, tag, i);
       let inner: str = cat3(source, ".", path);
+      if niche != 0 {
+        set inner = source;
+      }
       call emit_pattern(mut g, sub, inner, params[i]);
       set i = i + 1;
     }
@@ -3587,7 +3715,7 @@ fn function(g: mut Gen, f: FuncRec) -> str {
   call buf.push_str(mut out, ", ");
   call buf.push_u64(mut out, col);
   call buf.push_str(mut out, ");");
-  let head: str = buf.str(out);
+  let head: str = buf.take_str(out);
   call w(mut g, head);
   call emit_block(mut g, body);
   call emit_leave(mut g);
