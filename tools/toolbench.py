@@ -335,7 +335,7 @@ def main():
         Pair("find-j1", "find tree: fd -j1",
              [fd, *fd_common, "-j1", FD_PATTERN, str(TREE)],
              [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False,
-             note="both walk /usr/include and lstat every entry"),
+             note="both walk /usr/include; Boofhead uses dirent kinds with an lstat fallback"),
         Pair("find-par", "find tree: fd (default threads)",
              [fd, *fd_common, FD_PATTERN, str(TREE)],
              [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False,
