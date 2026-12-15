@@ -5,8 +5,20 @@
 //   fd <pattern> <root>
 use buf;
 use io;
+use mem;
 use os;
 use str;
+use task;
+use vec;
+
+struct WalkJob {
+  root: str,
+  pat: str,
+  entries: Frozen[Vec[DirEnt]],
+  start: u64,
+  step: u64,
+  count: u64
+}
 
 fn contains(hay: str, needle: str) -> bool {
   match str.find(hay, needle) {
@@ -16,48 +28,66 @@ fn contains(hay: str, needle: str) -> bool {
   ret false;
 }
 
+fn visit_entry(dir: str, ent: DirEnt, pat: str, path: mut Buf) -> i64 {
+  let name: str = ent.name;
+  let found: i64 = 0;
+  let visit: bool = ent.kind == 2 or ent.kind == 0;
+  if ent.kind == 1 {
+    set visit = contains(name, pat);
+  }
+  if visit {
+    call buf.clear(mut path);
+    call buf.push_str(mut path, dir);
+    if dir.len == 0 or dir[dir.len - 1] != 47 {
+      call buf.push(mut path, 47);
+    }
+    call buf.push_str(mut path, name);
+    let child: str = buf.str(path);
+    if ent.kind == 2 {
+      call walk(child, pat, mut path);
+    } else if ent.kind == 1 {
+      call io.print(child, "\n");
+      set found = 1;
+    } else if ent.kind == 0 {
+      match os.lstat(child) {
+        Ok(st) => {
+          if st.is_dir {
+            call walk(child, pat, mut path);
+          } else if st.is_file and contains(name, pat) {
+            call io.print(child, "\n");
+            set found = 1;
+          }
+        },
+        Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
+      }
+    }
+  }
+  ret found;
+}
+
 fn walk(dir: str, pat: str, path: mut Buf) -> unit {
   match os.listdir_kind(dir) {
     Ok(entries) => {
       let i: u64 = 0;
       while i < entries.len {
-        let ent: DirEnt = entries[i];
-        let name: str = ent.name;
-        let visit: bool = ent.kind == 2 or ent.kind == 0;
-        if ent.kind == 1 {
-          set visit = contains(name, pat);
-        }
-        if visit {
-          call buf.clear(mut path);
-          call buf.push_str(mut path, dir);
-          if dir.len == 0 or dir[dir.len - 1] != 47 {
-            call buf.push(mut path, 47);
-          }
-          call buf.push_str(mut path, name);
-          let child: str = buf.str(path);
-          if ent.kind == 2 {
-            call walk(child, pat, mut path);
-          } else if ent.kind == 1 {
-            call io.print(child, "\n");
-          } else if ent.kind == 0 {
-            match os.lstat(child) {
-              Ok(st) => {
-                if st.is_dir {
-                  call walk(child, pat, mut path);
-                } else if st.is_file and contains(name, pat) {
-                  call io.print(child, "\n");
-                }
-              },
-              Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
-            }
-          }
-        }
+        let _n: i64 = visit_entry(dir, entries[i], pat, mut path);
         set i = i + 1;
       }
     },
     Err(e) => { call io.eprint("fd: ", dir, ": ", e.kind, "\n"); }
   }
   ret ();
+}
+
+fn walk_slice(job: WalkJob) -> i64 {
+  let path: Buf = buf.init();
+  let found: i64 = 0;
+  let i: u64 = job.start;
+  while i < job.count {
+    set found = found + visit_entry(job.root, job.entries[i], job.pat, mut path);
+    set i = i + job.step;
+  }
+  ret found;
 }
 
 fn main() -> i32 {
@@ -71,7 +101,28 @@ fn main() -> i32 {
     call io.eprint("fd: empty pattern\n");
     ret 2;
   }
-  let path: Buf = buf.init();
-  call walk(args[1], pat, mut path);
+  match os.listdir_kind(args[1]) {
+    Ok(entries) => {
+      let count: u64 = entries.len;
+      if count > 0 {
+        let table: Frozen[Vec[DirEnt]] = mem.freeze(entries);
+        let workers: u64 = 24;
+        if workers > count {
+          set workers = count;
+        }
+        let ts: Vec[Task[i64]] = vec.with_cap(workers);
+        let w: u64 = 0;
+        while w < workers {
+          call vec.push(mut ts, task.spawn(walk_slice, WalkJob {
+            root: args[1], pat: pat, entries: table,
+            start: w, step: workers, count: count
+          }));
+          set w = w + 1;
+        }
+        let _parts: Vec[i64] = task.join_all(ts);
+      }
+    },
+    Err(e) => { call io.eprint("fd: ", args[1], ": ", e.kind, "\n"); }
+  }
   ret 0;
 }
