@@ -39,7 +39,7 @@ Boofhead-0 has no file removal. `--emit=asm` writes assembly keyed the same way,
 it to its own object, and links the C runtime object compiled once per program text. The default output is `<stem>` beside the root file. `boofhead run` builds to a
 temporary directory, runs the binary with the remaining arguments, and returns the
 child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that the
-program imports none of `os`, `time`, `rand`.
+program imports none of `io`, `os`, `time`, `rand`.
 
 `--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
 e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path, the

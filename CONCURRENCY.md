@@ -82,9 +82,9 @@ So Boofhead keeps determinism as the default and makes the other thing visible.
 
 A program that stays at L0 produces the same bytes on one worker and on twenty four.
 A program that reaches L1 is still race free, and its variation is confined to calls a
-reader can grep for. The check is `--deny=nondet`, which rejects `os`, `time`, and `rand`
-with `E0209` and a zero span on the root, naming the module or the call. When M12 lands,
-`io` joins that list, and the grep becomes a compiler diagnostic.
+reader can grep for. The check is `--deny=nondet`, which rejects `io`, `os`, `time`, and
+`rand` with `E0209` and a zero span on the root, naming the module or the call. The grep
+is a compiler diagnostic.
 
 ## 4. Isolation, by construction
 
@@ -265,10 +265,9 @@ import.
 A trap does not vary. The lowest index rule picks one, so a failing task tree reports
 the same code at the same span on every core count.
 
-`--deny=nondet` rejects a program that imports `os`, `time`, or `rand` with `E0209`,
-naming the module or the call at a zero span on the root. Adding `io` to that list is
-the one flag change this design needs, and it turns the L0 subset into a compiler check
-rather than a convention.
+`--deny=nondet` rejects a program that imports `io`, `os`, `time`, or `rand` with
+`E0209`, naming the module or the call at a zero span on the root. That list turns the L0
+subset into a compiler check rather than a convention.
 
 ## 8. The runtime
 
