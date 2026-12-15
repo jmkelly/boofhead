@@ -1,0 +1,11 @@
+fn twice() -> i32 {
+  ret 1;
+}
+
+fn twice() -> i32 {
+  ret 2;
+}
+
+fn main() -> i32 {
+  ret twice();
+}

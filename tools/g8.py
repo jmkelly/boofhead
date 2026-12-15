@@ -31,6 +31,7 @@ Exit codes: 0 every check passed, 1 a gap, 3 a tooling failure.
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
 import os
 import re
@@ -354,7 +355,7 @@ def check_cache(lines: list[str]) -> bool:
                 f"{done.stderr.decode('utf-8', 'replace').strip()}"
             )
         twice = len(log.read_text(encoding="utf-8").splitlines())
-        same = first.read_bytes() == second.read_bytes()
+        same = filecmp.cmp(first, second, shallow=False)
         lines.append(
             f"cache: first build ran the toolchain {once} time(s), second build "
             f"ran it {twice - once} time(s), outputs "
@@ -381,11 +382,12 @@ def check_reproduc(lines: list[str]) -> bool:
                         f"build {backend} exited {done.returncode}: "
                         f"{done.stderr.decode('utf-8', 'replace').strip()}"
                     )
-                outputs.append(out.read_bytes())
-            same = outputs[0] == outputs[1]
+                outputs.append(out)
+            same = filecmp.cmp(outputs[0], outputs[1], shallow=False)
             lines.append(
                 f"reproduc: two {backend} builds of examples/sum.bh are "
-                f"{'identical' if same else 'different'} ({len(outputs[0])} bytes)"
+                f"{'identical' if same else 'different'} "
+                f"({outputs[0].stat().st_size} bytes)"
             )
             ok = ok and same
     return ok

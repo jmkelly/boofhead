@@ -10,7 +10,7 @@ lives in the issue tracker.
 
 ```
 ./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.31s, the dev loop
-python3 tools/corpus.py                                    # 166 cases
+python3 tools/corpus.py
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
 python3 tools/g6.py --record                                # loop budget
@@ -39,10 +39,10 @@ from another tree or it measures the wrong compiler. A bootstrap pass lies twice
 emitter changed: `tools/bootstrap.py` runs the compiler with `CC=true`, so the launcher cannot
 rebuild a missing stage 0, and one pass emits the compiler with the previous compiler. Keep
 `build/boofhead-c` present and run bootstrap, a serial build, then bootstrap again before
-`--check`. After a bootstrap, run one build serially before any `-j` sweep: parallel
-invocations race to rebuild stage 0 and the corpus fails in bulk. A warm artifact cache
-survives a compiler change and can hand a build a binary linked against an old runtime
-object: a gate run starts with the artifact cache and temp objects removed; `TMPDIR` (default `/tmp`) names the temp root, so give each worktree its own on a shared host.
+`--check`. After a bootstrap, run one build serially before any `-j` sweep so parallel
+invocations do not each rebuild stage 0. `TMPDIR` (default `/tmp`) names the temp root and
+`BOOFHEAD_CACHE` (default `/tmp/boofhead-cache`) names the artifact cache, so give each
+worktree its own on a shared host.
 
 ## Layout
 

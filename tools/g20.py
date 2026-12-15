@@ -104,7 +104,8 @@ def sha(text: str) -> str:
 def file_sha(path: Path) -> str:
     if not path.exists():
         return "missing"
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()[:16]
 
 
 def today() -> str:

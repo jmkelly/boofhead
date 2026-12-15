@@ -161,6 +161,12 @@ def text_of(data: bytes, limit: int = 800) -> str:
     return body
 
 
+def read_preview(path: Path, limit: int = 800) -> str:
+    """A bounded read of path formatted exactly like text_of."""
+    with path.open("rb") as stream:
+        return text_of(stream.read(limit + 1), limit)
+
+
 def one_line(value: float, digits: int = 1) -> str:
     return f"{value:.{digits}f}"
 
@@ -699,7 +705,7 @@ def invoke(message: str, where: Path, settings: Settings, pi: str, rustc: str,
         "json": str(out_path.relative_to(where)),
         "outside": outside,
         "unmounted": unmounted,
-        "stderr": text_of(err_path.read_bytes(), 2000) if err_path.exists() else "",
+        "stderr": read_preview(err_path, 2000) if err_path.exists() else "",
     }
 
 

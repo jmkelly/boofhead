@@ -1841,7 +1841,8 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
     ret container_ref(mut g, arg);
   }
   let base: str = container_ref(mut g, arg);
-  if types.is_vec(g.p.types, at) {
+  if types.is_vec(g.p.types, at) or types.is_buf(g.p.types, at)
+    or types.is_str(g.p.types, at) {
     let out: Buf = buf.init();
     call buf.push_str(mut out, "((boofhead_slice){ (const void *)(");
     call buf.push_str(mut out, base);
@@ -1860,16 +1861,7 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
     call buf.push_str(mut out, " })");
     ret buf.take_str(out);
   }
-  if types.is_buf(g.p.types, at) or types.is_str(g.p.types, at) {
-    let out: Buf = buf.init();
-    call buf.push_str(mut out, "((boofhead_slice){ (const void *)(");
-    call buf.push_str(mut out, base);
-    call buf.push_str(mut out, ").data, (");
-    call buf.push_str(mut out, base);
-    call buf.push_str(mut out, ").len })");
-    ret buf.take_str(out);
-  }
-  ret container_ref(mut g, arg);
+  ret base;
 }
 
 // ------------------------------------------------------------------ builtins

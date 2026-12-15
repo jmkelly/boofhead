@@ -1588,24 +1588,29 @@ fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   while mi < p.module_nodes.len {
     let leaf: str = module_leaf(p, mi);
     let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
-    let seen: Vec[CKey] = vec.with_cap(8);
-    let first: Vec[u64] = vec.with_cap(8);
     let i: u64 = 0;
     while i < count {
       let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
       let n: Node = ast.node(p.ast, item);
       if n.kind == nk_fn {
         call check_case(mut d, sp(n), "fn", n.text, false);
-        if not seen_put(mut seen, mut first, n.text, n.start) {
-          let s: Sp = ident_span(d, sp(n), "fn", n.text);
-          call err_at(mut d, "E0207", s, cat3(
-            "duplicate definition of ", bq(n.text), ""
-          ));
-          call diag.add_note(mut d, cat(
-            "first defined at offset ", num(seen_start(seen, first, n.text))
-          ));
-          set i = i + 1;
-          cont;
+        let key: str = qname(leaf, n.text);
+        match map.get(p.fn_names, key) {
+          Some(found) => {
+            let first_node: Node = ast.node(
+              p.ast, p.funcs[found as u64].decl
+            );
+            let s: Sp = ident_span(d, sp(n), "fn", n.text);
+            call err_at(mut d, "E0207", s, cat3(
+              "duplicate definition of ", bq(n.text), ""
+            ));
+            call diag.add_note(mut d, cat(
+              "first defined at offset ", num(first_node.start)
+            ));
+            set i = i + 1;
+            cont;
+          },
+          None => {}
         }
         let ps: u32 = p.params.len as u32;
         let kids: u64 = ast.kid_count(p.ast, item);
@@ -1627,7 +1632,7 @@ fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
           });
           set k = k + 1;
         }
-        call map.set(mut p.fn_names, qname(leaf, n.text), p.funcs.len as u32);
+        call map.set(mut p.fn_names, key, p.funcs.len as u32);
         call vec.push(mut p.funcs, FuncRec {
           module: leaf, name: n.text, params_start: ps,
           nparams: (p.params.len as u32 - ps), ret_ty: unit_id,
@@ -1650,54 +1655,30 @@ fn param_decl_of(flags: u32) -> u32 {
   }
   ret decl_param;
 }
-// A seen-name set for one module plus the offset of each first definition.
-// Returns true when the name is new.
-fn seen_put(
-  seen: mut Vec[CKey], first: mut Vec[u64], name: str, start: u64
-) -> bool {
-  let i: u64 = 0;
-  while i < seen.len {
-    if str.eq(seen[i].name, name) {
-      ret false;
-    }
-    set i = i + 1;
-  }
-  call vec.push(mut seen, CKey { module: "", name: name });
-  call vec.push(mut first, start);
-  ret true;
-}
-fn seen_start(seen: view Vec[CKey], first: view Vec[u64], name: str) -> u64 {
-  let i: u64 = 0;
-  while i < seen.len {
-    if str.eq(seen[i].name, name) {
-      ret first[i];
-    }
-    set i = i + 1;
-  }
-  ret 0;
-}
 fn collect_consts(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   let mi: u64 = 0;
   while mi < p.module_nodes.len {
     let leaf: str = module_leaf(p, mi);
     let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
-    let seen: Vec[CKey] = vec.with_cap(8);
-    let first: Vec[u64] = vec.with_cap(8);
     let i: u64 = 0;
     while i < count {
       let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
       let n: Node = ast.node(p.ast, item);
       if n.kind == nk_const {
         call check_case(mut d, sp(n), "const", n.text, false);
-        if not seen_put(mut seen, mut first, n.text, n.start) {
-          let s: Sp = ident_span(d, sp(n), "const", n.text);
-          call err_at(mut d, "E0207", s, cat3(
-            "duplicate definition of ", bq(n.text), ""
-          ));
-          set i = i + 1;
-          cont;
+        let key: str = qname(leaf, n.text);
+        match map.get(p.const_names, key) {
+          Some(_) => {
+            let s: Sp = ident_span(d, sp(n), "const", n.text);
+            call err_at(mut d, "E0207", s, cat3(
+              "duplicate definition of ", bq(n.text), ""
+            ));
+            set i = i + 1;
+            cont;
+          },
+          None => {}
         }
-        call map.set(mut p.const_names, qname(leaf, n.text), p.consts.len as u32);
+        call map.set(mut p.const_names, key, p.consts.len as u32);
         call vec.push(mut p.consts, ConstRec {
           module: leaf, name: n.text, ty: unit_id, kind: const_int,
           ival: 0, negative: false, bval: false, sval: "", has_value: false,
@@ -1750,14 +1731,13 @@ fn collect_struct_fields(
 ) -> unit {
   set p.structs[index as u64].fields_start = p.fields.len as u32;
   let kids: u64 = ast.kid_count(p.ast, decl);
-  let seen: Vec[CKey] = vec.with_cap(4);
-  let first: Vec[u64] = vec.with_cap(4);
+  let seen: Vec[str] = vec.with_cap(4);
   let k: u64 = 0;
   while k < kids {
     let fid: u32 = ast.kid(p.ast, decl, k);
     let fn_node: Node = ast.node(p.ast, fid);
     call check_case(mut d, sp(fn_node), "field", fn_node.text, false);
-    if not seen_put(mut seen, mut first, fn_node.text, fn_node.start) {
+    if has_str(seen, fn_node.text) {
       call err_at(mut d, "E0207",
         ident_span_last(d, sp(fn_node), fn_node.text), cat3(
           "duplicate field ", bq(fn_node.text), ""
@@ -1765,6 +1745,7 @@ fn collect_struct_fields(
       set k = k + 1;
       cont;
     }
+    call vec.push(mut seen, fn_node.text);
     let ty: u32 = resolve_type(mut st, mut p, mut d, fn_node.a, leaf, pos_stored);
     call vec.push(mut p.fields, FieldRec { name: fn_node.text, ty: ty });
     set k = k + 1;
@@ -1779,14 +1760,13 @@ fn collect_enum_variants(
 ) -> unit {
   set p.enums[index as u64].variants_start = p.variants.len as u32;
   let kids: u64 = ast.kid_count(p.ast, decl);
-  let seen: Vec[CKey] = vec.with_cap(4);
-  let first: Vec[u64] = vec.with_cap(4);
+  let seen: Vec[str] = vec.with_cap(4);
   let k: u64 = 0;
   while k < kids {
     let vid: u32 = ast.kid(p.ast, decl, k);
     let vn: Node = ast.node(p.ast, vid);
     call check_case(mut d, sp(vn), "variant", vn.text, true);
-    if not seen_put(mut seen, mut first, vn.text, vn.start) {
+    if has_str(seen, vn.text) {
       call err_at(mut d, "E0207",
         ident_span_last(d, sp(vn), vn.text), cat3(
           "duplicate variant ", bq(vn.text), ""
@@ -1794,6 +1774,7 @@ fn collect_enum_variants(
       set k = k + 1;
       cont;
     }
+    call vec.push(mut seen, vn.text);
     let ps: u32 = p.variant_params.len as u32;
     let np: u64 = ast.kid_count(p.ast, vid);
     let j: u64 = 0;
@@ -2028,19 +2009,20 @@ fn resolve_fn_signature(
   let n: Node = ast.node(p.ast, decl);
   let params_start: u64 = p.funcs[index as u64].params_start as u64;
   let nparams: u64 = p.funcs[index as u64].nparams as u64;
-  let seen: Vec[CKey] = vec.with_cap(4);
-  let first: Vec[u64] = vec.with_cap(4);
+  let seen: Vec[str] = vec.with_cap(4);
   let kids: u64 = ast.kid_count(p.ast, decl);
   let i: u64 = 0;
   while i < kids and i < nparams {
     let pid: u32 = ast.kid(p.ast, decl, i);
     let pn: Node = ast.node(p.ast, pid);
     call check_case(mut d, sp(pn), "parameter", pn.text, false);
-    if not seen_put(mut seen, mut first, pn.text, pn.start) {
+    if has_str(seen, pn.text) {
       call err_at(mut d, "E0207",
         ident_span_last(d, sp(pn), pn.text), cat3(
           "duplicate parameter ", bq(pn.text), ""
         ));
+    } else {
+      call vec.push(mut seen, pn.text);
     }
     let ty: u32 = resolve_type(mut st, mut p, mut d, pn.a, leaf, pos_param);
     set p.params[params_start + i].ty = ty;

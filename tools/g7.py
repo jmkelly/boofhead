@@ -28,6 +28,7 @@ difference.
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
 import os
 import re
@@ -169,21 +170,21 @@ def self_host(compiler: Path, opt: str = "") -> tuple[list[str], bool]:
                       "-o", target]
         if opt:
             build_argv.append(f"--opt={opt}")
-        done = run(build_argv, ROOT)
+        done = run(build_argv, ROOT, {"BOOFHEAD_KEEP_C": "1"})
         if done.returncode != 0:
             raise Failure(f"stage {number} build exited {done.returncode}: "
                           f"{done.stderr.decode('utf-8', 'replace').strip()}")
         stages.append((number, target))
         builder = target
     lines = [f"self-host: {len(stages)} native stages built"]
-    blobs = [target.read_bytes() for _number, target in stages]
-    same = blobs[0] == blobs[1] == blobs[2]
+    same = True
+    filecmp.clear_cache()
+    for index in range(1, len(stages)):
+        if not filecmp.cmp(stages[0][1], stages[index][1], shallow=False):
+            same = False
+            lines.append(f"self-host: stage {index + 1} differs from stage 1")
     if same:
         lines.append("self-host: stages 1, 2 and 3 are byte identical")
-    else:
-        for index in range(1, len(blobs)):
-            if blobs[index] != blobs[0]:
-                lines.append(f"self-host: stage {index + 1} differs from stage 1")
     ok = True
     for number, target in stages:
         done = run([target, "run", "examples/hello.bh", "--emit=asm", "--"], ROOT)

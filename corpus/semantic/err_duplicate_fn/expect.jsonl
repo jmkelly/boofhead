@@ -1,0 +1,1 @@
+{"code":"E0207","severity":"error","file":"main.bh","line":5,"col":4,"start":35,"end":40,"message":"duplicate definition of `twice`","notes":["first defined at offset 0"]}

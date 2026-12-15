@@ -14,9 +14,10 @@ real cross toolchain is measured. Rows say "stub cc" when they use it.
 
 The mismatch rows are real. `--target=aarch64-linux` with the host `cc` links an
 x86-64 binary and asks Boofhead to believe it is aarch64, which is exactly the
-failure X1 exists to close; the check rejects it on `e_machine`. A second mismatch
-row points the stub at the other machine, and a third has `CC=true`, which links
-nothing, so the header read fails. Every one of them must leave `-o` absent.
+failure X1 exists to close; the check rejects it on `e_machine`. Other mismatch
+rows point the stub at the other machine, give valid x86-64 fields behind bad ELF
+magic, or use `CC=true`, which links nothing, so the header read fails. Every one
+of them must leave `-o` absent.
 
 Run from the repository root:
 
@@ -69,20 +70,22 @@ out = args[args.index("-o") + 1]
 machine = int(os.environ.get("BF_FAKE_MACHINE", "62"))
 cls = int(os.environ.get("BF_FAKE_CLASS", "2"))
 data = int(os.environ.get("BF_FAKE_DATA", "1"))
-head = (b"\\x7fELF" + bytes([cls, data, 1, 0, 0]) + bytes(7) + bytes([2, 0])
+magic = bytes.fromhex(os.environ.get("BF_FAKE_MAGIC", "7f454c46"))
+head = (magic + bytes([cls, data, 1, 0, 0]) + bytes(7) + bytes([2, 0])
         + machine.to_bytes(2, "little"))
 with open(out, "wb") as f:
     f.write(head)
 '''
 
 LOG = '''#!{python}
-"""Logs every toolchain invocation, then runs the real cc."""
+"""Logs every toolchain invocation as compile or link, then runs the real cc."""
 import os
 import subprocess
 import sys
 
+kind = "compile" if "-c" in sys.argv[1:] else "link"
 with open(os.environ["BF_FAKE_LOG"], "a") as log:
-    log.write("run\\n")
+    log.write(kind + "\\n")
 sys.exit(subprocess.run([{cc!r}, *sys.argv[1:]]).returncode)
 '''
 
@@ -102,15 +105,21 @@ def run(argv: list, cwd: Path = ROOT, extra: dict | None = None):
         raise Failure(f"cannot run {' '.join(map(str, argv))}: {exc}")
 
 
-def elf_fields(path: Path) -> tuple[int, int, int] | None:
-    """EI_CLASS, EI_DATA, and e_machine from the first 20 bytes, or None."""
-    try:
-        data = path.read_bytes()[:20]
-    except OSError:
-        return None
+def read_elf_fields(path: Path) -> tuple[int, int, int] | None:
+    """EI_CLASS, EI_DATA, and e_machine from the first 20 bytes."""
+    with path.open("rb") as stream:
+        data = stream.read(20)
     if len(data) < 20 or data[:4] != b"\x7fELF":
         return None
     return data[4], data[5], int.from_bytes(data[18:20], "little")
+
+
+def elf_fields(path: Path) -> tuple[int, int, int] | None:
+    """EI_CLASS, EI_DATA, and e_machine from the first 20 bytes, or None."""
+    try:
+        return read_elf_fields(path)
+    except OSError:
+        return None
 
 
 def refused(done, needles: list[bytes]) -> str:
@@ -250,24 +259,27 @@ def check_cache(lines: list[str], compiler: Path, stub: Path, extra: dict) -> bo
 
 def check_plain(lines: list[str], compiler: Path, log_cc: Path,
                 extra: dict) -> bool:
-    """No target means today's behaviour: one link, no probe, no extra process."""
+    """No target means two compiles and one link, no probe, no repeat calls."""
     with tempfile.TemporaryDirectory() as tmp:
         cache = Path(tmp) / "cache"
         log = Path(tmp) / "cc.log"
         env = {**extra, "BOOFHEAD_CACHE": str(cache), "BF_FAKE_LOG": str(log)}
         first = run([compiler, "build", HELLO, "-o", Path(tmp) / "first",
                      "--cc", log_cc], extra=env)
-        once = len(log.read_text(encoding="utf-8").splitlines())
+        cold = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         second = run([compiler, "build", HELLO, "-o", Path(tmp) / "second",
                       "--cc", log_cc], extra=env)
-        twice = len(log.read_text(encoding="utf-8").splitlines())
+        calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        repeat = calls[len(cold):]
+        compiles, links = cold.count("compile"), cold.count("link")
         fields = elf_fields(Path(tmp) / "first")
         ok = (first.returncode == 0 and second.returncode == 0
-              and once == 1 and twice == once
+              and compiles == 2 and links == 1
+              and not repeat
               and fields is not None and fields[2] == TARGETS["x86_64-linux"][2])
         lines.append(
-            f"plain build: toolchain ran {once} time(s), second build "
-            f"{twice - once} time(s), fields {fields}"
+            f"plain build: cold {compiles} compile, {links} link; repeat "
+            f"{len(repeat)} call(s), fields {fields}"
         )
         return ok
 
@@ -327,6 +339,12 @@ def main(argv: list[str]) -> int:
             results.append(check_mismatch(lines, compiler, "x86_64-linux", stub,
                                           {**host, "BF_FAKE_MACHINE": "183"},
                                           "stub cc produces aarch64"))
+            results.append(check_mismatch(lines, compiler, "x86_64-linux", stub,
+                                          {**host, "BF_FAKE_MAGIC": "4e4f5045",
+                                           "BF_FAKE_MACHINE": "62",
+                                           "BF_FAKE_CLASS": "2",
+                                           "BF_FAKE_DATA": "1"},
+                                          "stub cc writes bad ELF magic"))
             results.append(check_mismatch(lines, compiler, "aarch64-linux",
                                           Path(shutil.which("true") or "true"), host,
                                           "cc=true links nothing"))

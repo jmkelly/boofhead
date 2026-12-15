@@ -46,6 +46,7 @@ RUN_TIMEOUT = 1800
 
 sys.path.insert(0, str(TOOLS))
 
+from targets import read_elf_fields as elf_fields  # noqa: E402
 from x2 import (  # noqa: E402
     Failure,
     ensure_image,
@@ -110,13 +111,6 @@ def docker_build(image: str, work: Path, timeout: int) -> tuple[float, str]:
     if not out.exists():
         raise Failure("aarch64 gcc wrote no boofhead-c")
     return elapsed, " ".join(["gcc", *CROSS_FLAGS])
-
-
-def elf_fields(path: Path) -> tuple[int, int, int] | None:
-    data = path.read_bytes()[:20]
-    if len(data) < 20 or data[:4] != b"\x7fELF":
-        return None
-    return data[4], data[5], int.from_bytes(data[18:20], "little")
 
 
 def digest(data: bytes) -> str:

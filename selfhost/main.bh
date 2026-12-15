@@ -218,7 +218,7 @@ fn check_flags(command: str, root: str, flags: view Vec[str], from: u64) -> bool
       call buf.push_str(mut m, "` is not a `");
       call buf.push_str(mut m, command);
       call buf.push_str(mut m, "` flag");
-      call flag_message(root, buf.str(m));
+      call flag_message(root, buf.take_str(m));
       ret false;
     }
     if str.eq(name, flag) and takes_value(name) {
@@ -336,14 +336,7 @@ fn cache_dir() -> str {
     call buf.push_str(mut out, temp_dir());
     call buf.push_str(mut out, path_sep());
     call buf.push_str(mut out, "boofhead-cache");
-    ret buf.str(out);
-  }
-  if is_windows() {
-    let out: Buf = buf.init();
-    call buf.push_str(mut out, temp_dir());
-    call buf.push_str(mut out, path_sep());
-    call buf.push_str(mut out, "boofhead-cache");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret "/tmp/boofhead-cache";
 }
@@ -374,7 +367,7 @@ fn with_exe(path: str) -> str {
     let out: Buf = buf.init();
     call buf.push_str(mut out, path);
     call buf.push_str(mut out, ".exe");
-    ret buf.str(out);
+    ret buf.take_str(out);
   }
   ret path;
 }
@@ -389,7 +382,7 @@ fn cache_path_hash(h: u64, cc: str, target: str) -> str {
   } else {
     call buf.push_str(mut out, ".bin");
   }
-  ret buf.str(out);
+  ret buf.take_str(out);
 }
 
 fn copy_file(from: str, to: str) -> bool {
@@ -496,10 +489,8 @@ fn cache_store(key: str, from: str) -> unit {
   ret ();
 }
 
-// The cached artifact, or the build that fills it. Returns the executable path
-// to run, or an empty string after a failure that has already been reported.
-fn cached_binary_hash(h: u64, cc: str, target: str) -> str {
-  let key: str = cache_path_hash(h, cc, target);
+// The cached artifact at `key`, or an empty string when the cache has no entry.
+fn cached_binary(key: str) -> str {
   if path_exists(key) {
     ret key;
   }
@@ -603,27 +594,38 @@ fn target_message(target: str) -> str {
   ret buf.take_str(m);
 }
 
-// The identity of a file, or `None` when it cannot be read or is shorter than its
-// header. A target build reads the whole artifact once, which is a few kilobytes.
+// The identity of a file, or `None` when it cannot be read, is shorter than its
+// header, or lacks the ELF magic. Reads at most the first 20 bytes.
 fn read_elf_id(path: str) -> Opt[ElfId] {
   match io.open(path, Read) {
     Ok(f) => {
-      match io.read_all(f) {
-        Ok(bytes) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          let head: str = str.from_bytes(bytes);
-          if head.len < 20 {
-            ret None;
-          }
-          let machine: u64 = (head[18] as u64) | ((head[19] as u64) << 8);
-          ret Some(ElfId { ei_class: head[4] as u64, ei_data: head[5] as u64,
-            e_machine: machine });
-        },
-        Err(_e) => {
-          let _closed: Res[unit, IoErr] = io.close(f);
-          ret None;
+      let bytes: Buf = buf.init();
+      let chunk: Buf = buf.init();
+      while bytes.len < 20 {
+        match io.read_chunk(f, mut chunk, 20 - bytes.len) {
+          Ok(got) => {
+            if got == 0 {
+              break;
+            }
+            call buf.push_str(mut bytes, buf.str(chunk));
+          },
+          Err(_e) => { break; }
         }
       }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(chunk);
+      let head: str = buf.take_str(bytes);
+      if head.len < 20 {
+        ret None;
+      }
+      if head[0] != 0x7f or head[1] != 0x45
+        or head[2] != 0x4c or head[3] != 0x46
+      {
+        ret None;
+      }
+      let machine: u64 = (head[18] as u64) | ((head[19] as u64) << 8);
+      ret Some(ElfId { ei_class: head[4] as u64, ei_data: head[5] as u64,
+        e_machine: machine });
     },
     Err(_e) => { ret None; }
   }
@@ -651,7 +653,7 @@ fn elf_mismatch(root: str, out: str, target: str, want: ElfId, found: str) -> i3
   call buf.push_str(mut m, out);
   call buf.push_str(mut m, " is ");
   call buf.push_str(mut m, found);
-  call flag_message(root, buf.str(m));
+  call flag_message(root, buf.take_str(m));
   ret 1;
 }
 
@@ -1112,7 +1114,27 @@ fn publish_text(path: str, text: str) -> bool {
   ret install(tmp, path) == 0;
 }
 
+fn runtime_source() -> str {
+  let out: Buf = buf.init();
+  call runtime_text.add(mut out);
+  ret buf.take_str(out);
+}
+
 fn runtime_key(text: str, cc: str) -> u64 { ret str.hash(text) ^ (str.hash(cc) *% 0x100000001b3) ^ 0x72756e74696d65; }
+
+// Artifacts that link the runtime mix its key with a backend tag so native and
+// split cache entries cannot collide.
+fn linked_key_hash(text_hash: u64, rt_h: u64, tag: u64) -> u64 {
+  ret text_hash ^ (rt_h *% 0x100000001b3) ^ tag;
+}
+
+fn split_key_hash(c_hash: u64, rt_h: u64) -> u64 {
+  ret linked_key_hash(c_hash, rt_h, 0x73706c6974);
+}
+
+fn native_key_hash(body_hash: u64, rt_h: u64) -> u64 {
+  ret linked_key_hash(body_hash, rt_h, 0x6e6174697665);
+}
 
 // The runtime compiled on its own, keyed by the hash of its text and the driver.
 // The C and object land through a unique temporary path and a rename, so a
@@ -1141,13 +1163,12 @@ fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
 }
 
 // Assemble and link one emitted text at `out`; `body_hash` is its FNV-1a hash.
-fn assemble_text(body: str, body_hash: u64, out: str, cc: str) -> i32 {
+fn assemble_text(body: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let spath: str = temp_path_hash(body_hash, ".s");
   if not write_text(spath, body) {
     ret 3;
   }
-  let rt_buf: Buf = buf.init(); call runtime_text.add(mut rt_buf); let rt_text: str = buf.str(rt_buf);
-  let rt: Opt[str] = runtime_object(rt_text, runtime_key(rt_text, cc), cc); let opath: str = "";
+  let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let opath: str = "";
   match rt {
     Some(value) => { set opath = value; },
     None => { ret 3; }
@@ -1226,7 +1247,10 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
     }
   }
   let body_hash: u64 = str.hash(body);
-  let key: str = cache_path_hash(body_hash, cc, "");
+  let rt_text: str = runtime_source();
+  let rt_h: u64 = runtime_key(rt_text, cc);
+  let native_h: u64 = native_key_hash(body_hash, rt_h);
+  let key: str = cache_path_hash(native_h, cc, "");
   let cache_on: bool = not keep_c();
   if cache_on and path_exists(key) {
     let copied: i32 = cache_copy(key, out);
@@ -1234,7 +1258,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 0;
     }
   }
-  let status: i32 = assemble_text(body, body_hash, out, cc);
+  let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, out, cc);
   if status == 0 and cache_on {
     call cache_store(key, out);
   }
@@ -1317,11 +1341,9 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   }
   let c_hash: u64 = str.hash(c); let dest: str = out;
   if not combined {
-    let rt_buf: Buf = buf.init();
-    call runtime_text.add(mut rt_buf);
-    let rt_text: str = buf.str(rt_buf);
+    let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
-    let base_h: u64 = c_hash ^ (rt_h *% 0x100000001b3) ^ 0x73706c6974;
+    let base_h: u64 = split_key_hash(c_hash, rt_h);
     if target.len > 0 {
       let mix: u64 = cache_key_hash(base_h, cc, target);
       set dest = temp_path_hash(mix, ".elf");
@@ -1357,14 +1379,30 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
     ret 3;
   }
-  if keep_c() {
-    call io.print(cpath, "\n");
-  }
+  call io.print(cpath, "\n");
   let installed: i32 = deliver(dest, out, root, target, want);
   if installed != 0 {
     ret installed;
   }
   ret 0;
+}
+
+fn run_binary(bin: str, tail: view Vec[str]) -> i32 {
+  let run_args: Vec[str] = vec.with_cap(tail.len + 1);
+  call vec.push(mut run_args, bin);
+  let i: u64 = 0;
+  while i < tail.len {
+    call vec.push(mut run_args, tail[i]);
+    set i = i + 1;
+  }
+  match os.spawn(run_args) {
+    Ok(status) => { ret status; },
+    Err(e) => {
+      call io.eprint("boofhead ", version, ": internal error: cannot run `", bin, "` (", e.kind, ")\n");
+      ret 3;
+    }
+  }
+  ret 3;
 }
 
 fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
@@ -1383,31 +1421,20 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   }
   let cc: str = choose_cc("");
   let body_hash: u64 = str.hash(body);
-  let key: str = cache_path_hash(body_hash, cc, "");
-  let bin: str = cached_binary_hash(body_hash, cc, "");
+  let rt_text: str = runtime_source();
+  let rt_h: u64 = runtime_key(rt_text, cc);
+  let native_h: u64 = native_key_hash(body_hash, rt_h);
+  let key: str = cache_path_hash(native_h, cc, "");
+  let bin: str = cached_binary(key);
   if bin.len == 0 {
-    set bin = temp_path_hash(body_hash, exe_suffix());
-    let status: i32 = assemble_text(body, body_hash, bin, cc);
+    set bin = temp_path_hash(native_h, exe_suffix());
+    let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, bin, cc);
     if status != 0 {
       ret status;
     }
     call cache_store(key, bin);
   }
-  let run_args: Vec[str] = vec.with_cap(tail.len + 1);
-  call vec.push(mut run_args, bin);
-  let i: u64 = 0;
-  while i < tail.len {
-    call vec.push(mut run_args, tail[i]);
-    set i = i + 1;
-  }
-  match os.spawn(run_args) {
-    Ok(code) => { ret code; },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", bin, "` (", e.kind, ")\n");
-      ret 3;
-    }
-  }
-  ret 3;
+  ret run_binary(bin, tail);
 }
 
 fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
@@ -1424,13 +1451,11 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   let cc: str = choose_cc("");
   let c_hash: u64 = str.hash(c); let bin: str = "";
   if not combined {
-    let rt_buf: Buf = buf.init();
-    call runtime_text.add(mut rt_buf);
-    let rt_text: str = buf.str(rt_buf);
+    let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
-    let split_h: u64 = c_hash ^ (rt_h *% 0x100000001b3) ^ 0x73706c6974;
+    let split_h: u64 = split_key_hash(c_hash, rt_h);
     let key: str = cache_path_hash(split_h, cc, "");
-    let hit: str = cached_binary_hash(split_h, cc, "");
+    let hit: str = cached_binary(key);
     if hit.len > 0 {
       set bin = hit;
     } else {
@@ -1443,7 +1468,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     }
   } else {
     let key: str = cache_path_hash(c_hash, cc, "");
-    let hit: str = cached_binary_hash(c_hash, cc, "");
+    let hit: str = cached_binary(key);
     if hit.len > 0 {
       set bin = hit;
     } else {
@@ -1459,21 +1484,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
       call cache_store(key, bin);
     }
   }
-  let run_args: Vec[str] = vec.with_cap(tail.len + 1);
-  call vec.push(mut run_args, bin);
-  let i: u64 = 0;
-  while i < tail.len {
-    call vec.push(mut run_args, tail[i]);
-    set i = i + 1;
-  }
-  match os.spawn(run_args) {
-    Ok(status) => { ret status; },
-    Err(e) => {
-      call io.eprint("boofhead ", version, ": internal error: cannot run `", bin, "` (", e.kind, ")\n");
-      ret 3;
-    }
-  }
-  ret 3;
+  ret run_binary(bin, tail);
 }
 
 fn uses_native_backend(flags: view Vec[str]) -> bool {
