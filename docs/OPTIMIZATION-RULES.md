@@ -6,10 +6,9 @@ This file is the shared contract for agents optimizing Boofhead tool implementat
 ## Goal
 
 Make the Boofhead implementation faster than the original tool on its `gates/toolbench.txt`
-row. The six summary rows are the target: `grep-j1`, `find-j1`, `du`, `jq-array`,
-`jq-ndjson`, `awk`. The `grep-par` and `find-par` rows are informational because the
-Boofhead tools are single-threaded; treat them as a stretch goal only after the target is
-met.
+row. Report all eight rows, including slowdowns. For ripgrep and fd, compare
+`rg-j1` and `fd-j1` with one worker on each side, and `rg-default` and `fd-default`
+with each program's own default parallelism. Both Boofhead tools spawn tasks.
 
 ## Measure
 
@@ -23,8 +22,7 @@ Do not hardcode, cache, or precompute outputs. Do not special-case `/usr/include
 patterns `sockaddr_storage` or `struct`, specific paths, filenames, sizes, inode numbers,
 record counts, or corpus hashes. Do not feed a manifest or file list to the program. Do not
 skip the real directory walk, file reads, parsing, or search. Do not weaken output comparison.
-The gate note claiming both fd and Boofhead lstat every entry is false. fd uses `d_type` from
-`getdents64`. Equivalence means the same observable work and output, so a general dirent-type
+Equivalence means the same observable work and output, so a general dirent-type
 facility with an `lstat` fallback is legitimate. Do not edit `tools/toolbench.py`,
 `bench/measure.c`, corpus generation, the tool commands, or `gates/toolbench.txt` except with an
 honest `--record` after the final change.

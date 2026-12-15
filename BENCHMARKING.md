@@ -77,11 +77,11 @@ from `tools/toolbench.py` at a smaller size.
 
 Pair ratios are Boofhead divided by the C twin, so lower is better. Tool ratios are
 original tool divided by Boofhead, so higher is better. The quick tool and pair costs
-are example medians on the reference host; the full ratios come from
-`gates/bench.txt` and `gates/toolbench.txt`. Per-run medians on 30 to 100ms rows move
-by a few percent between runs, and quick ratios differ on rows whose phase mix changes
-with scale, notably `array_access` and `map_random`. Compare quick runs with quick
-runs, and let the gate scripts decide acceptance.
+are example medians; full ratios come from `gates/bench.txt` and the historical
+`gates/toolbench.txt` at `94ae244`. Quick and historical `fd` pit `fd -j1` against
+default Boofhead workers. Current toolbench pairs `-j1` with `BOOFHEAD_WORKERS=1`
+for both `fd` and ripgrep, leaves mmap at ripgrep's default in both rows, and also
+reports both tools at default parallelism. Compare quick runs with quick runs.
 
 At `--emit=asm --opt=2 --cc clang`, the six pair ratios in the same row order were
 2.74, 2.12, 1.63, 1.47, 2.06, and 4.13; a pairs-only run took 3.21s warm. Pairs-only
@@ -96,7 +96,7 @@ Rows left out of the fast suite and their owner:
 - `du` costs 0.24s per round for 1.17x headroom and overlaps the file walk and map
   rows; it stays in `toolbench.py`.
 - `jq-ndjson` overlaps the JSON parser path of `jq-array`; both stay in `toolbench.py`.
-- `grep` and the `rgbench.py` strategies stay for search changes because the `rg`
+- Ripgrep (`rg`) and the `rgbench.py` strategies stay for search changes because the `rg`
   baseline dominates wall time; run `rgbench.py --quick` while iterating.
 - The G6 loop budgets and G12 parallel kernels are milestone records, not per-change
   measurements. PAR cost probes run when the runtime task or pool changes.

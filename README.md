@@ -104,22 +104,22 @@ on the host. G20 refused the parallel authoring gate on first-attempt cost, so c
 
 ## Tool benchmarks
 
-Five standalone Boofhead tools against the programs they replace, using medians of 11
-runs on `/usr/include` (41,225 entries), 120,000 JSON records, and 600,000 CSV lines.
-All output pairs matched. Speedup is original time divided by Boofhead time; RAM is
-original RSS divided by Boofhead RSS (above 1x means Boofhead uses less). Recorded on an
-x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolbench.txt`.
+Run `python3 tools/toolbench.py --runs 11` from the repo root to build, generate inputs and measure.
+Replay commands in `build/toolbench/` with `BOOFHEAD_WORKERS` initially unset (120,000 JSON records, 600,000 CSV lines).
+`rg` is **ripgrep**, not GNU `grep`. Both sides use one worker for `-j1` and their own defaults otherwise.
+`bh-jq` and `bh-awk` implement only the programs shown. All outputs matched (sorted lines for tree walks, exact bytes otherwise).
+Speedup and RAM are original / Boofhead medians (wall time and peak RSS). [Host, versions, inputs and ranges](gates/toolbench.txt).
 
-| Tool | Workload | Original | Boofhead | Speedup | Original RSS | Boofhead RSS | RAM |
+| Original command | Boofhead command | Original ms | Boofhead ms | Speedup | Original RSS (MiB) | Boofhead RSS (MiB) | RAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rg` | grep `/usr/include`, 1 thread | 484.4 ms | 189.9 ms | 2.55x | 5.9 MiB | 8.6 MiB | 0.68x |
-| `rg` | grep `/usr/include`, all cores | 58.0 ms | 187.4 ms | 0.31x | 9.6 MiB | 8.6 MiB | 1.12x |
-| `fd` | find `/usr/include`, 1 thread | 62.3 ms | 14.8 ms | 4.22x | 9.1 MiB | 4.2 MiB | 2.17x |
-| `fd` | find `/usr/include`, default threads | 14.6 ms | 13.3 ms | 1.10x | 15.4 MiB | 4.2 MiB | 3.64x |
-| `du` | disk usage, `/usr/include` | 126.1 ms | 110.1 ms | 1.14x | 3.1 MiB | 5.6 MiB | 0.56x |
-| `jq` | 120,000 JSON records | 755.5 ms | 131.6 ms | 5.74x | 203.7 MiB | 2.2 MiB | 92.97x |
-| `jq` | same records as NDJSON | 556.7 ms | 109.5 ms | 5.08x | 3.8 MiB | 29.0 MiB | 0.13x |
-| `gawk` | 600,000-line CSV aggregate | 1,110.1 ms | 220.7 ms | 5.03x | 4.5 MiB | 60.8 MiB | 0.07x |
+| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore -j1 sockaddr_storage /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-rg tree sockaddr_storage /usr/include` | 516.5 | 1821.6 | 0.28x | 5.9 | 5.4 | 1.10x |
+| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore sockaddr_storage /usr/include` | `./bh-rg tree sockaddr_storage /usr/include` | 58.1 | 193.8 | 0.30x | 9.7 | 8.6 | 1.12x |
+| `fd -t f -H -I -F -s --color=never -j1 struct /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-fd struct /usr/include` | 65.5 | 41.4 | 1.58x | 9.1 | 5.2 | 1.76x |
+| `fd -t f -H -I -F -s --color=never struct /usr/include` | `./bh-fd struct /usr/include` | 14.6 | 13.9 | 1.05x | 15.5 | 4.3 | 3.61x |
+| `du -a -B512 /usr/include` | `./bh-du /usr/include` | 133.3 | 117.8 | 1.13x | 3.1 | 5.5 | 0.57x |
+| `jq -r '.[] \| select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_array.json` | `./bh-jq array corpus_array.json` | 796.6 | 152.3 | 5.23x | 203.7 | 2.2 | 93.12x |
+| `jq -r 'select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_ndjson.jsonl` | `./bh-jq ndjson corpus_ndjson.jsonl` | 538.4 | 149.3 | 3.61x | 3.9 | 2.2 | 1.77x |
+| `gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' corpus_awk.log` | `./bh-awk corpus_awk.log` | 1085.1 | 259.5 | 4.18x | 4.5 | 2.2 | 2.02x |
 
 ## The repository
 

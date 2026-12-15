@@ -1,59 +1,77 @@
 command: python3 tools/toolbench.py --runs 11 --record
-host: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz, 24 cores, kernel 7.3.6-17-omarchy, load 5.53
+host: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz, 24 logical CPUs, kernel 7.3.6-17-omarchy, load 1.12
 cc: /usr/bin/cc (cc (GCC) 16.2.1 20260810)
 versions: rg ripgrep 16.0.0, fd fd 10.5.2, du du (GNU coreutils) 9.12, jq jq-1.8.2, gawk GNU Awk 5.4.1, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 not installed: jaq, mawk, dua, dust
-tree: /usr/include, 41225 entries, 354.0 MiB; grep pattern 'sockaddr_storage', find pattern 'struct'
-json: 120000 records, 13.6 MiB array and NDJSON; awk: 600000 lines, 29.4 MiB
-build boofhead rg: 1105 ms
-build boofhead fd: 477 ms
-build boofhead du: 695 ms
-build boofhead jq: 981 ms
-build boofhead awk: 686 ms
-build total: 3944 ms (default C emitter, /usr/bin/cc)
+tree: /usr/include, 41225 entries, 354.0 MiB; ripgrep pattern 'sockaddr_storage', fd pattern 'struct'
+json: 120000 records, 13.6 MiB array and 13.5 MiB NDJSON; gawk: 600000 lines, 29.4 MiB
+build boofhead rg: 5448 ms
+build boofhead fd: 550 ms
+build boofhead du: 894 ms
+build boofhead jq: 701 ms
+build boofhead awk: 821 ms
+build total: 8413 ms (default C emitter, /usr/bin/cc)
 outputs: 8 of 8 pairs matched
 runs: 11, median, 1 warm-up, tool then boofhead each round; RSS from wait4 ru_maxrss through bench/measure.c
+BOOFHEAD_WORKERS unset unless shown; bh-jq and bh-awk implement fixed programs.
 
 workload                             tool ms boofhead ms  speedup  tool MiB   bh MiB  RAM x
-grep tree: rg -j1 --no-mmap           484.4      189.9    2.55x      5.9     8.6  0.68x
-    both walk /usr/include; fixed string; sorted match lines compared
-    tool min/med/max 470.5/484.4/534.7 ms (spread 13.3%), RSS 5.7/5.9/6.1 MiB
-    bh   min/med/max 180.4/189.9/202.7 ms (spread 11.7%), RSS 8.2/8.6/8.9 MiB
-grep tree: rg (all cores)              58.0      187.4    0.31x      9.6     8.6  1.12x
-    rg default threads; Boofhead scan uses 24 worker tasks
-    tool min/med/max 55.8/58.0/61.0 ms (spread 9.0%), RSS 9.3/9.6/10.0 MiB
-    bh   min/med/max 176.7/187.4/207.6 ms (spread 16.5%), RSS 8.4/8.6/8.9 MiB
-find tree: fd -j1                      62.3       14.8    4.22x      9.1     4.2  2.17x
-    both walk /usr/include; Boofhead uses dirent kinds with an lstat fallback
-    tool min/med/max 58.1/62.3/67.1 ms (spread 14.3%), RSS 8.9/9.1/9.4 MiB
-    bh   min/med/max 13.4/14.8/15.8 ms (spread 16.2%), RSS 4.0/4.2/4.3 MiB
-find tree: fd (default threads)        14.6       13.3    1.10x     15.4     4.2  3.64x
-    fd default threads; Boofhead tool is single-threaded
-    tool min/med/max 13.5/14.6/15.7 ms (spread 15.2%), RSS 14.5/15.4/16.1 MiB
-    bh   min/med/max 12.8/13.3/13.7 ms (spread 6.7%), RSS 3.9/4.2/4.4 MiB
-disk usage: du -a -B512               126.1      110.1    1.14x      3.1     5.6  0.56x
+ripgrep (rg): one worker              516.5     1821.6    0.28x      5.9     5.4  1.10x
+    original: /usr/bin/rg -F -n --no-heading --with-filename --text --hidden --no-ignore -j1 sockaddr_storage /usr/include
+    Boofhead: BOOFHEAD_WORKERS=1 /home/james/Work/cairn/build/toolbench/bh-rg tree sockaddr_storage /usr/include
+    output bytes: tool 9438, boofhead 9438
+    tool min/med/max 504.6/516.5/539.1 ms (spread 6.7%), RSS 5.8/5.9/6.0 MiB
+    bh   min/med/max 1798.2/1821.6/1852.6 ms (spread 3.0%), RSS 5.2/5.4/5.5 MiB
+ripgrep (rg): default workers          58.1      193.8    0.30x      9.7     8.6  1.12x
+    original: /usr/bin/rg -F -n --no-heading --with-filename --text --hidden --no-ignore sockaddr_storage /usr/include
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-rg tree sockaddr_storage /usr/include
+    output bytes: tool 9438, boofhead 9438
+    tool min/med/max 56.0/58.1/64.3 ms (spread 14.4%), RSS 9.2/9.7/10.1 MiB
+    bh   min/med/max 179.0/193.8/204.5 ms (spread 13.2%), RSS 8.1/8.6/9.0 MiB
+fd: one worker                         65.5       41.4    1.58x      9.1     5.2  1.76x
+    original: /usr/bin/fd -t f -H -I -F -s --color=never -j1 struct /usr/include
+    Boofhead: BOOFHEAD_WORKERS=1 /home/james/Work/cairn/build/toolbench/bh-fd struct /usr/include
+    output bytes: tool 8960, boofhead 8960
+    tool min/med/max 62.6/65.5/71.9 ms (spread 14.1%), RSS 8.8/9.1/9.3 MiB
+    bh   min/med/max 39.6/41.4/42.1 ms (spread 6.0%), RSS 5.0/5.2/5.3 MiB
+fd: default workers                    14.6       13.9    1.05x     15.5     4.3  3.61x
+    original: /usr/bin/fd -t f -H -I -F -s --color=never struct /usr/include
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-fd struct /usr/include
+    output bytes: tool 8960, boofhead 8960
+    tool min/med/max 13.8/14.6/15.8 ms (spread 14.2%), RSS 15.1/15.5/15.8 MiB
+    bh   min/med/max 13.6/13.9/15.0 ms (spread 9.9%), RSS 4.1/4.3/4.5 MiB
+disk usage: du -a -B512               133.3      117.8    1.13x      3.1     5.5  0.57x
+    original: /usr/bin/du -a -B512 /usr/include
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-du /usr/include
     both walk /usr/include, lstat, and count hardlinked inodes once
-    tool min/med/max 118.3/126.1/131.1 ms (spread 10.1%), RSS 3.1/3.1/3.2 MiB
-    bh   min/med/max 103.5/110.1/128.8 ms (spread 23.0%), RSS 5.4/5.6/5.6 MiB
-json array: jq -r filter              755.5      131.6    5.74x    203.7     2.2 92.97x
+    tool min/med/max 130.3/133.3/136.6 ms (spread 4.7%), RSS 3.1/3.1/3.2 MiB
+    bh   min/med/max 112.8/117.8/124.0 ms (spread 9.5%), RSS 5.4/5.5/5.6 MiB
+json array: jq -r filter              796.6      152.3    5.23x    203.7     2.2 93.12x
+    original: /usr/bin/jq -r '.[] | select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/Work/cairn/build/toolbench/corpus_array.json
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-jq array /home/james/Work/cairn/build/toolbench/corpus_array.json
     output bytes: tool 449662, boofhead 449662
-    tool min/med/max 744.7/755.5/802.7 ms (spread 7.7%), RSS 203.4/203.7/203.8 MiB
-    bh   min/med/max 125.7/131.6/141.0 ms (spread 11.6%), RSS 2.0/2.2/2.2 MiB
-json NDJSON: jq -r filter             513.7      129.5    3.97x      3.9     2.2  1.78x
+    tool min/med/max 783.7/796.6/847.0 ms (spread 7.9%), RSS 203.6/203.7/203.8 MiB
+    bh   min/med/max 145.7/152.3/160.6 ms (spread 9.8%), RSS 2.2/2.2/2.3 MiB
+json NDJSON: jq -r filter             538.4      149.3    3.61x      3.9     2.2  1.77x
+    original: /usr/bin/jq -r 'select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/Work/cairn/build/toolbench/corpus_ndjson.jsonl
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-jq ndjson /home/james/Work/cairn/build/toolbench/corpus_ndjson.jsonl
     output bytes: tool 449662, boofhead 449662
-    tool min/med/max 509.4/513.7/538.1 ms (spread 5.6%), RSS 3.8/3.9/4.0 MiB
-    bh   min/med/max 124.2/129.5/130.7 ms (spread 5.0%), RSS 2.0/2.2/2.2 MiB
-log fields: gawk -F, aggregate       1042.6      245.9    4.24x      4.5     2.2  2.02x
+    tool min/med/max 528.8/538.4/578.4 ms (spread 9.2%), RSS 3.8/3.9/4.0 MiB
+    bh   min/med/max 144.5/149.3/152.4 ms (spread 5.2%), RSS 2.0/2.2/2.3 MiB
+log fields: gawk -F, aggregate       1085.1      259.5    4.18x      4.5     2.2  2.02x
+    original: /usr/bin/gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' /home/james/Work/cairn/build/toolbench/corpus_awk.log
+    Boofhead: /home/james/Work/cairn/build/toolbench/bh-awk /home/james/Work/cairn/build/toolbench/corpus_awk.log
     output bytes: tool 590, boofhead 590
-    tool min/med/max 1001.0/1042.6/1100.0 ms (spread 9.5%), RSS 4.2/4.5/4.8 MiB
-    bh   min/med/max 242.0/245.9/258.6 ms (spread 6.7%), RSS 2.2/2.2/2.2 MiB
+    tool min/med/max 1067.8/1085.1/1147.3 ms (spread 7.3%), RSS 4.5/4.5/4.6 MiB
+    bh   min/med/max 248.5/259.5/278.3 ms (spread 11.5%), RSS 2.1/2.2/2.3 MiB
 
 speedup is tool median / boofhead median (>1 means Boofhead is faster); RAM x is tool RSS / boofhead RSS (>1 means Boofhead uses less).
-Raw grep/find/du output order is not compared because the originals do not fix a path order; sorted line sets are compared.
-summary grep-j1    speedup 2.55x tool/bh (484 ms vs 190 ms), RAM 0.68x tool/bh (5.9 vs 8.6 MiB; below 1 means Boofhead uses more)
-summary find-j1    speedup 4.22x tool/bh (62 ms vs 15 ms), RAM 2.17x tool/bh (9.1 vs 4.2 MiB; below 1 means Boofhead uses more)
-summary du         speedup 1.14x tool/bh (126 ms vs 110 ms), RAM 0.56x tool/bh (3.1 vs 5.6 MiB; below 1 means Boofhead uses more)
-summary jq-array   speedup 5.74x tool/bh (755 ms vs 132 ms), RAM 92.97x tool/bh (203.7 vs 2.2 MiB; below 1 means Boofhead uses more)
-summary jq-ndjson  speedup 3.97x tool/bh (514 ms vs 130 ms), RAM 1.78x tool/bh (3.9 vs 2.2 MiB; below 1 means Boofhead uses more)
-summary awk        speedup 4.24x tool/bh (1043 ms vs 246 ms), RAM 2.02x tool/bh (4.5 vs 2.2 MiB; below 1 means Boofhead uses more)
-Boofhead jq/awk stream bounded chunks into reused Bufs with per-record or per-line regions; Boofhead grep streams per file with a reused line Buf; Boofhead du reuses key Bufs and retains its seen map and path strings.
+rg/fd/du stdout compared as sorted lines including duplicates; jq/gawk stdout compared byte for byte. Timed output goes to /dev/null.
+summary rg-j1      speedup 0.28x tool/bh (516 ms vs 1822 ms), RAM 1.10x tool/bh (5.9 vs 5.4 MiB; below 1 means Boofhead uses more)
+summary rg-default speedup 0.30x tool/bh (58 ms vs 194 ms), RAM 1.12x tool/bh (9.7 vs 8.6 MiB; below 1 means Boofhead uses more)
+summary fd-j1      speedup 1.58x tool/bh (65 ms vs 41 ms), RAM 1.76x tool/bh (9.1 vs 5.2 MiB; below 1 means Boofhead uses more)
+summary fd-default speedup 1.05x tool/bh (15 ms vs 14 ms), RAM 3.61x tool/bh (15.5 vs 4.3 MiB; below 1 means Boofhead uses more)
+summary du         speedup 1.13x tool/bh (133 ms vs 118 ms), RAM 0.57x tool/bh (3.1 vs 5.5 MiB; below 1 means Boofhead uses more)
+summary jq-array   speedup 5.23x tool/bh (797 ms vs 152 ms), RAM 93.12x tool/bh (203.7 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary jq-ndjson  speedup 3.61x tool/bh (538 ms vs 149 ms), RAM 1.77x tool/bh (3.9 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary awk        speedup 4.18x tool/bh (1085 ms vs 259 ms), RAM 2.02x tool/bh (4.5 vs 2.2 MiB; below 1 means Boofhead uses more)

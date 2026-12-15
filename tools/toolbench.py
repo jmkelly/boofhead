@@ -4,10 +4,8 @@
 Each row builds a Boofhead tool, checks its output against the original tool, then
 times both in alternating rounds through bench/measure.c so peak RSS is the workload's.
 
-For grep, find and disk usage the Boofhead tool walks the real tree with
-`os.listdir` and `os.lstat`; no file list or metadata manifest is fed to it. The grep
-and find matches are fixed strings because the language has no regex engine. Match
-lines are compared as sorted line sets where the tools do not contract an output order.
+The ripgrep, fd and du comparisons walk the real tree on both sides. Searches
+use fixed strings. Tree output is sorted for comparison, retaining duplicates.
 
     python3 tools/toolbench.py
     python3 tools/toolbench.py --runs 7 --record
@@ -22,6 +20,7 @@ import argparse
 import json
 import os
 import random
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -34,7 +33,7 @@ BUILD = ROOT / "build" / "toolbench"
 BOOFHEAD = ROOT / "boofhead"
 LAUNCHER = BUILD / "measure"
 TREE = Path("/usr/include")
-GREP_PATTERN = "sockaddr_storage"
+RG_PATTERN = "sockaddr_storage"
 FD_PATTERN = "struct"
 MIN_RUNS = 5
 
@@ -154,11 +153,17 @@ def sorted_lines(data):
 
 
 class Pair:
-    def __init__(self, key, label, tool_argv, bh_argv, ordered=True, note=""):
+    def __init__(self, key, label, tool_argv, bh_argv, ordered=True, note="", single=False):
         self.key = key
         self.label = label
         self.tool_argv = tool_argv
         self.bh_argv = bh_argv
+        self.bh_env = os.environ.copy()
+        self.bh_env.pop("BOOFHEAD_WORKERS", None)
+        self.prefix = ""
+        if single:
+            self.bh_env["BOOFHEAD_WORKERS"] = "1"
+            self.prefix = "BOOFHEAD_WORKERS=1 "
         self.ordered = ordered
         self.note = note
         self.verified = False
@@ -167,7 +172,7 @@ class Pair:
 
     def verify(self):
         tool = run(self.tool_argv)
-        bh = run(self.bh_argv)
+        bh = run(self.bh_argv, env=self.bh_env)
         if tool.returncode != 0:
             fail(f"{self.label}: {self.tool_argv[0]} exited {tool.returncode}: "
                  f"{tool.stderr.decode(errors='replace')[:400]}")
@@ -188,9 +193,9 @@ class Pair:
         return tool.stdout, bh.stdout
 
 
-def measure(argv):
+def measure(argv, env=None):
     start = time.perf_counter()
-    done = run([LAUNCHER, *argv])
+    done = run([LAUNCHER, *argv], env=env)
     elapsed = time.perf_counter() - start
     fields = done.stdout.split()
     if done.returncode == 2 or len(fields) != 2:
@@ -204,13 +209,13 @@ def measure(argv):
 
 def time_pair(pair, runs):
     measure(pair.tool_argv)
-    measure(pair.bh_argv)
+    measure(pair.bh_argv, pair.bh_env)
     t_times, t_rss, b_times, b_rss = [], [], [], []
     for _ in range(runs):
         elapsed, rss = measure(pair.tool_argv)
         t_times.append(elapsed)
         t_rss.append(rss)
-        elapsed, rss = measure(pair.bh_argv)
+        elapsed, rss = measure(pair.bh_argv, pair.bh_env)
         b_times.append(elapsed)
         b_rss.append(rss)
     return t_times, t_rss, b_times, b_rss
@@ -291,16 +296,17 @@ def main():
     report = Report(args.record)
     report.say(f"command: python3 tools/toolbench.py "
                f"{' '.join(sys.argv[1:])}".rstrip())
-    report.say(f"host: {cpu_model()}, {os.cpu_count()} cores, kernel {os.uname().release}, "
+    report.say(f"host: {cpu_model()}, {os.cpu_count()} logical CPUs, kernel {os.uname().release}, "
                f"load {os.getloadavg()[0]:.2f}")
     report.say(f"cc: {cc} ({run([cc, '--version']).stdout.decode().splitlines()[0]})")
     report.say("versions: " + ", ".join(f"{k} {v}" for k, v in versions.items()))
     if missing:
         report.say("not installed: " + ", ".join(missing))
     report.say(f"tree: {TREE}, {files} entries, {tree_bytes / (1 << 20):.1f} MiB; "
-               f"grep pattern {GREP_PATTERN!r}, find pattern {FD_PATTERN!r}")
+               f"ripgrep pattern {RG_PATTERN!r}, fd pattern {FD_PATTERN!r}")
     report.say(f"json: {JSON_RECORDS} records, {json_bytes / (1 << 20):.1f} MiB array "
-               f"and NDJSON; awk: {AWK_LINES} lines, {log_bytes / (1 << 20):.1f} MiB")
+               f"and {ndjson.stat().st_size / (1 << 20):.1f} MiB NDJSON; "
+               f"gawk: {AWK_LINES} lines, {log_bytes / (1 << 20):.1f} MiB")
 
     builds = {}
     if args.skip_build:
@@ -327,22 +333,18 @@ def main():
                  "--hidden", "--no-ignore"]
     fd_common = ["-t", "f", "-H", "-I", "-F", "-s", "--color=never"]
     pairs = [
-        Pair("grep-j1", "grep tree: rg -j1 --no-mmap",
-             [rg, *rg_common, "-j1", "--no-mmap", GREP_PATTERN, str(TREE)],
-             [str(builds["rg"]), "tree", GREP_PATTERN, str(TREE)], ordered=False,
-             note="both walk /usr/include; fixed string; sorted match lines compared"),
-        Pair("grep-par", "grep tree: rg (all cores)",
-             [rg, *rg_common, GREP_PATTERN, str(TREE)],
-             [str(builds["rg"]), "tree", GREP_PATTERN, str(TREE)], ordered=False,
-             note="rg default threads; Boofhead scan uses 24 worker tasks"),
-        Pair("find-j1", "find tree: fd -j1",
+        Pair("rg-j1", "ripgrep (rg): one worker",
+             [rg, *rg_common, "-j1", RG_PATTERN, str(TREE)],
+             [str(builds["rg"]), "tree", RG_PATTERN, str(TREE)], ordered=False, single=True),
+        Pair("rg-default", "ripgrep (rg): default workers",
+             [rg, *rg_common, RG_PATTERN, str(TREE)],
+             [str(builds["rg"]), "tree", RG_PATTERN, str(TREE)], ordered=False),
+        Pair("fd-j1", "fd: one worker",
              [fd, *fd_common, "-j1", FD_PATTERN, str(TREE)],
-             [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False,
-             note="both walk /usr/include; Boofhead uses dirent kinds with an lstat fallback"),
-        Pair("find-par", "find tree: fd (default threads)",
+             [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False, single=True),
+        Pair("fd-default", "fd: default workers",
              [fd, *fd_common, FD_PATTERN, str(TREE)],
-             [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False,
-             note="fd default threads; Boofhead tool is single-threaded"),
+             [str(builds["fd"]), FD_PATTERN, str(TREE)], ordered=False),
         Pair("du", "disk usage: du -a -B512",
              [du, "-a", "-B512", str(TREE)],
              [str(builds["du"]), str(TREE)], ordered=False,
@@ -373,6 +375,7 @@ def main():
 
     report.say(f"runs: {args.runs}, median, 1 warm-up, tool then boofhead each round; "
                "RSS from wait4 ru_maxrss through bench/measure.c")
+    report.say("BOOFHEAD_WORKERS unset unless shown; bh-jq and bh-awk implement fixed programs.")
     report.say()
     header = (f"{'workload':34} {'tool ms':>9} {'boofhead ms':>11} {'speedup':>8} "
               f"{'tool MiB':>9} {'bh MiB':>8} {'RAM x':>6}")
@@ -386,6 +389,8 @@ def main():
         report.say(f"{pair.label:34} {ms(ts['median']):8.1f} "
                    f"{ms(bs['median']):10.1f} {speedup:7.2f}x "
                    f"{mib(tr['median']):8.1f} {mib(br['median']):7.1f} {ramx:5.2f}x")
+        report.say(f"    original: {shlex.join(pair.tool_argv)}")
+        report.say(f"    Boofhead: {pair.prefix}{shlex.join(pair.bh_argv)}")
         report.say(f"    {pair.note}" if pair.note else
                    f"    output bytes: tool {pair.tool_bytes}, boofhead {pair.bh_bytes}")
         report.say(f"    tool min/med/max {ms(ts['min']):.1f}/{ms(ts['median']):.1f}/"
@@ -399,19 +404,14 @@ def main():
     report.say()
     report.say("speedup is tool median / boofhead median (>1 means Boofhead is faster); "
                "RAM x is tool RSS / boofhead RSS (>1 means Boofhead uses less).")
-    report.say("Raw grep/find/du output order is not compared because the originals do "
-               "not fix a path order; sorted line sets are compared.")
-    for key, label in (("grep-j1", "grep-j1"), ("find-j1", "find-j1"),
-                       ("du", "du"), ("jq-array", "jq-array"),
-                       ("jq-ndjson", "jq-ndjson"), ("awk", "awk")):
-        ts, bs, tr, br, speedup, ramx = results[key]
-        report.say(f"summary {label:10} speedup {speedup:.2f}x tool/bh "
+    report.say("rg/fd/du stdout compared as sorted lines including duplicates; "
+               "jq/gawk stdout compared byte for byte. Timed output goes to /dev/null.")
+    for pair in pairs:
+        ts, bs, tr, br, speedup, ramx = results[pair.key]
+        report.say(f"summary {pair.key:10} speedup {speedup:.2f}x tool/bh "
                    f"({ms(ts['median']):.0f} ms vs {ms(bs['median']):.0f} ms), "
                    f"RAM {ramx:.2f}x tool/bh ({mib(tr['median']):.1f} vs "
                    f"{mib(br['median']):.1f} MiB; below 1 means Boofhead uses more)")
-    report.say("Boofhead jq/awk stream bounded chunks into reused Bufs with per-record or "
-               "per-line regions; Boofhead grep streams per file with a reused line Buf; "
-               "Boofhead du reuses key Bufs and retains its seen map and path strings.")
     report.write()
     return 0
 
