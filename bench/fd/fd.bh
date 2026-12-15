@@ -27,28 +27,26 @@ fn join_path(dir: str, name: str) -> str {
 }
 
 fn walk(dir: str, pat: str) -> unit {
-  region {
-    match os.listdir(dir) {
-      Ok(names) => {
-        let i: u64 = 0;
-        while i < names.len {
-          let name: str = names[i];
-          let child: str = join_path(dir, name);
-          match os.lstat(child) {
-            Ok(st) => {
-              if st.is_dir {
-                call walk(child, pat);
-              } else if st.is_file and contains(name, pat) {
-                call io.print(child, "\n");
-              }
-            },
-            Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
-          }
-          set i = i + 1;
+  match os.listdir(dir) {
+    Ok(names) => {
+      let i: u64 = 0;
+      while i < names.len {
+        let name: str = names[i];
+        let child: str = join_path(dir, name);
+        match os.lstat(child) {
+          Ok(st) => {
+            if st.is_dir {
+              call walk(child, pat);
+            } else if st.is_file and contains(name, pat) {
+              call io.print(child, "\n");
+            }
+          },
+          Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
         }
-      },
-      Err(e) => { call io.eprint("fd: ", dir, ": ", e.kind, "\n"); }
-    }
+        set i = i + 1;
+      }
+    },
+    Err(e) => { call io.eprint("fd: ", dir, ": ", e.kind, "\n"); }
   }
   ret ();
 }
