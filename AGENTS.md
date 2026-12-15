@@ -23,6 +23,7 @@ Work in **Kelso mode** for the whole session. Read `/home/james/.agents/skills/k
 - `compiler/DECISIONS.md` is the live interpretation choices.
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
 - `MODEL-ACCESS.md` is the delegation models, in preferred order, and the re-probe script.
+- `docs/OPTIMIZATION-RULES.md` is the shared contract for toolbench optimization runs.
 
 Beads owns the backlog and its execution order. `HANDOFF.md` does not list tasks; `ROADMAP.md` owns milestone intent and gate definitions.
 
