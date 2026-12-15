@@ -181,10 +181,10 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.23s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.55s |
-| full corpus | under 19 seconds | 17.06s cold, 0.31s warm |
-| compiler source, excluding the library | under 25k lines | 24,602 |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.27s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.60s |
+| full corpus | under 19 seconds | 24.81s cold, 0.33s warm |
+| compiler source, excluding the library | under 25k lines | 24,933 |
 
 ## Stop line
 

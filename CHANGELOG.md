@@ -36,13 +36,14 @@ code needs a minor version bump; removing or reusing one never happens.
   `tools/install.sh`, which installs one binary named `boofhead`.
 - SIMD: `boofhead_str_find` uses `memchr` for a one byte needle and an SSE2 two
   byte filter under `__SSE2__`, with the scalar loop as the fallback and tail.
+- Memory ownership: container-owned heap runs with shrink/release, bounded `io.read_chunk` streaming in tools, canonical struct field order, and `Opt[bool]`/`Opt[str]` niches.
 
 ### Changed
 
 - The C emitter drops a proven index bound and a proven arithmetic check; the
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
-- Corpus 117 to 164 cases, strict targets 85 to 100, compiler source 21846 lines
-  to 24602.
+- Corpus 117 to 176 cases, strict targets 85 to 108, compiler source 21846 lines
+  to 24933.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
@@ -59,17 +60,17 @@ code needs a minor version bump; removing or reusing one never happens.
 - Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.70x, array_access 1.94x, map_ops 1.60x, map_random 1.37x,
   region_churn 1.85x, small_regions 2.12x, string_scan 3.89x; RSS ratio 0.91 to 1.00.
 - C table, default `--emit=c`: ratios 1.04x to 1.46x on the same seven pairs.
-- G6 loop budget: self-compile 1.23s / 2.0s, edit rebuild 1.55s / 3.0s, full corpus 17.06s / 19.0s
-  (re-derived at 164 cases; first median 17.19s missed 17.0s), source 24602 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 2 and 3 byte identical, 84071 C lines identical from
+- G6 loop budget: self-compile 1.27s / 2.0s, edit rebuild 1.60s / 3.0s, full corpus 24.81s / 19.0s
+  (shared-host cc limiter; 0.33s warm), source 24933 / 25000 lines. Three of four met.
+- G5 fixpoint: stages 2 and 3 byte identical, 87873 C lines identical from
   stages 0, 1 and 2.
-- G7 native parity: 100 of 100 programs agree at opt 2, zero unsupported,
+- G7 native parity: 108 of 108 programs agree at opt 0, 1 and 2, zero unsupported,
   and the three native self-host stages are byte identical.
 - G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers, and chunk bounds are
   a source function. G12: all eight pairs stayed under the 1.20 ratio bound, measured 1.017 to 1.107.
   G20: the authoring threshold refused the design; race-freedom checks still cleared 36 of 36 built
   and final runs with no violations. G15: the native backend covers par. G16/G19: task guard and
-  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 157 programs agree on aarch64 under qemu.
+  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 185 programs agree on aarch64 under qemu.
 - `boofhead_str_find`: 7.5 GiB/s on the SSE2 two byte filter and 1.7 GiB/s on
   `memchr`, against 268 MiB/s for a memcmp per byte.
 - DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus
