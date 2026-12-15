@@ -1,7 +1,10 @@
+use analysis;
 use ast;
 use buf;
 use diag;
+use layout;
 use map;
+use plan;
 use program;
 use runtime_text;
 use sort;
@@ -32,28 +35,6 @@ struct Thunk {
   wrap: str
 }
 
-// A proven fact about a binding, holding at every point of the loop body that
-// the edge which proved it dominates. `place` is the container whose length
-// bounds `idx`; an interval fact leaves it 0 and fills `lo`/`hi` instead. A call
-// may write through a `mut` argument and so ends every fact, which is what the
-// epoch counts. A write ends only the facts that name that binding, which is
-// what the two versions count.
-struct IndexFact {
-  idx: u64,
-  place: u64,
-  idx_ver: u64,
-  place_ver: u64,
-  epoch: u64,
-  lo: i64,
-  hi: i64
-}
-
-// An integer interval, one end of the type's range included.
-struct Range {
-  lo: i64,
-  hi: i64
-}
-
 // `stage` holds one function's lines and `marks` the diagnostic line table. Both
 // are snapshots because a view cannot be stored. `scratch` is the reusable line
 // buffer behind `w`, cleared per line so the backing allocation grows once.
@@ -74,11 +55,7 @@ struct Gen {
   tmpn: u64,
   regions: u64,
   loop_regions: Vec[u64],
-  ranges: Vec[IndexFact],
-  fact_floors: Vec[u64],
-  range_epoch: u64,
-  versions: Map[u64, u64],
-  write_clock: u64,
+  facts: Analysis,
   scratch: Buf,
   piece: Buf
 }
@@ -170,8 +147,7 @@ fn gen_new(p: Program, d: view Diags) -> Gen {
     type_decls: vec.with_cap(16), declared: map.init(), thunks: map.init(),
     thunk_decls: vec.with_cap(4), thunk_bodies: vec.with_cap(4),
     indent: 0, tmpn: 0, regions: 0, loop_regions: vec.with_cap(4),
-    ranges: vec.with_cap(4), fact_floors: vec.with_cap(4), range_epoch: 0,
-    versions: map.init(), write_clock: 0, scratch: buf.init(), piece: buf.init(),
+    facts: analysis.init(2), scratch: buf.init(), piece: buf.init(),
   };
 }
 
@@ -802,66 +778,6 @@ fn payload_path(kind: u32, tag: u32, index: u64) -> str {
   ret cat4("u.v", deci(tag as u64), ".f", deci(index));
 }
 
-fn payload_types(g: mut Gen, t: u32, tag: u32) -> Vec[u32] {
-  let out: Vec[u32] = vec.with_cap(2);
-  let r: TypeRec = types.rec(g.p.types, t);
-  if r.kind == ty_opt {
-    if tag != 0 {
-      call vec.push(mut out, r.a);
-    }
-  } else if r.kind == ty_res {
-    if tag == 0 {
-      call vec.push(mut out, r.a);
-    } else {
-      call vec.push(mut out, r.b);
-    }
-  } else if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(g.p, r.name);
-    if (tag as u64) < info.nvariants as u64 {
-      let v: VariantRec = g.p.variants[info.variants_start as u64 + (tag as u64)];
-      let i: u64 = 0;
-      while i < v.nparams as u64 {
-        let pt: u32 = program.variant_param(g.p, v, i);
-        call vec.push(mut out, pt);
-        set i = i + 1;
-      }
-    }
-  }
-  ret out;
-}
-
-fn variant_tag(g: mut Gen, t: u32, name: str) -> u32 {
-  let r: TypeRec = types.rec(g.p.types, t);
-  if r.kind == ty_opt {
-    if str.eq(name, "Some") {
-      ret 1;
-    }
-    ret 0;
-  }
-  if r.kind == ty_res {
-    if str.eq(name, "Ok") {
-      ret 0;
-    }
-    ret 1;
-  }
-  if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(g.p, r.name);
-    let i: u64 = 0;
-    while i < info.nvariants as u64 {
-      let v: VariantRec = g.p.variants[info.variants_start as u64 + i];
-      if str.eq(v.name, name) {
-        ret i as u32;
-      }
-      set i = i + 1;
-    }
-  }
-  ret 0;
-}
-
-fn res_of(g: mut Gen, ok: u32, err: u32) -> u32 {
-  ret types.res_ty(mut g.p.types, ok, err);
-}
-
 // --------------------------------------------------------------------- names
 
 fn fname(g: mut Gen, f: FuncRec) -> str {
@@ -1225,89 +1141,7 @@ fn place_lvalue(g: mut Gen, id: u32) -> str {
 
 // ---------------------------------------------------------------- bound proof
 
-// A binding's write counter. An assignment to that binding takes a new number,
-// so only the facts recorded after it are still about its value, and an
-// assignment to any other binding leaves them alone.
-fn proof_version(g: mut Gen, uid: u64) -> u64 {
-  match map.get(g.versions, uid) {
-    Some(v) => { ret v; },
-    None => {}
-  }
-  ret 0;
-}
-
-fn proof_bump(g: mut Gen, uid: u64) -> unit {
-  set g.write_clock = g.write_clock + 1;
-  call map.set(mut g.versions, uid, g.write_clock);
-  ret ();
-}
-
-fn proof_uid(g: mut Gen, id: u32) -> u64 {
-  let at: u32 = ast.unparen(g.p.ast, id);
-  if program.has_binding(g.p, at as u64) {
-    ret program.binding_of(g.p, at as u64).uid;
-  }
-  ret 0;
-}
-
-// A loop head, counted in facts: entries below the floor belong to an enclosing
-// block and are not trusted inside this one. A head is reached from the entry and
-// from the back edge, so a write emitted later in the body reaches a use earlier
-// in the body on the next trip, where the write's version bump is not visible.
-// Nothing proved outside a loop survives that.
-fn proof_floor(g: mut Gen) -> u64 {
-  if g.fact_floors.len == 0 {
-    ret 0;
-  }
-  ret g.fact_floors[g.fact_floors.len - 1];
-}
-
-fn proof_push(g: mut Gen) -> unit {
-  call vec.push(mut g.fact_floors, g.ranges.len);
-  ret ();
-}
-
-fn proof_drop(g: mut Gen) -> unit {
-  let floor: u64 = proof_floor(mut g);
-  while g.ranges.len > floor {
-    let _f: Opt[IndexFact] = vec.pop(mut g.ranges);
-  }
-  let _floor: Opt[u64] = vec.pop(mut g.fact_floors);
-  ret ();
-}
-
-// `i < v.len`, where both sides are plain bindings and the index is unsigned.
-// That is the whole proof: a loop condition, not a range analysis.
-fn proof_fact(g: mut Gen, cond: u32) -> Opt[IndexFact] {
-  let at: u32 = ast.unparen(g.p.ast, cond);
-  let n: Node = ast.node(g.p.ast, at);
-  if n.kind != nk_binary or not str.eq(n.text, "<") {
-    ret None;
-  }
-  let idx: u64 = proof_uid(mut g, n.a);
-  if idx == 0 {
-    ret None;
-  }
-  let it: u32 = expr_type(mut g, n.a, unit_id);
-  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
-    ret None;
-  }
-  let rhs: u32 = ast.unparen(g.p.ast, n.b);
-  let rn: Node = ast.node(g.p.ast, rhs);
-  if rn.kind != nk_field_expr or not str.eq(rn.text, "len") {
-    ret None;
-  }
-  let place: u64 = proof_uid(mut g, rn.a);
-  if place == 0 {
-    ret None;
-  }
-  ret Some(IndexFact {
-    idx: idx, place: place, idx_ver: proof_version(mut g, idx),
-    place_ver: proof_version(mut g, place), epoch: g.range_epoch,
-    lo: 0, hi: 0,
-  });
-}
-
+// The left operand of `and` proves facts and ranges for the right operand.
 fn proof_record(g: mut Gen, cond: u32) -> unit {
   let at: u32 = ast.unparen(g.p.ast, cond);
   let n: Node = ast.node(g.p.ast, at);
@@ -1316,305 +1150,14 @@ fn proof_record(g: mut Gen, cond: u32) -> unit {
     call proof_record(mut g, n.b);
     ret ();
   }
-  match proof_fact(mut g, at) {
-    Some(f) => { call vec.push(mut g.ranges, f); },
+  match analysis.fact_of(g.facts, g.p, at) {
+    Some(found) => { call analysis.add_fact(mut g.facts, found); },
     None => {}
   }
   ret ();
 }
 
-// True when `idx` is a plain unsigned binding, an enclosing loop proved
-// `idx < base.len`, and nothing since then could have changed either one. This is
-// the same fact `selfhost/asm.bh` keeps: the check is redundant, not absent.
-fn proof_proven(g: mut Gen, idx: u32, base: u32) -> bool {
-  let iu: u64 = proof_uid(mut g, idx);
-  if iu == 0 {
-    ret false;
-  }
-  let pu: u64 = proof_uid(mut g, base);
-  if pu == 0 {
-    ret false;
-  }
-  let it: u32 = expr_type(mut g, idx, unit_id);
-  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
-    ret false;
-  }
-  let iv: u64 = proof_version(mut g, iu);
-  let pv: u64 = proof_version(mut g, pu);
-  let i: u64 = proof_floor(mut g);
-  while i < g.ranges.len {
-    let f: IndexFact = g.ranges[i];
-    if f.idx == iu and f.place == pu and f.epoch == g.range_epoch
-      and f.idx_ver == iv and f.place_ver == pv {
-      ret true;
-    }
-    set i = i + 1;
-  }
-  ret false;
-}
-
-// ------------------------------------------------------------ arithmetic ranges
-
-// The part of a type's range that i64 holds. A u64 above 2^63 - 1 is left out,
-// so a range that only pins such a value is dropped rather than guessed.
-fn type_hi(g: mut Gen, t: u32) -> i64 {
-  let bits: u32 = types.int_bits(g.p.types, t);
-  if bits == 0 or bits == 64 {
-    ret 9223372036854775807;
-  }
-  let span: u64 = (1 as u64) << (bits as u64);
-  if types.is_signed(g.p.types, t) {
-    ret ((span >> (1 as u64)) - (1 as u64)) as i64;
-  }
-  ret (span - (1 as u64)) as i64;
-}
-
-fn type_lo(g: mut Gen, t: u32) -> i64 {
-  let bits: u32 = types.int_bits(g.p.types, t);
-  if bits == 0 or not types.is_signed(g.p.types, t) {
-    ret 0;
-  }
-  if bits == 64 {
-    ret 0 - 9223372036854775807 - 1;
-  }
-  let half: u64 = (1 as u64) << ((bits as u64) - (1 as u64));
-  ret 0 - (half as i64);
-}
-
-fn fits_type(g: mut Gen, t: u32, lo: i64, hi: i64) -> bool {
-  if not types.is_integer(g.p.types, t) or lo > hi {
-    ret false;
-  }
-  let low_ok: bool = lo >= type_lo(mut g, t);
-  let high_ok: bool = hi <= type_hi(mut g, t);
-  ret low_ok and high_ok;
-}
-
-// Every step tests the guard before it computes, so the compiler's own checked
-// arithmetic never traps on a value the result would not fit.
-fn add_end(x: i64, k: i64) -> Opt[i64] {
-  if k > 0 and x > 9223372036854775807 - k {
-    ret None;
-  }
-  if k < 0 and x < (0 - 9223372036854775807 - 1) - k {
-    ret None;
-  }
-  ret Some(x + k);
-}
-
-fn sub_end(x: i64, k: i64) -> Opt[i64] {
-  if k > 0 and x < (0 - 9223372036854775807 - 1) + k {
-    ret None;
-  }
-  if k < 0 and x > 9223372036854775807 + k {
-    ret None;
-  }
-  ret Some(x - k);
-}
-
-fn abs_i64(x: i64) -> u64 {
-  if x >= 0 {
-    ret x as u64;
-  }
-  ret 0 -% (x as u64);
-}
-
-fn mul_end(x: i64, k: i64) -> Opt[i64] {
-  if x == 0 or k == 0 {
-    ret Some(0);
-  }
-  let mx: u64 = abs_i64(x);
-  let mk: u64 = abs_i64(k);
-  let max: u64 = 0 -% 1;
-  if mx > max / mk {
-    ret None;
-  }
-  let m: u64 = mx * mk;
-  if m > 9223372036854775807 {
-    ret None;
-  }
-  let flipped: bool = false;
-  if x < 0 { set flipped = not flipped; }
-  if k < 0 { set flipped = not flipped; }
-  if flipped {
-    ret Some(0 - (m as i64));
-  }
-  ret Some(m as i64);
-}
-
-fn lowest4(a: i64, b: i64, c: i64, d: i64) -> i64 {
-  let out: i64 = a;
-  if b < out { set out = b; }
-  if c < out { set out = c; }
-  if d < out { set out = d; }
-  ret out;
-}
-
-fn highest4(a: i64, b: i64, c: i64, d: i64) -> i64 {
-  let out: i64 = a;
-  if b > out { set out = b; }
-  if c > out { set out = c; }
-  if d > out { set out = d; }
-  ret out;
-}
-
-fn keep_range(g: mut Gen, t: u32, lo: i64, hi: i64) -> Opt[Range] {
-  if fits_type(mut g, t, lo, hi) {
-    ret Some(Range { lo: lo, hi: hi });
-  }
-  ret None;
-}
-
-// The worst-case interval of `a op b`, or nothing when an end leaves i64 or the
-// result leaves the type. The clauses:
-//  - `+` is monotone, so its ends are the sums of the low ends and the high ends.
-//  - `-` is monotone in the left and antitone in the right, so its low end is
-//    `a.lo - b.hi` and its high end is `a.hi - b.lo`.
-//  - `*` is monotone in each side for a fixed sign, so the four corner products
-//    hold both ends.
-fn combine_range(g: mut Gen, op: str, t: u32, a: Range, b: Range) -> Opt[Range] {
-  if str.eq(op, "+") {
-    match add_end(a.lo, b.lo) {
-      Some(l) => {
-        match add_end(a.hi, b.hi) {
-          Some(h) => { ret keep_range(mut g, t, l, h); },
-          None => {}
-        }
-      },
-      None => {}
-    }
-    ret None;
-  }
-  if str.eq(op, "-") {
-    match sub_end(a.lo, b.hi) {
-      Some(l) => {
-        match sub_end(a.hi, b.lo) {
-          Some(h) => { ret keep_range(mut g, t, l, h); },
-          None => {}
-        }
-      },
-      None => {}
-    }
-    ret None;
-  }
-  match mul_end(a.lo, b.lo) {
-    Some(p0) => {
-      match mul_end(a.lo, b.hi) {
-        Some(p1) => {
-          match mul_end(a.hi, b.lo) {
-            Some(p2) => {
-              match mul_end(a.hi, b.hi) {
-                Some(p3) => {
-                  ret keep_range(mut g, t,
-                    lowest4(p0, p1, p2, p3), highest4(p0, p1, p2, p3));
-                },
-                None => {}
-              }
-            },
-            None => {}
-          }
-        },
-        None => {}
-      }
-    },
-    None => {}
-  }
-  ret None;
-}
-
-// The i64 a literal or named constant denotes, or None when it is negative, not
-// an integer, or above i64's range. A constant is resolved the way `emit_name`
-// resolves it.
-fn range_const(g: mut Gen, id: u32) -> Opt[i64] {
-  let at: u32 = ast.unparen(g.p.ast, id);
-  let n: Node = ast.node(g.p.ast, at);
-  if n.kind == nk_int or n.kind == nk_byte {
-    if n.n <= 9223372036854775807 {
-      ret Some(n.n as i64);
-    }
-    ret None;
-  }
-  if n.kind == nk_bool {
-    if n.n != 0 {
-      ret Some(1);
-    }
-    ret Some(0);
-  }
-  match map.get(g.p.const_refs, at as u64) {
-    Some(index) => {
-      let c: ConstRec = program.const_at(g.p, index);
-      if c.kind == const_bool {
-        if c.bval {
-          ret Some(1);
-        }
-        ret Some(0);
-      }
-      if c.kind == const_str or c.kind == const_float or c.negative {
-        ret None;
-      }
-      if c.ival <= 9223372036854775807 {
-        ret Some(c.ival as i64);
-      }
-    },
-    None => {}
-  }
-  ret None;
-}
-
-// The newest live interval for a binding, if any. A newer fact for the same
-// binding with a stale version or epoch hides every older one, exactly as a
-// newer write hides what an earlier one proved.
-fn lookup_range(g: mut Gen, uid: u64) -> Opt[Range] {
-  let floor: u64 = proof_floor(mut g);
-  let ver: u64 = proof_version(mut g, uid);
-  let i: u64 = g.ranges.len;
-  while i > floor {
-    set i = i - 1;
-    let f: IndexFact = g.ranges[i];
-    if f.place == 0 and f.idx == uid {
-      if f.idx_ver == ver and f.epoch == g.range_epoch {
-        ret Some(Range { lo: f.lo, hi: f.hi });
-      }
-      ret None;
-    }
-  }
-  ret None;
-}
-
-// The interval a literal or a binding with a live interval is known to lie in.
-fn range_of(g: mut Gen, id: u32) -> Opt[Range] {
-  let at: u32 = ast.unparen(g.p.ast, id);
-  let t: u32 = expr_type(mut g, at, unit_id);
-  if not types.is_integer(g.p.types, t) {
-    ret None;
-  }
-  match range_const(mut g, at) {
-    Some(v) => {
-      ret keep_range(mut g, t, v, v);
-    },
-    None => {}
-  }
-  let n: Node = ast.node(g.p.ast, at);
-  if n.kind == nk_name {
-    let uid: u64 = proof_uid(mut g, at);
-    if uid != 0 {
-      match lookup_range(mut g, uid) {
-        Some(r) => { ret keep_range(mut g, t, r.lo, r.hi); },
-        None => {}
-      }
-    }
-  }
-  ret None;
-}
-
-// `i < limit` proves `i` in [0, limit) for an unsigned `i` when `limit`'s own
-// interval is known and fits i64. `epoch` is the one from before the condition
-// was emitted: a call in the condition could have written `i` through a `mut`
-// argument, and then the compare read a value the body no longer sees.
 fn proof_range(g: mut Gen, cond: u32, epoch: u64) -> unit {
-  if epoch != g.range_epoch {
-    ret ();
-  }
   let at: u32 = ast.unparen(g.p.ast, cond);
   let n: Node = ast.node(g.p.ast, at);
   if n.kind == nk_binary and str.eq(n.text, "and") {
@@ -1622,62 +1165,11 @@ fn proof_range(g: mut Gen, cond: u32, epoch: u64) -> unit {
     call proof_range(mut g, n.b, epoch);
     ret ();
   }
-  if n.kind != nk_binary or not str.eq(n.text, "<") {
-    ret ();
-  }
-  let uid: u64 = proof_uid(mut g, n.a);
-  if uid == 0 {
-    ret ();
-  }
-  let it: u32 = expr_type(mut g, n.a, unit_id);
-  if not types.is_integer(g.p.types, it) or types.is_signed(g.p.types, it) {
-    ret ();
-  }
-  if expr_type(mut g, n.b, unit_id) != it {
-    ret ();
-  }
-  match range_of(mut g, n.b) {
-    Some(r) => {
-      if r.lo >= 0 and r.hi > 0 {
-        call vec.push(mut g.ranges, IndexFact {
-          idx: uid, place: 0, idx_ver: proof_version(mut g, uid), place_ver: 0,
-          epoch: g.range_epoch, lo: 0, hi: r.hi - 1,
-        });
-      }
-    },
+  match analysis.proof_bound(g.facts, g.p, at, epoch) {
+    Some(bound) => { call analysis.add_bound(mut g.facts, bound); },
     None => {}
   }
   ret ();
-}
-
-// True when `n` is a checked `+`, `-` or `*` whose result cannot leave `t`, so
-// the runtime call that traps on overflow is dead. Every unknown answer falls
-// back to the check, because a missed trap is a silent wrong answer.
-fn proof_arith(g: mut Gen, n: Node, t: u32) -> bool {
-  if not str.eq(n.text, "+") and not str.eq(n.text, "-") and not str.eq(n.text, "*") {
-    ret false;
-  }
-  if not types.is_integer(g.p.types, t) {
-    ret false;
-  }
-  if expr_type(mut g, n.a, unit_id) != t or expr_type(mut g, n.b, unit_id) != t {
-    ret false;
-  }
-  let left: Range = Range { lo: 0, hi: 0 };
-  match range_of(mut g, n.a) {
-    Some(r) => { set left = r; },
-    None => { ret false; }
-  }
-  match range_of(mut g, n.b) {
-    Some(right) => {
-      match combine_range(mut g, n.text, t, left, right) {
-        Some(_) => { ret true; },
-        None => {}
-      }
-    },
-    None => {}
-  }
-  ret false;
 }
 
 fn index_lvalue(g: mut Gen, at: u32) -> str {
@@ -1690,7 +1182,8 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
   if types.is_array(g.p.types, bt) {
     set length = deci(types.array_len(g.p.types, bt));
   }
-  if not proof_proven(mut g, n.b, n.a) {
+  let idx_ty: u32 = expr_type(mut g, n.b, unit_id);
+  if not analysis.proven(g.facts, g.p, n.b, n.a, idx_ty) {
     let where: str = node_loc(mut g, n);
     let line: Buf = buf.init();
     call buf.push_str(mut line, "if (");
@@ -1872,19 +1365,19 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
   let rt: u32 = program.expr_type_or(g.p, id as u64, i64_ty);
   if str.eq(n.text, "and") or str.eq(n.text, "or") {
     let is_and: bool = str.eq(n.text, "and");
-    let epoch: u64 = g.range_epoch;
+    let epoch: u64 = g.facts.epoch;
     let left_text: str = emit(mut g, n.a);
     let left: str = temp_init(mut g, "uint8_t", left_text);
-    let mark: u64 = g.ranges.len;
+    let fact_mark: u64 = g.facts.ranges.len;
+    let bound_mark: u64 = g.facts.bounds.len;
     if is_and {
       call proof_record(mut g, n.a);
       call proof_range(mut g, n.a, epoch);
     }
     let right: str = isolated(mut g, n.b);
     if is_and {
-      while g.ranges.len > mark {
-        let _removed: Opt[IndexFact] = vec.pop(mut g.ranges);
-      }
+      call analysis.drop_facts(mut g.facts, fact_mark);
+      call analysis.drop_bounds(mut g.facts, bound_mark);
     }
     let c_op: str = "||";
     if is_and {
@@ -2003,7 +1496,7 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
   if is_arith(n.text) {
     let name: str = types.name_of(g.p.types, lt);
     if not str.eq(n.text, "/") and not str.eq(n.text, "%") {
-      if proof_arith(mut g, n, lt) {
+      if analysis.proof_arith(g.facts, g.p, n, lt) {
         ret wrap_unsigned(ct, unsigned_name(name), left, n.text, right);
       }
     }
@@ -2117,11 +1610,11 @@ fn emit_variant_lit(g: mut Gen, id: u32) -> str {
   let n: Node = ast.node(g.p.ast, id);
   let t: u32 = program.expr_type_or(g.p, id as u64, unit_id);
   let ct: str = ctype(mut g, t);
-  let tag: u32 = variant_tag(mut g, t, n.text);
+  let tag: u32 = layout.variant_tag(g.p, t, n.text);
   let name: str = temp_empty(mut g, ct);
   call w(mut g, cat4(name, ".tag = ", deci(tag as u64), ";"));
   let kind: u32 = types.kind_of(g.p.types, t);
-  let params: Vec[u32] = payload_types(mut g, t, tag);
+  let params: Vec[u32] = layout.payload_types(g.p, t, tag);
   let count: u64 = ast.kid_count(g.p.ast, id);
   let i: u64 = 0;
   while i < count and i < params.len {
@@ -2193,7 +1686,7 @@ fn arg_at(g: mut Gen, call_id: u32, i: u64) -> u32 {
 fn emit_call(g: mut Gen, id: u32) -> str {
   // A call may write through a `mut` argument, which can move an index or a
   // length a loop proved, so it ends every fact before its own arguments.
-  set g.range_epoch = g.range_epoch + 1;
+  call analysis.advance_epoch(mut g.facts);
   match map.get(g.p.call_targets, id as u64) {
     Some(t) => {
       if t.kind == target_direct {
@@ -2322,50 +1815,51 @@ fn slice_value(g: mut Gen, arg: u32, ptype: u32) -> str {
 // ------------------------------------------------------------------ builtins
 
 fn builtin_call(g: mut Gen, call_id: u32, t: Target) -> str {
+  let pn: Plan = plan.for_call(g.p, call_id, t);
   if str.eq(t.module, "vec") {
-    ret b_vec(mut g, call_id, t);
+    ret b_vec(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "map") {
-    ret b_map(mut g, call_id, t);
+    ret b_map(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "buf") {
-    ret b_buf(mut g, call_id, t);
+    ret b_buf(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "str") {
-    ret b_str(mut g, call_id, t);
+    ret b_str(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "byte") {
-    ret b_byte(mut g, call_id, t);
+    ret b_byte(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "io") {
-    ret b_io(mut g, call_id, t);
+    ret b_io(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "os") {
-    ret b_os(mut g, call_id, t);
+    ret b_os(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "mem") {
-    ret b_mem(mut g, call_id, t);
+    ret b_mem(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "par") {
-    ret b_par(mut g, call_id, t);
+    ret b_par(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "task") {
-    ret b_task(mut g, call_id, t);
+    ret b_task(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "sort") {
-    ret b_sort(mut g, call_id, t);
+    ret b_sort(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "test") {
-    ret b_test(mut g, call_id, t);
+    ret b_test(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "math") {
-    ret b_math(mut g, call_id, t);
+    ret b_math(mut g, call_id, t, pn);
   }
   if str.eq(t.module, "time") {
-    ret cat3("boofhead_time_", t.name, "()");
+    ret cat3(pn.helper, "()", "");
   }
   if str.eq(t.module, "rand") {
-    ret b_rand(mut g, call_id, t);
+    ret b_rand(mut g, call_id, t, pn);
   }
   ret "((boofhead_unit){0})";
 }
@@ -2376,12 +1870,23 @@ fn value_arg(g: mut Gen, arg: u32, ptype: u32) -> str {
   ret temp_init(mut g, ct, text);
 }
 
-fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
-  let vec: u32 = t.inst[0];
-  if t.ninst == 0 {
-    set vec = types.vec_ty(mut g.p.types, unit_id);
+// One argument coercion selected by the shared plan's shape.
+fn coerce_arg(g: mut Gen, arg: u32, ptype: u32, shape: u32) -> str {
+  if shape == arg_place {
+    ret place_lvalue(mut g, arg);
   }
-  let elem: u32 = types.elem(g.p.types, vec);
+  if shape == arg_slice {
+    ret slice_value(mut g, arg, ptype);
+  }
+  if shape == arg_tag {
+    let text: str = emit(mut g, arg);
+    ret temp_init(mut g, "uint32_t", cat2(text, ".tag"));
+  }
+  ret value_arg(mut g, arg, ptype);
+}
+
+fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
+  let elem: u32 = pn.elem;
   let ct: str = ctype(mut g, elem);
   let size: str = esize(mut g, elem);
   if str.eq(t.name, "init") {
@@ -2389,13 +1894,14 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   if str.eq(t.name, "with_cap") {
     let cap_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    ret cat4("boofhead_vec_with_cap(", cap_text, ", ", cat2(size, ")"));
+    ret cat4(cat2(pn.helper, "("), cap_text, ", ", cat2(size, ")"));
   }
-  let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
+  let v: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
   if str.eq(t.name, "push") {
-    let held: str = value_arg(mut g, arg_at(mut g, call_id, 1), elem);
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_vec_push(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(held));
@@ -2407,13 +1913,14 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "clear") {
-    call w(mut g, cat3("boofhead_vec_clear(", amp(v), ");"));
+    call w(mut g, cat3(cat2(pn.helper, "("), amp(v), ");"));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "reserve") {
     let cap_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_vec_reserve(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, cap_text);
@@ -2425,13 +1932,14 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "insert") {
-    let held: str = value_arg(mut g, arg_at(mut g, call_id, 2), elem);
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
     let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let index: str = temp_init(mut g, "uint64_t", index_text);
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_vec_insert(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, index);
@@ -2453,7 +1961,8 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_vec_remove(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, index);
@@ -2469,17 +1978,18 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
     ret held;
   }
   if str.eq(t.name, "pop") {
-    ret vec_optional(mut g, elem, v, false, "", size, "boofhead_vec_pop", call_id);
+    ret vec_optional(mut g, v, false, "", size, pn, call_id);
   }
   if str.eq(t.name, "take") {
     let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let index: str = temp_init(mut g, "uint64_t", index_text);
-    ret vec_optional(mut g, elem, v, true, index, size, "boofhead_vec_take", call_id);
+    ret vec_optional(mut g, v, true, index, size, pn, call_id);
   }
   if str.eq(t.name, "copy") {
-    let src: str = place_lvalue(mut g, arg_at(mut g, call_id, 1));
+    let src: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_vec_copy(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(src));
@@ -2493,16 +2003,15 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target) -> str {
   ret "((boofhead_unit){0})";
 }
 
-fn vec_optional(g: mut Gen, elem: u32, v: str, has_index: bool, index: str,
-                size: str, fn_name: str, call_id: u32) -> str {
-  let opt: u32 = types.opt_ty(mut g.p.types, elem);
-  let ct: str = ctype(mut g, opt);
+fn vec_optional(g: mut Gen, v: str, has_index: bool, index: str,
+                size: str, pn: Plan, call_id: u32) -> str {
+  let ct: str = ctype(mut g, pn.ret_ty);
   let held: str = temp_empty(mut g, ct);
   call w(mut g, cat2(held, ".tag = 0;"));
   let inner: str = cat2(held, ".u.some.e");
   let out: Buf = buf.init();
   call buf.push_str(mut out, "if (");
-  call buf.push_str(mut out, fn_name);
+  call buf.push_str(mut out, pn.helper);
   call buf.push_str(mut out, "(");
   call buf.push_str(mut out, amp(v));
   call buf.push_str(mut out, ", ");
@@ -2527,39 +2036,22 @@ fn vec_optional(g: mut Gen, elem: u32, v: str, has_index: bool, index: str,
   ret held;
 }
 
-fn map_cmp(kind: u32, name: str) -> str {
-  if kind == ty_prim {
-    let numeric: bool = str.eq(name, "i8") or str.eq(name, "i16")
-      or str.eq(name, "i32") or str.eq(name, "i64") or str.eq(name, "u8")
-      or str.eq(name, "u16") or str.eq(name, "u32") or str.eq(name, "u64")
-      or str.eq(name, "bool");
-    if numeric {
-      ret cat2("boofhead_cmp_", name);
-    }
-  }
-  ret "boofhead_cmp_str";
-}
-
-fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
-  let m: u32 = t.inst[0];
-  if t.ninst == 0 {
-    let st: u32 = types.str_ty(mut g.p.types);
-    set m = types.map_ty(mut g.p.types, st, unit_id);
-  }
+fn b_map(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "init") {
     ret "((boofhead_map){0})";
   }
-  let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
-  let key_ty: u32 = types.map_key(g.p.types, m);
+  let v: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+  let key_ty: u32 = pn.key;
   let ksize: str = esize(mut g, key_ty);
   if str.eq(t.name, "clear") {
-    call w(mut g, cat3("boofhead_map_clear(", amp(v), ");"));
+    call w(mut g, cat3(cat2(pn.helper, "("), amp(v), ");"));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "keys") {
-    let vec: str = temp_init(mut g, "boofhead_vec", "((boofhead_vec){0})");
+    let vec: str = temp_init(mut g, ctype(mut g, pn.ret_ty), "((boofhead_vec){0})");
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_map_keys(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(vec));
@@ -2570,15 +2062,15 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
     call w(mut g, line);
     ret vec;
   }
-  let value_ty: u32 = types.map_value(g.p.types, m);
+  let value_ty: u32 = pn.value;
   let vsize: str = esize(mut g, value_ty);
-  let kr: TypeRec = types.rec(g.p.types, key_ty);
-  let cmp: str = map_cmp(kr.kind, kr.name);
-  let key: str = value_arg(mut g, arg_at(mut g, call_id, 1), key_ty);
+  let cmp: str = pn.cmp;
+  let key: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
   if str.eq(t.name, "set") {
-    let value: str = value_arg(mut g, arg_at(mut g, call_id, 2), value_ty);
+    let value: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_map_set(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(key));
@@ -2597,7 +2089,8 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   if str.eq(t.name, "has") {
     let call_text: Buf = buf.init();
-    call buf.push_str(mut call_text, "boofhead_map_has(");
+    call buf.push_str(mut call_text, pn.helper);
+    call buf.push_str(mut call_text, "(");
     call buf.push_str(mut call_text, amp(v));
     call buf.push_str(mut call_text, ", ");
     call buf.push_str(mut call_text, amp(key));
@@ -2611,18 +2104,13 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
     ret cat3("((uint8_t)(", held, " != 0))");
   }
   if str.eq(t.name, "get") or str.eq(t.name, "del") {
-    let opt: u32 = types.opt_ty(mut g.p.types, value_ty);
-    let ct: str = ctype(mut g, opt);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     call w(mut g, cat2(held, ".tag = 0;"));
-    let fn_name: str = "boofhead_map_del";
-    if str.eq(t.name, "get") {
-      set fn_name = "boofhead_map_get";
-    }
     let inner: str = cat2(held, ".u.some.e");
     let out: Buf = buf.init();
     call buf.push_str(mut out, "if (");
-    call buf.push_str(mut out, fn_name);
+    call buf.push_str(mut out, pn.helper);
     call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(v));
     call buf.push_str(mut out, ", ");
@@ -2645,61 +2133,61 @@ fn b_map(g: mut Gen, call_id: u32, t: Target) -> str {
   ret "((boofhead_unit){0})";
 }
 
-fn b_buf(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_buf(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "init") {
     ret "((boofhead_buf){0})";
   }
   let b: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
   if str.eq(t.name, "clear") {
-    call w(mut g, cat3("boofhead_buf_clear(", amp(b), ");"));
+    call w(mut g, cat3(cat2(pn.helper, "("), amp(b), ");"));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "str") {
-    ret cat3("boofhead_buf_str((boofhead_buf *)", amp(b), ")");
+    ret cat4(pn.helper, "((boofhead_buf *)", amp(b), ")");
   }
   if str.eq(t.name, "push") {
     let byte_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let byte: str = temp_init(mut g, "uint8_t", byte_text);
-    call w(mut g, cat4("boofhead_buf_push(", amp(b), ", ", cat2(byte, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(byte, ");")));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "push_str") {
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let value: str = temp_init(mut g, "boofhead_str", value_text);
-    call w(mut g, cat4("boofhead_buf_push_str(", amp(b), ", ", cat2(value, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(value, ");")));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "push_u64") {
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let value: str = temp_init(mut g, "uint64_t", value_text);
-    call w(mut g, cat4("boofhead_buf_push_u64(", amp(b), ", ", cat2(value, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(value, ");")));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "push_i64") {
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let value: str = temp_init(mut g, "int64_t", value_text);
-    call w(mut g, cat4("boofhead_buf_push_i64(", amp(b), ", ", cat2(value, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(value, ");")));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "push_f64") {
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let value: str = temp_init(mut g, "double", value_text);
-    call w(mut g, cat4("boofhead_buf_push_f64(", amp(b), ", ", cat2(value, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(value, ");")));
     ret "((boofhead_unit){0})";
   }
   ret "((boofhead_unit){0})";
 }
 
-fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_str(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "eq") or str.eq(t.name, "cmp") {
     let a_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let a: str = temp_init(mut g, "boofhead_str", a_text);
     let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let b: str = temp_init(mut g, "boofhead_str", b_text);
     if str.eq(t.name, "eq") {
-      ret cat4("((uint8_t)boofhead_str_eq(", a, ", ", cat2(b, "))"));
+      ret cat4("((uint8_t)", pn.helper, cat2("(", cat2(a, ", ")), cat2(b, "))"));
     }
-    ret cat4("boofhead_str_cmp(", a, ", ", cat2(b, ")"));
+    ret cat4(pn.helper, "(", cat2(a, ", "), cat2(b, ")"));
   }
   if str.eq(t.name, "sub") {
     let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
@@ -2711,7 +2199,8 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_str_sub(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, s);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, start);
@@ -2723,23 +2212,21 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     ret buf.str(out);
   }
   if str.eq(t.name, "trim") {
-    let st: u32 = types.str_ty(mut g.p.types);
-    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
-    ret cat3("boofhead_str_trim(", s, ")");
+    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0]);
+    ret cat3(pn.helper, "(", cat2(s, ")"));
   }
   if str.eq(t.name, "scan") {
-    let st: u32 = types.str_ty(mut g.p.types);
-    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
+    let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0]);
     let from_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let from: str = temp_init(mut g, "uint64_t", from_text);
     let end_text: str = emit(mut g, arg_at(mut g, call_id, 2));
     let end: str = temp_init(mut g, "uint64_t", end_text);
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let stop: str = value_arg(mut g, arg_at(mut g, call_id, 3), u8_ty);
+    let stop: str = value_arg(mut g, arg_at(mut g, call_id, 3), pn.arg_ty[3]);
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_str_scan(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, s);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, from);
@@ -2753,18 +2240,20 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     ret buf.str(out);
   }
   if str.eq(t.name, "lines") or str.eq(t.name, "split") {
-    let st: u32 = types.str_ty(mut g.p.types);
+    let st: u32 = pn.arg_ty[0];
     let s: str = value_arg(mut g, arg_at(mut g, call_id, 0), st);
     let held: str = temp_init(mut g, "boofhead_vec", "((boofhead_vec){0})");
     let out: Buf = buf.init();
     if str.eq(t.name, "split") {
       let sep: str = value_arg(mut g, arg_at(mut g, call_id, 1), st);
-      call buf.push_str(mut out, "boofhead_str_split(");
+      call buf.push_str(mut out, pn.helper);
+      call buf.push_str(mut out, "(");
       call buf.push_str(mut out, s);
       call buf.push_str(mut out, ", ");
       call buf.push_str(mut out, sep);
     } else {
-      call buf.push_str(mut out, "boofhead_str_lines(");
+      call buf.push_str(mut out, pn.helper);
+      call buf.push_str(mut out, "(");
       call buf.push_str(mut out, s);
     }
     call buf.push_str(mut out, ", &");
@@ -2775,25 +2264,23 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
     ret held;
   }
   if str.eq(t.name, "from_bytes") {
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
-    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    ret cat3("boofhead_str_from_bytes(", held, ")");
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    ret cat3(pn.helper, "(", cat2(held, ")"));
   }
   if str.eq(t.name, "find") {
     let hay_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let hay: str = temp_init(mut g, "boofhead_str", hay_text);
     let needle_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let needle: str = temp_init(mut g, "boofhead_str", needle_text);
-    let u64_ty: u32 = prim_id(mut g, "u64");
-    let opt: u32 = types.opt_ty(mut g.p.types, u64_ty);
-    let ct: str = ctype(mut g, opt);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let at: str = temp_empty(mut g, "uint64_t");
     call w(mut g, cat2(held, ".tag = 0;"));
     let inner: str = cat2(held, ".u.some.e");
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "if (boofhead_str_find(");
+    call buf.push_str(mut out, "if (");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, hay);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, needle);
@@ -2815,25 +2302,14 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
   {
     let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let s: str = temp_init(mut g, "boofhead_str", s_text);
-    let inner_ty: u32 = prim_id(mut g, "i64");
-    if str.eq(t.name, "parse_u64") {
-      let u64_ty: u32 = prim_id(mut g, "u64");
-      set inner_ty = u64_ty;
-    }
-    if str.eq(t.name, "parse_f64") {
-      let f64_ty: u32 = prim_id(mut g, "f64");
-      set inner_ty = f64_ty;
-    }
-    let perr: u32 = types.struct_ty(mut g.p.types, "ParseErr");
-    let res: u32 = res_of(mut g, inner_ty, perr);
-    let ct: str = ctype(mut g, res);
+    let inner_ty: u32 = pn.ok_ty;
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let inner_ct: str = ctype(mut g, inner_ty);
     let out: str = temp_empty(mut g, inner_ct);
     let result: str = temp_empty(mut g, "int");
     let call_text: Buf = buf.init();
-    call buf.push_str(mut call_text, "boofhead_str_");
-    call buf.push_str(mut call_text, t.name);
+    call buf.push_str(mut call_text, pn.helper);
     call buf.push_str(mut call_text, "(");
     call buf.push_str(mut call_text, s);
     call buf.push_str(mut call_text, ", &");
@@ -2864,32 +2340,30 @@ fn b_str(g: mut Gen, call_id: u32, t: Target) -> str {
   if str.eq(t.name, "hash") {
     let s_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let s: str = temp_init(mut g, "boofhead_str", s_text);
-    ret cat3("boofhead_str_hash(", s, ")");
+    ret cat3(pn.helper, "(", cat2(s, ")"));
   }
   if str.eq(t.name, "utf8_valid") {
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
-    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    ret cat3("((uint8_t)boofhead_str_utf8_valid(", held, "))");
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    ret cat3("((uint8_t)", pn.helper, cat3("(", held, "))"));
   }
   ret "((boofhead_unit){0})";
 }
 
-fn b_byte(g: mut Gen, call_id: u32, t: Target) -> str {
-  let u8_ty: u32 = prim_id(mut g, "u8");
-  let arg: str = value_arg(mut g, arg_at(mut g, call_id, 0), u8_ty);
+fn b_byte(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
+  let arg: str = value_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0]);
   if str.eq(t.name, "to_lower") or str.eq(t.name, "to_upper") {
-    ret cat3("boofhead_byte_", t.name, cat3("(", arg, ")"));
+    ret cat3(pn.helper, "(", cat2(arg, ")"));
   }
   if str.eq(t.name, "hex_value") {
-    let opt: u32 = types.opt_ty(mut g.p.types, u8_ty);
-    let ct: str = ctype(mut g, opt);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let at: str = temp_empty(mut g, "uint8_t");
     call w(mut g, cat2(held, ".tag = 0;"));
     let inner: str = cat2(held, ".u.some.e");
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "if (boofhead_byte_hex_value(");
+    call buf.push_str(mut out, "if (");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, arg);
     call buf.push_str(mut out, ", &");
     call buf.push_str(mut out, at);
@@ -2904,12 +2378,12 @@ fn b_byte(g: mut Gen, call_id: u32, t: Target) -> str {
     call w(mut g, line);
     ret held;
   }
-  ret cat3("((uint8_t)boofhead_byte_", t.name, cat3("(", arg, "))"));
+  ret cat3("((uint8_t)", pn.helper, cat3("(", arg, "))"));
 }
 
-fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_io(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   let count: u64 = ast.kid_count(g.p.ast, call_id);
-  if str.eq(t.name, "print") or str.eq(t.name, "eprint") {
+  if pn.variadic {
     let out_name: str = temp_init(mut g, "boofhead_out", "((boofhead_out){0})");
     call w(mut g, cat3("boofhead_out_begin(&", out_name, ");"));
     let i: u64 = 0;
@@ -2917,29 +2391,21 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
       let arg: u32 = arg_at(mut g, call_id, i);
       let i64_ty: u32 = prim_id(mut g, "i64");
       let at: u32 = expr_type(mut g, arg, i64_ty);
-      if types.is_str(g.p.types, at) {
-        let text: str = emit(mut g, arg);
-        let held: str = temp_init(mut g, "boofhead_str", text);
-        call w(mut g, cat4("boofhead_out_str(&", out_name, ", ", cat2(held, ");")));
-      } else if at == prim_id(mut g, "bool") {
-        let text: str = emit(mut g, arg);
-        let held: str = temp_init(mut g, "uint8_t", text);
-        call w(mut g, cat4("boofhead_out_bool(&", out_name, ", ", cat2(held, ");")));
-      } else if types.is_float(g.p.types, at) {
-        let text: str = emit(mut g, arg);
-        let ct: str = ctype(mut g, at);
-        let held: str = temp_init(mut g, ct, text);
-        call w(mut g, cat4("boofhead_out_", types.name_of(g.p.types, at), "(&",
-          cat4(out_name, ", ", held, ");")));
-      } else if first_is_i(mut g, at) {
-        let text: str = emit(mut g, arg);
-        let held: str = temp_init(mut g, "int64_t", text);
-        call w(mut g, cat4("boofhead_out_i64(&", out_name, ", ", cat2(held, ");")));
-      } else {
-        let text: str = emit(mut g, arg);
-        let held: str = temp_init(mut g, "uint64_t", text);
-        call w(mut g, cat4("boofhead_out_u64(&", out_name, ", ", cat2(held, ");")));
+      let cls: u32 = plan.print_class(g.p, at);
+      let h: str = plan.print_helper(g.p, at);
+      let typed: str = "uint64_t";
+      if cls == print_str {
+        set typed = "boofhead_str";
+      } else if cls == print_bool {
+        set typed = "uint8_t";
+      } else if cls == print_float {
+        set typed = ctype(mut g, at);
+      } else if cls == print_i64 {
+        set typed = "int64_t";
       }
+      let text: str = emit(mut g, arg);
+      let held: str = temp_init(mut g, typed, text);
+      call w(mut g, cat4(h, "(&", out_name, cat2(", ", cat2(held, ");"))));
       set i = i + 1;
     }
     let to_err: str = "0";
@@ -2951,19 +2417,19 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   if str.eq(t.name, "stdin_bytes") {
     let held: str = temp_init(mut g, "boofhead_buf", "((boofhead_buf){0})");
-    call w(mut g, cat3("boofhead_io_stdin_bytes(&", held, ");"));
+    call w(mut g, cat4(pn.helper, "(&", held, ");"));
     ret held;
   }
   if str.eq(t.name, "open") {
-    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let path: str = temp_init(mut g, "boofhead_str", path_text);
-    let mode_text: str = emit(mut g, arg_at(mut g, call_id, 1));
-    let mode: str = temp_init(mut g, "uint32_t", cat2(mode_text, ".tag"));
+    let path: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let mode: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let fd: str = temp_empty(mut g, "int32_t");
     let result: str = temp_empty(mut g, "int");
     let out: Buf = buf.init();
     call buf.push_str(mut out, result);
-    call buf.push_str(mut out, " = boofhead_io_open(");
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, path);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, mode);
@@ -2972,29 +2438,21 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
     call buf.push_str(mut out, ");");
     let line: str = buf.str(out);
     call w(mut g, line);
-    let file_ty: u32 = types.struct_ty(mut g.p.types, "File");
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, file_ty, err_ty);
-    ret result_value(mut g, res, result, fd, true, file_ty);
+    ret result_value(mut g, pn.ret_ty, result, fd, true, pn.ok_ty);
   }
   if str.eq(t.name, "close") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let fd: str = temp_init(mut g, "int32_t", fd_text);
-    let result: str = temp_init(mut g, "int", cat3("boofhead_io_close(", fd, ")"));
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, unit_id, err_ty);
-    ret result_value(mut g, res, result, "", false, unit_id);
+    let result: str = temp_init(mut g, "int", cat3(cat2(pn.helper, "("), fd, ")"));
+    ret result_value(mut g, pn.ret_ty, result, "", false, pn.ok_ty);
   }
   if str.eq(t.name, "read_all") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let fd: str = temp_init(mut g, "int32_t", fd_text);
     let buf_value: str = temp_init(mut g, "boofhead_buf", "((boofhead_buf){0})");
-    let call_text: str = cat4("boofhead_io_read_all(", fd, ", &", cat2(buf_value, ")"));
+    let call_text: str = cat4(cat2(pn.helper, "("), fd, ", &", cat2(buf_value, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let buf_ty: u32 = types.buf_ty(mut g.p.types);
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, buf_ty, err_ty);
-    ret result_value(mut g, res, result, buf_value, true, buf_ty);
+    ret result_value(mut g, pn.ret_ty, result, buf_value, true, pn.ok_ty);
   }
   if str.eq(t.name, "read_str") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
@@ -3004,7 +2462,7 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
     let result: str = temp_init(mut g, "int", call_text);
     let st: u32 = types.str_ty(mut g.p.types);
     let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, st, err_ty);
+    let res: u32 = types.res_ty(mut g.p.types, st, err_ty);
     ret result_value(mut g, res, result, str_value, true, st);
   }
   if str.eq(t.name, "read_deadline") {
@@ -3013,35 +2471,20 @@ fn b_io(g: mut Gen, call_id: u32, t: Target) -> str {
     let deadline_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let deadline: str = temp_init(mut g, "uint64_t", deadline_text);
     let buf_value: str = temp_init(mut g, "boofhead_buf", "((boofhead_buf){0})");
-    let call_text: str = cat4("boofhead_io_read_deadline(", fd, ", ",
+    let call_text: str = cat4(cat2(pn.helper, "("), fd, ", ",
       cat4(deadline, ", &", buf_value, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let buf_ty: u32 = types.buf_ty(mut g.p.types);
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, buf_ty, err_ty);
-    ret result_value(mut g, res, result, buf_value, true, buf_ty);
+    ret result_value(mut g, pn.ret_ty, result, buf_value, true, pn.ok_ty);
   }
   if str.eq(t.name, "write_all") {
     let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let fd: str = temp_init(mut g, "int32_t", fd_text);
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
-    let held: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
-    let call_text: str = cat4("boofhead_io_write_all(", fd, ", ", cat2(held, ")"));
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
+    let call_text: str = cat4(cat2(pn.helper, "("), fd, ", ", cat2(held, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "IoErr");
-    let res: u32 = res_of(mut g, unit_id, err_ty);
-    ret result_value(mut g, res, result, "", false, unit_id);
+    ret result_value(mut g, pn.ret_ty, result, "", false, pn.ok_ty);
   }
   ret "((boofhead_unit){0})";
-}
-
-fn first_is_i(g: mut Gen, t: u32) -> bool {
-  if not types.is_prim(g.p.types, t) {
-    ret false;
-  }
-  let name: str = types.name_of(g.p.types, t);
-  ret name.len > 0 and name[0] == 105;
 }
 
 fn result_value(g: mut Gen, t: u32, result: str, ok: str, has_ok: bool,
@@ -3073,24 +2516,23 @@ fn result_value(g: mut Gen, t: u32, result: str, ok: str, has_ok: bool,
   ret held;
 }
 
-fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "args") {
-    let held: str = temp_init(mut g, "boofhead_vec", "((boofhead_vec){0})");
-    call w(mut g, cat3("boofhead_os_args(&", held, ");"));
+    let held: str = temp_init(mut g, ctype(mut g, pn.ret_ty), "((boofhead_vec){0})");
+    call w(mut g, cat4(pn.helper, "(&", held, ");"));
     ret held;
   }
   if str.eq(t.name, "env") {
-    let key_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let key: str = temp_init(mut g, "boofhead_str", key_text);
-    let st: u32 = types.str_ty(mut g.p.types);
-    let opt: u32 = types.opt_ty(mut g.p.types, st);
-    let ct: str = ctype(mut g, opt);
+    let key: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let out: str = temp_empty(mut g, "boofhead_str");
     call w(mut g, cat2(held, ".tag = 0;"));
     let inner: str = cat2(held, ".u.some.e");
     let line: Buf = buf.init();
-    call buf.push_str(mut line, "if (boofhead_os_env(");
+    call buf.push_str(mut line, "if (");
+    call buf.push_str(mut line, pn.helper);
+    call buf.push_str(mut line, "(");
     call buf.push_str(mut line, key);
     call buf.push_str(mut line, ", &");
     call buf.push_str(mut line, out);
@@ -3114,51 +2556,36 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
     set g.regions = 0;
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let held: str = temp_init(mut g, "int32_t", value_text);
-    call w(mut g, cat3("boofhead_os_exit(", held, ");"));
+    call w(mut g, cat4(pn.helper, "(", held, ");"));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "trap") {
-    let msg_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let held: str = temp_init(mut g, "boofhead_str", msg_text);
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
-    call w(mut g, cat4("boofhead_os_trap_at(", held, ", ", cat2(where, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), held, ", ", cat2(where, ");")));
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "spawn") {
-    let st: u32 = types.str_ty(mut g.p.types);
-    let sl: u32 = types.slice_ty(mut g.p.types, st);
-    let held: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let status: str = temp_empty(mut g, "int32_t");
-    let call_text: str = cat4("boofhead_os_spawn(", held, ", &", cat2(status, ")"));
+    let call_text: str = cat4(cat2(pn.helper, "("), held, ", &", cat2(status, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let i32_ty: u32 = prim_id(mut g, "i32");
-    let err_ty: u32 = types.struct_ty(mut g.p.types, "OsErr");
-    let res: u32 = res_of(mut g, i32_ty, err_ty);
-    ret result_value(mut g, res, result, status, true, i32_ty);
+    ret result_value(mut g, pn.ret_ty, result, status, true, pn.ok_ty);
   }
   if str.eq(t.name, "listdir") {
-    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let path: str = temp_init(mut g, "boofhead_str", path_text);
+    let path: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let out: str = temp_empty(mut g, "boofhead_vec");
-    let call_text: str = cat4("boofhead_os_listdir(", path, ", &", cat2(out, ")"));
+    let call_text: str = cat4(cat2(pn.helper, "("), path, ", &", cat2(out, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let ent: u32 = types.struct_ty(mut g.p.types, "DirEnt");
-    let vec: u32 = types.vec_ty(mut g.p.types, ent);
-    let err: u32 = types.struct_ty(mut g.p.types, "OsErr");
-    let res: u32 = res_of(mut g, vec, err);
-    ret result_value(mut g, res, result, out, true, vec);
+    ret result_value(mut g, pn.ret_ty, result, out, true, pn.ok_ty);
   }
   if str.eq(t.name, "lstat") {
-    let path_text: str = emit(mut g, arg_at(mut g, call_id, 0));
-    let path: str = temp_init(mut g, "boofhead_str", path_text);
+    let path: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let raw: str = temp_empty(mut g, "boofhead_stat");
-    let call_text: str = cat4("boofhead_os_lstat(", path, ", &", cat2(raw, ")"));
+    let call_text: str = cat4(cat2(pn.helper, "("), path, ", &", cat2(raw, ")"));
     let result: str = temp_init(mut g, "int", call_text);
-    let stat_ty: u32 = types.struct_ty(mut g.p.types, "Stat");
-    let err: u32 = types.struct_ty(mut g.p.types, "OsErr");
-    let res: u32 = res_of(mut g, stat_ty, err);
-    let ct: str = ctype(mut g, res);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let line: Buf = buf.init();
     call buf.push_str(mut line, "if (");
@@ -3203,24 +2630,19 @@ fn b_os(g: mut Gen, call_id: u32, t: Target) -> str {
   ret "((boofhead_unit){0})";
 }
 
-fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_mem(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "freeze") {
-    let fz: u32 = t.inst[0];
-    let vty: u32 = types.frozen_inner(g.p.types, fz);
-    let v: str = value_arg(mut g, arg_at(mut g, call_id, 0), vty);
-    ret cat3("boofhead_mem_freeze(", v, ")");
+    let v: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    ret cat3(pn.helper, "(", cat2(v, ")"));
   }
-  let et: u32 = t.inst[0];
-  if t.ninst == 0 {
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    set et = u8_ty;
-  }
+  let et: u32 = pn.elem;
   if str.eq(t.name, "swap") {
-    let a: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
-    let b: str = place_lvalue(mut g, arg_at(mut g, call_id, 1));
+    let a: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let b: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let size: str = esize(mut g, et);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_mem_swap(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(a));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(b));
@@ -3232,14 +2654,14 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "copy") {
-    let sl: u32 = types.slice_ty(mut g.p.types, et);
-    let dst: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    let src: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    let dst: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let src: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let size: str = esize(mut g, et);
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_mem_copy(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, dst);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, src);
@@ -3253,12 +2675,12 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "fill") {
-    let sl: u32 = types.slice_ty(mut g.p.types, et);
-    let dst: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    let value: str = value_arg(mut g, arg_at(mut g, call_id, 1), et);
+    let dst: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let value: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let size: str = esize(mut g, et);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_mem_fill(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, dst);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(value));
@@ -3270,11 +2692,9 @@ fn b_mem(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "eq_bytes") {
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
-    let a: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    let b: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
-    ret cat4("((uint8_t)boofhead_mem_eq_bytes(", a, ", ", cat2(b, "))"));
+    let a: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let b: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
+    ret cat4("((uint8_t)", pn.helper, cat2("(", cat2(a, ", ")), cat2(b, "))"));
   }
   ret "((boofhead_unit){0})";
 }
@@ -3309,22 +2729,6 @@ fn thunk(g: mut Gen, elem: u32) -> Thunk {
   ret made;
 }
 
-// The kernel a par call sits on. The checker has already required a direct
-// reference to a `pure` function, so the thunk calls it by name and no function
-// pointer crosses the runtime boundary.
-fn par_kernel(g: mut Gen, call_id: u32, args: u64) -> str {
-  let arg: u32 = ast.kid(g.p.ast, call_id, args - 1);
-  let node: u32 = ast.unparen(g.p.ast, arg);
-  match map.get(g.p.fn_refs, node as u64) {
-    Some(fi) => {
-      let f: FuncRec = program.func_at(g.p, fi);
-      ret fname(mut g, f);
-    },
-    None => {}
-  }
-  ret "";
-}
-
 fn par_thunk(g: mut Gen, th: str, params: str, body: str) -> unit {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "static void ");
@@ -3340,33 +2744,35 @@ fn par_thunk(g: mut Gen, th: str, params: str, body: str) -> unit {
 
 // SPEC.md 10.2. `ctx` is a copy passed by pointer, the kernel is called by name
 // through the thunk, and the location is the call site for a `grain` trap.
-fn b_par(g: mut Gen, call_id: u32, t: Target) -> str {
-  let args: u64 = ast.kid_count(g.p.ast, call_id);
-  let kty: u32 = t.inst[0];
-  let ctx_ty: u32 = types.fn_param(g.p.types, kty, 0);
-  let value_ty: u32 = types.fn_param(g.p.types, kty, 2);
-  let ret_ty: u32 = types.fn_ret(g.p.types, kty);
-  let u64_ty: u32 = prim_id(mut g, "u64");
+fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
+  let ctx_ty: u32 = pn.arg_ty[0];
+  let value_ty: u32 = pn.elem;
+  let ret_ty: u32 = pn.ret_elem;
   let cctx: str = ctype(mut g, ctx_ty);
   let cval: str = ctype(mut g, value_ty);
   let cres: str = ctype(mut g, ret_ty);
-  let kern: str = par_kernel(mut g, call_id, args);
+  let kern: str = "";
+  if pn.kernel > 0 {
+    let kf: FuncRec = program.func_at(g.p, pn.kernel - 1);
+    set kern = fname(mut g, kf);
+  }
   let th: str = cat2("boofhead_par_thunk_", deci(call_id as u64));
   let cn: Node = ast.node(g.p.ast, call_id);
   let where: str = loc(mut g, cn.file, cn.start);
-  let ctx_held: str = temp_init(mut g, cctx, emit(mut g, arg_at(mut g, call_id, 0)));
+  let ctx_held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
   if str.eq(t.name, "chunks") {
     let body: str = cat3("*(", cres, cat3(" *)o = ", kern, cat3("(*(const ", cctx, " *)c, lo, hi);")));
     call par_thunk(mut g, th, "const void *c, uint64_t lo, uint64_t hi, void *o", body);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_par_chunks(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(ctx_held));
     call buf.push_str(mut out, ", ");
-    call buf.push_str(mut out, value_arg(mut g, arg_at(mut g, call_id, 1), u64_ty));
+    call buf.push_str(mut out, coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]));
     call buf.push_str(mut out, ", ");
-    call buf.push_str(mut out, value_arg(mut g, arg_at(mut g, call_id, 2), u64_ty));
+    call buf.push_str(mut out, coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]));
     call buf.push_str(mut out, ", ");
-    call buf.push_str(mut out, value_arg(mut g, arg_at(mut g, call_id, 3), u64_ty));
+    call buf.push_str(mut out, coerce_arg(mut g, arg_at(mut g, call_id, 3), pn.arg_ty[3], pn.arg_shape[3]));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, th);
     call buf.push_str(mut out, ", ");
@@ -3378,11 +2784,12 @@ fn b_par(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   let body: str = cat3("*(", cres, cat3(" *)o = ", kern, cat3("(*(const ", cctx, cat3(" *)c, i, *(const ", cval, " *)e);"))));
   call par_thunk(mut g, th, "const void *c, uint64_t i, const void *e, void *o", body);
-  let grain: str = value_arg(mut g, arg_at(mut g, call_id, 2), u64_ty);
+  let grain: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
   if str.eq(t.name, "update") {
-    let place: str = amp(place_lvalue(mut g, arg_at(mut g, call_id, 1)));
+    let place: str = amp(coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]));
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_par_update(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, amp(ctx_held));
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, place);
@@ -3398,10 +2805,10 @@ fn b_par(g: mut Gen, call_id: u32, t: Target) -> str {
     call w(mut g, buf.str(out));
     ret "((boofhead_unit){0})";
   }
-  let slice_ty: u32 = types.slice_ty(mut g.p.types, value_ty);
-  let src: str = slice_value(mut g, arg_at(mut g, call_id, 1), slice_ty);
+  let src: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "boofhead_par_map(");
+  call buf.push_str(mut out, pn.helper);
+  call buf.push_str(mut out, "(");
   call buf.push_str(mut out, amp(ctx_held));
   call buf.push_str(mut out, ", ");
   call buf.push_str(mut out, src);
@@ -3421,17 +2828,17 @@ fn b_par(g: mut Gen, call_id: u32, t: Target) -> str {
 
 // SPEC.md 10.2. A task thunk takes the function value, the copied argument, and
 // the result slot as bytes, so the runtime never needs the user's types.
-fn b_task(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_task(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "spawn") {
-    let kty: u32 = t.inst[0];
-    let arg_ty: u32 = types.fn_param(g.p.types, kty, 0);
-    let ret_ty: u32 = types.fn_ret(g.p.types, kty);
+    let kty: u32 = pn.kty;
+    let arg_ty: u32 = pn.elem;
+    let ret_ty: u32 = pn.ret_elem;
     let fct: str = ctype(mut g, kty);
     let act: str = ctype(mut g, arg_ty);
     let uct: str = ctype(mut g, ret_ty);
     let th: str = cat2("boofhead_task_thunk_", deci(call_id as u64));
-    let fv: str = value_arg(mut g, arg_at(mut g, call_id, 0), kty);
-    let av: str = value_arg(mut g, arg_at(mut g, call_id, 1), arg_ty);
+    let fv: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let av: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let body_buf: Buf = buf.init();
     call buf.push_str(mut body_buf, "*(");
     call buf.push_str(mut body_buf, uct);
@@ -3443,7 +2850,8 @@ fn b_task(g: mut Gen, call_id: u32, t: Target) -> str {
     call par_thunk(mut g, th, "const void *fn, const void *a, void *o",
       buf.str(body_buf));
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_task_spawn(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, th);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(fv));
@@ -3459,13 +2867,13 @@ fn b_task(g: mut Gen, call_id: u32, t: Target) -> str {
     ret buf.str(out);
   }
   if str.eq(t.name, "join") {
-    let tt: u32 = t.inst[0];
-    let u_ty: u32 = types.task_inner(g.p.types, tt);
+    let u_ty: u32 = pn.ret_elem;
     let ct: str = ctype(mut g, u_ty);
-    let task: str = value_arg(mut g, arg_at(mut g, call_id, 0), tt);
+    let task: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let out_val: str = temp_empty(mut g, ct);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_task_join(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, task);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, amp(out_val));
@@ -3476,15 +2884,15 @@ fn b_task(g: mut Gen, call_id: u32, t: Target) -> str {
     ret out_val;
   }
   if str.eq(t.name, "join_all") {
-    let vt: u32 = t.inst[0];
-    let elem: u32 = types.elem(g.p.types, vt);
-    let u_ty: u32 = types.task_inner(g.p.types, elem);
+    let u_ty: u32 = pn.ret_elem;
     let _ct: str = ctype(mut g, u_ty);
-    let arg: str = value_arg(mut g, arg_at(mut g, call_id, 0), vt);
-    let out_val: str = temp_init(mut g, "boofhead_vec", "((boofhead_vec){0})");
+    let arg: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let out_val: str = temp_init(mut g, ctype(mut g, pn.ret_ty), "((boofhead_vec){0})");
     let out: Buf = buf.init();
     call buf.push_str(mut out, out_val);
-    call buf.push_str(mut out, " = boofhead_task_join_all(");
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, arg);
     call buf.push_str(mut out, ".data, ");
     call buf.push_str(mut out, arg);
@@ -3497,28 +2905,25 @@ fn b_task(g: mut Gen, call_id: u32, t: Target) -> str {
   ret "((boofhead_unit){0})";
 }
 
-fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_sort(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if not str.eq(t.name, "by") {
     if str.eq(t.name, "u64") or str.eq(t.name, "i64") or str.eq(t.name, "str") {
       let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
-      call w(mut g, cat4("boofhead_sort_", t.name, "(", cat2(amp(v), ");")));
+      call w(mut g, cat3(pn.helper, "(", cat2(amp(v), ");")));
     }
     ret "((boofhead_unit){0})";
   }
-  let elem: u32 = t.inst[0];
-  if t.ninst == 0 {
-    set elem = unit_id;
-  }
+  let elem: u32 = pn.elem;
   let th: Thunk = thunk(mut g, elem);
   let v: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
-  let i32_ty: u32 = prim_id(mut g, "i32");
-  let ft: u32 = fnptr2(mut g, elem, elem, i32_ty);
+  let ft: u32 = pn.kty;
   let fct: str = ctype(mut g, ft);
   let fn_text: str = emit(mut g, arg_at(mut g, call_id, 1));
   let fnv: str = temp_init(mut g, fct, fn_text);
   let size: str = esize(mut g, elem);
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "boofhead_sort_by(");
+  call buf.push_str(mut out, pn.helper);
+  call buf.push_str(mut out, "(");
   call buf.push_str(mut out, amp(v));
   call buf.push_str(mut out, ", ");
   call buf.push_str(mut out, size);
@@ -3532,7 +2937,7 @@ fn b_sort(g: mut Gen, call_id: u32, t: Target) -> str {
   ret "((boofhead_unit){0})";
 }
 
-fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_test(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   let cn: Node = ast.node(g.p.ast, call_id);
   let where: str = loc(mut g, cn.file, cn.start);
   if str.eq(t.name, "assert") {
@@ -3541,7 +2946,8 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
     let msg_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let msg: str = temp_init(mut g, "boofhead_str", msg_text);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_test_assert(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, cond);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, msg);
@@ -3554,17 +2960,15 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
   }
   if str.eq(t.name, "eq_i64") or str.eq(t.name, "eq_u64") {
     let ct: str = "int64_t";
-    let fn_name: str = "boofhead_test_eq_i64";
     if str.eq(t.name, "eq_u64") {
       set ct = "uint64_t";
-      set fn_name = "boofhead_test_eq_u64";
     }
     let a_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let a: str = temp_init(mut g, ct, a_text);
     let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let b: str = temp_init(mut g, ct, b_text);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, fn_name);
+    call buf.push_str(mut out, pn.helper);
     call buf.push_str(mut out, "(");
     call buf.push_str(mut out, a);
     call buf.push_str(mut out, ", ");
@@ -3582,7 +2986,8 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
     let b_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let b: str = temp_init(mut g, "boofhead_str", b_text);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_test_eq_str(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, a);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, b);
@@ -3594,12 +2999,11 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "eq_bytes") {
-    let u8_ty: u32 = prim_id(mut g, "u8");
-    let sl: u32 = types.slice_ty(mut g.p.types, u8_ty);
-    let a: str = slice_value(mut g, arg_at(mut g, call_id, 0), sl);
-    let b: str = slice_value(mut g, arg_at(mut g, call_id, 1), sl);
+    let a: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let b: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let out: Buf = buf.init();
-    call buf.push_str(mut out, "boofhead_test_eq_bytes(");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
     call buf.push_str(mut out, a);
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, b);
@@ -3613,7 +3017,7 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
   if str.eq(t.name, "fail") {
     let msg_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let msg: str = temp_init(mut g, "boofhead_str", msg_text);
-    call w(mut g, cat4("boofhead_test_fail(", msg, ", ", cat2(where, ");")));
+    call w(mut g, cat4(cat2(pn.helper, "("), msg, ", ", cat2(where, ");")));
     ret "((boofhead_unit){0})";
   }
   ret "((boofhead_unit){0})";
@@ -3622,16 +3026,12 @@ fn b_test(g: mut Gen, call_id: u32, t: Target) -> str {
 // `math` emits one runtime call per operation, named by the argument type, so a
 // second backend calls the same symbols. Only an integer `abs` takes a location,
 // because it alone can trap.
-fn b_math(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_math(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   let count: u64 = ast.kid_count(g.p.ast, call_id);
-  let f64_ty: u32 = prim_id(mut g, "f64");
-  let ty: u32 = expr_type(mut g, arg_at(mut g, call_id, 0), f64_ty);
+  let ty: u32 = pn.inst;
   let ct: str = ctype(mut g, ty);
   let out: Buf = buf.init();
-  call buf.push_str(mut out, "boofhead_math_");
-  call buf.push_str(mut out, t.name);
-  call buf.push_str(mut out, "_");
-  call buf.push_str(mut out, types.name_of(g.p.types, ty));
+  call buf.push_str(mut out, pn.helper);
   call buf.push_str(mut out, "(");
   let i: u64 = 0;
   while i < count {
@@ -3643,7 +3043,7 @@ fn b_math(g: mut Gen, call_id: u32, t: Target) -> str {
     call buf.push_str(mut out, held);
     set i = i + 1;
   }
-  if types.is_integer(g.p.types, ty) and str.eq(t.name, "abs") {
+  if pn.needs_loc {
     call buf.push_str(mut out, ", ");
     call buf.push_str(mut out, node_loc(mut g, ast.node(g.p.ast, call_id)));
   }
@@ -3653,21 +3053,20 @@ fn b_math(g: mut Gen, call_id: u32, t: Target) -> str {
 
 // The state lives in the user's `Rng`, so the runtime takes a `void *` and the
 // seed writes the caller's value rather than returning one.
-fn b_rand(g: mut Gen, call_id: u32, t: Target) -> str {
+fn b_rand(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   if str.eq(t.name, "pcg32") {
-    let rng: u32 = types.struct_ty(mut g.p.types, "Rng");
-    let ct: str = ctype(mut g, rng);
+    let ct: str = ctype(mut g, pn.ret_ty);
     let held: str = temp_empty(mut g, ct);
     let seed_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let seed: str = temp_init(mut g, "uint64_t", seed_text);
     let inc_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let inc: str = temp_init(mut g, "uint64_t", inc_text);
-    call w(mut g, cat4("boofhead_rand_seed(", amp(held), ", ",
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(held), ", ",
       cat4(seed, ", ", inc, ");")));
     ret held;
   }
   let r: str = place_lvalue(mut g, arg_at(mut g, call_id, 0));
-  ret cat3("boofhead_rand_next(", amp(r), ")");
+  ret cat3(pn.helper, "(", cat2(amp(r), ")"));
 }
 
 // ---------------------------------------------------------------- statements
@@ -3792,11 +3191,11 @@ fn emit_set(g: mut Gen, id: u32) -> unit {
   if ast.node(g.p.ast, at).kind == nk_name and program.has_binding(g.p, at as u64) {
     let b: Bind = program.binding_of(g.p, at as u64);
     if b.decl == decl_let {
-      call proof_bump(mut g, b.uid);
+      call analysis.bump(mut g.facts, b.uid);
       ret ();
     }
   }
-  set g.range_epoch = g.range_epoch + 1;
+  call analysis.advance_epoch(mut g.facts);
   ret ();
 }
 
@@ -3847,18 +3246,24 @@ fn emit_while(g: mut Gen, id: u32) -> unit {
   let n: Node = ast.node(g.p.ast, id);
   call w(mut g, "for (;;) {");
   set g.indent = g.indent + 1;
-  let epoch: u64 = g.range_epoch;
+  let epoch: u64 = g.facts.epoch;
   let cond: str = emit(mut g, n.a);
   call w(mut g, cat3("if (!(", cond, ")) { break; }"));
   let base: u64 = g.regions;
   call vec.push(mut g.loop_regions, base);
   // The condition is checked at the top of every trip, so the bound it proves
   // holds for the body and only for the body.
-  call proof_push(mut g);
-  call proof_record(mut g, n.a);
-  call proof_range(mut g, n.a, epoch);
+  call analysis.push_floors(mut g.facts);
+  match analysis.fact_of(g.facts, g.p, n.a) {
+    Some(found) => { call analysis.add_fact(mut g.facts, found); },
+    None => {}
+  }
+  match analysis.proof_bound(g.facts, g.p, n.a, epoch) {
+    Some(bound) => { call analysis.add_bound(mut g.facts, bound); },
+    None => {}
+  }
   call emit_block(mut g, n.b);
-  call proof_drop(mut g);
+  call analysis.drop_floors(mut g.facts);
   match vec.pop(mut g.loop_regions) {
     Some(_) => {},
     None => {}
@@ -3908,9 +3313,9 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
     set g.indent = g.indent + 1;
     let base: u64 = g.regions;
     call vec.push(mut g.loop_regions, base);
-    call proof_push(mut g);
+    call analysis.push_floors(mut g.facts);
     call emit_block(mut g, n.b);
-    call proof_drop(mut g);
+    call analysis.drop_floors(mut g.facts);
     match vec.pop(mut g.loop_regions) {
       Some(_) => {},
       None => {}
@@ -3959,9 +3364,9 @@ fn emit_for(g: mut Gen, id: u32) -> unit {
   call w(mut g, item);
   let base: u64 = g.regions;
   call vec.push(mut g.loop_regions, base);
-  call proof_push(mut g);
+  call analysis.push_floors(mut g.facts);
   call emit_block(mut g, n.b);
-  call proof_drop(mut g);
+  call analysis.drop_floors(mut g.facts);
   match vec.pop(mut g.loop_regions) {
     Some(_) => {},
     None => {}
@@ -4064,11 +3469,11 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
     ret cat3(source, " == ", value);
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(mut g, stype, n.text);
+    let tag: u32 = layout.variant_tag(g.p, stype, n.text);
     let parts: Vec[str] = vec.with_cap(4);
     let head: str = cat3(source, ".tag == ", deci(tag as u64));
     call vec.push(mut parts, head);
-    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
     let i: u64 = 0;
@@ -4111,8 +3516,8 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
     ret ();
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(mut g, stype, n.text);
-    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let tag: u32 = layout.variant_tag(g.p, stype, n.text);
+    let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
     let i: u64 = 0;

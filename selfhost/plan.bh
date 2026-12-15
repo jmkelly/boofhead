@@ -1,0 +1,584 @@
+use ast;
+use buf;
+use map;
+use program;
+use str;
+use types;
+
+// The backend-independent lowering plan for a builtin call: the runtime helper,
+// argument types and coercion shapes, and result shape. The C and x86-64
+// printers decide their own text, temporaries, slots, and call sequences.
+
+const shape_unit: u32 = 0;
+const shape_value: u32 = 1;
+const shape_bool: u32 = 2;
+const shape_opt: u32 = 3;
+const shape_res: u32 = 4;
+const shape_vec: u32 = 5;
+
+const arg_value: u32 = 0;
+const arg_place: u32 = 1;
+const arg_slice: u32 = 2;
+const arg_tag: u32 = 3;
+const arg_kernel: u32 = 4;
+
+const print_str: u32 = 0;
+const print_bool: u32 = 1;
+const print_float: u32 = 2;
+const print_i64: u32 = 3;
+const print_u64: u32 = 4;
+
+struct Plan {
+  module: str,
+  name: str,
+  helper: str,
+  ret_shape: u32,
+  arg_n: u32,
+  arg_ty: [u32; 6],
+  arg_shape: [u32; 6],
+  ret_ty: u32,
+  inst: u32,
+  elem: u32,
+  ret_elem: u32,
+  key: u32,
+  value: u32,
+  ok_ty: u32,
+  err_ty: u32,
+  kty: u32,
+  kernel: u32,
+  cmp: str,
+  needs_loc: bool,
+  variadic: bool
+}
+
+fn cat2(a: str, b: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  ret buf.str(out);
+}
+
+fn cat3(a: str, b: str, c: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, a);
+  call buf.push_str(mut out, b);
+  call buf.push_str(mut out, c);
+  ret buf.str(out);
+}
+
+fn p(a: view Program, name: str) -> u32 {
+  let hit: Look = types.lookup(a.types, name);
+  ret hit.id;
+}
+
+fn is_prim_name(a: view Program, t: u32, name: str) -> bool {
+  ret types.is_prim_named(a.types, t, name);
+}
+
+// The runtime comparator a Map key of this type uses.
+fn map_cmp(a: view Program, key_ty: u32) -> str {
+  let r: TypeRec = types.rec(a.types, key_ty);
+  if r.kind == ty_prim {
+    let numeric: bool = str.eq(r.name, "i8") or str.eq(r.name, "i16")
+      or str.eq(r.name, "i32") or str.eq(r.name, "i64") or str.eq(r.name, "u8")
+      or str.eq(r.name, "u16") or str.eq(r.name, "u32") or str.eq(r.name, "u64")
+      or str.eq(r.name, "bool");
+    if numeric {
+      ret cat2("boofhead_cmp_", r.name);
+    }
+  }
+  ret "boofhead_cmp_str";
+}
+
+fn print_class(a: view Program, t: u32) -> u32 {
+  if types.is_str(a.types, t) {
+    ret print_str;
+  }
+  if is_prim_name(a, t, "bool") {
+    ret print_bool;
+  }
+  if types.is_float(a.types, t) {
+    ret print_float;
+  }
+  if types.is_prim(a.types, t) {
+    let name: str = types.name_of(a.types, t);
+    if name.len > 0 and name[0] == 105 {
+      ret print_i64;
+    }
+  }
+  ret print_u64;
+}
+
+fn print_helper(a: view Program, t: u32) -> str {
+  let cls: u32 = print_class(a, t);
+  if cls == print_str {
+    ret "boofhead_out_str";
+  }
+  if cls == print_bool {
+    ret "boofhead_out_bool";
+  }
+  if cls == print_float {
+    ret cat2("boofhead_out_", types.name_of(a.types, t));
+  }
+  if cls == print_i64 {
+    ret "boofhead_out_i64";
+  }
+  ret "boofhead_out_u64";
+}
+
+fn fill_arg(pn: mut Plan, i: u64, ty: u32, shape: u32) -> unit {
+  if i < 6 {
+    set pn.arg_ty[i] = ty;
+    set pn.arg_shape[i] = shape;
+  }
+  ret ();
+}
+
+// The result shape follows the call's language type. Exact payload types are
+// read from Opt/Res so a printer never reconstructs them.
+fn set_result(pn: mut Plan, a: view Program) -> unit {
+  let t: u32 = pn.ret_ty;
+  if types.is_opt(a.types, t) {
+    set pn.ret_shape = shape_opt;
+    set pn.ok_ty = types.elem(a.types, t);
+    ret ();
+  }
+  if types.is_res(a.types, t) {
+    set pn.ret_shape = shape_res;
+    set pn.ok_ty = types.res_ok(a.types, t);
+    set pn.err_ty = types.res_err(a.types, t);
+    ret ();
+  }
+  if types.is_vec(a.types, t) {
+    set pn.ret_shape = shape_vec;
+    ret ();
+  }
+  if is_prim_name(a, t, "bool") {
+    set pn.ret_shape = shape_bool;
+    ret ();
+  }
+  if t == unit_id {
+    set pn.ret_shape = shape_unit;
+    ret ();
+  }
+  set pn.ret_shape = shape_value;
+  ret ();
+}
+
+fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
+  let md: str = t.module;
+  let nm: str = t.name;
+  let rt: u32 = program.expr_type_or(a, call_id as u64, unit_id);
+  let pn: Plan = Plan {
+    module: md,
+    name: nm,
+    helper: "",
+    ret_shape: shape_unit,
+    arg_n: ast.kid_count(a.ast, call_id) as u32,
+    arg_ty: [0, 0, 0, 0, 0, 0],
+    arg_shape: [0, 0, 0, 0, 0, 0],
+    ret_ty: rt,
+    inst: 0,
+    elem: unit_id,
+    ret_elem: unit_id,
+    key: unit_id,
+    value: unit_id,
+    ok_ty: unit_id,
+    err_ty: unit_id,
+    kty: 0,
+    kernel: 0,
+    cmp: "",
+    needs_loc: false,
+    variadic: false,
+  };
+  call set_result(mut pn, a);
+  // The resolved signature carries every parameter type and mode.
+  match map.get(a.sig_builtin, call_id as u64) {
+    Some(sig) => {
+      let lim: u32 = pn.arg_n;
+      if lim > 4 {
+        set lim = 4;
+      }
+      if lim > sig.nparams {
+        set lim = sig.nparams;
+      }
+      let i: u32 = 0;
+      while i < lim {
+        let prm: SigParam = sig.params[i as u64];
+        set pn.arg_ty[i as u64] = prm.ty;
+        set i = i + 1;
+      }
+      set pn.variadic = sig.variadic;
+    },
+    None => {}
+  }
+  if str.eq(md, "vec") {
+    let v: u32 = 0;
+    if t.ninst > 0 {
+      set v = t.inst[0];
+    } else if types.is_vec(a.types, rt) {
+      set v = rt;
+    } else if pn.arg_n > 0 and types.is_vec(a.types, pn.arg_ty[0]) {
+      set v = pn.arg_ty[0];
+    }
+    set pn.inst = v;
+    if types.is_vec(a.types, v) {
+      set pn.elem = types.elem(a.types, v);
+    }
+    if str.eq(nm, "init") {
+      ret pn;
+    }
+    if str.eq(nm, "with_cap") {
+      set pn.helper = "boofhead_vec_with_cap";
+      ret pn;
+    }
+    call fill_arg(mut pn, 0, v, arg_place);
+    if str.eq(nm, "push") {
+      set pn.helper = "boofhead_vec_push";
+      call fill_arg(mut pn, 1, pn.elem, arg_value);
+    } else if str.eq(nm, "clear") {
+      set pn.helper = "boofhead_vec_clear";
+    } else if str.eq(nm, "reserve") {
+      set pn.helper = "boofhead_vec_reserve";
+      set pn.needs_loc = false;
+    } else if str.eq(nm, "insert") {
+      set pn.helper = "boofhead_vec_insert";
+      call fill_arg(mut pn, 2, pn.elem, arg_value);
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "remove") {
+      set pn.helper = "boofhead_vec_remove";
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "pop") {
+      set pn.helper = "boofhead_vec_pop";
+    } else if str.eq(nm, "take") {
+      set pn.helper = "boofhead_vec_take";
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "copy") {
+      set pn.helper = "boofhead_vec_copy";
+      call fill_arg(mut pn, 1, v, arg_place);
+    }
+    ret pn;
+  }
+  if str.eq(md, "map") {
+    let m: u32 = 0;
+    if t.ninst > 0 {
+      set m = t.inst[0];
+    } else if types.is_map(a.types, rt) {
+      set m = rt;
+    } else if pn.arg_n > 0 and types.is_map(a.types, pn.arg_ty[0]) {
+      set m = pn.arg_ty[0];
+    }
+    set pn.inst = m;
+    if types.is_map(a.types, m) {
+      set pn.key = types.map_key(a.types, m);
+      set pn.value = types.map_value(a.types, m);
+      set pn.cmp = map_cmp(a, pn.key);
+    }
+    if str.eq(nm, "init") {
+      ret pn;
+    }
+    call fill_arg(mut pn, 0, m, arg_place);
+    if str.eq(nm, "set") {
+      set pn.helper = "boofhead_map_set";
+      call fill_arg(mut pn, 2, pn.value, arg_value);
+    } else if str.eq(nm, "get") {
+      set pn.helper = "boofhead_map_get";
+    } else if str.eq(nm, "del") {
+      set pn.helper = "boofhead_map_del";
+    } else if str.eq(nm, "has") {
+      set pn.helper = "boofhead_map_has";
+    } else if str.eq(nm, "clear") {
+      set pn.helper = "boofhead_map_clear";
+    } else if str.eq(nm, "keys") {
+      set pn.helper = "boofhead_map_keys";
+    }
+    ret pn;
+  }
+  if str.eq(md, "buf") {
+    if str.eq(nm, "init") {
+      ret pn;
+    }
+    if str.eq(nm, "push") {
+      set pn.helper = "boofhead_buf_push";
+    } else if str.eq(nm, "push_str") {
+      set pn.helper = "boofhead_buf_push_str";
+    } else if str.eq(nm, "push_u64") {
+      set pn.helper = "boofhead_buf_push_u64";
+    } else if str.eq(nm, "push_i64") {
+      set pn.helper = "boofhead_buf_push_i64";
+    } else if str.eq(nm, "push_f64") {
+      set pn.helper = "boofhead_buf_push_f64";
+    } else if str.eq(nm, "clear") {
+      set pn.helper = "boofhead_buf_clear";
+    } else if str.eq(nm, "str") {
+      set pn.helper = "boofhead_buf_str";
+    }
+    if pn.arg_n > 0 {
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_place);
+    }
+    if pn.arg_n > 1 {
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_value);
+    }
+    ret pn;
+  }
+  if str.eq(md, "str") {
+    if str.eq(nm, "eq") {
+      set pn.helper = "boofhead_str_eq";
+    } else if str.eq(nm, "cmp") {
+      set pn.helper = "boofhead_str_cmp";
+    } else if str.eq(nm, "sub") {
+      set pn.helper = "boofhead_str_sub";
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "trim") {
+      set pn.helper = "boofhead_str_trim";
+    } else if str.eq(nm, "scan") {
+      set pn.helper = "boofhead_str_scan";
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "lines") {
+      set pn.helper = "boofhead_str_lines";
+    } else if str.eq(nm, "split") {
+      set pn.helper = "boofhead_str_split";
+    } else if str.eq(nm, "from_bytes") {
+      set pn.helper = "boofhead_str_from_bytes";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+    } else if str.eq(nm, "find") {
+      set pn.helper = "boofhead_str_find";
+    } else if str.eq(nm, "parse_i64") {
+      set pn.helper = "boofhead_str_parse_i64";
+    } else if str.eq(nm, "parse_u64") {
+      set pn.helper = "boofhead_str_parse_u64";
+    } else if str.eq(nm, "parse_f64") {
+      set pn.helper = "boofhead_str_parse_f64";
+    } else if str.eq(nm, "hash") {
+      set pn.helper = "boofhead_str_hash";
+    } else if str.eq(nm, "utf8_valid") {
+      set pn.helper = "boofhead_str_utf8_valid";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+    }
+    ret pn;
+  }
+  if str.eq(md, "byte") {
+    if str.eq(nm, "hex_value") {
+      set pn.helper = "boofhead_byte_hex_value";
+    } else {
+      set pn.helper = cat2("boofhead_byte_", nm);
+    }
+    ret pn;
+  }
+  if str.eq(md, "io") {
+    if str.eq(nm, "print") or str.eq(nm, "eprint") {
+      set pn.variadic = true;
+      ret pn;
+    }
+    if str.eq(nm, "stdin_bytes") {
+      set pn.helper = "boofhead_io_stdin_bytes";
+      ret pn;
+    }
+    if str.eq(nm, "open") {
+      set pn.helper = "boofhead_io_open";
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_tag);
+    } else if str.eq(nm, "close") {
+      set pn.helper = "boofhead_io_close";
+    } else if str.eq(nm, "read_all") {
+      set pn.helper = "boofhead_io_read_all";
+    } else if str.eq(nm, "read_deadline") {
+      set pn.helper = "boofhead_io_read_deadline";
+    } else if str.eq(nm, "write_all") {
+      set pn.helper = "boofhead_io_write_all";
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+    }
+    ret pn;
+  }
+  if str.eq(md, "os") {
+    if str.eq(nm, "args") {
+      set pn.helper = "boofhead_os_args";
+      ret pn;
+    }
+    if str.eq(nm, "env") {
+      set pn.helper = "boofhead_os_env";
+    } else if str.eq(nm, "exit") {
+      set pn.helper = "boofhead_os_exit";
+    } else if str.eq(nm, "trap") {
+      set pn.helper = "boofhead_os_trap_at";
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "spawn") {
+      set pn.helper = "boofhead_os_spawn";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+    } else if str.eq(nm, "listdir") {
+      set pn.helper = "boofhead_os_listdir";
+    } else if str.eq(nm, "lstat") {
+      set pn.helper = "boofhead_os_lstat";
+    }
+    ret pn;
+  }
+  if str.eq(md, "mem") {
+    let it: u32 = 0;
+    if t.ninst > 0 {
+      set it = t.inst[0];
+    }
+    set pn.inst = it;
+    if str.eq(nm, "freeze") {
+      set pn.helper = "boofhead_mem_freeze";
+      set pn.elem = types.frozen_inner(a.types, it);
+      ret pn;
+    }
+    if it == 0 {
+      set it = p(a, "u8");
+      set pn.inst = it;
+    }
+    set pn.elem = it;
+    if str.eq(nm, "swap") {
+      set pn.helper = "boofhead_mem_swap";
+      call fill_arg(mut pn, 0, it, arg_place);
+      call fill_arg(mut pn, 1, it, arg_place);
+    } else if str.eq(nm, "copy") {
+      set pn.helper = "boofhead_mem_copy";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+      set pn.needs_loc = true;
+    } else if str.eq(nm, "fill") {
+      set pn.helper = "boofhead_mem_fill";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+      call fill_arg(mut pn, 1, it, arg_value);
+    } else if str.eq(nm, "eq_bytes") {
+      set pn.helper = "boofhead_mem_eq_bytes";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+    }
+    ret pn;
+  }
+  if str.eq(md, "par") {
+    let kty: u32 = 0;
+    if t.ninst > 0 {
+      set kty = t.inst[0];
+    }
+    set pn.kty = kty;
+    set pn.inst = kty;
+    if kty != 0 {
+      set pn.elem = types.fn_param(a.types, kty, 2);
+      set pn.ret_elem = types.fn_ret(a.types, kty);
+    }
+    let last: u64 = 0;
+    if pn.arg_n > 0 {
+      let arg: u32 = ast.kid(a.ast, call_id, pn.arg_n as u64 - 1);
+      let node: u32 = ast.unparen(a.ast, arg);
+      match map.get(a.fn_refs, node as u64) {
+        Some(fi) => { set pn.kernel = fi + 1; },
+        None => {}
+      }
+      set last = (pn.arg_n as u64) - 1;
+    }
+    if str.eq(nm, "map") {
+      set pn.helper = "boofhead_par_map";
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+    } else if str.eq(nm, "update") {
+      set pn.helper = "boofhead_par_update";
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_place);
+    } else if str.eq(nm, "chunks") {
+      set pn.helper = "boofhead_par_chunks";
+      if last < 6 {
+        set pn.arg_ty[last] = kty;
+        set pn.arg_shape[last] = arg_kernel;
+      }
+      set pn.needs_loc = true;
+      ret pn;
+    }
+    if last < 6 {
+      set pn.arg_ty[last] = kty;
+      set pn.arg_shape[last] = arg_kernel;
+    }
+    set pn.needs_loc = true;
+    ret pn;
+  }
+  if str.eq(md, "task") {
+    if str.eq(nm, "spawn") {
+      set pn.helper = "boofhead_task_spawn";
+      let kty: u32 = 0;
+      if t.ninst > 0 {
+        set kty = t.inst[0];
+      }
+      set pn.kty = kty;
+      set pn.inst = kty;
+      if kty != 0 {
+        set pn.elem = types.fn_param(a.types, kty, 0);
+        set pn.ret_elem = types.fn_ret(a.types, kty);
+      }
+      ret pn;
+    }
+    let it: u32 = 0;
+    if t.ninst > 0 {
+      set it = t.inst[0];
+    }
+    set pn.inst = it;
+    if str.eq(nm, "join") {
+      set pn.helper = "boofhead_task_join";
+      if types.is_task(a.types, it) {
+        set pn.ret_elem = types.task_inner(a.types, it);
+      }
+    } else if str.eq(nm, "join_all") {
+      set pn.helper = "boofhead_task_join_all";
+      if types.is_vec(a.types, it) {
+        let h: u32 = types.elem(a.types, it);
+        set pn.elem = h;
+        if types.is_task(a.types, h) {
+          set pn.ret_elem = types.task_inner(a.types, h);
+        }
+      }
+    }
+    ret pn;
+  }
+  if str.eq(md, "sort") {
+    if str.eq(nm, "by") {
+      set pn.helper = "boofhead_sort_by";
+      if t.ninst > 0 {
+        set pn.elem = t.inst[0];
+      }
+      set pn.kty = pn.arg_ty[1];
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_place);
+    } else {
+      set pn.helper = cat2("boofhead_sort_", nm);
+      if pn.arg_n > 0 and types.is_vec(a.types, pn.arg_ty[0]) {
+        set pn.elem = types.elem(a.types, pn.arg_ty[0]);
+      }
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_place);
+    }
+    ret pn;
+  }
+  if str.eq(md, "test") {
+    set pn.helper = "boofhead_test_";
+    set pn.helper = cat2("boofhead_test_", nm);
+    set pn.needs_loc = true;
+    if str.eq(nm, "eq_bytes") {
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
+      call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+    }
+    ret pn;
+  }
+  if str.eq(md, "math") {
+    let ty: u32 = 0;
+    if t.ninst > 0 {
+      set ty = t.inst[0];
+    } else if pn.arg_n > 0 {
+      set ty = program.expr_type_or(a, ast.unparen(a.ast, ast.kid(a.ast, call_id, 0)) as u64, p(a, "f64"));
+    }
+    set pn.inst = ty;
+    set pn.elem = ty;
+    set pn.helper = cat3("boofhead_math_", nm, cat2("_", types.name_of(a.types, ty)));
+    set pn.needs_loc = str.eq(nm, "abs") and types.is_integer(a.types, ty);
+    ret pn;
+  }
+  if str.eq(md, "time") {
+    set pn.helper = cat2("boofhead_time_", nm);
+    ret pn;
+  }
+  if str.eq(md, "rand") {
+    if str.eq(nm, "pcg32") {
+      set pn.helper = "boofhead_rand_seed";
+    } else if str.eq(nm, "next") {
+      set pn.helper = "boofhead_rand_next";
+      call fill_arg(mut pn, 0, pn.arg_ty[0], arg_place);
+    }
+    ret pn;
+  }
+  ret pn;
+}
