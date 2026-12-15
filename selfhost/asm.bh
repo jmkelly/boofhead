@@ -235,7 +235,7 @@ fn raw(a: mut Asm, text: str) -> unit {
   // of a short circuit expression across its own join. The loop's back edge
   // rebuilds the pins instead, where the emitter sits between statements.
   if label and not a.c_tight and not keep {
-    call c_clear(mut a);
+    call c_edge_clear(mut a);
   }
   call vec.push(mut a.cur, text);
   ret ();
@@ -786,7 +786,7 @@ fn ins(a: mut Asm, op: str, operands: str) -> unit {
   // whose mapping is the same on both sides and skips the writeback.
   if op.len > 0 and str.eq(str.sub(op, 0, 1), "j") {
     if not (str.eq(operands, a.c_keep_a) or str.eq(operands, a.c_keep_b)) {
-      call c_clear(mut a);
+      call c_edge_clear(mut a);
     }
   } else if str.eq(op, "ret") or str.eq(op, "leave") {
     call c_clear(mut a);
@@ -1399,6 +1399,26 @@ fn c_clear(a: mut Asm) -> unit {
   ret ();
 }
 
+// A branch or join inside a pinned loop clears only the unprotected entries;
+// the pins stay live in their registers across both edges, marked dirty.
+fn c_edge_clear(a: mut Asm) -> unit {
+  if a.p_off.len == 0 {
+    call c_clear(mut a);
+    ret ();
+  }
+  let i: u64 = 0;
+  while i < a.c_off.len {
+    if c_protected(a, a.c_off[i]) {
+      set a.c_dirty[i] = true;
+      set i = i + 1;
+    } else {
+      call c_flush_slot(mut a, a.c_off[i]);
+      call c_drop_at(mut a, i);
+    }
+  }
+  ret ();
+}
+
 // The index a slot would occupy in the cache, or one past the end for a new
 // entry, or -1 when every register is pinned for a loop.
 fn c_alloc(a: mut Asm, off: u64, t: u32) -> i64 {
@@ -1573,11 +1593,27 @@ fn cond_simple(a: view Asm, id: u32) -> bool {
   ret not types.is_float(a.p.types, lt);
 }
 
+fn pin_call_ok(a: view Asm, id: u32) -> bool {
+  match map.get(a.p.call_targets, id as u64) {
+    Some(t) => {
+      if t.kind == target_builtin {
+        if (str.eq(t.module, "buf") and (str.eq(t.name, "push") or str.eq(t.name, "push_str")))
+          or (str.eq(t.module, "vec") and str.eq(t.name, "push")) {
+          ret true;
+        }
+      }
+    },
+    None => {}
+  }
+  ret false;
+}
+
 fn walk_loop(a: mut Asm, id: u32, uids: mut Vec[u64], bad: mut u64) -> unit {
   if id == 0 { ret (); }
   let n: Node = ast.node(a.p.ast, id);
-  if n.kind == nk_call or n.kind == nk_call_stmt or n.kind == nk_break
-    or n.kind == nk_cont or n.kind == nk_while or n.kind == nk_for {
+  if n.kind == nk_call {
+    if not pin_call_ok(a, id) { set bad = 1; }
+  } else if n.kind == nk_break or n.kind == nk_cont or n.kind == nk_while or n.kind == nk_for {
     set bad = 1;
   }
   if n.kind == nk_name and uids.len < 5 {
@@ -1707,16 +1743,12 @@ fn c_settle(a: mut Asm) -> unit {
   ret ();
 }
 
-fn c_flush_pins(a: mut Asm) -> unit {
+fn c_unpin(a: mut Asm) -> unit {
   let j: u64 = 0;
   while j < a.p_off.len {
     call c_flush_slot(mut a, a.p_off[j]);
     set j = j + 1;
   }
-  ret ();
-}
-
-fn c_unpin(a: mut Asm) -> unit {
   call vec.clear(mut a.p_off);
   call vec.clear(mut a.p_reg);
   call vec.clear(mut a.p_ty);
@@ -2308,6 +2340,40 @@ fn expr_band(a: view Asm, id: u32) -> Opt[Band] {
   if n.kind == nk_binary {
     if str.eq(n.text, "+") or str.eq(n.text, "-") or str.eq(n.text, "*") {
       ret result_band(a, n.text, t, n.a, n.b);
+    }
+    if str.eq(n.text, "%") {
+      match const_i64(a, n.b, t) {
+        Some(m) => {
+          if m > 0 {
+            let hi: i64 = higher_i64(0, m - 1);
+            if types.is_signed(a.p.types, t) {
+              let lo: i64 = lower_i64(window_lo(a, t), 1 - m);
+              ret Some(Band { lo: lo, hi: lower_i64(window_hi(a, t), hi) });
+            }
+            ret Some(Band { lo: 0, hi: lower_i64(window_hi(a, t), hi) });
+          }
+        },
+        None => {}
+      }
+    }
+    if str.eq(n.text, "/") {
+      match expr_band(a, n.a) {
+        Some(l) => {
+          match expr_band(a, n.b) {
+            Some(r) => {
+              if r.lo > 0 and l.lo >= 0 {
+                let lo: i64 = l.lo / r.hi;
+                let hi: i64 = l.hi / r.lo;
+                if in_window(a, t, lo, hi) {
+                  ret Some(Band { lo: lo, hi: hi });
+                }
+              }
+            },
+            None => {}
+          }
+        },
+        None => {}
+      }
     }
   }
   ret None;
@@ -4239,6 +4305,19 @@ fn register_op(a: view Asm, op: str, t: u32) -> bool {
 fn gen_cond(a: mut Asm, id: u32, target: str, on_true: bool) -> bool {
   let at: u32 = ast.unparen(a.p.ast, id);
   let n: Node = ast.node(a.p.ast, at);
+  if n.kind == nk_binary and str.eq(n.text, "and") and not on_true {
+    if not gen_cond(mut a, n.a, target, false) {
+      call gen_value(mut a, n.a);
+      call ins(mut a, "testq", "%rax, %rax");
+      call ins(mut a, "je", target);
+    }
+    if not gen_cond(mut a, n.b, target, false) {
+      call gen_value(mut a, n.b);
+      call ins(mut a, "testq", "%rax, %rax");
+      call ins(mut a, "je", target);
+    }
+    ret true;
+  }
   if n.kind != nk_binary or not is_cmp(n.text) {
     ret false;
   }
@@ -6742,7 +6821,6 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   if pinned {
     set a.c_keep_a = "";
     set a.c_keep_b = "";
-    call c_flush_pins(mut a);
     call c_unpin(mut a);
   }
   let _b: Opt[str] = vec.pop(mut a.breaks);
