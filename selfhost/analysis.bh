@@ -286,6 +286,25 @@ fn literal_u64(p: view Program, id: u32) -> Opt[u64] {
   if n.kind == nk_int or n.kind == nk_byte or n.kind == nk_bool {
     ret Some(n.n);
   }
+  if n.kind == nk_cast {
+    let inner: u32 = ast.unparen(p.ast, n.a);
+    let inn: Node = ast.node(p.ast, inner);
+    let tt: u32 = c_type(p, at);
+    if (inn.kind == nk_int or inn.kind == nk_byte or inn.kind == nk_bool)
+      and types.is_integer(p.types, tt) {
+      let bits: u32 = types.int_bits(p.types, tt);
+      if bits == 64 and types.is_signed(p.types, tt) {
+        if inn.n <= 9223372036854775807 { ret Some(inn.n); }
+      } else if bits == 64 or not types.is_signed(p.types, tt) {
+        if bits == 64 or inn.n <= ((1 as u64) << (bits as u64)) - 1 {
+          ret Some(inn.n);
+        }
+      } else if inn.n < (1 as u64) << (bits as u64 - 1) {
+        ret Some(inn.n);
+      }
+    }
+    ret None;
+  }
   match map.get(p.const_refs, at as u64) {
     Some(index) => {
       let c: ConstRec = program.const_at(p, index);

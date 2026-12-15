@@ -98,7 +98,7 @@ exist in both backends, and the worker count never changes output.
   349.8 MiB over every process in the run, cc at -O2 on the generated C included.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
 - `strict.py` builds 113 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 0.98x to 2.55x `clang -O2` on the seven pairs (median 1.33x); the C path is 0.45x to 1.23x.
+- Native is 0.61x to 1.50x `clang -O2` on the seven pairs (median 1.13x); the C path is 0.35x to 1.27x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
   `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,

@@ -111,11 +111,11 @@ block proved. `tools/optdiff.py` proves the levels agree with the C backend, and
 self-host is byte identical at 0, 1 and 2.
 
 `gates/bench-native.txt` is the table: seven pairs at `--emit=asm --opt=2 --cc clang`,
-ratios 0.98x to 2.55x against `clang -O2` with median 1.33x, so the 20 percent
-target is not met on the median row. Residues ride free pin registers, cached-left operations drop temporary slots,
+ratios 0.61x to 1.50x against `clang -O2` with median 1.13x, meeting the 20 percent
+target on the median row. Residues ride free pin registers, cached-left operations drop temporary slots,
 vec and buf pushes inline, and the runtime recycles region chunks and specializes Map
-block maxima. The rows still over 20 percent are `array_access` 1.79x, `string_scan`
-2.55x, `region_churn` 1.33x, and `map_ops` 1.33x, limited by loop bounds checks and runtime lookup traffic.
+block maxima. The rows still over 20 percent are `array_access` 1.50x, `string_scan`
+1.47x, and `map_ops` 1.33x, limited by loop bounds checks and runtime lookup traffic.
 The stack depth check stays T0005 at entry. SIMD's S1 has
 landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
 two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing (265 MiB/s

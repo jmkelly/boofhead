@@ -135,7 +135,7 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 The compiler checks its own 26,043 lines in 0.18s and builds itself natively in 1.24s; a
 warm artifact cache makes a repeat build free. The corpus holds 187 cases through stages
 0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
-loop budget, `gates/bench.txt` seven benchmark pairs against C (0.45x to 1.23x),
-`gates/bench-native.txt` those pairs against clang -O2 (0.98x to 2.55x), `gates/rg.txt`
+loop budget, `gates/bench.txt` seven benchmark pairs against C (0.35x to 1.27x),
+`gates/bench-native.txt` those pairs against clang -O2 (0.61x to 1.50x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
 the v1 surface check.
