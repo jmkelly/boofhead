@@ -8,6 +8,13 @@ use io;
 use map;
 use os;
 
+struct Seen {
+  by_ino: Map[u64, bool],
+  by_pair: Map[str, bool],
+  base_dev: u64,
+  split: bool
+}
+
 fn join_path(dir: str, name: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, dir);
@@ -26,14 +33,35 @@ fn inode_key(dev: u64, ino: u64) -> str {
   ret buf.str(out);
 }
 
-fn seen_before(seen: mut Map[str, bool], dev: u64, ino: u64) -> bool {
+fn seen_pair(seen: mut Map[str, bool], dev: u64, ino: u64) -> bool {
   let key: str = inode_key(dev, ino);
   let before: u64 = seen.len;
   call map.set(mut seen, key, true);
   ret seen.len == before;
 }
 
-fn walk(path: str, blocks: u64, seen: mut Map[str, bool]) -> u64 {
+fn seen_before(seen: mut Seen, dev: u64, ino: u64) -> bool {
+  if seen.split {
+    ret seen_pair(mut seen.by_pair, dev, ino);
+  }
+  if dev == seen.base_dev {
+    let before: u64 = seen.by_ino.len;
+    call map.set(mut seen.by_ino, ino, true);
+    ret seen.by_ino.len == before;
+  }
+  let keys: Vec[u64] = map.keys(seen.by_ino);
+  let i: u64 = 0;
+  while i < keys.len {
+    let key: str = inode_key(seen.base_dev, keys[i]);
+    call map.set(mut seen.by_pair, key, true);
+    set i = i + 1;
+  }
+  call map.clear(mut seen.by_ino);
+  set seen.split = true;
+  ret seen_pair(mut seen.by_pair, dev, ino);
+}
+
+fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
   let total: u64 = blocks;
   match os.listdir(path) {
     Ok(names) => {
@@ -67,10 +95,15 @@ fn main() -> i32 {
     call io.eprint("usage: du <root>\n");
     ret 2;
   }
-  let seen: Map[str, bool] = map.init();
   match os.lstat(args[0]) {
     Ok(st) => {
       if st.is_dir {
+        let seen: Seen = Seen {
+          by_ino: map.init(),
+          by_pair: map.init(),
+          base_dev: st.dev,
+          split: false
+        };
         let _total: u64 = walk(args[0], st.blocks, mut seen);
       } else {
         call io.print(st.blocks, "\t", args[0], "\n");
