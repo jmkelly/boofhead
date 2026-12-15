@@ -1,3 +1,4 @@
+use analysis;
 use ast;
 use buf;
 use codegen;
@@ -27,36 +28,6 @@ use vec;
 // are addresses in %rax.
 
 const outgoing_area: u64 = 64;
-
-// A proven index bound. `idx < place.len` holds at every point that the edge
-// which proved it dominates. A call may write through a `mut` argument and so
-// ends every fact, which is what the epoch counts. A write ends only the facts
-// that name that binding, which is what the two versions count.
-struct Fact {
-  idx: u64,
-  place: u64,
-  idx_ver: u64,
-  place_ver: u64,
-  epoch: u64
-}
-
-// A proven interval on the canonical value of one integer binding, both ends
-// inside i64 and inside the binding's type. Same life as a Fact: the version and
-// the call epoch say whether it still holds.
-struct Bound {
-  uid: u64,
-  lo: i64,
-  hi: i64,
-  ver: u64,
-  epoch: u64
-}
-
-// The interval an integer expression's value lies in. Every value in a band is
-// its own i64 view, so an unsigned value at or above 2^63 has no band.
-struct Band {
-  lo: i64,
-  hi: i64
-}
 
 // A residue chain `(c * K) % M` carried by a counting loop. `node` is the `%`
 // node it replaces, `off` the slot the value lives in, which is that node's own
@@ -104,14 +75,8 @@ struct Asm {
   breaks: Vec[str],
   conts: Vec[str],
   loop_bases: Vec[u64],
-  ranges: Vec[Fact],
-  range_epoch: u64,
-  bounds: Vec[Bound],
   resids: Vec[Resid],
-  fact_floors: Vec[u64],
-  bound_floors: Vec[u64],
-  versions: Map[u64, u64],
-  write_clock: u64,
+  facts: Analysis,
   opt: u32,
   i64_ty: u32,
   u8_ty: u32,
@@ -172,14 +137,8 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     breaks: vec.with_cap(4),
     conts: vec.with_cap(4),
     loop_bases: vec.with_cap(4),
-    ranges: vec.with_cap(4),
-    range_epoch: 0,
-    bounds: vec.with_cap(8),
     resids: vec.with_cap(4),
-    fact_floors: vec.with_cap(4),
-    bound_floors: vec.with_cap(4),
-    versions: map.init(),
-    write_clock: 0,
+    facts: analysis.init(opt),
     opt: opt,
     i64_ty: i64_ty,
     u8_ty: u8_ty,
@@ -1862,589 +1821,6 @@ fn index_elem(a: view Asm, bt: u32) -> u32 {
   ret a.u8_ty;
 }
 
-// The binding a name node refers to, or 0. Two occurrences of `i` are different
-// nodes, so a fact is keyed by the binding, not by the node id.
-fn binding_uid(a: view Asm, id: u32) -> u64 {
-  let at: u32 = ast.unparen(a.p.ast, id);
-  if program.has_binding(a.p, at as u64) {
-    ret program.binding_of(a.p, at as u64).uid;
-  }
-  ret 0;
-}
-
-// True when this node is a name that resolves to a binding, not a literal or a
-// named constant.
-fn is_binding_name(a: view Asm, id: u32) -> bool {
-  let at: u32 = ast.unparen(a.p.ast, id);
-  ret ast.node(a.p.ast, at).kind == nk_name
-    and program.has_binding(a.p, at as u64);
-}
-
-// `i < v.len`, where both sides are plain bindings of an unsigned index. That
-// is the whole fact: a comparison, not a range analysis.
-fn fact_of(a: view Asm, cond: u32) -> Opt[Fact] {
-  let at: u32 = ast.unparen(a.p.ast, cond);
-  let n: Node = ast.node(a.p.ast, at);
-  if n.kind != nk_binary or not str.eq(n.text, "<") {
-    ret None;
-  }
-  let lhs: u32 = ast.unparen(a.p.ast, n.a);
-  if ast.node(a.p.ast, lhs).kind != nk_name {
-    ret None;
-  }
-  let rhs: u32 = ast.unparen(a.p.ast, n.b);
-  let rn: Node = ast.node(a.p.ast, rhs);
-  if rn.kind != nk_field_expr or not str.eq(rn.text, "len") {
-    ret None;
-  }
-  let idx: u64 = binding_uid(a, lhs);
-  let place: u64 = binding_uid(a, rn.a);
-  if idx == 0 or place == 0 {
-    ret None;
-  }
-  ret Some(Fact {
-    idx: idx, place: place, idx_ver: version_of(a, idx),
-    place_ver: version_of(a, place), epoch: a.range_epoch,
-  });
-}
-
-fn push_fact(a: mut Asm, cond: u32, mark: mut u64) -> unit {
-  set mark = a.ranges.len;
-  match fact_of(a, cond) {
-    Some(f) => { call vec.push(mut a.ranges, f); },
-    None => {}
-  }
-  ret ();
-}
-
-fn drop_facts(a: mut Asm, mark: u64) -> unit {
-  while a.ranges.len > mark {
-    let _f: Opt[Fact] = vec.pop(mut a.ranges);
-  }
-  ret ();
-}
-
-// True when `idx` is a plain unsigned binding and the enclosing block proved
-// `idx < base.len`, and nothing since then could have changed either one.
-fn range_ok(a: view Asm, idx: u32, base: u32) -> bool {
-  let iu: u64 = binding_uid(a, idx);
-  if iu == 0 {
-    ret false;
-  }
-  let pu: u64 = binding_uid(a, base);
-  if pu == 0 {
-    ret false;
-  }
-  if types.is_signed(a.p.types, store_ty(a, expr_ty(a, idx))) {
-    ret false;
-  }
-  let iv: u64 = version_of(a, iu);
-  let pv: u64 = version_of(a, pu);
-  let i: u64 = fact_floor(a);
-  while i < a.ranges.len {
-    let f: Fact = a.ranges[i];
-    if f.idx == iu and f.place == pu and f.epoch == a.range_epoch
-      and f.idx_ver == iv and f.place_ver == pv {
-      ret true;
-    }
-    set i = i + 1;
-  }
-  ret false;
-}
-
-// ----------------------------------------------------------- value ranges
-
-// A binding's write counter. An assignment to that binding takes a new number,
-// so only the facts and bounds recorded after it are still about its value, and
-// an assignment to any other binding leaves them alone.
-fn version_of(a: view Asm, uid: u64) -> u64 {
-  match map.get(a.versions, uid) {
-    Some(v) => { ret v; },
-    None => {}
-  }
-  ret 0;
-}
-
-fn bump_version(a: mut Asm, uid: u64) -> unit {
-  set a.write_clock = a.write_clock + 1;
-  call map.set(mut a.versions, uid, a.write_clock);
-  ret ();
-}
-
-// A loop head, counted in facts and in bounds: entries below the floor belong to
-// an enclosing block and are not trusted inside this one. A head is reached from
-// the entry and from the back edge, so a write emitted later in the body reaches
-// a use earlier in the body on the next iteration, and the write's version bump
-// is not visible at the use. Nothing derived outside the loop survives that. The
-// two vectors have their own lengths, so they get their own floors.
-fn fact_floor(a: view Asm) -> u64 {
-  if a.fact_floors.len == 0 {
-    ret 0;
-  }
-  ret a.fact_floors[a.fact_floors.len - 1];
-}
-
-fn bound_floor(a: view Asm) -> u64 {
-  if a.bound_floors.len == 0 {
-    ret 0;
-  }
-  ret a.bound_floors[a.bound_floors.len - 1];
-}
-
-// The two floor pushes always happen together, at a loop head.
-fn push_floors(a: mut Asm) -> unit {
-  call vec.push(mut a.fact_floors, a.ranges.len);
-  call vec.push(mut a.bound_floors, a.bounds.len);
-  ret ();
-}
-
-fn pop_floors(a: mut Asm) -> unit {
-  let _f: Opt[u64] = vec.pop(mut a.fact_floors);
-  let _b: Opt[u64] = vec.pop(mut a.bound_floors);
-  ret ();
-}
-
-fn lookup_band(a: view Asm, uid: u64) -> Opt[Band] {
-  let floor: u64 = bound_floor(a);
-  let ver: u64 = version_of(a, uid);
-  let i: u64 = a.bounds.len;
-  while i > floor {
-    set i = i - 1;
-    let b: Bound = a.bounds[i];
-    if b.uid == uid {
-      // Newer entries for the same binding are later in the vector, and a
-      // binding's versions only go up, so the first match is the newest.
-      if b.ver == ver and b.epoch == a.range_epoch {
-        ret Some(Band { lo: b.lo, hi: b.hi });
-      }
-      ret None;
-    }
-  }
-  ret None;
-}
-
-// Push a bound narrowed by whatever the block already proved, so a second
-// condition on the same binding intersects instead of replacing the first.
-fn push_band(a: mut Asm, uid: u64, lo: i64, hi: i64) -> unit {
-  let l: i64 = lo;
-  let h: i64 = hi;
-  if l > h {
-    ret ();
-  }
-  match lookup_band(a, uid) {
-    Some(old) => {
-      if l < old.lo { set l = old.lo; }
-      if h > old.hi { set h = old.hi; }
-      if l > h { ret (); }
-      if l == old.lo and h == old.hi { ret (); }
-    },
-    None => {}
-  }
-  let b: Bound = Bound {
-    uid: uid, lo: l, hi: h, ver: version_of(a, uid), epoch: a.range_epoch,
-  };
-  call vec.push(mut a.bounds, b);
-  ret ();
-}
-
-fn drop_bounds(a: mut Asm, mark: u64) -> unit {
-  while a.bounds.len > mark {
-    let _b: Opt[Bound] = vec.pop(mut a.bounds);
-  }
-  ret ();
-}
-
-// The part of a type's range that i64 holds. A u64 above 2^63 - 1 is left out,
-// so a bound that only pins such a value is dropped rather than guessed.
-fn window_lo(a: view Asm, t: u32) -> i64 {
-  let bits: u32 = types.int_bits(a.p.types, t);
-  if bits == 0 or bits > 64 or not types.is_signed(a.p.types, t) {
-    ret 0;
-  }
-  let hi: i64 = window_hi(a, t);
-  ret 0 - hi - 1;
-}
-
-fn window_hi(a: view Asm, t: u32) -> i64 {
-  let bits: u32 = types.int_bits(a.p.types, t);
-  if bits == 0 or bits > 64 {
-    ret 0;
-  }
-  if types.is_signed(a.p.types, t) {
-    if bits == 64 {
-      ret 9223372036854775807;
-    }
-    let sh: u64 = (bits as u64) - (1 as u64);
-    let half: u64 = (1 as u64) << sh;
-    ret (half - (1 as u64)) as i64;
-  }
-  if bits == 64 {
-    ret 9223372036854775807;
-  }
-  let span: u64 = (1 as u64) << (bits as u64);
-  ret (span - (1 as u64)) as i64;
-}
-
-fn in_window(a: view Asm, t: u32, lo: i64, hi: i64) -> bool {
-  ret lo >= window_lo(a, t) and hi <= window_hi(a, t);
-}
-
-// The i64 a u64 holds in two's complement, written so that neither negation can
-// trap: 0 - min is the one i64 value that does not exist.
-fn signed64(v: u64) -> i64 {
-  if v <= 9223372036854775807 {
-    ret v as i64;
-  }
-  if v == 9223372036854775808 {
-    ret 0 - 9223372036854775807 - 1;
-  }
-  let back: u64 = (0 as u64) -% v;
-  ret 0 - (back as i64);
-}
-
-// The literal as the value the operation sees, or None when an unsigned type
-// cannot hold it inside i64.
-fn literal_i64(a: view Asm, t: u32, v: u64) -> Opt[i64] {
-  if types.is_signed(a.p.types, t) {
-    ret Some(signed64(v));
-  }
-  if v <= 9223372036854775807 {
-    ret Some(v as i64);
-  }
-  ret None;
-}
-
-// A literal or a named constant in the type's own terms. `-K` is a unary node,
-// not a literal node, so it takes the fold the emitter gives it: 0 - K rounded
-// to the type, which for a signed type that admitted the literal is the value.
-fn const_i64(a: view Asm, id: u32, t: u32) -> Opt[i64] {
-  let at: u32 = ast.unparen(a.p.ast, id);
-  match literal_of(a, at) {
-    Some(v) => { ret literal_i64(a, t, v); },
-    None => {}
-  }
-  let n: Node = ast.node(a.p.ast, at);
-  if n.kind == nk_unary and str.eq(n.text, "-")
-    and types.is_signed(a.p.types, t) {
-    let inner: u32 = ast.unparen(a.p.ast, n.a);
-    let inn: Node = ast.node(a.p.ast, inner);
-    if inn.kind == nk_int {
-      ret literal_i64(a, t, (0 as u64) -% inn.n);
-    }
-  }
-  ret None;
-}
-
-fn lower_i64(x: i64, y: i64) -> i64 {
-  if x < y { ret x; }
-  ret y;
-}
-
-fn higher_i64(x: i64, y: i64) -> i64 {
-  if x > y { ret x; }
-  ret y;
-}
-
-fn abs_u64(x: i64) -> u64 {
-  if x >= 0 {
-    ret x as u64;
-  }
-  ret 0 -% (x as u64);
-}
-
-// Every step here tests the guard before it computes, so the compiler's own
-// arithmetic never traps on a value that would not fit.
-fn add_end(x: i64, k: i64) -> Opt[i64] {
-  if k > 0 and x > 9223372036854775807 - k {
-    ret None;
-  }
-  if k < 0 and x < (0 - 9223372036854775807 - 1) - k {
-    ret None;
-  }
-  ret Some(x + k);
-}
-
-fn sub_end(x: i64, k: i64) -> Opt[i64] {
-  if k > 0 and x < (0 - 9223372036854775807 - 1) + k {
-    ret None;
-  }
-  if k < 0 and x > 9223372036854775807 + k {
-    ret None;
-  }
-  ret Some(x - k);
-}
-
-// A product whose magnitude exceeds i64's is dropped, the two ends at the very
-// bottom included, because 0 - min would itself trap.
-fn mul_end(x: i64, k: i64) -> Opt[i64] {
-  if x == 0 or k == 0 {
-    ret Some(0);
-  }
-  let mx: u64 = abs_u64(x);
-  let mk: u64 = abs_u64(k);
-  let max: u64 = 0 -% 1;
-  if mx > max / mk {
-    ret None;
-  }
-  let m: u64 = mx * mk;
-  if m > 9223372036854775807 {
-    ret None;
-  }
-  if x < 0 {
-    if k > 0 {
-      ret Some(0 - (m as i64));
-    }
-    ret Some(m as i64);
-  }
-  if k < 0 {
-    ret Some(0 - (m as i64));
-  }
-  ret Some(m as i64);
-}
-
-fn step_end(op: str, x: i64, k: i64) -> Opt[i64] {
-  if str.eq(op, "+") {
-    ret add_end(x, k);
-  }
-  if str.eq(op, "-") {
-    ret sub_end(x, k);
-  }
-  ret mul_end(x, k);
-}
-
-// `x op k` over the whole interval, kept only when both ends fit i64 and the
-// result fits the type. Inside the type there is no trap and no wrap, so the
-// interval is the value.
-fn combine_band(a: view Asm, op: str, t: u32, x: Band, k: i64) -> Opt[Band] {
-  match step_end(op, x.lo, k) {
-    Some(l) => {
-      match step_end(op, x.hi, k) {
-        Some(h) => {
-          let band: Band = Band { lo: lower_i64(l, h), hi: higher_i64(l, h) };
-          if in_window(a, t, band.lo, band.hi) {
-            ret Some(band);
-          }
-        },
-        None => {}
-      }
-    },
-    None => {}
-  }
-  ret None;
-}
-
-fn band_from(a: view Asm, op: str, t: u32, id: u32, k: i64) -> Opt[Band] {
-  match expr_band(a, id) {
-    Some(x) => { ret combine_band(a, op, t, x, k); },
-    None => {}
-  }
-  ret None;
-}
-
-// `left op right` when one side is a literal or a named constant: the interval
-// of the whole result, or nothing. Both operands have the operation's type, so
-// the literal is read in it.
-fn result_band(a: view Asm, op: str, t: u32, left: u32, right: u32) -> Opt[Band] {
-  if a.opt < 2 {
-    ret None;
-  }
-  if store_ty(a, expr_ty(a, left)) != t or store_ty(a, expr_ty(a, right)) != t {
-    ret None;
-  }
-  match const_i64(a, right, t) {
-    Some(k) => { ret band_from(a, op, t, left, k); },
-    None => {}
-  }
-  if str.eq(op, "+") or str.eq(op, "*") {
-    match const_i64(a, left, t) {
-      Some(k) => { ret band_from(a, op, t, right, k); },
-      None => {}
-    }
-  }
-  ret None;
-}
-
-// The interval a scalar integer expression is known to lie in: a literal, a
-// bound a dominating edge proved, an exact `as`, or an operation on a literal.
-fn expr_band(a: view Asm, id: u32) -> Opt[Band] {
-  if a.opt < 2 or id == 0 {
-    ret None;
-  }
-  let at: u32 = ast.unparen(a.p.ast, id);
-  let t: u32 = store_ty(a, expr_ty(a, at));
-  if not types.is_integer(a.p.types, t) {
-    ret None;
-  }
-  match const_i64(a, at, t) {
-    Some(k) => { ret Some(Band { lo: k, hi: k }); },
-    None => {}
-  }
-  let n: Node = ast.node(a.p.ast, at);
-  if n.kind == nk_name {
-    let uid: u64 = binding_uid(a, at);
-    if uid == 0 {
-      ret None;
-    }
-    ret lookup_band(a, uid);
-  }
-  if n.kind == nk_cast {
-    // Truncation leaves a value alone exactly when the value is already in the
-    // target's range, so the interval crosses the cast unchanged or not at all.
-    match expr_band(a, n.a) {
-      Some(b) => {
-        if in_window(a, t, b.lo, b.hi) {
-          ret Some(b);
-        }
-      },
-      None => {}
-    }
-    ret None;
-  }
-  if n.kind == nk_binary {
-    if str.eq(n.text, "+") or str.eq(n.text, "-") or str.eq(n.text, "*") {
-      ret result_band(a, n.text, t, n.a, n.b);
-    }
-  }
-  ret None;
-}
-
-// ------------------------------------------------------- bounds from a branch
-
-// One comparison pins one end, so the other end is the type's own edge. The
-// clamp is what keeps an end inside i64, and a pin that lands outside the type
-// leaves the edge unreachable, which proves nothing.
-fn band_at_most(a: view Asm, t: u32, k: i64) -> Opt[Band] {
-  let lo: i64 = window_lo(a, t);
-  let hi: i64 = window_hi(a, t);
-  if k < lo {
-    ret None;
-  }
-  ret Some(Band { lo: lo, hi: lower_i64(k, hi) });
-}
-
-fn band_at_least(a: view Asm, t: u32, k: i64) -> Opt[Band] {
-  let lo: i64 = window_lo(a, t);
-  let hi: i64 = window_hi(a, t);
-  if k > hi {
-    ret None;
-  }
-  ret Some(Band { lo: higher_i64(k, lo), hi: hi });
-}
-
-fn band_at_point(a: view Asm, t: u32, k: i64) -> Opt[Band] {
-  if not in_window(a, t, k, k) {
-    ret None;
-  }
-  ret Some(Band { lo: k, hi: k });
-}
-
-fn flip_cmp(op: str) -> str {
-  if str.eq(op, "<") { ret ">"; }
-  if str.eq(op, ">") { ret "<"; }
-  if str.eq(op, "<=") { ret ">="; }
-  if str.eq(op, ">=") { ret "<="; }
-  ret op;
-}
-
-// The interval `op k` gives on the edge taken, or nothing when the edge leaves a
-// hole instead of one end: `!=` and a false `==` are holes.
-fn edge_band(a: mut Asm, uid: u64, t: u32, op: str, k: i64, on_true: bool) -> unit {
-  let band: Opt[Band] = None;
-  if str.eq(op, "==") {
-    if on_true {
-      set band = band_at_point(a, t, k);
-    }
-  } else if str.eq(op, "!=") {
-    if not on_true {
-      set band = band_at_point(a, t, k);
-    }
-  } else if str.eq(op, "<") {
-    if on_true {
-      if k != (0 - 9223372036854775807 - 1) {
-        set band = band_at_most(a, t, k - 1);
-      }
-    } else {
-      set band = band_at_least(a, t, k);
-    }
-  } else if str.eq(op, "<=") {
-    if on_true {
-      set band = band_at_most(a, t, k);
-    } else if k != 9223372036854775807 {
-      set band = band_at_least(a, t, k + 1);
-    }
-  } else if str.eq(op, ">") {
-    if on_true {
-      if k != 9223372036854775807 {
-        set band = band_at_least(a, t, k + 1);
-      }
-    } else {
-      set band = band_at_most(a, t, k);
-    }
-  } else if on_true {
-    set band = band_at_least(a, t, k);
-  } else if k != (0 - 9223372036854775807 - 1) {
-    set band = band_at_most(a, t, k - 1);
-  }
-  match band {
-    Some(b) => { call push_band(mut a, uid, b.lo, b.hi); },
-    None => {}
-  }
-  ret ();
-}
-
-// A comparison of one plain integer binding against a literal or a named
-// constant bounds that binding on the edge the compare selects, because the
-// compare was exact on integers. `and` bounds both sides on its true edge only,
-// since either side being false takes the false edge. The epoch is the one from
-// before the condition was emitted: a call in the condition could have written
-// the binding through a `mut` argument, and then the compare read a value the
-// branch no longer sees.
-fn cond_bands(a: mut Asm, cond: u32, on_true: bool, epoch: u64, mark: mut u64) -> unit {
-  set mark = a.bounds.len;
-  if a.opt < 2 or epoch != a.range_epoch {
-    ret ();
-  }
-  let at: u32 = ast.unparen(a.p.ast, cond);
-  let n: Node = ast.node(a.p.ast, at);
-  if n.kind == nk_binary and str.eq(n.text, "and") and on_true {
-    let inner: u64 = 0;
-    call cond_bands(mut a, n.a, true, epoch, mut inner);
-    call cond_bands(mut a, n.b, true, epoch, mut inner);
-    ret ();
-  }
-  if n.kind != nk_binary or not is_cmp(n.text) {
-    ret ();
-  }
-  let lt: u32 = store_ty(a, expr_ty(a, n.a));
-  let rt: u32 = store_ty(a, expr_ty(a, n.b));
-  if lt != rt or not types.is_integer(a.p.types, lt) {
-    ret ();
-  }
-  let name_id: u32 = 0;
-  let const_id: u32 = 0;
-  let op: str = n.text;
-  if is_binding_name(a, n.a) and not is_binding_name(a, n.b) {
-    set name_id = n.a;
-    set const_id = n.b;
-  } else if is_binding_name(a, n.b) and not is_binding_name(a, n.a) {
-    set name_id = n.b;
-    set const_id = n.a;
-    set op = flip_cmp(n.text);
-  } else {
-    ret ();
-  }
-  match const_i64(a, const_id, lt) {
-    Some(k) => {
-      let uid: u64 = binding_uid(a, name_id);
-      if uid != 0 {
-        call edge_band(mut a, uid, lt, op, k, on_true);
-      }
-    },
-    None => {}
-  }
-  ret ();
-}
-
 // ------------------------------------------------------------ loop residues
 
 // A residue chain `(c * K) % M` over a loop counter is itself an induction
@@ -2488,13 +1864,13 @@ fn cond_counter(a: view Asm, cond: u32) -> Opt[Counter] {
   }
   let uid: u64 = 0;
   let name_id: u32 = 0;
-  if is_binding_name(a, n.a) and not is_binding_name(a, n.b) {
+  if analysis.is_binding_name(a.p, n.a) and not analysis.is_binding_name(a.p, n.b) {
     set name_id = n.a;
-  } else if is_binding_name(a, n.b) and not is_binding_name(a, n.a) {
+  } else if analysis.is_binding_name(a.p, n.b) and not analysis.is_binding_name(a.p, n.a) {
     set name_id = n.b;
   }
   if name_id != 0 {
-    set uid = binding_uid(a, name_id);
+    set uid = analysis.uid_of(a.p, name_id);
   }
   if uid == 0 {
     ret None;
@@ -2569,7 +1945,7 @@ fn cast_chain(a: view Asm, cast: u32, uid: u64, ct: u32) -> bool {
     ret false;
   }
   let inner: u32 = ast.unparen(a.p.ast, n.a);
-  if ast.node(a.p.ast, inner).kind != nk_name or binding_uid(a, inner) != uid {
+  if ast.node(a.p.ast, inner).kind != nk_name or analysis.uid_of(a.p, inner) != uid {
     ret false;
   }
   let t: u32 = store_ty(a, expr_ty(a, at));
@@ -2588,7 +1964,7 @@ fn chain_ok(a: view Asm, id: u32, uid: u64, ct: u32, body: u32, alias: mut u64) 
   if n.kind != nk_name {
     ret false;
   }
-  let nu: u64 = binding_uid(a, at);
+  let nu: u64 = analysis.uid_of(a.p, at);
   if nu == uid {
     ret true;
   }
@@ -2618,7 +1994,7 @@ fn residue_of(a: mut Asm, id: u32, uid: u64, ct: u32, body: u32) -> Opt[Resid] {
     ret None;
   }
   let m: i64 = 0;
-  match const_i64(a, n.b, t) {
+  match analysis.const_i64(a.p, n.b, t) {
     Some(v) => { set m = v; },
     None => { ret None; }
   }
@@ -2643,7 +2019,7 @@ fn residue_of(a: mut Asm, id: u32, uid: u64, ct: u32, body: u32) -> Opt[Resid] {
     ret None;
   }
   let k: i64 = 0;
-  match const_i64(a, kside, t) {
+  match analysis.const_i64(a.p, kside, t) {
     Some(v) => { set k = v; },
     None => { ret None; }
   }
@@ -2666,16 +2042,16 @@ fn add_one(a: view Asm, id: u32, uid: u64) -> bool {
     ret false;
   }
   let la: u32 = ast.unparen(a.p.ast, vn.a);
-  if ast.node(a.p.ast, la).kind == nk_name and binding_uid(a, la) == uid {
-    match literal_of(a, vn.b) {
+  if ast.node(a.p.ast, la).kind == nk_name and analysis.uid_of(a.p, la) == uid {
+    match analysis.literal_u64(a.p, vn.b) {
       Some(k) => { ret k == 1; },
       None => {}
     }
     ret false;
   }
   let lb: u32 = ast.unparen(a.p.ast, vn.b);
-  if ast.node(a.p.ast, lb).kind == nk_name and binding_uid(a, lb) == uid {
-    match literal_of(a, vn.a) {
+  if ast.node(a.p.ast, lb).kind == nk_name and analysis.uid_of(a.p, lb) == uid {
+    match analysis.literal_u64(a.p, vn.a) {
       Some(k) => { ret k == 1; },
       None => {}
     }
@@ -2706,7 +2082,7 @@ fn scan_residues(a: view Asm, id: u32, uid: u64, nested: bool, cands: mut Vec[u6
   if n.kind == nk_set {
     let at: u32 = ast.unparen(a.p.ast, n.a);
     if ast.node(a.p.ast, at).kind == nk_name {
-      let w: u64 = binding_uid(a, at);
+      let w: u64 = analysis.uid_of(a.p, at);
       if w != 0 {
         call vec.push(mut writes, w);
         if w == uid {
@@ -2822,10 +2198,11 @@ fn loop_residues(a: mut Asm, cond: u32, body: u32, epoch: u64) -> unit {
       }
       // Ask `cond_bands` for the band the loop head will get, then drop it: the
       // head pushes the same one again once the compare is emitted.
-      let probe: u64 = 0;
-      call cond_bands(mut a, cond, true, epoch, mut probe);
-      let band: Opt[Band] = lookup_band(a, c.uid);
-      call drop_bounds(mut a, probe);
+      let probe: u64 = a.facts.bounds.len;
+      let proposed: Vec[Bound] = analysis.cond_bands(a.facts, a.p, cond, true, epoch);
+      call analysis.apply_bounds(mut a.facts, proposed);
+      let band: Opt[Band] = analysis.lookup_band(a.facts, c.uid);
+      call analysis.drop_bounds(mut a.facts, probe);
       match band {
         Some(bd) => {
           if bd.lo < 0 {
@@ -2895,7 +2272,8 @@ fn addr_index(a: mut Asm, id: u32) -> unit {
   // header address in %rax, and the length in %r9, so a read costs two loads, a
   // compare, the bounds branch, and the address. At level 2 a block that proved
   // the index in range drops the length load, the compare, and the branch.
-  let checked: bool = not (a.opt >= 2 and range_ok(a, n.b, n.a));
+  let idx_t: u32 = store_ty(a, expr_ty(a, n.b));
+  let checked: bool = not (a.opt >= 2 and analysis.proven(a.facts, a.p, n.b, n.a, idx_t));
   if plain_place(a, n.a) and leaf_ok(a, n.b) {
     call gen_reg(mut a, n.b, "%r8");
     call addr(mut a, n.a);
@@ -3240,7 +2618,7 @@ fn const_divisor(a: view Asm, id: u32, t: u32) -> u64 {
   if store_ty(a, expr_ty(a, id)) != t {
     ret 0;
   }
-  match literal_of(a, id) {
+  match analysis.literal_u64(a.p, id) {
     Some(v) => {
       if v >= 2 and v <= 2147483647 {
         ret v;
@@ -3386,7 +2764,7 @@ fn gen_checked(a: mut Asm, n: Node, op: str, t: u32, cd: u64, imm: u64, has_imm:
   let mul: bool = str.eq(op, "*");
   let wide: bool = bits == 64;
   if str.eq(op, "/") or str.eq(op, "%") {
-    if a.opt >= 1 and cd >= 2 and const_div(mut a, op, t, cd, expr_band(a, n.a)) {
+    if a.opt >= 1 and cd >= 2 and const_div(mut a, op, t, cd, analysis.expr_band(a.facts, a.p, n.a)) {
       ret true;
     }
     // T0003 covers both a zero divisor and the one quotient that overflows, so
@@ -3425,7 +2803,7 @@ fn gen_checked(a: mut Asm, n: Node, op: str, t: u32, cd: u64, imm: u64, has_imm:
   // branch, the range check, and the cold block only it reaches are all dead.
   // A result that fits the type is also canonical, so no normalize follows.
   let proven: bool = false;
-  match result_band(a, op, t, n.a, n.b) {
+  match analysis.result_band(a.facts, a.p, op, t, n.a, n.b) {
     Some(_bd) => { set proven = true; },
     None => {}
   }
@@ -3903,7 +3281,7 @@ fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
     let has_imm: bool = false;
     if cd < 2 and not str.eq(op, "/") and not str.eq(op, "%")
       and reg_ok(a, n.a) and not types.is_float(a.p.types, lt) {
-      match literal_of(a, n.b) {
+      match analysis.literal_u64(a.p, n.b) {
         Some(v) => {
           if imm_fits(v) {
             let wide_umul: bool = str.eq(op, "*") and types.int_bits(a.p.types, t) == 64
@@ -4232,7 +3610,7 @@ fn gen_cond(a: mut Asm, id: u32, target: str, on_true: bool) -> bool {
   let imm: u64 = 0;
   let has_imm: bool = false;
   if reg_ok(a, n.a) {
-    match literal_of(a, n.b) {
+    match analysis.literal_u64(a.p, n.b) {
       Some(v) => {
         if imm_fits(v) {
           set imm = v;
@@ -4261,37 +3639,6 @@ fn set_reg(a: mut Asm, reg: str, v: u64) -> unit {
   }
   call raw(mut a, codegen.cat3("  movabsq $", hex_text(v), codegen.cat3(", ", reg, "")));
   ret ();
-}
-
-// The value of an integer literal, whether written at the use or named by a
-// constant. A literal that fits its type is already canonical, so a caller can
-// load it straight into a register.
-fn literal_of(a: view Asm, id: u32) -> Opt[u64] {
-  let at: u32 = ast.unparen(a.p.ast, id);
-  let n: Node = ast.node(a.p.ast, at);
-  if n.kind == nk_int or n.kind == nk_byte or n.kind == nk_bool {
-    ret Some(n.n);
-  }
-  match map.get(a.p.const_refs, at as u64) {
-    Some(index) => {
-      let c: ConstRec = program.const_at(a.p, index);
-      if c.kind == const_bool {
-        if c.bval {
-          ret Some(1);
-        }
-        ret Some(0);
-      }
-      if c.kind == const_str or c.kind == const_float {
-        ret None;
-      }
-      if c.negative {
-        ret Some((0 as u64) -% c.ival);
-      }
-      ret Some(c.ival);
-    },
-    None => {}
-  }
-  ret None;
 }
 
 // Integer to float is one SSE convert, float to float is one convert, and float
@@ -4374,7 +3721,7 @@ fn gen_reg(a: mut Asm, id: u32, reg: str) -> unit {
   let at: u32 = ast.unparen(a.p.ast, id);
   let n: Node = ast.node(a.p.ast, at);
   let t: u32 = store_ty(a, expr_ty(a, at));
-  match literal_of(a, at) {
+  match analysis.literal_u64(a.p, at) {
     Some(value) => {
       call set_reg(mut a, reg, value);
       ret ();
@@ -4702,7 +4049,7 @@ fn gen_indirect(a: mut Asm, id: u32, t: Target) -> unit {
 fn gen_call(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
   // A call may write through a `mut` argument, which can move an index or a
   // length the block proved, so it ends every fact before its own arguments.
-  set a.range_epoch = a.range_epoch + 1;
+  call analysis.advance_epoch(mut a.facts);
   match map.get(a.p.call_targets, id as u64) {
     Some(target) => {
       if target.kind == target_direct {
@@ -6277,7 +5624,7 @@ fn gen_par(a: mut Asm, id: u32, t: Target, out_off: u64) -> unit {
 }
 
 fn gen_builtin(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
-  set a.range_epoch = a.range_epoch + 1;
+  call analysis.advance_epoch(mut a.facts);
   if str.eq(t.module, "vec") {
     call gen_vec(mut a, id, t, ret_ty, out_off);
     ret ();
@@ -6410,8 +5757,8 @@ fn stmt_let(a: mut Asm, id: u32) -> unit {
   // initialiser is emitted, so a call inside it has already ended the bounds the
   // interval would have rested on.
   if a.opt >= 2 and types.is_integer(a.p.types, b.ty) {
-    match expr_band(a, n.b) {
-      Some(bd) => { call push_band(mut a, b.uid, bd.lo, bd.hi); },
+    match analysis.expr_band(a.facts, a.p, n.b) {
+      Some(bd) => { call analysis.push_band(mut a.facts, b.uid, bd.lo, bd.hi); },
       None => {}
     }
   }
@@ -6447,8 +5794,8 @@ fn set_emit(a: mut Asm, id: u32) -> unit {
     if types.int_bits(a.p.types, target_ty) == 64
       and vn.kind == nk_binary and (str.eq(vn.text, "+") or str.eq(vn.text, "-"))
       and ast.node(a.p.ast, left_at).kind == nk_name
-      and binding_uid(a, left_at) == b.uid {
-      match literal_of(a, vn.b) {
+      and analysis.uid_of(a.p, left_at) == b.uid {
+      match analysis.literal_u64(a.p, vn.b) {
         Some(k) => {
           if k > 0 and k < (2147483648 as u64) {
             let bad: str = next_label(mut a, "tr");
@@ -6510,12 +5857,12 @@ fn stmt_set(a: mut Asm, id: u32) -> unit {
   if ast.node(a.p.ast, at).kind == nk_name and program.has_binding(a.p, at as u64) {
     let b: Bind = program.binding_of(a.p, at as u64);
     if b.decl == decl_let {
-      call bump_version(mut a, b.uid);
+      call analysis.bump(mut a.facts, b.uid);
       call advance_residues(mut a, b.uid);
       ret ();
     }
   }
-  set a.range_epoch = a.range_epoch + 1;
+  call analysis.advance_epoch(mut a.facts);
   ret ();
 }
 
@@ -6560,25 +5907,30 @@ fn stmt_if(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let els: str = next_label(mut a, "el");
   let done: str = next_label(mut a, "fi");
-  let epoch: u64 = a.range_epoch;
+  let epoch: u64 = a.facts.epoch;
   if not gen_cond(mut a, n.a, els, false) {
     call gen_value(mut a, n.a);
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "je", els);
   }
-  let mark: u64 = 0;
-  call push_fact(mut a, n.a, mut mark);
-  let bmark: u64 = 0;
-  call cond_bands(mut a, n.a, true, epoch, mut bmark);
+  let mark: u64 = a.facts.ranges.len;
+  match analysis.fact_of(a.facts, a.p, n.a) {
+    Some(found) => { call analysis.add_fact(mut a.facts, found); },
+    None => {}
+  }
+  let bmark: u64 = a.facts.bounds.len;
+  let proposed: Vec[Bound] = analysis.cond_bands(a.facts, a.p, n.a, true, epoch);
+  call analysis.apply_bounds(mut a.facts, proposed);
   call block(mut a, n.b);
-  call drop_facts(mut a, mark);
-  call drop_bounds(mut a, bmark);
+  call analysis.drop_facts(mut a.facts, mark);
+  call analysis.drop_bounds(mut a.facts, bmark);
   call ins(mut a, "jmp", done);
   call raw(mut a, codegen.cat2(els, ":"));
   // Only the false edge arrives here, so the negated bound holds, and only the
   // false edge: a `break` out of the then block lands on `done`, not here.
-  let emark: u64 = 0;
-  call cond_bands(mut a, n.a, false, epoch, mut emark);
+  let emark: u64 = a.facts.bounds.len;
+  let eprops: Vec[Bound] = analysis.cond_bands(a.facts, a.p, n.a, false, epoch);
+  call analysis.apply_bounds(mut a.facts, eprops);
   if n.c != 0 {
     let en: Node = ast.node(a.p.ast, n.c);
     if en.kind == nk_if {
@@ -6587,7 +5939,7 @@ fn stmt_if(a: mut Asm, id: u32) -> unit {
       call block(mut a, n.c);
     }
   }
-  call drop_bounds(mut a, emark);
+  call analysis.drop_bounds(mut a.facts, emark);
   call raw(mut a, codegen.cat2(done, ":"));
   ret ();
 }
@@ -6616,8 +5968,8 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   call vec.push(mut a.breaks, done);
   call vec.push(mut a.conts, start);
   call vec.push(mut a.loop_bases, a.regions);
-  let epoch: u64 = a.range_epoch;
-  call push_floors(mut a);
+  let epoch: u64 = a.facts.epoch;
+  call analysis.push_floors(mut a.facts);
   let rmark: u64 = a.resids.len;
   if a.opt >= 2 {
     call loop_residues(mut a, n.a, n.b, epoch);
@@ -6628,13 +5980,17 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
     call ins(mut a, "testq", "%rax, %rax");
     call ins(mut a, "je", done);
   }
-  let mark: u64 = 0;
-  call push_fact(mut a, n.a, mut mark);
-  let bmark: u64 = 0;
-  call cond_bands(mut a, n.a, true, epoch, mut bmark);
+  let mark: u64 = a.facts.ranges.len;
+  match analysis.fact_of(a.facts, a.p, n.a) {
+    Some(found) => { call analysis.add_fact(mut a.facts, found); },
+    None => {}
+  }
+  let bmark: u64 = a.facts.bounds.len;
+  let proposed: Vec[Bound] = analysis.cond_bands(a.facts, a.p, n.a, true, epoch);
+  call analysis.apply_bounds(mut a.facts, proposed);
   call block(mut a, n.b);
-  call drop_facts(mut a, mark);
-  call drop_bounds(mut a, bmark);
+  call analysis.drop_facts(mut a.facts, mark);
+  call analysis.drop_bounds(mut a.facts, bmark);
   while a.resids.len > rmark {
     let _r: Opt[Resid] = vec.pop(mut a.resids);
   }
@@ -6643,7 +5999,7 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   }
   call ins(mut a, "jmp", start);
   call raw(mut a, codegen.cat2(done, ":"));
-  call pop_floors(mut a);
+  call analysis.pop_floors(mut a.facts);
   if pinned {
     set a.c_keep_a = "";
     set a.c_keep_b = "";
@@ -6675,7 +6031,7 @@ fn stmt_for(a: mut Asm, id: u32) -> unit {
   call vec.push(mut a.breaks, done);
   call vec.push(mut a.conts, inc_l);
   call vec.push(mut a.loop_bases, a.regions);
-  call push_floors(mut a);
+  call analysis.push_floors(mut a.facts);
   if src.kind == nk_for_range {
     let lo: u32 = src.a;
     let hi: u32 = src.b;
@@ -6702,9 +6058,9 @@ fn stmt_for(a: mut Asm, id: u32) -> unit {
       call ins(mut a, "cmpq", "%rax, %rdi");
       call ins(mut a, "jae", done);
     }
-    let bbody: u64 = a.bounds.len;
+    let bbody: u64 = a.facts.bounds.len;
     call block(mut a, n.b);
-    call drop_bounds(mut a, bbody);
+    call analysis.drop_bounds(mut a.facts, bbody);
     call raw(mut a, codegen.cat2(inc_l, ":"));
     if has_info {
       call load_slot_scalar(mut a, v_off, var_ty);
@@ -6713,7 +6069,7 @@ fn stmt_for(a: mut Asm, id: u32) -> unit {
     }
     call ins(mut a, "jmp", start_l);
     call raw(mut a, codegen.cat2(done, ":"));
-    call pop_floors(mut a);
+    call analysis.pop_floors(mut a.facts);
     let _b: Opt[str] = vec.pop(mut a.breaks);
     let _c: Opt[str] = vec.pop(mut a.conts);
     let _r: Opt[u64] = vec.pop(mut a.loop_bases);
@@ -6759,16 +6115,16 @@ fn stmt_for(a: mut Asm, id: u32) -> unit {
   if has_info {
     call copy_addr_slot(mut a, "%r10", v_off, type_size(a, var_ty));
   }
-  let bbody: u64 = a.bounds.len;
+  let bbody: u64 = a.facts.bounds.len;
   call block(mut a, n.b);
-  call drop_bounds(mut a, bbody);
+  call analysis.drop_bounds(mut a.facts, bbody);
   call raw(mut a, codegen.cat2(inc_l, ":"));
   call load_slot_q(mut a, index, 0, "%rax");
   call ins(mut a, "incq", "%rax");
   call store_slot_q(mut a, index, 0, "%rax");
   call ins(mut a, "jmp", start_l);
   call raw(mut a, codegen.cat2(done, ":"));
-  call pop_floors(mut a);
+  call analysis.pop_floors(mut a.facts);
   let _b: Opt[str] = vec.pop(mut a.breaks);
   let _c: Opt[str] = vec.pop(mut a.conts);
   let _r: Opt[u64] = vec.pop(mut a.loop_bases);
@@ -6861,9 +6217,9 @@ fn stmt_match(a: mut Asm, id: u32) -> unit {
     let next: str = next_label(mut a, "ar");
     call pat_cond(mut a, an.a, sub, st, next);
     call bind_pattern(mut a, an.a, sub, st);
-    let amark: u64 = a.bounds.len;
+    let amark: u64 = a.facts.bounds.len;
     call block(mut a, an.b);
-    call drop_bounds(mut a, amark);
+    call analysis.drop_bounds(mut a.facts, amark);
     call ins(mut a, "jmp", done);
     call raw(mut a, codegen.cat2(next, ":"));
     set i = i + 1;
@@ -6966,14 +6322,8 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   call vec.clear(mut a.breaks);
   call vec.clear(mut a.conts);
   call vec.clear(mut a.loop_bases);
-  call vec.clear(mut a.ranges);
-  call vec.clear(mut a.bounds);
   call vec.clear(mut a.resids);
-  call vec.clear(mut a.fact_floors);
-  call vec.clear(mut a.bound_floors);
-  call map.clear(mut a.versions);
-  set a.range_epoch = 0;
-  set a.write_clock = 0;
+  call analysis.reset(mut a.facts, a.opt);
   call map.clear(mut a.locs);
   call map.clear(mut a.temps);
   call map.clear(mut a.bases);
