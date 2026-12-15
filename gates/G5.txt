@@ -1,11 +1,11 @@
 G5 fixpoint
 host: absent
-stage 0 bootstrap: 41.38s 8c81c91a8a6c226f boofhead-c.s0
-stage 1: 46.00s 256400ba8780afed boofhead-c.s1
-stage 2: 0.31s 256400ba8780afed boofhead-c.s2
-stage 3: 0.31s 256400ba8780afed boofhead-c.s3
+stage 0 bootstrap: 41.68s 4fce72739da473a1 boofhead-c.s0
+stage 1: 45.88s 77ffd86f833b5820 boofhead-c.s1
+stage 2: 0.31s 77ffd86f833b5820 boofhead-c.s2
+stage 3: 0.31s 77ffd86f833b5820 boofhead-c.s3
 fixpoint: stage 2 and stage 3 are byte identical
-emit: 88441 C lines identical from stages 0, 1 and 2
+emit: 89294 C lines identical from stages 0, 1 and 2
 corpus stage 0: corpus: 187 cases, 187 passed, 0 failed in 0.23s (j=24)
 corpus stage 2: corpus: 187 cases, 187 passed, 0 failed in 0.23s (j=24)
 corpus stage 3: corpus: 187 cases, 187 passed, 0 failed in 0.23s (j=24)

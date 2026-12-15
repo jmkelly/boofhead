@@ -6,7 +6,7 @@ grammar: 6640 bytes, stable across two runs: yes
 formatter: 219 of 230 sources format and are idempotent under a second pass, 11 rejected sources skipped
 examples: 9 of 9 programs are registered in tools/examples.py with their recorded output
 cache: first build ran the toolchain 3 time(s), second build ran it 0 time(s), outputs identical
-reproduc: two c builds of examples/sum.bh are identical (122664 bytes)
-reproduc: two asm builds of examples/sum.bh are identical (123384 bytes)
+reproduc: two c builds of examples/sum.bh are identical (118744 bytes)
+reproduc: two asm builds of examples/sum.bh are identical (119464 bytes)
 checks: 8 of 8 passed
 verdict: v1 surface reached

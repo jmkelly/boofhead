@@ -14,20 +14,16 @@ use vec;
 // x86-64 assembly, the native backend. codegen.bh stays the release path and this
 // one trades generated-code speed for compiler simplicity.
 //
-// Every Boofhead function uses one private convention: the caller passes a hidden
-// result pointer in %rdi and one pointer per parameter after it. A value parameter
-// points at the caller's copy, a `mut` parameter at the caller's place, and a `view`
-// parameter at the value itself. The callee copies a returned value through the
+// Every Boofhead function uses one private convention: the caller passes a hidden result pointer in %rdi and one pointer per parameter after it. A value parameter
+// points at the caller's copy, a `mut` parameter at the caller's place, and a `view` parameter at the value itself. The callee copies a returned value through the
 // result pointer. That keeps structs and arrays out of the SysV aggregate rules.
 //
 // The runtime is C and keeps SysV: integers in the argument registers, a `str` or
 // `slice` as a pointer and a length pair, a 24-byte `vec` or `buf` return through a
 // hidden result pointer, and extra arguments on the stack.
 //
-// Every value lives in a frame slot sized by the C layout, so a struct, an array, an
-// enum, and an `Opt` are laid out exactly as codegen.bh lays them out. Scalars are
-// canonical in %rax while they are worked on and stored at their own width. Places
-// are addresses in %rax.
+// Every value lives in a frame slot sized by the C layout, so a struct, an array, an enum, and an `Opt` are laid out exactly as codegen.bh lays them out. Scalars are
+// canonical in %rax while they are worked on and stored at their own width. Places are addresses in %rax.
 
 const outgoing_area: u64 = 64;
 
@@ -190,13 +186,11 @@ fn raw(a: mut Asm, text: str) -> unit {
       set keep = true;
     }
   }
-  // The writeback belongs to the fallthrough edge, so it is emitted before the
-  // label; a jump enters after it and its branch already wrote memory. Labels go
-  // cold: a repair after the label would clobber %rax, which carries the value
-  // of a short circuit expression across its own join. The loop's back edge
-  // rebuilds the pins instead, where the emitter sits between statements.
+// The writeback belongs to the fallthrough edge, so it is emitted before the label; a jump enters after it and its branch already wrote memory. Labels go
+// cold: a repair after the label would clobber %rax, which carries the value of a short circuit expression across its own join. The loop's back edge
+// rebuilds the pins instead, where the emitter sits between statements.
   if label and not a.c_tight and not keep {
-    call c_clear(mut a);
+    call c_edge_clear(mut a);
   }
   call vec.push(mut a.cur, text);
   ret ();
@@ -475,7 +469,7 @@ fn ins(a: mut Asm, op: str, operands: str) -> unit {
   // whose mapping is the same on both sides and skips the writeback.
   if op.len > 0 and str.eq(str.sub(op, 0, 1), "j") {
     if not (str.eq(operands, a.c_keep_a) or str.eq(operands, a.c_keep_b)) {
-      call c_clear(mut a);
+      call c_edge_clear(mut a);
     }
   } else if str.eq(op, "ret") or str.eq(op, "leave") {
     call c_clear(mut a);
@@ -499,7 +493,7 @@ fn lea_slot(a: mut Asm, off: u64, reg: str) -> unit {
 }
 
 fn set_rax(a: mut Asm, v: u64) -> unit {
-  call raw(mut a, codegen.cat3("  movabsq $", hex_text(v), ", %rax"));
+  call set_reg(mut a, "%rax", v);
   ret ();
 }
 
@@ -528,10 +522,8 @@ fn store_ptr_q(a: mut Asm, base: str, k: u64, reg: str) -> unit {
   ret ();
 }
 
-// `src` and `dst` are addresses. A size up to two words copies with plain moves,
-// because rep movsb pays a startup cost on every call and that cost is what made
-// the scan loop eight times the C loop. %rcx is the scratch and is free at every
-// call site; %rsi, %rdi and %rcx are the rep form's operands, which is why the
+// `src` and `dst` are addresses. A size up to two words copies with plain moves, because rep movsb pays a startup cost on every call and that cost is what made
+// the scan loop eight times the C loop. %rcx is the scratch and is free at every call site; %rsi, %rdi and %rcx are the rep form's operands, which is why the
 // bulk path loads them directly instead of through a pair of saved addresses.
 fn copy_regs(a: mut Asm, src: str, dst: str, size: u64) -> unit {
   if size == 0 {
@@ -726,12 +718,9 @@ fn zero_directive(a: view Asm, t: u32, negative: bool) -> str {
   ret ".quad 0x0";
 }
 
-// The datum behind a float constant. The digits are read here, rounded to the
-// width, and written back in the canonical shortest form, which the assembler
-// reads back to exactly the same bits. Infinity and zero are the two values with
-// no such form, because the assembler refuses a directive that rounds to either,
-// so they become the bit patterns the hardware uses. A literal that overflows is
-// infinity: the C backend's `1e400` is the same value.
+// The datum behind a float constant. The digits are read here, rounded to the width, and written back in the canonical shortest form, which the assembler
+// reads back to exactly the same bits. Infinity and zero are the two values with no such form, because the assembler refuses a directive that rounds to either,
+// so they become the bit patterns the hardware uses. A literal that overflows is infinity: the C backend's `1e400` is the same value.
 fn float_datum(a: view Asm, text: str, t: u32) -> str {
   let zero: f64 = 0.0;
   let one: f64 = 1.0;
@@ -1072,6 +1061,12 @@ fn c_protected(a: view Asm, off: u64) -> bool {
 // Store every dirty value and forget the map. The memory is authoritative again,
 // so any later load or label starts from a known state.
 fn c_clear(a: mut Asm) -> unit {
+  if a.p_off.len > 0 { call c_edge_clear(mut a); ret (); }
+  call c_clear_all(mut a);
+  ret ();
+}
+
+fn c_clear_all(a: mut Asm) -> unit {
   let i: u64 = 0;
   while i < a.c_off.len {
     if a.c_dirty[i] {
@@ -1085,6 +1080,26 @@ fn c_clear(a: mut Asm) -> unit {
   call vec.clear(mut a.c_ty);
   call vec.clear(mut a.c_dirty);
   // The pin list is the loop's contract and outlives a clear inside its body.
+  ret ();
+}
+
+// A branch or join inside a pinned loop clears only the unprotected entries;
+// the pins stay live in their registers across both edges, marked dirty.
+fn c_edge_clear(a: mut Asm) -> unit {
+  if a.p_off.len == 0 {
+    call c_clear_all(mut a);
+    ret ();
+  }
+  let i: u64 = 0;
+  while i < a.c_off.len {
+    if c_protected(a, a.c_off[i]) {
+      set a.c_dirty[i] = true;
+      set i = i + 1;
+    } else {
+      call c_flush_slot(mut a, a.c_off[i]);
+      call c_drop_at(mut a, i);
+    }
+  }
   ret ();
 }
 
@@ -1240,10 +1255,8 @@ fn restore_carry(a: mut Asm, to_out: bool) -> unit {
   ret ();
 }
 
-// One walk of a loop's condition and body that both answers "can this loop be
-// pinned" and gathers the scalar bindings to pin. The shapes are the same ones
-// codegen's walk follows: nodes keep their children in fields or in a list.
-// The list holds a node id per chosen binding, because only a node id resolves
+// One walk of a loop's condition and body that both answers "can this loop be pinned" and gathers the scalar bindings to pin. The shapes are the same ones
+// codegen's walk follows: nodes keep their children in fields or in a list. The list holds a node id per chosen binding, because only a node id resolves
 // back to a slot. Two occurrences of one name share a uid, so that is the key.
 fn in_uids(a: view Asm, ids: view Vec[u64], uid: u64) -> bool {
   let i: u64 = 0;
@@ -1262,11 +1275,27 @@ fn cond_simple(a: view Asm, id: u32) -> bool {
   ret not types.is_float(a.p.types, lt);
 }
 
+fn pin_call_ok(a: view Asm, id: u32) -> bool {
+  match map.get(a.p.call_targets, id as u64) {
+    Some(t) => {
+      if t.kind == target_builtin {
+        if (str.eq(t.module, "buf") and (str.eq(t.name, "push") or str.eq(t.name, "push_str")))
+          or (str.eq(t.module, "vec") and str.eq(t.name, "push")) {
+          ret true;
+        }
+      }
+    },
+    None => {}
+  }
+  ret false;
+}
+
 fn walk_loop(a: mut Asm, id: u32, uids: mut Vec[u64], bad: mut u64) -> unit {
   if id == 0 { ret (); }
   let n: Node = ast.node(a.p.ast, id);
-  if n.kind == nk_call or n.kind == nk_call_stmt or n.kind == nk_break
-    or n.kind == nk_cont or n.kind == nk_while or n.kind == nk_for {
+  if n.kind == nk_call {
+    if not pin_call_ok(a, id) { set bad = 1; }
+  } else if n.kind == nk_break or n.kind == nk_cont or n.kind == nk_while or n.kind == nk_for {
     set bad = 1;
   }
   if n.kind == nk_name and uids.len < 5 {
@@ -1346,7 +1375,7 @@ fn c_pin(a: mut Asm, uids: Vec[u64]) -> bool {
 // Put every pin back in its register from memory. A label's incoming edges all
 // arrive with memory current, so this is the same code on every path.
 fn c_repin(a: mut Asm) -> unit {
-  call c_clear(mut a);
+  call c_clear_all(mut a);
   let j: u64 = 0;
   while j < a.p_off.len {
     let off: u64 = a.p_off[j];
@@ -1361,16 +1390,12 @@ fn c_repin(a: mut Asm) -> unit {
   ret ();
 }
 
-// The loop head is entered from two places, so it may assume nothing about what
-// is still dirty. Write the pins back, leave them clean and in place, and drop
-// everything else. The body then starts each iteration from memory plus the
-// same register mapping, whatever path it took.
+// The loop head is entered from two places, so it may assume nothing about what is still dirty. Write the pins back, leave them clean and in place, and drop
+// everything else. The body then starts each iteration from memory plus the same register mapping, whatever path it took.
 fn c_settle(a: mut Asm) -> unit {
-  // The head expects each pin in its own register, clean. Usually it already is
-  // and only the dirty ones need a store. If a pin moved or went missing inside
-  // the body (a branch cleared it, or a new binding took its register), rebuild
-  // the whole mapping from memory instead; doing one pin at a time could clobber
-  // a pin still living in the target.
+// The head expects each pin in its own register, clean. Usually it already is and only the dirty ones need a store. If a pin moved or went missing inside
+// the body (a branch cleared it, or a new binding took its register), rebuild the whole mapping from memory instead; doing one pin at a time could clobber
+// a pin still living in the target.
   let moves: bool = false;
   let j: u64 = 0;
   while j < a.p_off.len {
@@ -1387,10 +1412,6 @@ fn c_settle(a: mut Asm) -> unit {
   let i: u64 = 0;
   while i < a.c_off.len {
     if c_protected(a, a.c_off[i]) {
-      if a.c_dirty[i] {
-        call store_cache_reg(mut a, a.c_ty[i], a.c_off[i], a.c_reg[i]);
-        set a.c_dirty[i] = false;
-      }
       set i = i + 1;
     } else {
       call c_flush_slot(mut a, a.c_off[i]);
@@ -1401,6 +1422,11 @@ fn c_settle(a: mut Asm) -> unit {
 }
 
 fn c_unpin(a: mut Asm) -> unit {
+  let j: u64 = 0;
+  while j < a.p_off.len {
+    call c_flush_slot(mut a, a.p_off[j]);
+    set j = j + 1;
+  }
   call vec.clear(mut a.p_off);
   call vec.clear(mut a.p_reg);
   call vec.clear(mut a.p_ty);
@@ -1553,30 +1579,19 @@ fn index_elem(a: view Asm, bt: u32) -> u32 {
 
 // ------------------------------------------------------------ loop residues
 
-// A residue chain `(c * K) % M` over a loop counter is itself an induction
-// variable: `r` starts at `(c * K) % M` and every write of `c = c + 1` adds
-// `K % M`, reduced back under `M` when it passes. The multiply's left side is
-// the counter, `c as i64`, or a local initialised from that cast, so none of
-// them breaks the chain. `r` lives in the `%` node's own result slot, so the
-// expression around it reads the value without knowing it changed.
+// A residue chain `(c * K) % M` over a loop counter is itself an induction variable: `r` starts at `(c * K) % M` and every write of `c = c + 1` adds
+// `K % M`, reduced back under `M` when it passes. The multiply's left side is the counter, `c as i64`, or a local initialised from that cast, so none of
+// them breaks the chain. `r` lives in the `%` node's own result slot, so the expression around it reads the value without knowing it changed.
 //
 // The clauses below are the correctness argument, because the code this replaces
 // traps and the code this emits does not. Each one must keep holding.
 //
-//  - The counter advances by one: every `set` to it in the body is
-//    `c = c + 1`, and no call in the loop can write it through a `mut` argument.
-//  - No write to the counter sits under a nested loop, which would step it more
-//    than once per body, and no use sits under a nested loop, where the residue
-//    would not be hoisted to the right one.
-//  - The local the counter is read through is written nowhere in the body, so
-//    it still holds the cast's value at every use.
-//  - `0 < K` and `0 < M <= 1 << 20`, so `K % M < M` and one subtract reduces.
-//  - `0 <= lo` and `hi + steps <= INT64_MAX / K`, so the `c * K` this removes
-//    cannot overflow anywhere in the body, and `% M` never divides by zero. One
-//    clause short and the program stops trapping where it used to.
-//  - The counter's type and the chain's type are both 64-bit integers, so the
-//    cast is the counter's own bit pattern and the residue is the value the
-//    original expression computed.
+// - The counter advances by one: every `set` to it in the body is `c = c + 1`, and no call in the loop can write it through a `mut` argument.
+// - No write to the counter sits under a nested loop, which would step it more than once per body, and no use sits under a nested loop, where the residue
+// would not be hoisted to the right one. - The local the counter is read through is written nowhere in the body, so it still holds the cast's value at every use.
+// - `0 < K` and `0 < M <= 1 << 20`, so `K % M < M` and one subtract reduces. - `0 <= lo` and `hi + steps <= INT64_MAX / K`, so the `c * K` this removes
+// cannot overflow anywhere in the body, and `% M` never divides by zero. One clause short and the program stops trapping where it used to.
+// - The counter's type and the chain's type are both 64-bit integers, so the cast is the counter's own bit pattern and the residue is the value the original expression computed.
 
 // The binding a loop condition tests against a constant, or None. The selection
 // mirrors `cond_bands`, because the band this pass reads is the one `cond_bands`
@@ -1800,10 +1815,8 @@ fn written(writes: view Vec[u64], uid: u64) -> bool {
   ret false;
 }
 
-// One walk of a loop body: collect the `%` nodes a residue could replace, count
-// the counter's writes, and refuse the loop when one of them is not `c = c + 1`
-// or sits under a nested loop. `nested` is set below an inner loop, where a
-// candidate is out of reach and a counter write steps it more than once.
+// One walk of a loop body: collect the `%` nodes a residue could replace, count the counter's writes, and refuse the loop when one of them is not `c = c + 1`
+// or sits under a nested loop. `nested` is set below an inner loop, where a candidate is out of reach and a counter write steps it more than once.
 fn scan_residues(a: view Asm, id: u32, uid: u64, nested: bool, cands: mut Vec[u64], writes: mut Vec[u64], bad: mut u64, steps: mut u64) -> unit {
   if id == 0 or bad != 0 {
     ret ();
@@ -1870,23 +1883,40 @@ fn emit_residue_init(a: mut Asm, r: Resid, coff: u64, cty: u32) -> unit {
     call ins(mut a, "divq", "%rcx");
     call ins(mut a, "movq", "%rdx, %rax");
   }
-  call store_slot_q(mut a, r.off, 0, "%rax");
+  if a.opt >= 2 and a.c_keep_a.len > 0 and a.p_off.len < 5 and a.c_off.len == a.p_off.len {
+    call c_set(mut a, r.off, a.i64_ty);
+    call vec.push(mut a.p_off, r.off);
+    call vec.push(mut a.p_reg, cache_reg(a.c_off.len - 1));
+    call vec.push(mut a.p_ty, a.i64_ty);
+  } else {
+    call store_slot_q(mut a, r.off, 0, "%rax");
+  }
   ret ();
 }
 
-// One write to the counter, so one step. The slot is never in the register
-// cache, so the add and the subtract go straight to memory, and both ends of the
-// branch carry the same map, which is why the label is not a cache boundary.
+// One write to the counter, so one step. A carried residue sits in a free pin
+// register; otherwise the add and the conditional subtract go to memory.
 fn advance_residues(a: mut Asm, uid: u64) -> unit {
   let i: u64 = 0;
   while i < a.resids.len {
     let r: Resid = a.resids[i];
     if r.uid == uid and r.step > 0 {
-      call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat3(", ", mem(r.off), "")));
-      call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
       let ok: str = next_label(mut a, "rs");
-      call jcold(mut a, "jb", ok);
-      call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      let reg: str = "";
+      if a.opt >= 2 { set reg = c_reg_of(a, r.off); }
+      if reg.len > 0 {
+        call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat2(", ", reg)));
+        call c_mark(mut a, r.off);
+        call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat2(", ", reg)));
+        call jcold(mut a, "jb", ok);
+        call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat2(", ", reg)));
+        call c_mark(mut a, r.off);
+      } else {
+        call ins(mut a, "addq", codegen.cat3("$", codegen.deci(r.step), codegen.cat3(", ", mem(r.off), "")));
+        call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+        call jcold(mut a, "jb", ok);
+        call ins(mut a, "subq", codegen.cat3("$", codegen.deci(r.m), codegen.cat3(", ", mem(r.off), "")));
+      }
       call keep_label(mut a, ok);
     }
     set i = i + 1;
@@ -1905,7 +1935,12 @@ fn residue_use(a: mut Asm, id: u32, t: u32, off: u64) -> bool {
   while i < a.resids.len {
     let r: Resid = a.resids[i];
     if r.node == id as u64 {
-      if off != r.off {
+      if off == r.off {
+        if a.opt >= 2 and c_has(a, r.off) { call c_flush_slot(mut a, r.off); }
+      } else if a.opt >= 2 and c_has(a, r.off) {
+        call c_load(mut a, r.off);
+        call put(mut a, off, t);
+      } else {
         call load_slot_q(mut a, r.off, 0, "%rax");
         call put(mut a, off, t);
       }
@@ -1916,10 +1951,8 @@ fn residue_use(a: mut Asm, id: u32, t: u32, off: u64) -> bool {
   ret false;
 }
 
-// The whole pass for one `while`: the counter, its entry band, the body's
-// candidates, and the clauses above. It pushes this loop's residues so the body
-// reads and advances them, and the caller pops them when the body ends. Nothing
-// is emitted unless every clause holds.
+// The whole pass for one `while`: the counter, its entry band, the body's candidates, and the clauses above. It pushes this loop's residues so the body
+// reads and advances them, and the caller pops them when the body ends. Nothing is emitted unless every clause holds.
 fn loop_residues(a: mut Asm, cond: u32, body: u32, epoch: u64) -> unit {
   match cond_counter(a, cond) {
     Some(c) => {
@@ -2359,19 +2392,13 @@ fn const_divisor(a: view Asm, id: u32, t: u32) -> u64 {
   ret 0;
 }
 
-// `%` and `/` by a constant, as a multiply-high and one correction. With
-// M = ceil(2^64 / d), `mulhi(a, M)` is floor(a/d) or one more, so one test of
-// the negative remainder fixes both. A signed value is halved to its magnitude
-// first and the sign is put back afterwards, which is exactly C's truncation.
+// `%` and `/` by a constant, as a multiply-high and one correction. With M = ceil(2^64 / d), `mulhi(a, M)` is floor(a/d) or one more, so one test of
+// the negative remainder fixes both. A signed value is halved to its magnitude first and the sign is put back afterwards, which is exactly C's truncation.
 // The divisor is positive, so only the dividend's sign moves.
 //
-// A dividend proven to lie in [0, hi] needs neither the halving nor the sign:
-// it is its own magnitude. The correction can go too, but only when the magic
-// multiply is exact over that interval, which is not the same as non-negative.
-// With e = d*M - 2^64 in [0, d), `mulhi` is one too high only when
-// (a mod d)/d + a*e/(d*2^64) reaches 1, and a*e < 2^64 keeps it below 1/d, which
-// is under (d - r)/d for every remainder r. So `plain` is that test, not the
-// sign alone.
+// A dividend proven to lie in [0, hi] needs neither the halving nor the sign: it is its own magnitude. The correction can go too, but only when the magic
+// multiply is exact over that interval, which is not the same as non-negative. With e = d*M - 2^64 in [0, d), `mulhi` is one too high only when
+// (a mod d)/d + a*e/(d*2^64) reaches 1, and a*e < 2^64 keeps it below 1/d, which is under (d - r)/d for every remainder r. So `plain` is that test, not the sign alone.
 fn const_div(a: mut Asm, op: str, t: u32, d: u64, band: Opt[Band]) -> bool {
   if not types.is_integer(a.p.types, t) {
     ret false;
@@ -2386,18 +2413,20 @@ fn const_div(a: mut Asm, op: str, t: u32, d: u64, band: Opt[Band]) -> bool {
   let max: u64 = 0 -% 1;
   let magic: u64 = max / d + 1;
   let plain: bool = false;
-  if signed {
-    match band {
-      Some(bd) => {
-        if bd.lo >= 0 {
-          let e: u64 = d *% magic;
-          if e == 0 or (bd.hi as u64) <= max / e {
-            set plain = true;
-          }
+  match band {
+    Some(bd) => {
+      if bd.lo >= 0 {
+        let e: u64 = d *% magic;
+        if e == 0 or (bd.hi as u64) <= max / e {
+          set plain = true;
         }
-      },
-      None => {}
-    }
+      }
+    },
+    None => {}
+  }
+  if rem and pow2 and (not signed or plain) {
+    call ins(mut a, "andq", codegen.cat3("$", codegen.deci(d - 1), ", %rax"));
+    ret true;
   }
   // %rax holds the dividend. %rcx is the sign mask, %r10 the divisor or the
   // magic, %r11 the magnitude and then the remainder.
@@ -2476,12 +2505,9 @@ fn range_check(a: mut Asm, bad: str, t: u32) -> unit {
   ret ();
 }
 
-// `+`, `-` and `*` on integers trap T0002 on overflow, which the C runtime does
-// by calling a helper with five arguments. Inline, the check is one flag test
-// after the operation and the trap is on the cold path, so a program that does
-// not overflow pays the operation and a not-taken branch. False when the type
-// has no inline form, so the caller keeps the runtime call. `cd` is the
-// constant divisor `gen_binary` already proved, or 0.
+// `+`, `-` and `*` on integers trap T0002 on overflow, which the C runtime does by calling a helper with five arguments. Inline, the check is one flag test
+// after the operation and the trap is on the cold path, so a program that does not overflow pays the operation and a not-taken branch. False when the type
+// has no inline form, so the caller keeps the runtime call. `cd` is the constant divisor `gen_binary` already proved, or 0.
 fn gen_checked(a: mut Asm, n: Node, op: str, t: u32, cd: u64, imm: u64, has_imm: bool) -> bool {
   if not types.is_integer(a.p.types, t) {
     ret false;
@@ -2528,10 +2554,8 @@ fn gen_checked(a: mut Asm, n: Node, op: str, t: u32, cd: u64, imm: u64, has_imm:
     call cold_divzero(mut a, n, name);
     ret true;
   }
-  // An interval for the exact result that fits the type says the operation
-  // cannot leave it, which is the one thing the check below tests, so the
-  // branch, the range check, and the cold block only it reaches are all dead.
-  // A result that fits the type is also canonical, so no normalize follows.
+// An interval for the exact result that fits the type says the operation cannot leave it, which is the one thing the check below tests, so the
+// branch, the range check, and the cold block only it reaches are all dead. A result that fits the type is also canonical, so no normalize follows.
   let proven: bool = false;
   match analysis.result_band(a.facts, a.p, op, t, n.a, n.b) {
     Some(_bd) => { set proven = true; },
@@ -2890,19 +2914,24 @@ fn gen_shift(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
     set width = 64;
   }
   let rt: u32 = store_ty(a, expr_ty(a, n.b));
-  call gen_operands(mut a, n.a, lt, n.b, rt);
-  // %rcx holds the amount; T0006 when it does not fit the width. A literal
-  // below the width cannot trap, so the compare and cold block are omitted.
-  let checked: bool = true;
+  let imm: u64 = 0;
+  let has_imm: bool = false;
   match analysis.literal_u64(a.p, n.b) {
-    Some(amount) => {
-      if amount < width {
-        set checked = false;
+    Some(k) => {
+      if k < width {
+        set imm = k;
+        set has_imm = true;
       }
     },
     None => {}
   }
-  if checked {
+  let amount: str = "%cl";
+  if has_imm {
+    call gen_value(mut a, n.a);
+    set amount = codegen.cat3("$", codegen.deci(imm), "");
+  } else {
+    call gen_operands(mut a, n.a, lt, n.b, rt);
+    // %rcx holds the amount; T0006 when it does not fit the width.
     call ins(mut a, "cmpq", codegen.cat3("$", codegen.deci(width), ", %rcx"));
     let bad: str = next_label(mut a, "sh");
     call ins(mut a, "jae", bad);
@@ -2913,13 +2942,12 @@ fn gen_shift(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
     call cold(mut a, "  call boofhead_shift");
     call cold(mut a, "  ud2");
   }
-  if str.eq(n.text, "<<") {
-    call ins(mut a, "shlq", "%cl, %rax");
-  } else if types.is_signed(a.p.types, lt) {
-    call ins(mut a, "sarq", "%cl, %rax");
-  } else {
-    call ins(mut a, "shrq", "%cl, %rax");
+  let op: str = "shlq";
+  if str.eq(n.text, ">>") {
+    set op = "shrq";
+    if types.is_signed(a.p.types, lt) { set op = "sarq"; }
   }
+  call ins(mut a, op, codegen.cat2(amount, ", %rax"));
   call normalize(mut a, t);
   call put(mut a, off, t);
   ret ();
@@ -2983,10 +3011,8 @@ fn gen_float_binary(a: mut Asm, n: Node, t: u32, lt: u32, off: u64) -> unit {
   ret ();
 }
 
-// The left value in %rax, the right in %rcx, which is where every inline
-// operation below reads them from.
-// A literal that fits a sign extended 32-bit immediate, so it can stand in for
-// %rcx in an arithmetic or compare instruction.
+// The left value in %rax, the right in %rcx, which is where every inline operation below reads them from.
+// A literal that fits a sign extended 32-bit immediate, so it can stand in for %rcx in an arithmetic or compare instruction.
 fn imm_fits(v: u64) -> bool {
   ret v <= (2147483647 as u64);
 }
@@ -3009,6 +3035,26 @@ fn gen_operands(a: mut Asm, left: u32, lt: u32, right: u32, rt: u32) -> unit {
   ret ();
 }
 
+fn result_band(a: view Asm, op: str, t: u32, left: u32, right: u32) -> Opt[Band] {
+  if a.opt < 2 {
+    ret None;
+  }
+  if store_ty(a, expr_ty(a, left)) != t or store_ty(a, expr_ty(a, right)) != t {
+    ret None;
+  }
+  match analysis.const_i64(a.p, right, t) {
+    Some(k) => { ret analysis.band_from(a.facts, a.p, op, t, left, k); },
+    None => {}
+  }
+  if str.eq(op, "+") or str.eq(op, "*") {
+    match analysis.const_i64(a.p, left, t) {
+      Some(k) => { ret analysis.band_from(a.facts, a.p, op, t, right, k); },
+      None => {}
+    }
+  }
+  ret None;
+}
+
 fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   let op: str = n.text;
   if str.eq(op, "and") or str.eq(op, "or") {
@@ -3024,6 +3070,53 @@ fn gen_binary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   if types.is_float(a.p.types, lt) {
     call gen_float_binary(mut a, n, t, lt, off);
     ret ();
+  }
+  if a.opt >= 2 and lt == rt and types.is_integer(a.p.types, t) and reg_ok(a, n.b)
+    and (str.eq(op, "+") or str.eq(op, "+%") or str.eq(op, "*%")
+      or str.eq(op, "&") or str.eq(op, "|") or str.eq(op, "^")) {
+    let lid: u32 = ast.unparen(a.p.ast, n.a);
+    if ast.node(a.p.ast, lid).kind == nk_name and program.has_binding(a.p, lid as u64) {
+      let lb: Bind = program.binding_of(a.p, lid as u64);
+      if lb.decl == decl_let and is_scalar_ty(a, lt) {
+        let lreg: str = "";
+        if a.opt >= 2 { set lreg = c_reg_of(a, slot_of_binding(mut a, lb)); }
+        if lreg.len > 0 {
+          call gen_value(mut a, n.b);
+          if str.eq(op, "+") {
+            call ins(mut a, "addq", codegen.cat2(lreg, ", %rax"));
+            let proven: bool = false;
+            match result_band(a, op, t, n.a, n.b) {
+              Some(_bd) => { set proven = true; },
+              None => {}
+            }
+            if not proven {
+              let bad: str = next_label(mut a, "tr");
+              if types.int_bits(a.p.types, t) == 64 {
+                if types.is_signed(a.p.types, t) {
+                  call jcold(mut a, "jo", bad);
+                } else {
+                  call jcold(mut a, "jc", bad);
+                }
+              } else {
+                call range_check(mut a, bad, t);
+              }
+              call cold(mut a, codegen.cat2(bad, ":"));
+              call cold_overflow(mut a, n, codegen.cat3("add_", types.name_of(a.p.types, t), ""));
+            }
+          } else {
+            let iop: str = "xorq";
+            if str.eq(op, "+%") { set iop = "addq"; }
+            else if str.eq(op, "*%") { set iop = "imulq"; }
+            else if str.eq(op, "&") { set iop = "andq"; }
+            else if str.eq(op, "|") { set iop = "orq"; }
+            call ins(mut a, iop, codegen.cat2(lreg, ", %rax"));
+            call normalize(mut a, t);
+          }
+          call put(mut a, off, t);
+          ret ();
+        }
+      }
+    }
   }
   if register_op(a, op, t) {
     // A constant divisor is known here, so the right operand is never built:
@@ -3327,6 +3420,7 @@ fn reg_ok(a: view Asm, id: u32) -> bool {
     ret reg_ok(a, n.a) and reg_ok(a, n.b);
   }
   if str.eq(op, "+") or str.eq(op, "-") or str.eq(op, "*")
+    or str.eq(op, "/") or str.eq(op, "%")
     or str.eq(op, "+%") or str.eq(op, "-%") or str.eq(op, "*%") {
     ret types.is_integer(a.p.types, t) and reg_ok(a, n.a) and reg_ok(a, n.b);
   }
@@ -3355,6 +3449,19 @@ fn register_op(a: view Asm, op: str, t: u32) -> bool {
 fn gen_cond(a: mut Asm, id: u32, target: str, on_true: bool) -> bool {
   let at: u32 = ast.unparen(a.p.ast, id);
   let n: Node = ast.node(a.p.ast, at);
+  if n.kind == nk_binary and str.eq(n.text, "and") and not on_true {
+    if not gen_cond(mut a, n.a, target, false) {
+      call gen_value(mut a, n.a);
+      call ins(mut a, "testq", "%rax, %rax");
+      call ins(mut a, "je", target);
+    }
+    if not gen_cond(mut a, n.b, target, false) {
+      call gen_value(mut a, n.b);
+      call ins(mut a, "testq", "%rax, %rax");
+      call ins(mut a, "je", target);
+    }
+    ret true;
+  }
   if n.kind != nk_binary or not is_cmp(n.text) {
     ret false;
   }
@@ -3867,6 +3974,59 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   let n: Node = ast.node(a.p.ast, id);
   if str.eq(t.name, "push") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
+    if is_scalar_ty(a, elem) and esize > 0 and esize <= 8 {
+      // Inline the growth-checked store; only the rare grow path calls the runtime.
+      call gen_value(mut a, arg);
+      call load_slot_q(mut a, base, 0, "%rdi");
+      call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+      call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+      call ins(mut a, "cmpq", "%rdx, %rcx");
+      let slow: str = next_label(mut a, "vp");
+      let done: str = next_label(mut a, "vp");
+      call jcold(mut a, "je", slow);
+      call load_ptr_q(mut a, "%rdi", 0, "%r11");
+      if esize > 1 {
+        call ins(mut a, "shlq", codegen.cat3("$", codegen.deci(log2_u64(esize) as u64), ", %rcx"));
+      }
+      call ins(mut a, "addq", "%r11, %rcx");
+      call store_mem(mut a, elem, mem_reg(0, "%rcx"));
+      call ins(mut a, "addq", "$1, 8(%rdi)");
+      call keep_label(mut a, done);
+      let off: u64 = slot_of_temp(mut a, arg, elem);
+      let op: str = store_op(a, elem);
+      call cold(mut a, codegen.cat2(slow, ":"));
+      call cold(mut a, codegen.cat4("  ", op, codegen.cat3(" ", store_src(op), ", "), mem(off)));
+      call cold(mut a, codegen.cat3("  leaq ", mem(off), ", %rsi"));
+      call cold(mut a, codegen.cat3("  movq $", codegen.deci(esize), ", %rdx"));
+      call cold(mut a, "  call boofhead_vec_push");
+      call cold(mut a, codegen.cat2("  jmp ", done));
+      ret ();
+    }
+    if esize == 16 {
+      call prepare_shape_arg(mut a, id, 1, arg, pn.arg_ty[1], pn.arg_shape[1], mode_none);
+      call ins(mut a, "movq", "%rax, %rsi");
+      call load_slot_q(mut a, base, 0, "%rdi");
+      call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+      call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+      call ins(mut a, "cmpq", "%rdx, %rcx");
+      let slow: str = next_label(mut a, "vp");
+      let done: str = next_label(mut a, "vp");
+      call jcold(mut a, "je", slow);
+      call load_ptr_q(mut a, "%rdi", 0, "%r11");
+      call ins(mut a, "shlq", "$4, %rcx");
+      call ins(mut a, "addq", "%r11, %rcx");
+      call load_ptr_q(mut a, "%rsi", 0, "%r10");
+      call store_ptr_q(mut a, "%rcx", 0, "%r10");
+      call load_ptr_q(mut a, "%rsi", 8, "%r10");
+      call store_ptr_q(mut a, "%rcx", 8, "%r10");
+      call ins(mut a, "addq", "$1, 8(%rdi)");
+      call keep_label(mut a, done);
+      call cold(mut a, codegen.cat2(slow, ":"));
+      call cold(mut a, "  movq $16, %rdx");
+      call cold(mut a, "  call boofhead_vec_push");
+      call cold(mut a, codegen.cat2("  jmp ", done));
+      ret ();
+    }
     call prepare_shape_arg(mut a, id, 1, arg, pn.arg_ty[1], pn.arg_shape[1], mode_none);
     call ins(mut a, "movq", "%rax, %rsi");
     call load_slot_q(mut a, base, 0, "%rdi");
@@ -4124,28 +4284,22 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   }
   if str.eq(t.name, "push") {
     let arg: u32 = ast.kid(a.p.ast, id, 1);
-    call gen_expr(mut a, arg);
-    let at: u32 = store_ty(a, expr_ty(a, arg));
-    let aoff: u64 = slot_of_temp(mut a, arg, at);
+    call gen_value(mut a, arg);
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call load_ptr_q(mut a, "%rdi", 8, "%rcx");
+    call load_ptr_q(mut a, "%rdi", 16, "%rdx");
+    call ins(mut a, "cmpq", "%rdx, %rcx");
     let slow: str = next_label(mut a, "bp");
-    let done: str = next_label(mut a, "bd");
-    call load_slot_q(mut a, base, 0, "%rdi");
-    call load_slot_scalar(mut a, aoff, at);
-    call ins(mut a, "movl", "%eax, %esi");
-    call ins(mut a, "movq", "8(%rdi), %rdx");
-    call ins(mut a, "cmpq", "16(%rdi), %rdx");
-    call ins(mut a, "jae", slow);
-    call ins(mut a, "movq", "0(%rdi), %rax");
-    call ins(mut a, "movb", "%sil, (%rax,%rdx)");
-    call ins(mut a, "addq", "$1, %rdx");
-    call ins(mut a, "movq", "%rdx, 8(%rdi)");
-    call ins(mut a, "jmp", done);
-    call raw(mut a, codegen.cat2(slow, ":"));
-    call load_slot_q(mut a, base, 0, "%rdi");
-    call load_slot_scalar(mut a, aoff, at);
-    call ins(mut a, "movl", "%eax, %esi");
-    call ins(mut a, "call", pn.helper);
-    call raw(mut a, codegen.cat2(done, ":"));
+    let done: str = next_label(mut a, "bp");
+    call jcold(mut a, "je", slow);
+    call load_ptr_q(mut a, "%rdi", 0, "%r11");
+    call ins(mut a, "movb", "%al, (%r11,%rcx)");
+    call ins(mut a, "addq", "$1, 8(%rdi)");
+    call keep_label(mut a, done);
+    call cold(mut a, codegen.cat2(slow, ":"));
+    call cold(mut a, "  movl %eax, %esi");
+    call cold(mut a, "  call boofhead_buf_push");
+    call cold(mut a, codegen.cat2("  jmp ", done));
     ret ();
   }
   if str.eq(t.name, "push_str") {
@@ -5032,12 +5186,9 @@ fn gen_math(a: mut Asm, id: u32, t: Target, pn: Plan, out_off: u64) -> unit {
 
 // ------------------------------------------------------------------- par
 
-// One C ABI thunk per call site. The runtime calls it from a worker thread, so
-// it is SysV on entry: the context pointer, the index or the two bounds, the
-// element pointer, and the out pointer. The kernel is a Boofhead function and
-// keeps this backend's own convention, so the thunk copies each value into its
-// own frame and calls the kernel with a hidden result pointer and one pointer
-// per parameter. Copying by value at the type's own size is what keeps the SysV
+// One C ABI thunk per call site. The runtime calls it from a worker thread, so it is SysV on entry: the context pointer, the index or the two bounds, the
+// element pointer, and the out pointer. The kernel is a Boofhead function and keeps this backend's own convention, so the thunk copies each value into its
+// own frame and calls the kernel with a hidden result pointer and one pointer per parameter. Copying by value at the type's own size is what keeps the SysV
 // aggregate classes out of the boundary.
 fn par_thunk_name(id: u32) -> str {
   ret codegen.cat2("boofhead_par_thunk_", codegen.deci(id as u64));
@@ -5205,10 +5356,8 @@ fn par_arg_value(a: mut Asm, slot: u64, reg: str) -> unit {
   ret ();
 }
 
-// SPEC.md 10.2. The ctx is a copy passed by pointer, the kernel is reached
-// through the thunk emitted for this call site, and the location is the call
-// site for a `grain` trap. The argument order is the C backend's.
-// ------------------------------------------------------------------ task
+// SPEC.md 10.2. The ctx is a copy passed by pointer, the kernel is reached through the thunk emitted for this call site, and the location is the call
+// site for a `grain` trap. The argument order is the C backend's. ------------------------------------------------------------------ task
 
 fn task_thunk_name(id: u32) -> str {
   ret codegen.cat2("boofhead_task_thunk_", codegen.deci(id as u64));
@@ -5540,7 +5689,7 @@ fn stmt_let(a: mut Asm, id: u32) -> unit {
   let dst: u64 = slot_of_binding(mut a, b);
   if is_scalar_ty(a, b.ty) and is_scalar_ty(a, src_ty) {
     call gen_value(mut a, n.b);
-    call normalize(mut a, b.ty);
+    if src_ty != b.ty { call normalize(mut a, b.ty); }
     if a.opt >= 2 {
       call c_set(mut a, dst, b.ty);
     } else {
@@ -5581,10 +5730,8 @@ fn set_emit(a: mut Asm, id: u32) -> unit {
       call assign_slot_at(mut a, src, src_ty, target_ty);
       ret ();
     }
-    // `set v = v + k` on a 64-bit local updates the slot in place: the add sets
-    // the same carry or overflow flag the register form tests, and the loop
-    // counter stops making a round trip through %rax. Narrow types keep the
-    // register form, whose range check needs the untruncated result.
+// `set v = v + k` on a 64-bit local updates the slot in place: the add sets the same carry or overflow flag the register form tests, and the loop
+// counter stops making a round trip through %rax. Narrow types keep the register form, whose range check needs the untruncated result.
     let vn: Node = ast.node(a.p.ast, ast.unparen(a.p.ast, n.b));
     // The left operand is another occurrence of the same name, so the test is
     // the binding they resolve to, not the node id. Comparing ids never matched.
@@ -5628,7 +5775,7 @@ fn set_emit(a: mut Asm, id: u32) -> unit {
       }
     }
     call gen_value(mut a, n.b);
-    call normalize(mut a, target_ty);
+    if src_ty != target_ty { call normalize(mut a, target_ty); }
     if a.opt >= 2 {
       call c_set(mut a, slot_of_binding(mut a, b), target_ty);
       ret ();
@@ -5644,10 +5791,8 @@ fn set_emit(a: mut Asm, id: u32) -> unit {
   ret ();
 }
 
-// Any assignment may have changed an index or a length the block proved. One to
-// a plain local moves only that binding's version, so a fact about another
-// binding lives on; anything else could be one of several names and moves the
-// call epoch, which ends them all.
+// Any assignment may have changed an index or a length the block proved. One to a plain local moves only that binding's version, so a fact about another
+// binding lives on; anything else could be one of several names and moves the call epoch, which ends them all.
 fn stmt_set(a: mut Asm, id: u32) -> unit {
   call set_emit(mut a, id);
   let n: Node = ast.node(a.p.ast, id);
@@ -5746,10 +5891,8 @@ fn stmt_while(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let start: str = next_label(mut a, "wh");
   let done: str = next_label(mut a, "od");
-  // A loop with no call, jump, or inner loop can hold its scalars in registers
-  // across the back edge: load them once, then restore the same mapping before
-  // the jump. The two labels on the loop's spine keep the mapping rather than
-  // writing it back at every iteration.
+// A loop with no call, jump, or inner loop can hold its scalars in registers across the back edge: load them once, then restore the same mapping before
+// the jump. The two labels on the loop's spine keep the mapping rather than writing it back at every iteration.
   let pins: Vec[u64] = vec.with_cap(8);
   let pinned: bool = false;
   if a.opt >= 2 and cond_simple(a, n.a) {

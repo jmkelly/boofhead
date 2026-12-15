@@ -112,16 +112,16 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **The optimiser tiers are gated, and its proof is local.** Level 1 rewrites `/` and
   `%` by a constant below 2^31 to a magic multiply and a shift; at or over it the
   hardware divide stays. Level 2 also drops a bound a block proved, proves integer
-  intervals from a comparison, an exact `as`, and `+ - *` by a constant, and drops an
-  overflow branch that cannot take and a constant divide's sign fixup where the magic
-  multiply is exact. It carries scalar locals in `%rbx` and `%r12` to `%r15` across
-  statements and iterations. A branch writes every dirty entry back and empties the map;
-  a label enters cold; a `mut` argument or an address taken writes the place back and
-  drops it. A loop with no call, break, continue, or inner loop pins its scalars and
-  settles them before the back edge, so the head is the one label both entries reach with
-  the same mapping. A fact dies when its binding is written, and a loop head hides what
-  an enclosing block proved. `tools/optdiff.py` proves the levels agree, and G7's
-  self-host must be byte identical at every level, which caught the writeback bug.
+  intervals from a comparison, an exact `as`, `/`, `%`, and `+ - *` by a constant, and
+  drops an overflow branch that cannot take and a constant divide's sign fixup where
+  the magic multiply is exact. It carries scalar locals and free loop residues in `%rbx`
+  and `%r12` to `%r15`. A branch in a pinned loop clears unprotected entries and keeps
+  its pins live; outside one it writes every dirty entry back and empties the map. A
+  `mut` argument or an address taken writes the place back and drops it. A pinned loop
+  keeps its scalars across statements, branches and iterations and flushes them at exit.
+  A fact dies when its binding is written, and a loop head hides what an enclosing block
+  proved. `tools/optdiff.py` proves the levels agree, and G7's self-host is byte
+  identical at every level, which caught the writeback bug.
 - **Both backends share one bound and interval analysis.** `analysis.bh` owns index facts,
   loop ranges, versions, and the call epoch; the C emitter proofs and native level 2
   bounds and overflow proofs read the same facts. `--opt` cannot gate the C path:
