@@ -1061,8 +1061,8 @@ mechanism.
 A program that imports none of `io`, `os`, `time`, or `rand` is L0: `par` calls, task
 trees, and joined results give the same output and trap at every worker count. Importing
 one of those modules makes it L1, where schedule-visible variation stays inside that
-module's calls. `W=1` runs every chunk and task inline on the calling thread as the
-reference. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `os`, `time`, and `rand` and calls to `io.stdin_bytes`.
+module's calls. `W=1` runs every chunk and task on the calling thread as the reference; a
+task is stackful, so a blocking `io` call parks only that task until its descriptor is ready. World inputs are wall and monotonic time, arguments, environment, stdin, and child processes; `boofhead test --deny=nondet` rejects imports of `os`, `time`, and `rand` and calls to `io.stdin_bytes`.
 
 `task.spawn` and `task.join` are the only cross-task ordering edges. Spawn publishes the
 copied argument with a release and join acquires the result, so a write before spawn is
