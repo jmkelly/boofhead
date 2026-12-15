@@ -16,6 +16,9 @@ usage: sh tools/install.sh [--prefix DIR] [--help]
 
 Build stage 0 and install one binary named boofhead into DIR/bin.
 Default prefix: \$HOME/.local
+The C compiler is \$CC or cc. A C compiler stays necessary afterwards:
+every boofhead build invokes it. The installed binary reads
+BOOFHEAD_WORKERS instead of the launcher's --workers=N flag.
 EOF
 }
 
@@ -42,6 +45,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+[ -n "$prefix" ] || { echo "install: --prefix requires a directory" >&2; exit 2; }
+
 case "$prefix" in
     ~) prefix="$HOME" ;;
     ~/*) prefix="$HOME/${prefix#~/}" ;;
@@ -54,8 +59,12 @@ trap 'rm -f "$tmp"' EXIT HUP INT TERM
 
 cc_path="${CC:-cc}"
 # shellcheck disable=SC2086  # CC may carry flags, as it does for boofhead build
-$cc_path -std=gnu11 -O2 -fno-strict-aliasing -lm -o "$tmp" "$src"
+$cc_path -std=gnu11 -O2 -fno-strict-aliasing -pthread -o "$tmp" "$src" -lm
 
 mkdir -p "$prefix/bin"
 cp "$tmp" "$prefix/bin/boofhead"
 chmod 755 "$prefix/bin/boofhead"
+
+installed="$prefix/bin/boofhead"
+"$installed" --version >/dev/null || { echo "install: installed binary does not run" >&2; exit 1; }
+echo "installed: $installed"

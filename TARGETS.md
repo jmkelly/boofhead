@@ -1,8 +1,8 @@
 # Boofhead target study
 
-Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
-one flag, one artifact check, and three gated targets. Nothing here is scheduled until its
-gate exists.
+Status: study, not normative. `SPEC.md` wins where the two disagree. The flag, the
+artifact check, and the three targets landed (gates X1 to X4 are recorded). Sections 1
+and 2 keep the pre-X1 measured state they start from.
 
 The consumer is a Boofhead author who wants the command they know from Go, one
 `boofhead build` that produces an executable for another machine. The maintainer inherits
@@ -21,10 +21,10 @@ C that calls a C library.
 The measured state of this tree. The emitted C cross-builds unchanged; an aarch64 gcc
 built the same text and the programs ran. `--cc` already names the toolchain, so a cross
 compiler on `PATH` is the only missing piece. Nothing names or checks the target.
-`--target=aarch64-linux-gnu` is accepted, ignored, exits 0, and writes an x86-64
-artifact. That is the failure this study exists to close.
+`--target=aarch64-linux-gnu` was accepted, ignored, exited 0, and wrote an x86-64
+artifact. That was the failure this study existed to close.
 
-## 2. What is already true
+## 2. What is already true (pre-X1 snapshot)
 
 - One command. `boofhead build prog.bh` reads one root and its imports, writes `prog`
   beside it, and needs no build file. `SPEC.md` Section 14 fixes the command line.
@@ -32,7 +32,7 @@ artifact. That is the failure this study exists to close.
   the contract builds it with `-std=gnu11 -O2 -fno-strict-aliasing -lm`.
 - The native backend is one machine. It writes x86-64 System V assembly, and it exists
   to keep the loop near one second, not to be ported.
-- The runtime is C text, not per-target assembly. 1,616 lines of Boofhead-held string data
+- The runtime is C text, not per-target assembly. 3,117 lines of Boofhead-held string data
   become the same C11 fragment on any target.
 - The cache key already mixes the `cc` string, so two toolchain names do not share an
   entry.
@@ -47,7 +47,7 @@ under `qemu-aarch64` 11.1.3 (aarch64 gcc 15.2.0, musl 1.2.6, host gcc 16.2.1):
 | 30 transcendental results, six inputs of sin, cos, tan, exp, ln | byte identical |
 | `boofhead-c` C text, 66,422 lines | 26.66s x86_64, 414s aarch64, a ratio of 15.5x |
 | `boofhead-c check` of its own source | 2s aarch64 against the recorded 0.15s |
-| `boofhead build --target=aarch64-linux-gnu` | exit 0, x86-64 ELF, flag ignored |
+| `boofhead build --target=aarch64-linux-gnu` | exit 0, x86-64 ELF, flag ignored (pre-X1; now rejected) |
 | `boofhead build --emit=asm` with the aarch64 cc | exit 3, ``unknown mnemonic `leave'`` |
 
 The load average was 15.2, so the two timings are not gate records. They are the size
@@ -97,9 +97,9 @@ no answer when it fails.
 | Gate | Claim | Method |
 | --- | --- | --- |
 | X1 | the label is honest | `tools/targets.py` builds `hello.bh` for every table target and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; targets in one cache directory keep separate entries |
-| X2 | the program is the same | `tools/x2.py` builds and runs all 148 corpus cases and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
+| X2 | the program is the same | `tools/x2.py` builds and runs all corpus cases (148 at the gates/X2.txt record) and the nine examples on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
 | X3 | the compiler is the same | the committed stage 0 C cross-builds `boofhead-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
-| X4 | a third target is a table row | `riscv64-linux` lands as a table row plus two target-name messages, 0 emitter/runtime lines, Alpine riscv64 gcc/musl under qemu-riscv64, and all 162 corpus and example programs agree in `tools/x2.py --target=riscv64-linux`; `gates/X4.txt`; `armv7-linux` stays unclaimed |
+| X4 | a third target is a table row | `riscv64-linux` lands as a table row plus two target-name messages, 0 emitter/runtime lines, Alpine riscv64 gcc/musl under qemu-riscv64, and all corpus and example programs agree in `tools/x2.py --target=riscv64-linux` (162 at the gates/X4.txt record); `armv7-linux` stays unclaimed |
 
 Sequence. X1 is one flag, one check, one corpus case, and the documents, so it lands
 alone and first. X2 follows because it needs a cross runner and it holds a promise the
@@ -125,14 +125,14 @@ paths stay byte for byte as they are. The flag is additive.
   tail, and the X3 build compiles with `-Werror`.
 - `SPEC.md` Section 12 names the target C library's libm through `-lm`: one
   implementation per target, with X2 as the cross-target check. Thirty sampled values
-  and X2's 148 corpus cases and nine examples agree under qemu, which is evidence and
+  and X2's recorded corpus cases and nine examples agree under qemu, which is evidence and
   not a promise. The runtime ships no transcendental code of its own.
 
 ## 6. Rejected and deferred
 
 | Option | Why not |
 | --- | --- |
-| a second native backend for aarch64 | the 5,399 line asm backend forked and maintained per arch, and its only product is the dev loop, which runs on the host anyway; G7 grows by a target for no loop gain |
+| a second native backend for aarch64 | the 7,148 line asm backend forked and maintained per arch, and its only product is the dev loop, which runs on the host anyway; G7 grows by a target for no loop gain |
 | own assembler, linker, runtime, and syscalls per target | that is Go's actual mechanism, and it is a linker, an object format, a syscall layer, and a runtime per target; Boofhead's contract names `cc` as the boundary |
 | the runtime rewritten per target | the C runtime is the portability layer, and it builds on every target with a C11 compiler |
 | `GOOS` and `GOARCH` environment pairs | a build would depend on state the author did not write, which `DESIGN.md` rejects, and the cache key would gain an invisible input |

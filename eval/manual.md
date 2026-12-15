@@ -22,7 +22,7 @@ fn main() -> i32 {
 | `fn(T, U) -> R` | function pointer |
 | `Vec[T] Buf str Opt[T] Res[T, E] Map[K, V]` | builtin containers |
 
-There is no tuple, no `char` (a byte is `u8`), no `i128`, no user generics, no aliases. A `let`, a parameter and a return type always carry an explicit type. Copy-shaped values duplicate on assignment, passing and return: scalars, `str`, `fn`, and arrays, structs, enums, `Opt`, `Res` whose components are all copy-shaped. Affine values move instead: `Vec`, `Buf`, `Map`, and any type containing one. Using a moved name is E0410.
+There is no tuple, no `char` (a byte is `u8`), no `i128`, no user generics, no aliases. A `let`, a parameter and a return type always carry an explicit type. Copy-shaped values duplicate on assignment, passing and return: scalars, `str`, `fn`, `Frozen[T]`, and arrays, structs, enums, `Opt`, `Res` whose components are all copy-shaped. Affine values move instead: `Vec`, `Buf`, `Map`, and any type containing one. Using a moved name is E0410.
 Construct a struct with `Point { x: 1, y: 2 }`: every field exactly once, any order, and `Point { x, y }` shorthand.
 Construct an enum variant with `Circle(4)` or `Empty`; both need an expected type, and a struct literal at the head of an `if`/`while` condition needs parentheses (E0006).
 ## Statements
@@ -202,9 +202,9 @@ fn main() -> i32 {
 A `str` from `buf.str` inside a region has that region's depth and cannot be stored outside; a literal has depth 0 and always escapes. Binding, passing or returning an affine value moves it; using the old name is E0410. A field or element cannot be moved out (E0411); use `mem.swap` or `vec.take`. `set v[i] = x` is fine, but `let w: Vec[i64] = v[i]` is E0412. A view is statement-scoped.
 
 ## Concurrency (L0)
-A function marked `pure` after its return type calls only other `pure` functions and the pure modules `buf`, `map`, `math`, `mem`, `sort`, `str`, `test`, and `vec`, never through a function value. `use mem;` gives `mem.freeze(v)`, which consumes a `Vec` of copy-shaped elements into a copy-shaped `Frozen[T]` read as `t[i]`. Import `par` or `task` for concurrency; worker count comes from `BOOFHEAD_WORKERS` or `--workers=N` and never changes output.
+A function marked `pure` after its return type calls only other `pure` functions and the pure modules `buf`, `byte`, `map`, `math`, `mem`, `sort`, `str`, `test`, and `vec`, never through a function value. `use mem;` gives `mem.freeze(v)`, which consumes a `Vec` of copy-shaped elements into a copy-shaped `Frozen[T]` read as `t[i]`. Import `par` or `task` for concurrency; worker count comes from `BOOFHEAD_WORKERS` or `--workers=N` and never changes output.
 - `par.map(ctx, src, grain, k) -> Vec[U]` calls `k(ctx, i, src[i])` for a `Vec`; `par.update(ctx, mut v, grain, k)` replaces each element with `k(ctx, i, v[i])`; `par.chunks(ctx, lo, hi, grain, k) -> Vec[U]` calls `k(ctx, lo_j, hi_j)` over `[lo + j*grain, min(lo + (j+1)*grain, hi))`. Each kernel `k` is a direct function name marked `pure`, with copy-shaped parameters and a copy-shaped result (no `str`, `Vec`, or `Map`), and result order is chunk order at every worker count. `grain` zero traps T0003.
-- `task.spawn(f, arg) -> Task[U]` starts `f(arg)`; `task.join(t) -> U` consumes the handle; `task.join_all(ts) -> Vec[U]` joins in index order. Arguments and results are copy-shaped or moved affine values, and a region joins its tasks at exit.
+- `task.spawn(f, arg) -> Task[U]` starts `f(arg)`; `task.join(t) -> U` consumes the handle; `task.join_all(ts) -> Vec[U]` joins in index order. The argument at `spawn` is copy-shaped (else E0412); the result moves out at `join`, and a region joins its tasks at exit.
 L0 programs share no mutable state and keep `io`, `os`, `time`, and `rand` out of kernels and tasks, so output and traps are identical at every worker count.
 
 ## Library
@@ -214,7 +214,7 @@ L0 programs share no mutable state and keep `io`, `os`, `time`, and `rand` out o
 | `os` | `args() -> Vec[str]` (no program name) `env(name) -> Opt[str]` `exit(code: i32)` `trap(msg: str)` |
 | `math` | `abs min max` on any integer, `f32`, `f64`; `sqrt floor ceil trunc sin cos tan ln exp` on floats; `fmod(a, b)` |
 | `sort` | `by(mut v, fn(T, T) -> i32)` stable; `u64(mut v)` `i64(mut v)` `str(mut v)` |
-| `mem` | `swap(mut a, mut b)` `copy(mut dst, src)` (equal lengths) `fill(mut dst, value)` `eq_bytes(a, b) -> bool` |
+| `mem` | `swap(mut a, mut b)` `copy(mut dst, src)` (equal lengths) `fill(mut dst, value)` `eq_bytes(a, b) -> bool` `freeze(v) -> Frozen[T]` |
 | `byte` | `is_digit is_alpha is_alnum is_space is_upper is_lower(b: u8) -> bool`; `to_lower to_upper(b: u8) -> u8`; `hex_value(b: u8) -> Opt[u8]`; ASCII only |
 | `time`, `rand` | `mono() -> u64`, `wall() -> u64` in nanoseconds; `pcg32(seed: u64, inc: u64) -> Rng`, `next(mut r) -> u64` |
 | `test` | `assert(cond, msg)` `eq_i64(a, b)` `eq_u64(a, b)` `eq_str(a, b)` `eq_bytes(a, b)` `fail(msg)` |

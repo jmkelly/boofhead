@@ -25,7 +25,7 @@ const version: str = "0.1.0";
 
 // boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations.
-const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet]\n  boofhead fmt   <root.bh> [--check]\n  boofhead grammar\n  boofhead --version\n";
+const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead grammar\n  boofhead --version\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;

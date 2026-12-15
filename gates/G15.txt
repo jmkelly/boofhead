@@ -4,7 +4,7 @@ recorded: hand run in the native-par worktree before the morning batch, which re
 this gate with tools/g7.py --require-all --self-host
 compiler: ./boofhead build selfhost/main.bh --emit=asm -o /tmp/bf-native-par
 
-programs: 4 corpus cases and 4 hand programs
+programs: 4 corpus cases and 7 hand programs
 agreement: the C backend at its fixed -O2 against the native backend at opt 0, 1 and 2
 
   corpus/runtime/par_map     workers 5   opt 0 1 2   agree, exit 0, stdout and stderr bytes equal

@@ -104,7 +104,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **Invalid UTF-8 prints the raw byte.** A caret echoes the source bytes and JSON diagnostics and spans agree; the corpus compares those.
 - **The parser keeps one unreachable node** because comparison recovery discards an operand the arena still holds.
 - **The native loop is the development path.** G6 measured the native self-compile at
-  about 1s against 26s for the C release build; `gates/G6.txt` holds the budgets.
+  1.31s against 35.10s for the C release build (one run); `gates/G6.txt` holds the budgets.
 - **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
   assembly, assembles it to a hash-named object, links the runtime object, and keeps both
   texts. `--emit=native` names the same path, because the assembler does produce the

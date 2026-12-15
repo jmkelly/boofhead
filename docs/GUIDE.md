@@ -13,20 +13,21 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - There is no `unsafe` escape hatch.
 - There are no closures and no detached tasks. `par.*` joins before returning, and
   `task.spawn` returns a handle joined by `task.join` or at region exit.
-- Every trap is specified. A trap writes one line to stderr and exits 101.
+- Every trap is specified. A trap writes its line plus up to sixteen frame lines to stderr and exits 101.
 - The same source and flags give the same output.
 - `fn main() -> i32` defines the program. Its return value is the exit code.
 
 ## The tool loop
 
 - Give the root file an identifier stem. `main.bh` works. The stem names the module.
+- The first `./boofhead` run compiles the committed stage 0 compiler with `cc` and can sit silent for a minute. Later runs reuse `build/boofhead-c`. Linux and `cc` are required. Python 3 and git are required only for the check scripts in this repo.
 - `./boofhead check main.bh` reports diagnostics and builds nothing. Text diagnostics go to stderr. `--format=json` prints one JSON object per diagnostic on stdout.
-- `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native backend.
-- Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. `--opt` with `--emit=c` is `B0003`.
+- `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native backend. `--target=<arch>-<os>` is build-only and names a cross artifact to check.
+- Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. A level with no `--emit` selects the native backend. `--opt` with `--emit=c` is `B0003`.
 - `./boofhead run main.bh -- arg1 arg2` builds and runs a program. Arguments for the program follow `--`.
-- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`.
+- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`. `--emit` and `--opt` select the backend as in `run`.
 - `./boofhead fmt main.bh` prints the canonical form. `--check` exits 1 at the first differing line.
-- `./boofhead grammar` prints version, keywords, grammar, codes, and traps as JSON. `./boofhead --version` prints one line and builds nothing.
+- `./boofhead grammar` prints version, keywords, grammar, codes, and traps as JSON. `./boofhead --version` prints one line.
 - Exit codes are 0 for success, 1 for diagnostics, 2 for usage, and 3 for an internal error. A trap exits 101.
 
 ## Types and the two shapes
@@ -35,7 +36,7 @@ Every `let`, parameter, and return type carries an explicit type. There is no in
 A literal gets its type from the place that expects it.
 
 Copy-shaped values copy on binding, passing, and return. Scalars and `str` are copy-shaped.
-Arrays, structs, enums, `Opt`, and `Res` values are copy-shaped when every component is.
+Arrays, structs, enums, `Opt`, and `Res` values are copy-shaped when every component is, as are function types and `Frozen[T]`.
 `Vec`, `Buf`, and `Map` values are affine. A type that contains an affine value is affine. Binding an affine value moves it.
 
 `Opt[T]` is `None` or `Some(T)`. `Res[T, E]` is `Err(E)` or `Ok(T)`. Match either value to read its payload.
@@ -275,6 +276,8 @@ None means the module raises no trap of its own in this table.
 | `sort` | `by`, `u64`, `i64`, `str` | none itself |
 | `math` | `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `trunc`, `fmod`, `sin`, `cos`, `tan`, `ln`, `exp` | T0002 from `abs` at an integer minimum |
 | `mem` | `swap`, `copy`, `fill`, `eq_bytes`, `freeze` | T0001 from `copy` with unequal lengths |
+| `par` | `map`, `update`, `chunks` | T0003 from a zero grain |
+| `task` | `spawn`, `join`, `join_all` | T0005 from a spawned task's stack limit |
 | `test` | `assert`, `eq_i64`, `eq_u64`, `eq_str`, `eq_bytes`, `fail` | T0004 from `assert`, an `eq_` call, or `fail` |
 
 `os.listdir(path)` returns `Vec[DirEnt]` entries without `.` or `..` in directory order; `name` is the entry name and `kind` is 0 unknown, 1 regular, 2 directory, 3 symlink, or 4 other.

@@ -1,11 +1,11 @@
 # Boofhead concurrency and async study
 
-Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
-one keyword, two builtin type names, two library modules, and a gate for each
-load-bearing claim. Nothing here is scheduled until its gate exists.
+Status: study, not normative. `SPEC.md` wins where the two disagree. `pure`, `Frozen`,
+`Task`, `par`, and `task` landed in M10 to M12 (Section 14 lists the edits). Channels,
+`select`, and cancellation were refused by G20 and stay unscheduled.
 
 Reworked after v1 landed. The costs in Section 9 are the ones in `gates/par.txt`, the
-compile-time baseline in Section 10 is the current G6, and the design now assumes what
+compile-time baseline in Section 10 is a dated v1 snapshot (`gates/G6.txt` is current), and the design now assumes what
 v1 delivered: floats in every value position, `E0209` for `--deny=nondet`, a build cache
 keyed by generated text, and a native backend that must cover every construct or refuse
 it by name. Section 14 lists the exact edits this design makes to documents that are
@@ -37,7 +37,7 @@ Seven mechanisms, each with what it proves and what it makes the author pay for.
 | Pony reference capabilities | data race freedom, no runtime check | six capabilities on every reference, an alias and consume analysis, viewpoint adaptation ([Pony](https://www.ponylang.io/media/papers/codesigning.pdf)) |
 | DPJ region effects | determinism for fork-join | region path lists, region parameters on classes and methods, an effect summary per method, disjointness constraints, pairwise noninterference ([DPJ](https://dpj.cs.illinois.edu/DPJ/Download_files/DPJTutorial.html)) |
 | Rust `Send` and `Sync` | a structural property of a type | inference over captured state, bounds written by the author, cascade errors, an approximation across `await` ([async book](https://rust-lang.github.io/async-book/07_workarounds/03_send_approximation.html)) |
-| Swift isolation regions | transfer safety for non-`Sendable` values | a control-flow sensitive diagnostic, conservative elsewhere, plus actor isolation ([se-0414](https://github.com/swiftlang/swift-evolution/tree/main/proposals)) |
+| Swift isolation regions | transfer safety for non-`Sendable` values | a control-flow sensitive diagnostic, conservative elsewhere, plus actor isolation ([se-0414](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0414-region-based-isolation.md)) |
 | Actors | heap isolation | no deadlock proof, and per-pair causal order still leaves the order between different pairs free, so a result can depend on the schedule ([Pony](https://www.ponylang.io/faq/runtime/)) |
 | Go goroutines | nothing | one primitive, no colouring, races are the documented cost |
 | OpenMP, Rayon, Cilk | throughput | a closure captures what it likes, so nothing is proved; Cilk reducers recover determinism when the operator is associative ([reducers](http://www.fftw.org/~athena/papers/hyper.pdf)) |
@@ -154,7 +154,7 @@ contents for any worker count. The reduction is the caller's own sequential loop
 is why no associativity claim is needed and no reduction order is invented. A float
 reduction is therefore reproducible in the specified order, and a parallel one that needs
 bitwise reproducibility has the same shape plus a fixed summation
-([ReproBLAS](http://bebop.cs.berkeley.edu/reproblas/)). `f64` and `f32` are copy-shaped,
+([ReproBLAS](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2015/EECS-2015-229.html)). `f64` and `f32` are copy-shaped,
 so `Frozen[Vec[f64]]` is expressible and the kernel reads the same bits the sequential
 loop would.
 
@@ -336,8 +336,9 @@ Nothing here adds a pass. `pure` is one bit per function, read at each call in a
 that is already being checked. `Frozen` and `Task` add one line each to the type table,
 and `par` and `task` add builtin signatures resolved the way `vec.push` is. The phases
 in `SPEC.md` Section 13.1 are unchanged, so the self-compile stays a function of source
-size. The v1 baseline is 0.95s for the native self-compile, 0.15s for the front end,
-1.20s for the loop, and 19,741 lines against a 25k budget, all four budgets met. G13
+size. The v1 baseline, measured before M10 and kept as that era's record, is 0.95s for
+the native self-compile, 0.15s for the front end, 1.20s for the loop, and 19,741 lines
+against a 25k budget, all four budgets met. `gates/G6.txt` is the current record. G13
 re-records G6 after each milestone and fails on a regression rather than asserting there
 is none.
 
@@ -407,8 +408,8 @@ first attempts passed (86.1%), a 13.9-point gap below sequential A1's 30 of 30 (
 
 ## 14. What this changes in the normative documents
 
-Nothing below is applied while this file is a study. Each row names the edit that lands
-with the milestone that needs it, in the same change as the code.
+Every row below landed with M10 to M12, in the same change as the code. G20 then
+refused channels, `select`, and cancellation, which stay unscheduled.
 
 | Document | Edit |
 | --- | --- |

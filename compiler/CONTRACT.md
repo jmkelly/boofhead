@@ -21,7 +21,7 @@ boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
                 [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-boofhead test  <root.bh> [--deny=nondet]
+boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
 boofhead grammar
 boofhead --version
@@ -125,6 +125,16 @@ str.hash(s: str) -> u64
 str.utf8_valid(view []u8) -> bool
 byte.is_digit(b: u8), is_alpha(b: u8), is_alnum(b: u8), is_space(b: u8), is_upper(b: u8), is_lower(b: u8) -> bool
 byte.to_lower(b: u8), to_upper(b: u8) -> u8; byte.hex_value(b: u8) -> Opt[u8]
+
+byte.is_digit(b: u8) -> bool
+byte.is_alpha(b: u8) -> bool
+byte.is_alnum(b: u8) -> bool
+byte.is_space(b: u8) -> bool
+byte.is_upper(b: u8) -> bool
+byte.is_lower(b: u8) -> bool
+byte.to_lower(b: u8) -> u8
+byte.to_upper(b: u8) -> u8
+byte.hex_value(b: u8) -> Opt[u8]
 
 io.print(...) -> unit          # any number of str, integer, bool, float
 io.eprint(...) -> unit

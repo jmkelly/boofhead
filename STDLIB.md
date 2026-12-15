@@ -1,8 +1,8 @@
 # Boofhead library study
 
-Status: study, not normative. `SPEC.md` wins where the two disagree. This file proposes
-one function the measured corpus asks for, a boundary for everything else, and four
-gates. No part of it is scheduled before its gate exists.
+Status: study, not normative. `SPEC.md` wins where the two disagree. The Tier A batch
+(`str.trim`, `str.lines`, `str.split`, `str.scan`, and `byte`) is in the language, A1
+is measured, and A2's corpus cases exist. A3 and A4 have no gate records.
 
 The consumer is a Boofhead author, human or model, who has to recall the library inside
 one attempt. The maintainer inherits a scope rule and the evidence under it, not a longer
@@ -36,7 +36,8 @@ cheapest tier here, and Section 4 prices the others by the step above it.
 ## 3. The measured demand
 
 Two consumers were counted. The forty reference solutions in `eval/tasks/`, which are
-3,967 lines, and the compiler's 21,206 source lines, which is the figure `ROADMAP.md`
+3,967 lines, and the compiler's 24,810 source lines by the `tools/g6.py` count
+(excluding the runtime and grammar texts and the probes), the figure `ROADMAP.md`
 budgets.
 
 Every reference solution reads all of stdin, splits text, and prints. What they call:
@@ -90,10 +91,10 @@ and a default, while the hand written loop returns the sentinel directly. The sh
 wrong, not the function.
 
 The compiler is the second consumer and the largest program, and its calls are the same
-small set. `buf.push_str` 2,673, `str.eq` 813, `vec.push` 269, `vec.with_cap` 180,
-`buf.str` 141, `buf.init` 137, `map.get` 59, `map.set` 52, `os.spawn` 10. It writes
-twelve byte level helpers of its own, and `is_ident_start` exists twice, in
-`selfhost/lexer.bh` and `selfhost/checker.bh`.
+small set (counted over `selfhost/` excluding `runtime_text.bh`, `grammar_text.bh`,
+and the probes): `buf.push_str` 1,052, `str.eq` 976, `vec.push` 259, `vec.with_cap`
+174, `buf.str` 155, `buf.init` 149, `map.get` 60, `map.set` 49, `os.spawn` 10. It also
+writes small byte helpers of its own, the lexer's `is_digit` among them.
 
 The third number is the delivery surface. `eval/manual.md` is 240 lines with a hard
 budget, and its library table is 9 rows and 14 lines. The primed pilot solved 10 of 10 on
@@ -219,7 +220,7 @@ exactly that function today.
 
 | Gate | Claim | Method |
 | --- | --- | --- |
-| A1 | the repeated loop leaves authoring | land `str.scan` and the `byte` module, then re-run the ten primed tasks at three trials; first attempt stays 10 of 10 and tokens per solved task do not rise above the recorded 17,384. Measured 2026-12-15: 30/30 first attempt, 20,472 median tokens, the cost half did not hold |
+| A1 | the repeated loop leaves authoring | `str.scan` and the `byte` module landed, then the ten primed tasks re-ran at three trials. Measured 2026-12-15: 30/30 first attempt, 20,472 median tokens against the recorded 17,384, so the attempt half passed and the cost half did not hold |
 | A2 | the surface stays tested | each new function has a `corpus/runtime/` case with exact stdout, G8's coverage stays complete, `strict.py` is clean, and the two backends agree byte for byte |
 | A3 | the fixpoint and the loop budget hold | re-record `bootstrap/boofhead-c.c` and G5, and keep G6's source lines and self compile inside their budgets |
 | A4 | a builtin type needs evidence | three or more programs in `eval/`, `examples/`, `selfhost/`, or `bench/` write the same container by hand, and the proposal names the checker, codegen, ABI, and asm sections it touches |
@@ -230,9 +231,9 @@ does not start without its three programs.
 
 ## 8. What it costs and changes
 
-The batch adds roughly 80 lines of C to the text the compiler already carries as string
-data, two lines to the manual inside its budget, and one corpus directory per function.
-The bootstrap is re-recorded once for the batch, not once per function. Compile time is
+The landed batch added roughly 80 lines of C to the text the compiler already carries
+as string data, two lines to the manual inside its budget, and one corpus directory
+per function. The bootstrap was re-recorded once for the batch, not once per function. Compile time is
 unchanged, because a library function is a table row and a runtime symbol the emitter
 already links, and the front end never reads its body.
 

@@ -342,7 +342,8 @@ footer { margin-top: 96px; padding-top: 20px; border-top: 1px solid var(--border
         python3 brand/scripts/palette.py<br>
         node brand/scripts/make-marks.mjs<br>
         node brand/scripts/make-art.mjs<br>
-        node brand/scripts/make-sheet.mjs
+        node brand/scripts/make-sheet.mjs<br>
+        node brand/scripts/shot.mjs art/social.html art/social.png 1200 630 1
       </p>
       <p class="muted" style="font-size:13.5px">Every path is generated, so no asset depends on a
       font being installed. The palette is the only place a colour is chosen.</p>

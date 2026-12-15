@@ -68,9 +68,9 @@ Not a proof. Each claim, and where it is checked.
 - **No undefined behaviour.** No pointer arithmetic, no uninitialised value, no
   `unsafe`, no FFI, and no wrapping unless requested. Every runtime fault is a fixed
   trap.
-- **No data races.** Version 1 has one thread. A task boundary in the proposed subset
-  admits only moved, copied, and immutable values, so no location reachable from two
-  tasks is mutable.
+- **No data races.** Version 1 runs a fixed pthread pool for `par` kernels and one
+  thread per `task.spawn`. A task boundary admits only moved, copied, and immutable
+  values, so no location reachable from two tasks is mutable.
 
 The one implementation dependency is stack exhaustion. The runtime checks it and traps
 T0005 rather than dying from a signal.

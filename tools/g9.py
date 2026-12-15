@@ -25,6 +25,10 @@ Run from the repository root:
 
 Exit codes: 0 every check or run passed, 1 a failed check or an unsolved full
 run, 3 a tooling failure.
+
+Maintainer-only beyond `--dry-run`: a model run needs bubblewrap, the `pi`
+CLI with opencode-go model access, and rustc on PATH (mise shims under
+`~/.local/share/mise` are found automatically).
 """
 
 from __future__ import annotations

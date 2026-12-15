@@ -31,8 +31,8 @@ recorded run stands. The corpus still runs on every stage.
 
 ### M3. The Boofhead compiler
 
-Done. `boofhead-c` is written in Boofhead for Boofhead-0 and built by the host. It passes all 96
-corpus cases, and both compilers emit byte identical C on the 63 examples and accepting
+Done. At M3, `boofhead-c` was written in Boofhead for Boofhead-0 and built by the host. It passed all 96
+corpus cases, and both compilers emitted byte identical C on the 63 examples and accepting
 cases. Gate G4, `gates/G4.txt`. No generics, closures, or globals cost 13,128 lines
 against 8,242 host lines, a ratio of 1.6. The differential runner went with the host at
 M4; G5 holds the later stages.
@@ -44,7 +44,7 @@ emits for its own source, kept as text so the baseline outlives the host.
 `python3 tools/bootstrap.py --check` fails when it differs from a fresh emit. Stage 1 is
 stage 0 building `boofhead-c`, stage 2 is stage 1 building itself, and stage 3 is stage 2
 building itself. Gate G5, `python3 tools/g5.py --record`, `gates/G5.txt`. Stages 1 to 3
-are byte identical, stages 0 to 2 emit the same 67,519 C lines, and the corpus passes
+are byte identical, stages 0 to 2 emitted the same 67,519 C lines at that record, and the corpus passes
 through stages 0, 2 and 3. `fmt` and `grammar` matched the host on 127 sources in the
 run recorded before the deletion. Every language change after this lands with a
 compiler change that compiles itself.
@@ -70,7 +70,7 @@ front end. Only a native backend reaches 2 seconds.
 A stack slot per value, following the C backend through the runtime's helpers. Anything
 outside the subset is refused and counted, never silently miscompiled. Gate G7,
 `tools/g7.py --require-all --self-host`, `gates/G7.txt`: stdout, exit status, and trap
-code agree on all 74 programs, and the three native stages are byte identical with every
+code agreed on all 74 programs then, and the three native stages are byte identical with every
 stage running the examples. Register carrying and the table are M9.
 
 ### M7. Full language
@@ -111,16 +111,16 @@ proves the levels agree with the C backend, and G7's self-host is byte identical
 and 2.
 
 `gates/bench-native.txt` is the table: seven pairs at `--emit=asm --opt=2 --cc clang`,
-median 1.35x to 4.37x against `clang -O2`, so the 20 percent target is not met. The range
+median 1.53x to 5.62x against `clang -O2`, so the 20 percent target is not met. The range
 tier removed 22 of `arith`'s 77 hot-loop instructions and 0.2% of its wall in an
-alternating A/B, so the checks were never its limiter; clang's 2.6x comes from turning
+alternating A/B, so the checks were never its limiter; clang's 2.78x comes from turning
 the running residues into induction variables, the named next lever. The other rows:
-`array_access` 1.96x vectorises and walks a pointer, `string_scan` 4.37x already keeps
+`array_access` 1.97x vectorises and walks a pointer, `string_scan` 5.62x already keeps
 `i % c` as an induction variable, and a trap or bounds check stays where the loop bound
 is not the container length. The stack depth check stays T0005 at entry. SIMD's S1 has
 landed beside this table: `boofhead_str_find` runs `memchr` for a one byte needle and a
-two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing against
-249 MiB/s for the scalar loop, with rgbench output unchanged. S3's reports are in
+two byte SSE2 filter under `__SSE2__`, 13.4 GiB/s on the direct 16 MiB timing (265 MiB/s
+for the scalar loop in the probe table), with rgbench output unchanged. S3's reports are in
 `gates/SIMD-S3.txt`, and S4 is closed as refused in `gates/SIMD-S4.txt`. Beyond M9:
 generics, synchronous networking, and `--emit=wasm` are not scheduled.
 
@@ -174,6 +174,7 @@ statements.
 
 Included in the library for Boofhead-0: `vec`, `map`, `buf`, `str`, `io`, `os`, `time`,
 `rand`, `mem`, `math`, `sort`, and `test`, with `f32` and `f64` in every type position.
+The subset froze before `byte`, `par`, and `task` landed, so those three are outside it.
 
 ## Loop budgets
 
@@ -181,10 +182,10 @@ These are the G6 targets on the compiler's own source.
 
 | Measure | Target | Measured |
 | --- | --- | --- |
-| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.23s |
-| edit one function, rebuild, run the corpus | under 3 seconds | 1.55s |
-| full corpus | under 19 seconds | 17.06s cold, 0.31s warm |
-| compiler source, excluding the library | under 25k lines | 24,602 |
+| `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.31s |
+| edit one function, rebuild, run the corpus | under 3 seconds | 1.64s |
+| full corpus | under 21 seconds | 18.30s cold, 0.32s warm |
+| compiler source, excluding the library | under 25k lines | 24,810 |
 
 ## Stop line
 

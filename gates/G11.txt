@@ -1,6 +1,6 @@
 G11 isolation is total
 recorded: 2026-12-14T13:40:27Z
-compiler: boofhead 0.1.0, 0.1.0
+compiler: boofhead 0.1.0
 method: each reject case is checked by hand and pinned in corpus/semantic; the accept case runs
 
 reject err_par_kernel_fnvalue       error[E0604] main.bh:12:40: `par.map` needs a `pure` function as its kernel, found a function value

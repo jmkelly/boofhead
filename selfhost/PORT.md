@@ -204,7 +204,7 @@ host, and `tools/g5.py` holds the same ground now.
 
 ## Result
 
-Recorded 2026-12-13. The gate is green.
+Recorded 2026-12-13. The gate is green. `gates/G5.txt` and `gates/G6.txt` supersede every number below.
 
 - Corpus through `boofhead-c`: 109 of 109, through stages 0, 2 and 3.
 - Byte identical C: stages 0, 1 and 2 emit the same 63,701 lines.
@@ -213,8 +213,10 @@ Recorded 2026-12-13. The gate is green.
   identical. G5 records the C path from the committed bootstrap.
 - The compiler is 19,195 lines, excluding the generated text and the probes.
 
-## Known limitations
-- Temp files persist under `/tmp` keyed by an FNV hash of their text; `BOOFHEAD_KEEP_C`
-  prints the kept path, and `compiler/DECISIONS.md` owns it.
-- Paths come from the root's directory string; there is no canonicalising filesystem call.
-  Invalid UTF-8 prints the raw byte where the host printed U+FFFD; JSON, codes, spans agree.
+## Known limitations to record
+- Temp files persist under `/tmp`, keyed by an FNV hash of their text. The
+  `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
+- Module paths are built from the root's directory string. Absolute roots stay
+  absolute; relative roots stay relative. There is no canonicalising filesystem call.
+- Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt,
+  where the host printed U+FFFD; JSON, codes, and spans agree.

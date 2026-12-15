@@ -4,13 +4,13 @@
 compiler interfaces, and `compiler/DECISIONS.md` holds the live interpretation choices.
 `selfhost/PORT.md` holds the compiler's own. This file is the brief: the measured
 state, the commands, the loop traps, and the rules that break silently. The backlog
-lives in beads.
+lives in the issue tracker.
 
 ## Commands
 
 ```
-./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.08s, the dev loop
-python3 tools/corpus.py                                    # 166 cases, 0.3s warm
+./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c    # 1.31s, the dev loop
+python3 tools/corpus.py                                    # 166 cases
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers
 python3 tools/g8.py --record                                # v1 surface
 python3 tools/g6.py --record                                # loop budget
@@ -22,6 +22,7 @@ python3 tools/bench.py --emit=asm --opt=2 --cc clang --runs 7 \
   --record --record-file bench-native.txt                   # native table
 python3 tools/g9.py --dry-run                               # eval corpus integrity
 python3 eval/check_manual.py                              # the manual's snippets build
+python3 docs/check_guide.py                               # the guide's snippets check
 python3 tools/bootstrap.py --check
 python3 tools/speclint.py && python3 tools/priming.py
 ```
@@ -75,8 +76,7 @@ clears the artifact cache before every cold sample, so a warm number is not a se
 - Target and SIMD follow-ups stay behind `TARGETS.md` and `SIMD.md`; S1, S2, S3, and S4
   are recorded.
 
-Beads owns the backlog, the order, and the acceptance criteria: `bd ready` is the start
-set, `bd graph --all --open` is the DAG, and `bd dep tree <id>` explains one item.
+The issue tracker owns the backlog, the order, and the acceptance criteria.
 `ROADMAP.md` owns milestone intent. This file does not list tasks.
 
 ## State
@@ -89,18 +89,20 @@ exist in both backends, and the worker count never changes output.
 
 - The corpus has 166 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 75,694 line C text.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 85,443 line C text.
 - G7: every one of the 102 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.08s against 2s, loop 1.44s against 3s, corpus 1.86s cold against
-  19s, 25,000 source lines against 25k. Four of four met; the split runtime object took cold corpus from 17.06s.
-- The compiler checks its own source in 0.17s and holds 69.7 MiB; a native build peaks at
-  167 MiB, down from 239, after the emitter's line buffers were reused.
+- G6: self-compile 1.31s against 2s, loop 1.64s against 3s, corpus 18.30s cold
+  against 21s (re-derived for 166 cases), 24,810 source lines against 25k. Four of four met.
+- The compiler checks its own source in 0.23s at 77.3 MiB peak; a native self-build
+  peaks at 220 MiB (largest child), and G6's all-process peak is 381.5 MiB.
 - X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
 - `strict.py` builds 102 targets at `-Werror` with `-fsanitize=address,undefined`.
-- Native is 0.93x to 3.45x `clang -O2` on the seven pairs; the C path is 0.80x to 1.19x.
+- Native is 1.53x to 5.62x `clang -O2` on the seven pairs; the C path is 1.09x to 1.51x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
   `G12.txt`, `G13.txt`, `G14.txt`, `G15.txt`, `G16.txt`, `G17.txt`, `G18.txt`, `G19.txt`,
   `G20.txt`, `DDC.txt`, `TARGETS.txt`, `X2.txt`, `X3.txt`, `X4.txt`, `SIMD-AVX2.txt`,
-  `SIMD-S1.txt`, `SIMD-S3.txt`, `SIMD-S4.txt`, `bench.txt`, `bench-native.txt`, `rg.txt`, `toolbench.txt`.
-  G2, G4, and coverage needed the host; A1 needs model trials.
+  `SIMD-S1.txt`, `SIMD-S3.txt`, `SIMD-S4.txt`, `bench.txt`, `bench-native.txt`, `rg.txt`,
+  `toolbench.txt`, plus `G1.txt`, `DWARF.txt`, `par.txt`, `G9-A1.txt`, `G9-PILOT.txt`,
+  `G9-PRIMED.txt`, and the `g9-results*.json` and `g20-results.json` data files.
+  G2, G4, and coverage needed the host. A1 ran on 2026-12-15; see `STDLIB.md`.

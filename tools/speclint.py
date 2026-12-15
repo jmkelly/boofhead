@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     "SPEC.md", "DESIGN.md", "ROADMAP.md", "README.md", "docs/GUIDE.md", "AGENTS.md",
-    "HANDOFF.md", "CHANGELOG.md", "MODEL-ACCESS.md", "compiler/CONTRACT.md",
+    "HANDOFF.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "compiler/CONTRACT.md",
     "compiler/DECISIONS.md",
 ]
 STATEMENT_KEYWORDS = {
@@ -124,6 +124,59 @@ def module_table(spec):
     return out
 
 
+def spec_functions(spec):
+    m = re.search(r"### 10\.2 Modules.*?```\n(.*?)```", spec, re.S)
+    if not m:
+        return {}
+    out = {}
+    current = None
+    for line in m.group(1).splitlines():
+        mm = re.match(r"^([a-z]+)\s+(.*)$", line)
+        if mm:
+            current = mm.group(1)
+            out[current] = []
+            rest = mm.group(2)
+        elif current is not None and line.strip():
+            rest = line.strip()
+        else:
+            continue
+        out[current] += [name.strip() for name in rest.split(",") if name.strip()]
+    return out
+
+
+def guide_functions(guide):
+    out = {}
+    for line in guide.splitlines():
+        mm = re.match(r"\|\s*`([a-z]+)`\s*\|\s*(.*?)\s*\|", line)
+        if mm and "`" in mm.group(2):
+            out[mm.group(1)] = re.findall(r"`([a-z0-9_]+)`", mm.group(2))
+    return out
+
+
+def check_guide_table(spec, guide):
+    want = spec_functions(spec)
+    got = guide_functions(guide)
+    check(set(got) == set(want), "guide library table modules match SPEC 10.2",
+          f"guide only {sorted(set(got) - set(want))}, spec only {sorted(set(want) - set(got))}")
+    for module in sorted(want):
+        if module in got:
+            check(set(got[module]) == set(want[module]),
+                  f"guide {module} functions match SPEC 10.2",
+                  f"guide only {sorted(set(got[module]) - set(want[module]))}, "
+                  f"spec only {sorted(set(want[module]) - set(got[module]))}")
+
+
+def check_version(spec):
+    header = re.search(r"^Version (\S+)\s*$", spec, re.M)
+    source = read("selfhost/main.bh")
+    built = re.search(r'const version: str = "([^"]+)"', source)
+    check(header is not None and built is not None
+          and header.group(1) == built.group(1),
+          "spec version matches the compiler version",
+          f"spec {header.group(1) if header else None}, "
+          f"compiler {built.group(1) if built else None}")
+
+
 def code_tables(spec):
     rows = re.findall(r"\|\s*([EWT]\d{4})\s*\|", spec)
     return rows
@@ -182,7 +235,8 @@ def tracked_markdown():
         ["git", "-C", str(ROOT), "ls-files", "-z", "*.md"],
         capture_output=True, text=True, check=True,
     ).stdout
-    return [p for p in listed.split("\0") if p and not p.startswith("gates/")]
+    return [p for p in listed.split("\0")
+            if p and not p.startswith("gates/") and (ROOT / p).exists()]
 
 
 def check_stale_names():
@@ -287,6 +341,8 @@ def run():
     check_subset()
     modules = module_table(spec)
     check(len(modules) >= 10, "module table parsed", str(sorted(modules)))
+    check_guide_table(spec, texts["docs/GUIDE.md"])
+    check_version(spec)
     check_examples(modules)
     check_stale_names()
 
@@ -313,7 +369,9 @@ def selftest():
         ("ROADMAP.md", "Included. Everything in Sections 4 through 11",
          "See B0999. Included. Everything in Sections 4 through 11", "subset code"),
         ("STDLIB.md", "# Boofhead library study", "# Cairn library study", "Cairn"),
-        ("STDLIB.md", "`selfhost/lexer.bh`", "`selfhost/lexer.crn`", ".crn"),
+        ("STDLIB.md", "the lexer's `is_digit`", "the lexer's `is_digit.crn`", ".crn"),
+        ("docs/GUIDE.md", "`read_deadline`, ", "", "guide io functions"),
+        ("SPEC.md", "Version 0.1.0\n", "Version 0.1.0-draft\n", "spec version"),
     ]
     missed = 0
     for path, old, new, needle in cases:
@@ -336,6 +394,10 @@ def selftest():
 
 
 def main():
+    if "--help" in sys.argv[1:] or "-h" in sys.argv[1:]:
+        print("usage: python3 tools/speclint.py [--selftest]")
+        print("Consistency check for the Boofhead documents (gate G1).")
+        return 0
     if "--selftest" in sys.argv[1:]:
         print("speclint selftest: each mutation must be caught")
         code = selftest()

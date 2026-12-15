@@ -3,6 +3,7 @@
 # weights used by the wordmark; Plex Mono is the machine-data face. The
 # generated SVG files carry paths, so this is only needed to rebuild them.
 set -e
+mkdir -p "$(dirname "$0")/fonts"
 cd "$(dirname "$0")/fonts"
 
 curl -sSL -o ArchivoVar.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/archivo/Archivo%5Bwdth%2Cwght%5D.ttf"
