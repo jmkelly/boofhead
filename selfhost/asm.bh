@@ -3,6 +3,7 @@ use ast;
 use buf;
 use codegen;
 use diag;
+use layout;
 use map;
 use program;
 use str;
@@ -342,278 +343,6 @@ fn cold_bounds(a: mut Asm, n: Node, index_reg: str, len_reg: str) -> unit {
   ret ();
 }
 
-// ---------------------------------------------------------------- layout
-
-fn align_up(v: u64, a: u64) -> u64 {
-  if a <= 1 {
-    ret v;
-  }
-  ret (v + a - 1) / a * a;
-}
-
-fn prim_layout(name: str) -> Size {
-  if str.eq(name, "bool") or str.eq(name, "i8") or str.eq(name, "u8")
-    or str.eq(name, "unit") {
-    ret Size { size: 1, align: 1 };
-  }
-  if str.eq(name, "i16") or str.eq(name, "u16") {
-    ret Size { size: 2, align: 2 };
-  }
-  if str.eq(name, "i32") or str.eq(name, "u32") or str.eq(name, "f32") {
-    ret Size { size: 4, align: 4 };
-  }
-  ret Size { size: 8, align: 8 };
-}
-
-fn frame_layout(payload_size: u64, payload_align: u64) -> Size {
-  let offset: u64 = align_up(4, payload_align);
-  let al: u64 = 4;
-  if payload_align > al {
-    set al = payload_align;
-  }
-  ret Size { size: align_up(offset + payload_size, al), align: al };
-}
-
-fn variant_layout(p: view Program, name: str, tag: u64) -> Size {
-  let v: VariantRec = program.variant_at(p, name, tag);
-  let offset: u64 = 0;
-  let al: u64 = 1;
-  let i: u64 = 0;
-  while i < v.nparams as u64 {
-    let s: Size = layout(p, program.variant_param(p, v, i));
-    if s.align > al {
-      set al = s.align;
-    }
-    set offset = align_up(offset, s.align) + s.size;
-    set i = i + 1;
-  }
-  ret Size { size: align_up(offset, al), align: al };
-}
-
-fn enum_union_align(p: view Program, name: str) -> u64 {
-  let info: EnumRec = program.enum_rec(p, name);
-  let al: u64 = 1;
-  let i: u64 = 0;
-  while i < info.nvariants as u64 {
-    let v: VariantRec = program.variant_at(p, name, i);
-    if v.nparams > 0 {
-      let s: Size = variant_layout(p, name, i);
-      if s.align > al {
-        set al = s.align;
-      }
-    }
-    set i = i + 1;
-  }
-  ret al;
-}
-
-fn enum_layout(p: view Program, name: str) -> Size {
-  let info: EnumRec = program.enum_rec(p, name);
-  let union_align: u64 = enum_union_align(p, name);
-  let union_size: u64 = 0;
-  let i: u64 = 0;
-  while i < info.nvariants as u64 {
-    let v: VariantRec = program.variant_at(p, name, i);
-    if v.nparams > 0 {
-      let s: Size = variant_layout(p, name, i);
-      if s.size > union_size {
-        set union_size = s.size;
-      }
-    }
-    set i = i + 1;
-  }
-  if union_size > 0 {
-    set union_size = align_up(union_size, union_align);
-  }
-  ret frame_layout(union_size, union_align);
-}
-
-fn layout(p: view Program, t: u32) -> Size {
-  let r: TypeRec = types.rec(p.types, t);
-  if r.kind == ty_prim {
-    ret prim_layout(r.name);
-  }
-  if r.kind == ty_array {
-    let e: Size = layout(p, r.a);
-    ret Size { size: e.size * r.n, align: e.align };
-  }
-  if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
-    ret Size { size: 16, align: 8 };
-  }
-  if r.kind == ty_task {
-    ret Size { size: 8, align: 8 };
-  }
-  if r.kind == ty_fnptr or r.kind == ty_view {
-    ret Size { size: 8, align: 8 };
-  }
-  if r.kind == ty_vec or r.kind == ty_buf {
-    ret Size { size: 24, align: 8 };
-  }
-  if r.kind == ty_map {
-    ret Size { size: 16, align: 8 };
-  }
-  if r.kind == ty_struct {
-    if str.eq(r.name, "File") {
-      ret Size { size: 4, align: 4 };
-    }
-    let info: StructRec = program.struct_rec(p, r.name);
-    if info.nfields == 0 {
-      ret Size { size: 1, align: 1 };
-    }
-    let offset: u64 = 0;
-    let al: u64 = 1;
-    let i: u64 = 0;
-    while i < info.nfields as u64 {
-      let f: FieldRec = program.struct_field(p, r.name, i);
-      let s: Size = layout(p, f.ty);
-      if s.align > al {
-        set al = s.align;
-      }
-      set offset = align_up(offset, s.align) + s.size;
-      set i = i + 1;
-    }
-    ret Size { size: align_up(offset, al), align: al };
-  }
-  if r.kind == ty_enum {
-    ret enum_layout(p, r.name);
-  }
-  if r.kind == ty_opt {
-    let s: Size = layout(p, r.a);
-    ret frame_layout(align_up(s.size, s.align), s.align);
-  }
-  if r.kind == ty_res {
-    let a: Size = layout(p, r.a);
-    let b: Size = layout(p, r.b);
-    let pa: u64 = 4;
-    if a.align > pa {
-      set pa = a.align;
-    }
-    if b.align > pa {
-      set pa = b.align;
-    }
-    let ps: u64 = 0;
-    let o0: u64 = align_up(a.size, pa);
-    if o0 > ps {
-      set ps = o0;
-    }
-    let o1: u64 = align_up(b.size, pa);
-    if o1 > ps {
-      set ps = o1;
-    }
-    ret frame_layout(ps, pa);
-  }
-  ret Size { size: 8, align: 8 };
-}
-
-fn struct_field_offset(p: view Program, name: str, index: u64) -> u64 {
-  let offset: u64 = 0;
-  let i: u64 = 0;
-  while i < index {
-    let f: FieldRec = program.struct_field(p, name, i);
-    let s: Size = layout(p, f.ty);
-    set offset = align_up(offset, s.align) + s.size;
-    set i = i + 1;
-  }
-  let here: FieldRec = program.struct_field(p, name, index);
-  let hs: Size = layout(p, here.ty);
-  ret align_up(offset, hs.align);
-}
-
-fn variant_field_offset(p: view Program, name: str, tag: u64, index: u64) -> u64 {
-  let v: VariantRec = program.variant_at(p, name, tag);
-  let offset: u64 = 0;
-  let i: u64 = 0;
-  while i < index {
-    let s: Size = layout(p, program.variant_param(p, v, i));
-    set offset = align_up(offset, s.align) + s.size;
-    set i = i + 1;
-  }
-  ret offset;
-}
-
-fn enum_union_offset(p: view Program, name: str) -> u64 {
-  ret align_up(4, enum_union_align(p, name));
-}
-
-fn payload_types(p: view Program, t: u32, tag: u32) -> Vec[u32] {
-  let out: Vec[u32] = vec.with_cap(2);
-  let r: TypeRec = types.rec(p.types, t);
-  if r.kind == ty_opt {
-    if tag != 0 {
-      call vec.push(mut out, r.a);
-    }
-  } else if r.kind == ty_res {
-    if tag == 0 {
-      call vec.push(mut out, r.a);
-    } else {
-      call vec.push(mut out, r.b);
-    }
-  } else if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(p, r.name);
-    if (tag as u64) < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(p, r.name, tag as u64);
-      let i: u64 = 0;
-      while i < v.nparams as u64 {
-        call vec.push(mut out, program.variant_param(p, v, i));
-        set i = i + 1;
-      }
-    }
-  }
-  ret out;
-}
-
-fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
-  let r: TypeRec = types.rec(p.types, t);
-  if r.kind == ty_opt {
-    if str.eq(name, "Some") {
-      ret 1;
-    }
-    ret 0;
-  }
-  if r.kind == ty_res {
-    if str.eq(name, "Ok") {
-      ret 0;
-    }
-    ret 1;
-  }
-  if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(p, r.name);
-    let i: u64 = 0;
-    while i < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(p, r.name, i);
-      if str.eq(v.name, name) {
-        ret i as u32;
-      }
-      set i = i + 1;
-    }
-  }
-  ret 0;
-}
-
-fn payload_offset(p: view Program, t: u32, tag: u32, index: u64) -> u64 {
-  let r: TypeRec = types.rec(p.types, t);
-  if r.kind == ty_opt {
-    let s: Size = layout(p, r.a);
-    ret align_up(4, s.align) + index * 0;
-  }
-  if r.kind == ty_res {
-    let a: Size = layout(p, r.a);
-    let b: Size = layout(p, r.b);
-    let pa: u64 = 4;
-    if a.align > pa {
-      set pa = a.align;
-    }
-    if b.align > pa {
-      set pa = b.align;
-    }
-    ret align_up(4, pa) + index * 0;
-  }
-  if r.kind == ty_enum {
-    ret enum_union_offset(p, r.name) + variant_field_offset(p, r.name, tag as u64, index);
-  }
-  ret 0;
-}
-
 // ------------------------------------------------------------- slot engine
 
 fn take_slot(a: mut Asm, size: u64, align: u64) -> u64 {
@@ -624,7 +353,7 @@ fn take_slot(a: mut Asm, size: u64, align: u64) -> u64 {
   if al > 8 {
     set al = 8;
   }
-  set a.next_off = align_up(a.next_off + size + 8, al);
+  set a.next_off = layout.align_up(a.next_off + size + 8, al);
   ret a.next_off;
 }
 
@@ -633,7 +362,7 @@ fn slot_of_uid(a: mut Asm, uid: u64, t: u32) -> u64 {
     Some(off) => { ret off; },
     None => {}
   }
-  let s: Size = layout(a.p, t);
+  let s: Size = layout.layout(a.p, t);
   let off: u64 = take_slot(mut a, s.size, s.align);
   call map.set(mut a.locs, uid, off);
   ret off;
@@ -662,7 +391,7 @@ fn slot_of_temp(a: mut Asm, id: u32, t: u32) -> u64 {
     Some(off) => { ret off; },
     None => {}
   }
-  let s: Size = layout(a.p, t);
+  let s: Size = layout.layout(a.p, t);
   let off: u64 = take_slot(mut a, s.size, s.align);
   call map.set(mut a.temps, key, off);
   ret off;
@@ -704,7 +433,7 @@ fn slot_of_coerced(a: mut Asm, key: u64, t: u32) -> u64 {
     Some(off) => { ret off; },
     None => {}
   }
-  let s: Size = layout(a.p, t);
+  let s: Size = layout.layout(a.p, t);
   let off: u64 = take_slot(mut a, s.size, s.align);
   call map.set(mut a.coerced, key, off);
   ret off;
@@ -1711,7 +1440,7 @@ fn store_ty(a: view Asm, t: u32) -> u32 {
 }
 
 fn type_size(a: view Asm, t: u32) -> u64 {
-  ret layout(a.p, store_ty(a, t)).size;
+  ret layout.layout(a.p, store_ty(a, t)).size;
 }
 
 // ---------------------------------------------------------------- places
@@ -1802,7 +1531,7 @@ fn addr_field(a: mut Asm, id: u32) -> unit {
   }
   let name: str = types.name_of(a.p.types, bt);
   let index: u64 = struct_field_index(a, name, n.text);
-  let offset: u64 = struct_field_offset(a.p, name, index);
+  let offset: u64 = layout.struct_field_offset(a.p, name, index);
   call base_addr(mut a, n.a);
   if offset > 0 {
     call ins(mut a, "addq", codegen.cat3("$", codegen.deci(offset), ", %rax"));
@@ -2258,7 +1987,7 @@ fn addr_index(a: mut Asm, id: u32) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let bt: u32 = store_ty(a, expr_ty(a, n.a));
   let elem: u32 = index_elem(a, bt);
-  let esize: u64 = layout(a.p, elem).size;
+  let esize: u64 = layout.layout(a.p, elem).size;
   if not (types.is_array(a.p.types, bt) or types.is_vec(a.p.types, bt)
     or types.is_slice(a.p.types, bt) or types.is_buf(a.p.types, bt)
     or types.is_str(a.p.types, bt) or types.is_frozen(a.p.types, bt)) {
@@ -2956,7 +2685,7 @@ fn gen_struct(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
     }
     let fty: u32 = struct_field_type(a, name, field);
     let index: u64 = struct_field_index(a, name, field);
-    let foff: u64 = struct_field_offset(a.p, name, index);
+    let foff: u64 = layout.struct_field_offset(a.p, name, index);
     call gen_expr(mut a, n.a);
     let src_ty: u32 = store_ty(a, expr_ty(a, n.a));
     let src_off: u64 = slot_of_temp(mut a, n.a, src_ty);
@@ -2970,9 +2699,9 @@ fn gen_struct(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
 fn gen_variant_body(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   call zero_slot(mut a, off, type_size(a, t));
-  let tag: u32 = variant_tag(a.p, t, n.text);
+  let tag: u32 = layout.variant_tag(a.p, t, n.text);
   call ins(mut a, "movl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
-  let params: Vec[u32] = payload_types(a.p, t, tag);
+  let params: Vec[u32] = layout.payload_types(a.p, t, tag);
   let count: u64 = ast.kid_count(a.p.ast, id);
   let i: u64 = 0;
   while i < count and i < params.len {
@@ -2980,7 +2709,7 @@ fn gen_variant_body(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
     call gen_expr(mut a, arg);
     let src_ty: u32 = store_ty(a, expr_ty(a, arg));
     let src_off: u64 = slot_of_temp(mut a, arg, src_ty);
-    let poff: u64 = payload_offset(a.p, t, tag, i);
+    let poff: u64 = layout.payload_offset(a.p, t, tag, i);
     call lea_slot(mut a, off - poff, "%rdx");
     call assign_slot_at(mut a, src_off, src_ty, params[i]);
     set i = i + 1;
@@ -3003,7 +2732,7 @@ fn gen_variant(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
 fn gen_array(a: mut Asm, id: u32, t: u32, off: u64) -> unit {
   let n: Node = ast.node(a.p.ast, id);
   let elem: u32 = types.elem(a.p.types, t);
-  let esize: u64 = layout(a.p, elem).size;
+  let esize: u64 = layout.layout(a.p, elem).size;
   let len: u64 = types.array_len(a.p.types, t);
   call zero_slot(mut a, off, type_size(a, t));
   if n.flags & flag_repeat != 0 {
@@ -4106,7 +3835,7 @@ fn map_cmp(a: view Asm, key_ty: u32) -> str {
 fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   let vty: u32 = builtin_vec_ty(mut a, id, t);
   let elem: u32 = types.elem(a.p.types, vty);
-  let esize: u64 = layout(a.p, elem).size;
+  let esize: u64 = layout.layout(a.p, elem).size;
   if str.eq(t.name, "init") {
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
     ret ();
@@ -4193,7 +3922,7 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   if str.eq(t.name, "pop") or str.eq(t.name, "take") {
     let opt_ty: u32 = types.opt_ty(mut a.p.types, elem);
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
-    let poff: u64 = payload_offset(a.p, opt_ty, 1, 0);
+    let poff: u64 = layout.payload_offset(a.p, opt_ty, 1, 0);
     call load_slot_q(mut a, base, 0, "%rdi");
     if str.eq(t.name, "pop") {
       call lea_slot(mut a, out_off - poff, "%rsi");
@@ -4249,8 +3978,8 @@ fn gen_map(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   }
   let key_ty: u32 = types.map_key(a.p.types, mty);
   let value_ty: u32 = types.map_value(a.p.types, mty);
-  let ksize: u64 = layout(a.p, key_ty).size;
-  let vsize: u64 = layout(a.p, value_ty).size;
+  let ksize: u64 = layout.layout(a.p, key_ty).size;
+  let vsize: u64 = layout.layout(a.p, value_ty).size;
   let first: u32 = ast.kid(a.p.ast, id, 0);
   let base: u64 = slot_of_base(mut a, id);
   call addr(mut a, first);
@@ -4300,7 +4029,7 @@ fn gen_map(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
   if str.eq(t.name, "get") or str.eq(t.name, "del") {
     let opt_ty: u32 = types.opt_ty(mut a.p.types, value_ty);
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
-    let poff: u64 = payload_offset(a.p, opt_ty, 1, 0);
+    let poff: u64 = layout.payload_offset(a.p, opt_ty, 1, 0);
     call load_slot_q(mut a, base, 0, "%rdi");
     call load_slot_q(mut a, key_slot, 0, "%rsi");
     call lea_slot(mut a, out_off - poff, "%rdx");
@@ -4659,7 +4388,7 @@ fn gen_byte(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     call zero_slot(mut a, out_off, type_size(a, ret_ty));
     call load_slot_scalar(mut a, off, at);
     call ins(mut a, "movq", "%rax, %rdi");
-    let inner: u64 = payload_offset(a.p, ret_ty, 1, 0);
+    let inner: u64 = layout.payload_offset(a.p, ret_ty, 1, 0);
     call lea_slot(mut a, out_off - inner, "%rsi");
     call ins(mut a, "call", "boofhead_byte_hex_value");
     call ins(mut a, "testl", "%eax, %eax");
@@ -4921,7 +4650,7 @@ fn gen_mem(a: mut Asm, id: u32, t: Target, ret_ty: u32, out_off: u64) -> unit {
     ret ();
   }
   let et: u32 = builtin_inst(a, t);
-  let esize: u64 = layout(a.p, et).size;
+  let esize: u64 = layout.layout(a.p, et).size;
   let n: Node = ast.node(a.p.ast, id);
   if str.eq(t.name, "swap") {
     let a0: u32 = ast.kid(a.p.ast, id, 0);
@@ -5031,7 +4760,7 @@ fn gen_sort(a: mut Asm, id: u32, t: Target) -> unit {
     ret ();
   }
   let elem: u32 = builtin_inst(a, t);
-  let esize: u64 = layout(a.p, elem).size;
+  let esize: u64 = layout.layout(a.p, elem).size;
   let index: u64 = sort_thunk(mut a, elem);
   let fn_label: str = codegen.cat2("boofhead_sort_fn_", codegen.deci(index));
   let wrap_label: str = codegen.cat2("boofhead_sort_wrap_", codegen.deci(index));
@@ -6081,7 +5810,7 @@ fn stmt_for(a: mut Asm, id: u32) -> unit {
   call base_addr(mut a, place);
   call store_slot_q(mut a, base, 0, "%rax");
   let elem: u32 = index_elem(a, pt);
-  let esize: u64 = layout(a.p, elem).size;
+  let esize: u64 = layout.layout(a.p, elem).size;
   let count: u64 = slot_of_saved(mut a, arg_key(id, 80));
   let index: u64 = slot_of_saved(mut a, arg_key(id, 81));
   if types.is_array(a.p.types, pt) {
@@ -6157,15 +5886,15 @@ fn pat_cond(a: mut Asm, pat: u32, off: u64, t: u32, skip: str) -> unit {
     ret ();
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(a.p, t, n.text);
+    let tag: u32 = layout.variant_tag(a.p, t, n.text);
     call ins(mut a, "cmpl", codegen.cat4("$", codegen.deci(tag as u64), ", ", mem(off)));
     call ins(mut a, "jne", skip);
-    let params: Vec[u32] = payload_types(a.p, t, tag);
+    let params: Vec[u32] = layout.payload_types(a.p, t, tag);
     let count: u64 = ast.kid_count(a.p.ast, pat);
     let i: u64 = 0;
     while i < count and i < params.len {
       let sub: u32 = ast.kid(a.p.ast, pat, i);
-      let delta: u64 = payload_offset(a.p, t, tag, i);
+      let delta: u64 = layout.payload_offset(a.p, t, tag, i);
       call pat_cond(mut a, sub, off - delta, params[i], skip);
       set i = i + 1;
     }
@@ -6188,13 +5917,13 @@ fn bind_pattern(a: mut Asm, pat: u32, off: u64, t: u32) -> unit {
     ret ();
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(a.p, t, n.text);
-    let params: Vec[u32] = payload_types(a.p, t, tag);
+    let tag: u32 = layout.variant_tag(a.p, t, n.text);
+    let params: Vec[u32] = layout.payload_types(a.p, t, tag);
     let count: u64 = ast.kid_count(a.p.ast, pat);
     let i: u64 = 0;
     while i < count and i < params.len {
       let sub: u32 = ast.kid(a.p.ast, pat, i);
-      let delta: u64 = payload_offset(a.p, t, tag, i);
+      let delta: u64 = layout.payload_offset(a.p, t, tag, i);
       call bind_pattern(mut a, sub, off - delta, params[i]);
       set i = i + 1;
     }

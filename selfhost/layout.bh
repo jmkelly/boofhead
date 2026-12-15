@@ -1,0 +1,280 @@
+use program;
+use str;
+use types;
+use vec;
+
+// Shared type layout and variant metadata. Both backends use the same sizes,
+// field offsets, and payload selection; the C emitter still owns the typedef
+// text and declaration order.
+// ---------------------------------------------------------------- layout
+
+fn align_up(v: u64, a: u64) -> u64 {
+  if a <= 1 {
+    ret v;
+  }
+  ret (v + a - 1) / a * a;
+}
+
+fn prim_layout(name: str) -> Size {
+  if str.eq(name, "bool") or str.eq(name, "i8") or str.eq(name, "u8")
+    or str.eq(name, "unit") {
+    ret Size { size: 1, align: 1 };
+  }
+  if str.eq(name, "i16") or str.eq(name, "u16") {
+    ret Size { size: 2, align: 2 };
+  }
+  if str.eq(name, "i32") or str.eq(name, "u32") or str.eq(name, "f32") {
+    ret Size { size: 4, align: 4 };
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+fn frame_layout(payload_size: u64, payload_align: u64) -> Size {
+  let offset: u64 = align_up(4, payload_align);
+  let al: u64 = 4;
+  if payload_align > al {
+    set al = payload_align;
+  }
+  ret Size { size: align_up(offset + payload_size, al), align: al };
+}
+
+fn variant_layout(p: view Program, name: str, tag: u64) -> Size {
+  let v: VariantRec = program.variant_at(p, name, tag);
+  let offset: u64 = 0;
+  let al: u64 = 1;
+  let i: u64 = 0;
+  while i < v.nparams as u64 {
+    let s: Size = layout(p, program.variant_param(p, v, i));
+    if s.align > al {
+      set al = s.align;
+    }
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret Size { size: align_up(offset, al), align: al };
+}
+
+fn enum_union_align(p: view Program, name: str) -> u64 {
+  let info: EnumRec = program.enum_rec(p, name);
+  let al: u64 = 1;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let v: VariantRec = program.variant_at(p, name, i);
+    if v.nparams > 0 {
+      let s: Size = variant_layout(p, name, i);
+      if s.align > al {
+        set al = s.align;
+      }
+    }
+    set i = i + 1;
+  }
+  ret al;
+}
+
+fn enum_layout(p: view Program, name: str) -> Size {
+  let info: EnumRec = program.enum_rec(p, name);
+  let union_align: u64 = enum_union_align(p, name);
+  let union_size: u64 = 0;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let v: VariantRec = program.variant_at(p, name, i);
+    if v.nparams > 0 {
+      let s: Size = variant_layout(p, name, i);
+      if s.size > union_size {
+        set union_size = s.size;
+      }
+    }
+    set i = i + 1;
+  }
+  if union_size > 0 {
+    set union_size = align_up(union_size, union_align);
+  }
+  ret frame_layout(union_size, union_align);
+}
+
+fn layout(p: view Program, t: u32) -> Size {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_prim {
+    ret prim_layout(r.name);
+  }
+  if r.kind == ty_array {
+    let e: Size = layout(p, r.a);
+    ret Size { size: e.size * r.n, align: e.align };
+  }
+  if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_task {
+    ret Size { size: 8, align: 8 };
+  }
+  if r.kind == ty_fnptr or r.kind == ty_view {
+    ret Size { size: 8, align: 8 };
+  }
+  if r.kind == ty_vec or r.kind == ty_buf {
+    ret Size { size: 24, align: 8 };
+  }
+  if r.kind == ty_map {
+    ret Size { size: 16, align: 8 };
+  }
+  if r.kind == ty_struct {
+    if str.eq(r.name, "File") {
+      ret Size { size: 4, align: 4 };
+    }
+    let info: StructRec = program.struct_rec(p, r.name);
+    if info.nfields == 0 {
+      ret Size { size: 1, align: 1 };
+    }
+    let offset: u64 = 0;
+    let al: u64 = 1;
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = program.struct_field(p, r.name, i);
+      let s: Size = layout(p, f.ty);
+      if s.align > al {
+        set al = s.align;
+      }
+      set offset = align_up(offset, s.align) + s.size;
+      set i = i + 1;
+    }
+    ret Size { size: align_up(offset, al), align: al };
+  }
+  if r.kind == ty_enum {
+    ret enum_layout(p, r.name);
+  }
+  if r.kind == ty_opt {
+    let s: Size = layout(p, r.a);
+    ret frame_layout(align_up(s.size, s.align), s.align);
+  }
+  if r.kind == ty_res {
+    let a: Size = layout(p, r.a);
+    let b: Size = layout(p, r.b);
+    let pa: u64 = 4;
+    if a.align > pa {
+      set pa = a.align;
+    }
+    if b.align > pa {
+      set pa = b.align;
+    }
+    let ps: u64 = 0;
+    let o0: u64 = align_up(a.size, pa);
+    if o0 > ps {
+      set ps = o0;
+    }
+    let o1: u64 = align_up(b.size, pa);
+    if o1 > ps {
+      set ps = o1;
+    }
+    ret frame_layout(ps, pa);
+  }
+  ret Size { size: 8, align: 8 };
+}
+
+fn struct_field_offset(p: view Program, name: str, index: u64) -> u64 {
+  let offset: u64 = 0;
+  let i: u64 = 0;
+  while i < index {
+    let f: FieldRec = program.struct_field(p, name, i);
+    let s: Size = layout(p, f.ty);
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  let here: FieldRec = program.struct_field(p, name, index);
+  let hs: Size = layout(p, here.ty);
+  ret align_up(offset, hs.align);
+}
+
+fn variant_field_offset(p: view Program, name: str, tag: u64, index: u64) -> u64 {
+  let v: VariantRec = program.variant_at(p, name, tag);
+  let offset: u64 = 0;
+  let i: u64 = 0;
+  while i < index {
+    let s: Size = layout(p, program.variant_param(p, v, i));
+    set offset = align_up(offset, s.align) + s.size;
+    set i = i + 1;
+  }
+  ret offset;
+}
+
+fn enum_union_offset(p: view Program, name: str) -> u64 {
+  ret align_up(4, enum_union_align(p, name));
+}
+
+fn payload_types(p: view Program, t: u32, tag: u32) -> Vec[u32] {
+  let out: Vec[u32] = vec.with_cap(2);
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    if tag != 0 {
+      call vec.push(mut out, r.a);
+    }
+  } else if r.kind == ty_res {
+    if tag == 0 {
+      call vec.push(mut out, r.a);
+    } else {
+      call vec.push(mut out, r.b);
+    }
+  } else if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(p, r.name);
+    if (tag as u64) < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(p, r.name, tag as u64);
+      let i: u64 = 0;
+      while i < v.nparams as u64 {
+        call vec.push(mut out, program.variant_param(p, v, i));
+        set i = i + 1;
+      }
+    }
+  }
+  ret out;
+}
+
+fn variant_tag(p: view Program, t: u32, name: str) -> u32 {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    if str.eq(name, "Some") {
+      ret 1;
+    }
+    ret 0;
+  }
+  if r.kind == ty_res {
+    if str.eq(name, "Ok") {
+      ret 0;
+    }
+    ret 1;
+  }
+  if r.kind == ty_enum {
+    let info: EnumRec = program.enum_rec(p, r.name);
+    let i: u64 = 0;
+    while i < info.nvariants as u64 {
+      let v: VariantRec = program.variant_at(p, r.name, i);
+      if str.eq(v.name, name) {
+        ret i as u32;
+      }
+      set i = i + 1;
+    }
+  }
+  ret 0;
+}
+
+fn payload_offset(p: view Program, t: u32, tag: u32, index: u64) -> u64 {
+  let r: TypeRec = types.rec(p.types, t);
+  if r.kind == ty_opt {
+    let s: Size = layout(p, r.a);
+    ret align_up(4, s.align) + index * 0;
+  }
+  if r.kind == ty_res {
+    let a: Size = layout(p, r.a);
+    let b: Size = layout(p, r.b);
+    let pa: u64 = 4;
+    if a.align > pa {
+      set pa = a.align;
+    }
+    if b.align > pa {
+      set pa = b.align;
+    }
+    ret align_up(4, pa) + index * 0;
+  }
+  if r.kind == ty_enum {
+    ret enum_union_offset(p, r.name) + variant_field_offset(p, r.name, tag as u64, index);
+  }
+  ret 0;
+}
+

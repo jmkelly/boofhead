@@ -2,6 +2,7 @@ use analysis;
 use ast;
 use buf;
 use diag;
+use layout;
 use map;
 use program;
 use runtime_text;
@@ -771,62 +772,6 @@ fn payload_path(kind: u32, tag: u32, index: u64) -> str {
     ret "u.err.e";
   }
   ret cat4("u.v", deci(tag as u64), ".f", deci(index));
-}
-
-fn payload_types(g: mut Gen, t: u32, tag: u32) -> Vec[u32] {
-  let out: Vec[u32] = vec.with_cap(2);
-  let r: TypeRec = types.rec(g.p.types, t);
-  if r.kind == ty_opt {
-    if tag != 0 {
-      call vec.push(mut out, r.a);
-    }
-  } else if r.kind == ty_res {
-    if tag == 0 {
-      call vec.push(mut out, r.a);
-    } else {
-      call vec.push(mut out, r.b);
-    }
-  } else if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(g.p, r.name);
-    if (tag as u64) < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(g.p, r.name, tag as u64);
-      let i: u64 = 0;
-      while i < v.nparams as u64 {
-        let pt: u32 = program.variant_param(g.p, v, i);
-        call vec.push(mut out, pt);
-        set i = i + 1;
-      }
-    }
-  }
-  ret out;
-}
-
-fn variant_tag(g: mut Gen, t: u32, name: str) -> u32 {
-  let r: TypeRec = types.rec(g.p.types, t);
-  if r.kind == ty_opt {
-    if str.eq(name, "Some") {
-      ret 1;
-    }
-    ret 0;
-  }
-  if r.kind == ty_res {
-    if str.eq(name, "Ok") {
-      ret 0;
-    }
-    ret 1;
-  }
-  if r.kind == ty_enum {
-    let info: EnumRec = program.enum_rec(g.p, r.name);
-    let i: u64 = 0;
-    while i < info.nvariants as u64 {
-      let v: VariantRec = program.variant_at(g.p, r.name, i);
-      if str.eq(v.name, name) {
-        ret i as u32;
-      }
-      set i = i + 1;
-    }
-  }
-  ret 0;
 }
 
 fn res_of(g: mut Gen, ok: u32, err: u32) -> u32 {
@@ -1620,11 +1565,11 @@ fn emit_variant_lit(g: mut Gen, id: u32) -> str {
   let n: Node = ast.node(g.p.ast, id);
   let t: u32 = program.expr_type_or(g.p, id as u64, unit_id);
   let ct: str = ctype(mut g, t);
-  let tag: u32 = variant_tag(mut g, t, n.text);
+  let tag: u32 = layout.variant_tag(g.p, t, n.text);
   let name: str = temp_empty(mut g, ct);
   call w(mut g, cat4(name, ".tag = ", deci(tag as u64), ";"));
   let kind: u32 = types.kind_of(g.p.types, t);
-  let params: Vec[u32] = payload_types(mut g, t, tag);
+  let params: Vec[u32] = layout.payload_types(g.p, t, tag);
   let count: u64 = ast.kid_count(g.p.ast, id);
   let i: u64 = 0;
   while i < count and i < params.len {
@@ -3564,11 +3509,11 @@ fn pattern_condition(g: mut Gen, pat: u32, source: str, stype: u32) -> str {
     ret cat3(source, " == ", value);
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(mut g, stype, n.text);
+    let tag: u32 = layout.variant_tag(g.p, stype, n.text);
     let parts: Vec[str] = vec.with_cap(4);
     let head: str = cat3(source, ".tag == ", deci(tag as u64));
     call vec.push(mut parts, head);
-    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
     let i: u64 = 0;
@@ -3611,8 +3556,8 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
     ret ();
   }
   if n.kind == nk_pvariant {
-    let tag: u32 = variant_tag(mut g, stype, n.text);
-    let params: Vec[u32] = payload_types(mut g, stype, tag);
+    let tag: u32 = layout.variant_tag(g.p, stype, n.text);
+    let params: Vec[u32] = layout.payload_types(g.p, stype, tag);
     let kind: u32 = types.kind_of(g.p.types, stype);
     let count: u64 = ast.kid_count(g.p.ast, pat);
     let i: u64 = 0;
