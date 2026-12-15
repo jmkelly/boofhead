@@ -56,7 +56,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $install = & $vswhere -latest -property installationPath
           if (-not $install) { throw "vswhere found no Visual Studio" }
-          $vcvars = Join-Path $install[0] "VC\Auxiliary\Build\vcvars64.bat"
+          $vcvars = Join-Path @($install)[0] "VC\Auxiliary\Build\vcvars64.bat"
           if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
           "BOOFHEAD_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "vcvars: $vcvars"
