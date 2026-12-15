@@ -17,3 +17,10 @@ compiler/tests/.tmp*
 # Brand build: generated assets are committed, the toolchain is not
 brand/node_modules/
 brand/scripts/fonts/*.ttf
+
+# Maintainer-local notes, never for the public tree
+MODEL-ACCESS.md
+
+*.o
+.DS_Store
+.env

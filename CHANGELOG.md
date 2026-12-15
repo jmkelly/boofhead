@@ -34,6 +34,9 @@ code needs a minor version bump; removing or reusing one never happens.
   qemu; `tools/x2.py` and `tools/x2.Dockerfile` hold the run.
 - Release: `docs/GUIDE.md` with a snippet checker, `CHANGELOG.md`, and
   `tools/install.sh`, which installs one binary named `boofhead`.
+- License: MIT for the software (`LICENSE`), with `NOTICE` for the bundled
+  brand fonts, which stay OFL 1.1 (`brand/fonts/OFL-Archivo.txt`,
+  `brand/fonts/OFL-IBMPlexMono.txt`).
 - SIMD: `boofhead_str_find` uses `memchr` for a one byte needle and an SSE2 two
   byte filter under `__SSE2__`, with the scalar loop as the fallback and tail.
 
@@ -41,14 +44,15 @@ code needs a minor version bump; removing or reusing one never happens.
 
 - The C emitter drops a proven index bound and a proven arithmetic check; the
   native optimiser strength-reduces a loop's running residues at `--opt=2`.
-- Corpus 117 to 164 cases, strict targets 85 to 100, compiler source 21846 lines
-  to 24602.
+- Corpus 117 to 166 cases, strict targets 85 to 102, compiler source 21846 lines
+  to 24810.
 - `boofhead build` links with `-pthread`; the launcher turns `--workers=N` into
   `BOOFHEAD_WORKERS` for the program and never passes it to the compiler.
 
 ### Fixed
 
-- The former name is swept from every document, and `tools/speclint.py` now fails on a re-introduced stale name.
+- The former name is swept from every document (early gate records keep it as
+  history), and `tools/speclint.py` now fails on a re-introduced stale name.
 - `bench/rg/rg.bh` did not compile (a discarded `io.close` result); fixed.
 - A warm artifact cache could hand a build a stale runtime object after a compiler change; the gate run clears the cache first.
 
@@ -56,24 +60,26 @@ code needs a minor version bump; removing or reusing one never happens.
 
 - G9 authoring record: model opencode-go/deepseek-v4.1-flash, 2026-12-14, 118 of
   120 first attempts (98.3%), 17034 tokens per solved task, 62 seconds per task.
-- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.70x, array_access 1.94x, map_ops 1.60x, map_random 1.37x,
-  region_churn 1.85x, small_regions 2.12x, string_scan 3.89x; RSS ratio 0.91 to 1.00.
-- C table, default `--emit=c`: ratios 1.04x to 1.46x on the same seven pairs.
-- G6 loop budget: self-compile 1.23s / 2.0s, edit rebuild 1.55s / 3.0s, full corpus 17.06s / 19.0s
-  (re-derived at 164 cases; first median 17.19s missed 17.0s), source 24602 / 25000 lines. Four of four met.
-- G5 fixpoint: stages 2 and 3 byte identical, 84071 C lines identical from
+- Native table, `--emit=asm --opt=2 --cc clang`, seven pairs: arith 2.78x, array_access 1.97x, map_ops 1.62x, map_random 1.53x,
+  region_churn 1.88x, small_regions 1.84x, string_scan 5.62x; RSS ratio 0.91 to 1.00.
+- C table, default `--emit=c`: ratios 1.09x to 1.51x on the same seven pairs.
+- G6 loop budget: self-compile 1.31s / 2.0s, edit rebuild 1.64s / 3.0s, full corpus 18.30s / 21.0s
+  (re-derived at 166 cases after medians of 19.15s and 18.72s against the old 19.0s), source 24810 / 25000 lines. Four of four met.
+- G5 fixpoint: stages 2 and 3 byte identical, 85443 C lines identical from
   stages 0, 1 and 2.
-- G7 native parity: 100 of 100 programs agree at opt 2, zero unsupported,
+- G7 native parity: 102 of 102 programs agree at opt 2, zero unsupported,
   and the three native self-host stages are byte identical.
 - G8: eight checks green. G10/G18: par deterministic at 1, 2, 3, 5, 8 workers, and chunk bounds are
   a source function. G12: all eight pairs stayed under the 1.20 ratio bound, measured 1.017 to 1.107.
   G20: the authoring threshold refused the design; race-freedom checks still cleared 36 of 36 built
   and final runs with no violations. G15: the native backend covers par. G16/G19: task guard and
-  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 157 programs agree on aarch64 under qemu.
-- `boofhead_str_find`: 7.5 GiB/s on the SSE2 two byte filter and 1.7 GiB/s on
-  `memchr`, against 268 MiB/s for a memcmp per byte.
+  handoff hold at 1, 2, 3, 5, 8. G17: Frozen has no write path. X1: the target label is honest. X2: all 157 programs (148 corpus cases at that record) agree on aarch64 under qemu.
+- `boofhead_str_find`: 7846 MiB/s on the SSE2 two byte filter and 1631 MiB/s on
+  `memchr`, against 265 MiB/s for a memcmp per byte (the `SIMD.md` probe table).
 - DDC: stage 0 built with clang 23.1.5 and gcc 16.2.1 passes all 148 corpus
-  cases with no difference.
-- The native build peak fell from 239 MiB to 167 MiB when the emitter's line buffers are reused,
-  with identical emitted text; a `.file`/`.loc` line table costs 0.9 percent of the compiler object
-  and no loop time, and gdb breaks on a source line.
+  cases recorded then, with no difference.
+- The native build peak fell from 239 MiB to 167 MiB when the emitter's line buffers were reused
+  (identical emitted text). It peaks at 220 MiB now that the runtime and asm backend have grown;
+  `gates/G6.txt` records a 381.5 MiB all-process peak. A `.file`/`.loc` line table costs 0.9 percent
+  of the compiler object and no loop time (a small object grows 40% relatively), and gdb breaks on a
+  source line.

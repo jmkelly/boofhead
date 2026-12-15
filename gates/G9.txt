@@ -281,9 +281,9 @@ per run
   40-wordwrap                  rust       3     T      T       0   3945   1325      23.7 23.9       0   0 -
 
 commands
-  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind /home/james/.local/share/mise /home/james/.local/share/mise --ro-bind /home/james/.cargo /home/james/.cargo --ro-bind /home/james/.rustup /home/james/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind /home/james/.pi/agent/auth.json /agent/auth.json --ro-bind /home/james/.pi/agent/models.json /agent/models.json --tmpfs /home/james/.pi --dir /home/james/.pi/agent/bin --chdir <workspace> --setenv HOME /home/james --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:29e1117d15ff8f1a>
+  solver: /usr/bin/bwrap --unshare-all --share-net --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /run /run --proc /proc --dev /dev --tmpfs /tmp --bind <workspace> <workspace> --ro-bind $HOME/.local/share/mise $HOME/.local/share/mise --ro-bind $HOME/.cargo $HOME/.cargo --ro-bind $HOME/.rustup $HOME/.rustup --tmpfs /opt --dir /opt/rust/bin --tmpfs /agent --ro-bind $HOME/.pi/agent/auth.json /agent/auth.json --ro-bind $HOME/.pi/agent/models.json /agent/models.json --tmpfs $HOME/.pi --dir $HOME/.pi/agent/bin --chdir <workspace> --setenv HOME $HOME --setenv PI_CODING_AGENT_DIR /agent -- /usr/bin/pi --model opencode-go/deepseek-v4.1-flash --thinking high --no-session --no-skills --no-mcp --no-context-files --mode json -p <rendered eval/prompt.txt sha256:29e1117d15ff8f1a>
   cairn:  ./cairn build main.crn --opt=2 -o prog
-  rust:   /home/james/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
+  rust:   $HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc -O main.rs -o prog
   check:  ./check.sh (public cases only)
 
 wall: 934.2s, summed run wall 10633.8s, model calls 10579.0s (99.5% of run wall), parallelism 11.38x

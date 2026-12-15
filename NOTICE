@@ -1,0 +1,28 @@
+Boofhead
+
+The Boofhead compiler, language documents, and tools in this repository are
+licensed under the MIT License. See LICENSE.
+
+The Boofhead name and logo are identifying material for this project. The MIT
+License covers the software and documents, not the mark itself.
+
+Bundled fonts
+
+brand/fonts/archivo.woff2 is Archivo, Copyright 2020 The Archivo Project
+Authors, licensed under the SIL Open Font License 1.1. See
+brand/fonts/OFL-Archivo.txt.
+
+brand/fonts/plex-mono-400.woff2 and brand/fonts/plex-mono-500.woff2 are
+IBM Plex Mono, Copyright (c) 2017 IBM Corp. with Reserved Font Name "Plex",
+licensed under the SIL Open Font License 1.1. See
+brand/fonts/OFL-IBMPlexMono.txt.
+
+The fonts must be distributed entirely under the SIL Open Font License 1.1,
+with their copyright notices and license texts. They are not covered by the
+MIT License.
+
+Development dependencies
+
+brand/package.json names the brand build tools (opentype.js and Playwright).
+They are development-only, are not vendored in this repository, and no part
+of them is redistributed here.

@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "description": "Generators for the Boofhead mark, lockups, specimen plates, and brand sheet",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "build": "python3 scripts/palette.py && node scripts/make-marks.mjs && node scripts/make-art.mjs && node scripts/make-sheet.mjs && node scripts/shot.mjs art/social.html art/social.png 1200 630 1"

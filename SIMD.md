@@ -51,16 +51,15 @@ and the naive row between 244 and 265 MiB/s.
 | classify, scalar | 770 | the `bench/string_scan` scan loop |
 | classify, SSE2 | 1501 | what a vectorised library call would buy |
 
-The first row is the number to explain. It agrees with the recorded `gates/rg.txt`, which
-puts `str.find` search alone at 246 MiB/s, and with the same loop inside a Boofhead binary,
-which measured 311 MiB/s over 32 MiB with the needle taken from `argv`. The limiter is one
-`memcmp` call per byte, not memory bandwidth: the filter reads the same bytes 30x faster.
+The first row is the number to explain. The limiter is one `memcmp` call per byte, not
+memory bandwidth: the filter reads the same bytes far faster in the probe. The recorded
+`gates/rg.txt` search-alone rows after S1 (6,322 MiB/s over the tree) are in that file.
 
 Through the real runtime, with that helper rewritten and nothing else changed:
 
 | `bench/rg`, median of 7 alternating runs, pinned | Before | After | |
 | --- | --- | --- | --- |
-| scan over `/usr/include`, 38k files, 354 MiB | 1853.7 ms (1832 to 1900) | 394.4 ms (385 to 398) | 4.70x |
+| scan over `/usr/include`, 38k files, 354 MiB (pinned Xeon run) | 1853.7 ms (1832 to 1900) | 394.4 ms (385 to 398) | 4.70x |
 | scan over the same bytes as one file | 2844.3 ms (2792 to 2878) | 1379.1 ms (1358 to 1432) | 2.06x |
 | read only (`io`), tree / one file | unchanged | 314.0 / 682.3 ms | |
 | read and copy (`copy`), tree / one file | unchanged | 349.4 / 976.2 ms | |
@@ -138,7 +137,7 @@ Landed. 40,069 edge cases, compared against the old scalar answers under
 needles, matches at the last possible position and every index around the block
 boundaries, needles longer than the haystack, empty needle, overlapping candidates). The
 direct 16 MiB timing of the helper read 20.8 GiB/s on one byte and 13.4 GiB/s on two
-bytes, and the probe kept its table with the filter at 7.5 GiB/s against 249 MiB/s for
+bytes, and the probe kept its table with the filter at 7846 MiB/s against 265 MiB/s for
 memcmp per byte. The diff is emitted C text in `selfhost/runtime_text.bh`: no checker,
 parser, spec, or emitter change.
 
@@ -159,7 +158,8 @@ refuses S2 because qemu TCG is not hardware timing and the reference CPU has no 
 
 A runtime change is part of the fixpoint, so it re-records `bootstrap/boofhead-c.c` and G5,
 and every measurement after it needs the new bootstrap. Per change that is the release
-build, the corpus at 58s cold, `strict.py` over 91 targets, `g7 --require-all`,
+build, the corpus (58s cold and 91 strict targets at the S1 record; 166 cases and 102
+targets now), `strict.py`, `g7 --require-all`,
 and the G8 pairs. The helper itself adds no pass, no type, and no diagnostic, so compile
 time is unchanged: the runtime text grows by 50 lines of C in a file the compiler already
 carries as string data.
@@ -181,8 +181,7 @@ carries as string data.
 
 ## 9. What this changes in the normative documents
 
-Each row below lands in the same change as the code that needs it, and none of it
-lands before S1.
+Each row below landed in the same change as the code that needed it, with S1.
 
 | Document | Edit |
 | --- | --- |

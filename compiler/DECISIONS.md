@@ -51,7 +51,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | generated C and `-Woverflow` | disabled by one pragma, because an out of range float literal is `inf` or `0` |
 | `time`, `rand`, `sort` | `clock_gettime` nanoseconds; PCG32 XSH RR 64/32 with `inc` as `seq` and a zero extended 32-bit output; one stable merge sort, and `sort.str` compares bytes |
 | baseline ISA | SSE2 with no build flag; a runtime helper may use it only under `__SSE2__`, with the C11 loop as the fallback |
-| `par` context argument | `ctx` is the first argument of all three calls. `CONCURRENCY.md` section 5 lists `par.chunks(ctx, lo, hi, grain, k)` and its worked example calls `par.chunks(table, 0, table.len, 65536, chunk_sum)`; the example is stale and the study is not edited. `par.map` and `par.update` are `(ctx, ...)` in both |
+| `par` context argument | `ctx` is the first argument of all three calls, in `CONCURRENCY.md` section 5, its worked example, and both backends |
 | a `par` kernel's purity | there is no `pure` marker in a function-pointer type, so the rule is local at the call site: the kernel argument must be a direct reference to a function whose `pure` bit is set, and its parameters must be copies. Anything else is `E0604`, and an affine kernel result is `E0412` |
 | the kernel crossing to the runtime | codegen emits one C thunk per call site and the thunk calls the kernel by name. The purity rule makes the name known at compile time, so no function pointer is passed and none can be forged |
 | a `par` kernel's result | the result is the one value a worker produces that outlives its chunk, so it must carry no pointer: `par.map` and `par.chunks` require the kernel's return type, and `par.update` the element type, to be pointer-free under the checker's `contains_pointer`, else `E0607`. A kernel may still read through a `Frozen` in its context or a pointer-carrying element; only what it produces is restricted |
@@ -107,7 +107,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **The parser keeps one unreachable node**, because comparison recovery discards an
   operand the arena still holds.
 - **The native loop is the development path.** G6 measured the native self-compile at
-  about 1s against 26s for the C release build; `gates/G6.txt` holds the budgets.
+  1.31s against 35.10s for the C release build (one run); `gates/G6.txt` holds the budgets.
 - **The native backend emits assembly text.** `--emit=asm` writes x86-64 System V
   assembly, assembles it to a hash-named object, links the runtime object, and keeps both
   texts. `--emit=native` names the same path, because the assembler does produce the

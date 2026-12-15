@@ -6915,7 +6915,7 @@ static const uint8_t s3724[] = { 45,45,118,101,114,115,105,111,110 };
 static const uint8_t s3725[] = { 98,111,111,102,104,101,97,100,58,32,117,110,107,110,111,119,110,32,99,111,109,109,97,110,100,32,96 };
 static const uint8_t s3726[] = { 96,10 };
 static const uint8_t s3727[] = { 48,46,49,46,48 };
-static const uint8_t s3728[] = { 117,115,97,103,101,58,10,32,32,98,111,111,102,104,101,97,100,32,99,104,101,99,107,32,60,114,111,111,116,46,98,104,62,32,91,45,45,102,111,114,109,97,116,61,106,115,111,110,93,10,32,32,98,111,111,102,104,101,97,100,32,98,117,105,108,100,32,60,114,111,111,116,46,98,104,62,32,91,45,111,32,80,65,84,72,93,32,91,45,45,101,109,105,116,61,99,124,97,115,109,124,110,97,116,105,118,101,93,32,91,45,45,99,99,32,67,67,93,32,91,45,45,116,97,114,103,101,116,61,60,97,114,99,104,62,45,60,111,115,62,93,10,32,32,98,111,111,102,104,101,97,100,32,114,117,110,32,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,101,109,105,116,61,99,124,97,115,109,124,110,97,116,105,118,101,93,32,91,45,45,32,65,82,71,83,46,46,46,93,10,32,32,98,111,111,102,104,101,97,100,32,116,101,115,116,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,100,101,110,121,61,110,111,110,100,101,116,93,10,32,32,98,111,111,102,104,101,97,100,32,102,109,116,32,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,99,104,101,99,107,93,10,32,32,98,111,111,102,104,101,97,100,32,103,114,97,109,109,97,114,10,32,32,98,111,111,102,104,101,97,100,32,45,45,118,101,114,115,105,111,110,10 };
+static const uint8_t s3728[] = { 117,115,97,103,101,58,10,32,32,98,111,111,102,104,101,97,100,32,99,104,101,99,107,32,60,114,111,111,116,46,98,104,62,32,91,45,45,102,111,114,109,97,116,61,106,115,111,110,93,32,91,45,45,102,111,114,109,97,116,93,10,32,32,98,111,111,102,104,101,97,100,32,98,117,105,108,100,32,60,114,111,111,116,46,98,104,62,32,91,45,111,32,80,65,84,72,93,32,91,45,45,101,109,105,116,61,99,124,97,115,109,124,110,97,116,105,118,101,93,32,91,45,45,111,112,116,61,48,124,49,124,50,93,32,91,45,45,99,99,32,67,67,93,32,91,45,45,116,97,114,103,101,116,61,60,97,114,99,104,62,45,60,111,115,62,93,10,32,32,98,111,111,102,104,101,97,100,32,114,117,110,32,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,101,109,105,116,61,99,124,97,115,109,124,110,97,116,105,118,101,93,32,91,45,45,111,112,116,61,48,124,49,124,50,93,32,91,45,45,32,65,82,71,83,46,46,46,93,10,32,32,98,111,111,102,104,101,97,100,32,116,101,115,116,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,100,101,110,121,61,110,111,110,100,101,116,93,32,91,45,45,101,109,105,116,61,99,124,97,115,109,124,110,97,116,105,118,101,93,32,91,45,45,111,112,116,61,48,124,49,124,50,93,10,32,32,98,111,111,102,104,101,97,100,32,102,109,116,32,32,32,60,114,111,111,116,46,98,104,62,32,91,45,45,99,104,101,99,107,93,10,32,32,98,111,111,102,104,101,97,100,32,103,114,97,109,109,97,114,10,32,32,98,111,111,102,104,101,97,100,32,45,45,118,101,114,115,105,111,110,10 };
 
 static T_fn_s_DiagRec_s_DiagRec_i32 boofhead_sort_fn_s_DiagRec;
 static int boofhead_sort_wrap_s_DiagRec(const void *a, const void *b) { return boofhead_sort_fn_s_DiagRec(*(const T_s_DiagRec *)a, *(const T_s_DiagRec *)b); }
@@ -15587,63 +15587,70 @@ static uint8_t F_library_is_pure_module(boofhead_str v354) {
     return t2;
   }
   boofhead_str t3 = v354;
-  boofhead_str t4 = ((boofhead_str){ (const uint8_t *)s81, 3 });
+  boofhead_str t4 = ((boofhead_str){ (const uint8_t *)s83, 4 });
   if (((uint8_t)boofhead_str_eq(t3, t4))) {
     uint8_t t5 = ((uint8_t)1);
     boofhead_leave();
     return t5;
   }
   boofhead_str t6 = v354;
-  boofhead_str t7 = ((boofhead_str){ (const uint8_t *)s77, 4 });
+  boofhead_str t7 = ((boofhead_str){ (const uint8_t *)s81, 3 });
   if (((uint8_t)boofhead_str_eq(t6, t7))) {
     uint8_t t8 = ((uint8_t)1);
     boofhead_leave();
     return t8;
   }
   boofhead_str t9 = v354;
-  boofhead_str t10 = ((boofhead_str){ (const uint8_t *)s86, 3 });
+  boofhead_str t10 = ((boofhead_str){ (const uint8_t *)s77, 4 });
   if (((uint8_t)boofhead_str_eq(t9, t10))) {
     uint8_t t11 = ((uint8_t)1);
     boofhead_leave();
     return t11;
   }
   boofhead_str t12 = v354;
-  boofhead_str t13 = ((boofhead_str){ (const uint8_t *)s87, 4 });
+  boofhead_str t13 = ((boofhead_str){ (const uint8_t *)s86, 3 });
   if (((uint8_t)boofhead_str_eq(t12, t13))) {
     uint8_t t14 = ((uint8_t)1);
     boofhead_leave();
     return t14;
   }
   boofhead_str t15 = v354;
-  boofhead_str t16 = ((boofhead_str){ (const uint8_t *)s3, 3 });
+  boofhead_str t16 = ((boofhead_str){ (const uint8_t *)s87, 4 });
   if (((uint8_t)boofhead_str_eq(t15, t16))) {
     uint8_t t17 = ((uint8_t)1);
     boofhead_leave();
     return t17;
   }
   boofhead_str t18 = v354;
-  boofhead_str t19 = ((boofhead_str){ (const uint8_t *)s88, 4 });
+  boofhead_str t19 = ((boofhead_str){ (const uint8_t *)s3, 3 });
   if (((uint8_t)boofhead_str_eq(t18, t19))) {
     uint8_t t20 = ((uint8_t)1);
     boofhead_leave();
     return t20;
   }
   boofhead_str t21 = v354;
-  boofhead_str t22 = ((boofhead_str){ (const uint8_t *)s80, 3 });
+  boofhead_str t22 = ((boofhead_str){ (const uint8_t *)s88, 4 });
   if (((uint8_t)boofhead_str_eq(t21, t22))) {
     uint8_t t23 = ((uint8_t)1);
     boofhead_leave();
     return t23;
   }
-  uint8_t t24 = ((uint8_t)0);
+  boofhead_str t24 = v354;
+  boofhead_str t25 = ((boofhead_str){ (const uint8_t *)s80, 3 });
+  if (((uint8_t)boofhead_str_eq(t24, t25))) {
+    uint8_t t26 = ((uint8_t)1);
+    boofhead_leave();
+    return t26;
+  }
+  uint8_t t27 = ((uint8_t)0);
   boofhead_leave();
-  return t24;
+  return t27;
   boofhead_leave();
   return ((uint8_t){0});
 }
 
 static uint8_t F_library_is_allocating_mut(boofhead_str v355) {
-  boofhead_enter("is_allocating_mut", "selfhost/library.bh", 1422, 1);
+  boofhead_enter("is_allocating_mut", "selfhost/library.bh", 1423, 1);
   boofhead_str t0 = v355;
   boofhead_str t1 = ((boofhead_str){ (const uint8_t *)s222, 8 });
   if (((uint8_t)boofhead_str_eq(t0, t1))) {
@@ -81513,7 +81520,7 @@ static boofhead_unit F_main_usage_stdout(void) {
   boofhead_enter("usage_stdout", "selfhost/main.bh", 35, 1);
   boofhead_out t0 = ((boofhead_out){0});
   boofhead_out_begin(&t0);
-  boofhead_str t1 = ((boofhead_str){ (const uint8_t *)s3728, 324 });
+  boofhead_str t1 = ((boofhead_str){ (const uint8_t *)s3728, 399 });
   boofhead_out_str(&t0, t1);
   boofhead_out_end(&t0, 0);
   (void)(((boofhead_unit){0}));
@@ -81528,7 +81535,7 @@ static boofhead_unit F_main_usage_stderr(void) {
   boofhead_enter("usage_stderr", "selfhost/main.bh", 40, 1);
   boofhead_out t0 = ((boofhead_out){0});
   boofhead_out_begin(&t0);
-  boofhead_str t1 = ((boofhead_str){ (const uint8_t *)s3728, 324 });
+  boofhead_str t1 = ((boofhead_str){ (const uint8_t *)s3728, 399 });
   boofhead_out_str(&t0, t1);
   boofhead_out_end(&t0, 1);
   (void)(((boofhead_unit){0}));

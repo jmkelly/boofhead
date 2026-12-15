@@ -255,7 +255,7 @@ def check_control():
     """Prove the check path runs: a broken source must be rejected."""
     broken = BUILD / "broken.bh"
     broken.write_text("fn main() -> i32 {\n  let x: i64 = ;\n  ret 0;\n}\n")
-    done = run([BOOFHEAD, "check", broken])
+    done = run([BOOFHEAD, "check", broken.relative_to(ROOT)])
     text = done.stderr.decode(errors="replace")
     if done.returncode == 0 or "error[" not in text:
         fail("boofhead check accepted a broken source; the control failed")

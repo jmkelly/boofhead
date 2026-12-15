@@ -3,13 +3,13 @@ target x86_64-linux (real cc): exit 0, EI_CLASS=2 EI_DATA=1 e_machine=62
 target aarch64-linux (stub cc, no cross toolchain here): exit 0, EI_CLASS=2 EI_DATA=1 e_machine=183
 target riscv64-linux (stub cc, no cross toolchain here): exit 0, EI_CLASS=2 EI_DATA=1 e_machine=243
 mismatch aarch64-linux (host cc produces x86-64): exit 1, B0003, no -o
-  error[B0003] /home/james/.paseo/worktrees/130syvha/x4-third-target/corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmpds71bt74/hello is EI_CLASS=2 EI_DATA=1 e_machine=62
+  error[B0003] corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmpl19yrrbr/hello is EI_CLASS=2 EI_DATA=1 e_machine=62
 mismatch riscv64-linux (host cc produces x86-64): exit 1, B0003, no -o
-  error[B0003] /home/james/.paseo/worktrees/130syvha/x4-third-target/corpus/runtime/hello/main.bh:1:1: `--target=riscv64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=243, but -o /tmp/tmpdvpmzxuk/hello is EI_CLASS=2 EI_DATA=1 e_machine=62
+  error[B0003] corpus/runtime/hello/main.bh:1:1: `--target=riscv64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=243, but -o /tmp/tmpb34k3e1d/hello is EI_CLASS=2 EI_DATA=1 e_machine=62
 mismatch x86_64-linux (stub cc produces aarch64): exit 1, B0003, no -o
-  error[B0003] /home/james/.paseo/worktrees/130syvha/x4-third-target/corpus/runtime/hello/main.bh:1:1: `--target=x86_64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=62, but -o /tmp/tmpof9udi1a/hello is EI_CLASS=2 EI_DATA=1 e_machine=183
+  error[B0003] corpus/runtime/hello/main.bh:1:1: `--target=x86_64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=62, but -o /tmp/tmp6zxwo09g/hello is EI_CLASS=2 EI_DATA=1 e_machine=183
 mismatch aarch64-linux (cc=true links nothing): exit 1, B0003, no -o
-  error[B0003] /home/james/.paseo/worktrees/130syvha/x4-third-target/corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmp9h3fmxrd/hello is not an ELF header
+  error[B0003] corpus/runtime/hello/main.bh:1:1: `--target=aarch64-linux` wants EI_CLASS=2 EI_DATA=1 e_machine=183, but -o /tmp/tmp9m0hkmwm/hello is not an ELF header
 refused --emit=asm --target: exit 1, B0003
 refused run --target: exit 1, B0003
 refused test --target: exit 1, B0003

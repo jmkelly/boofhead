@@ -1,7 +1,7 @@
 # Boofhead Language Specification
 
-Version 0.1.0-draft
-Status: normative draft, M1 host compiler for the Boofhead-0 subset exists
+Version 0.1.0
+Status: normative. `boofhead-c`, the compiler written in Boofhead, is the only compiler
 Editor: James
 
 This document is the single source of truth for Boofhead. Where this document and any
@@ -792,7 +792,7 @@ from `os.args()`.
 
 ## 10. Builtin types and library surface
 
-Version 1 has thirteen builtin modules and no external dependencies. There is no package
+Version 1 has fifteen builtin modules and no external dependencies. There is no package
 manager.
 
 ### 10.1 Representations
@@ -875,9 +875,10 @@ copy-shaped (otherwise `E0412`). `task.join(t)` consumes the handle and yields `
 
 A builtin module is imported like any other: `use sort;`.
 
-The builtin modules `buf`, `map`, `math`, `mem`, `sort`, `str`, `test`, and `vec` are
-pure, because nothing in them reads or writes outside the program's own memory. `io`,
-`os`, `time`, and `rand` are not. Section 9.1 measures a `pure` body against this list.
+The builtin modules `buf`, `byte`, `map`, `math`, `mem`, `sort`, `str`, `test`, and
+`vec` are pure, because nothing in them reads or writes outside the program's own
+memory. `io`, `os`, `par`, `task`, `time`, and `rand` are not. Section 9.1 measures a
+`pure` body against this list.
 
 A builtin function may accept more than one scalar type, selected by the exact type of
 its arguments. This is the only overloading in the language, it exists only for
@@ -960,9 +961,9 @@ which gives `0.1`, `1`, `1e300`, and `5e-324`. The values with no digits print `
 
 ### 10.6 Out of scope for version 1
 
-Networking, thread handles, processes, signals, terminal control, decimal numbers,
-`i128` arithmetic, and regular expressions. `io` covers the three standard streams and
-whole-file reads and writes.
+Networking, thread handles, signals, terminal control, decimal numbers, `i128`
+arithmetic, and regular expressions are out. Child processes are in, as `os.spawn`
+only, and `io` covers the three standard streams and whole-file reads and writes.
 
 ### 10.7 Recursive and graph shaped data
 
@@ -1117,8 +1118,9 @@ A conforming implementation MUST provide a native backend and a C emitter.
   the system C compiler. This is the bootstrap path, so it is implemented first, before
   the native backend exists. It is also the ceiling path and the portability path, and
   it makes the compiler's correctness testable against a second, independent lowering.
-- Native. Cranelift, one function at a time. Fast, and close to C for integer and
-  array code. Any performance claim about it is a target until measured (Section 13.4).
+- Native. A hand-written x86-64 assembly emitter, one function at a time. Fast, and
+  close to C for integer and array code. Any performance claim about it is a target
+  until measured (Section 13.4).
   It ships after the compiler is self-hosted, because self-hosting is the goal and
   codegen quality is not.
 
@@ -1131,7 +1133,7 @@ These are targets; `ROADMAP.md` and `gates/` name the measurement for each.
 | Check throughput | 100k lines per second, single core | G6 |
 | Self-compile of the compiler | under 2 seconds, native backend | G6 |
 | Edit, rebuild, run the corpus | under 3 seconds | G6 |
-| Runtime versus `clang -O2` | median within 20% on 8 benchmarks, native backend | G7 |
+| Runtime versus `clang -O2` | median within 20% on 7 benchmark pairs, native backend | bench-native |
 | Binary reproducibility | byte identical across two builds | G8 |
 
 The runtime target is where the design's costs show up: checked arithmetic, checked
@@ -1148,7 +1150,7 @@ boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
                 [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-boofhead test  <root.bh> [--deny=nondet]
+boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
 boofhead grammar
 boofhead --version

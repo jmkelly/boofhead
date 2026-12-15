@@ -21,7 +21,7 @@ boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
                 [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-boofhead test  <root.bh> [--deny=nondet]
+boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
 boofhead grammar
 boofhead --version
@@ -104,6 +104,7 @@ buf.push(mut b: Buf, byte: u8) -> unit
 buf.push_str(mut b: Buf, s: str) -> unit
 buf.push_u64(mut b: Buf, v: u64) -> unit
 buf.push_i64(mut b: Buf, v: i64) -> unit
+buf.push_f64(mut b: Buf, v: f64) -> unit
 buf.clear(mut b: Buf) -> unit
 buf.str(b: view Buf) -> str
 
@@ -112,10 +113,25 @@ str.cmp(a: str, b: str) -> i32
 str.sub(s: str, a: u64, b: u64) -> str
 str.from_bytes(view []u8) -> str
 str.find(hay: str, needle: str) -> Opt[u64]
+str.scan(s: str, from: u64, end: u64, stop: u8) -> u64
+str.trim(s: str) -> str
+str.lines(s: str) -> Vec[str]
+str.split(s: str, sep: str) -> Vec[str]
 str.parse_i64(s: str) -> Res[i64, ParseErr]
 str.parse_u64(s: str) -> Res[u64, ParseErr]
+str.parse_f64(s: str) -> Res[f64, ParseErr]
 str.hash(s: str) -> u64
 str.utf8_valid(view []u8) -> bool
+
+byte.is_digit(b: u8) -> bool
+byte.is_alpha(b: u8) -> bool
+byte.is_alnum(b: u8) -> bool
+byte.is_space(b: u8) -> bool
+byte.is_upper(b: u8) -> bool
+byte.is_lower(b: u8) -> bool
+byte.to_lower(b: u8) -> u8
+byte.to_upper(b: u8) -> u8
+byte.hex_value(b: u8) -> Opt[u8]
 
 io.print(...) -> unit          # any number of str, integer, bool, float
 io.eprint(...) -> unit

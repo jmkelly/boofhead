@@ -11,15 +11,15 @@ deterministic parallel tasks, fast compiles, near C performance, few semantics, 
 the same answer every time.
 
 `SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide.
-`HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; beads holds the backlog. `CHANGELOG.md` holds the release history.
+`HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; the issue tracker holds the backlog. `CHANGELOG.md` holds the release history. The software is MIT-licensed (`LICENSE`); the bundled fonts are under the SIL Open Font License 1.1 (`brand/fonts/`).
 
 ## For agents
 
 1. Read `AGENTS.md` for session rules and the document map. Then read `HANDOFF.md` for
    measured state, commands, and loop traps, and `compiler/DECISIONS.md` for checker
    choices that fail silently.
-2. Sync beads with `bd sync`, then use `bd ready` for the start set and
-   `bd graph --all --open` for the dependency graph.
+2. Install the prerequisites: Linux, a C compiler (`cc`), Python 3, and git.
+   The first `./boofhead` run compiles stage 0 with `cc` and can take a minute.
 3. Run `./boofhead run examples/hello.bh` to check the toolchain works, then build the
    self-hosted compiler with
    `./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c`.
@@ -79,7 +79,8 @@ fn main() -> i32 {
 ```
 
 Memory is freed by scope. A `region` block frees everything allocated inside it at
-once, which is the only deallocation primitive in the language.
+once, which is the only deallocation primitive in the language. The sketch below is
+illustrative. It leaves `read_request` and `handle` undefined on purpose.
 
 ```boofhead
 while running {
@@ -111,14 +112,14 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 
 | Tool | Workload | Original | Boofhead | Speedup | Original RSS | Boofhead RSS | RAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rg` | grep `/usr/include`, 1 thread | 482.3 ms | 55.3 ms | 8.72x | 5.8 MiB | 69.7 MiB | 0.08x |
-| `rg` | grep `/usr/include`, all cores | 56.0 ms | 54.8 ms | 1.02x | 9.6 MiB | 71.9 MiB | 0.13x |
-| `fd` | find `/usr/include`, 1 thread | 59.0 ms | 14.0 ms | 4.21x | 9.1 MiB | 4.2 MiB | 2.16x |
-| `fd` | find `/usr/include`, default threads | 14.6 ms | 12.8 ms | 1.14x | 15.4 MiB | 4.2 MiB | 3.66x |
-| `du` | disk usage, `/usr/include` | 127.7 ms | 113.0 ms | 1.13x | 3.1 MiB | 13.8 MiB | 0.23x |
-| `jq` | 120,000 JSON records | 752.9 ms | 107.8 ms | 6.99x | 203.7 MiB | 29.4 MiB | 6.94x |
-| `jq` | same records as NDJSON | 514.5 ms | 107.2 ms | 4.80x | 3.9 MiB | 29.0 MiB | 0.13x |
-| `gawk` | 600,000-line CSV aggregate | 1,049.2 ms | 209.7 ms | 5.00x | 4.5 MiB | 60.8 MiB | 0.07x |
+| `rg` | grep `/usr/include`, 1 thread | 539.6 ms | 60.9 ms | 8.86x | 5.9 MiB | 67.2 MiB | 0.09x |
+| `rg` | grep `/usr/include`, all cores | 58.9 ms | 57.4 ms | 1.03x | 9.7 MiB | 67.5 MiB | 0.14x |
+| `fd` | find `/usr/include`, 1 thread | 60.7 ms | 13.3 ms | 4.58x | 9.1 MiB | 4.2 MiB | 2.17x |
+| `fd` | find `/usr/include`, default threads | 15.0 ms | 13.7 ms | 1.09x | 15.4 MiB | 4.2 MiB | 3.66x |
+| `du` | disk usage, `/usr/include` | 128.2 ms | 116.3 ms | 1.10x | 3.2 MiB | 13.8 MiB | 0.23x |
+| `jq` | 120,000 JSON records | 813.8 ms | 109.4 ms | 7.44x | 203.7 MiB | 29.4 MiB | 6.94x |
+| `jq` | same records as NDJSON | 556.7 ms | 109.5 ms | 5.08x | 3.8 MiB | 29.0 MiB | 0.13x |
+| `gawk` | 600,000-line CSV aggregate | 1,110.1 ms | 220.7 ms | 5.03x | 4.5 MiB | 60.8 MiB | 0.07x |
 
 ## The repository
 
@@ -127,14 +128,14 @@ x86-64 Intel Xeon E5-2697 v2 host (24 cores); full details are in `gates/toolben
 - `compiler/` is the interface and decision documents that outlive the deleted Python host.
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `brand/` holds the mark, palette, type, specimen plates, and brand sheet; `cd brand && npm run build` rebuilds every asset from one seed.
-- Install: `sh tools/install.sh --prefix=...` builds and installs one `boofhead` binary; the installed binary needs `cc` on PATH at build time.
+- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH). A C compiler stays necessary: every build invokes `cc`. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`.
 
 ## Numbers
 
-The compiler checks its own 24,602 lines in 0.22s and builds itself natively in 1.23s; a
-warm artifact cache makes a repeat build free. The corpus holds 165 cases through stages
-0, 2, and 3, and `strict.py` builds 101 targets under sanitizers. `gates/G6.txt` holds the
-loop budget, `gates/bench.txt` seven benchmark pairs against C (1.04x to 1.46x),
-`gates/bench-native.txt` those pairs against clang -O2 (1.37x to 3.89x), `gates/rg.txt`
+The compiler checks its own 24,810 lines in 0.23s and builds itself natively in 1.31s; a
+warm artifact cache makes a repeat build free. The corpus holds 166 cases through stages
+0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
+loop budget, `gates/bench.txt` seven benchmark pairs against C (1.09x to 1.51x),
+`gates/bench-native.txt` those pairs against clang -O2 (1.53x to 5.62x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
 the v1 surface check.

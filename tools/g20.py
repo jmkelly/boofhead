@@ -28,6 +28,9 @@ Run from the repository root:
   python3 tools/g20.py --force                # ignore recorded results
   python3 tools/g20.py --tasks a,b --no-record --trials 1   # smoke run
 
+Maintainer-only beyond `--dry-run`: a model run needs bubblewrap, the `pi`
+CLI with opencode-go model access, and rustc on PATH.
+
 Exit codes: 0 a completed recording (accepted or refused), 1 a failed check
 or reference, 3 a tooling failure.
 """

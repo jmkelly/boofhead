@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          cc --version
+          python3 --version
+          git --version
+      - name: First run builds stage 0
+        run: ./boofhead run examples/hello.bh
+      - name: Version
+        run: ./boofhead --version
+      - name: Bootstrap is current
+        run: python3 tools/bootstrap.py --check
+      - name: Corpus
+        run: python3 tools/corpus.py
+      - name: Document checks
+        run: |
+          python3 tools/speclint.py
+          python3 tools/priming.py
+          python3 docs/check_guide.py
+          python3 eval/check_manual.py
+      - name: Strict build
+        run: python3 tools/strict.py --cc cc

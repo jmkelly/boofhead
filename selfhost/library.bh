@@ -1409,6 +1409,7 @@ fn is_builtin_module(name: str) -> bool {
 // behaviour, which is why `test` and `sort` stay.
 fn is_pure_module(name: str) -> bool {
   if str.eq(name, "buf") { ret true; }
+  if str.eq(name, "byte") { ret true; }
   if str.eq(name, "map") { ret true; }
   if str.eq(name, "math") { ret true; }
   if str.eq(name, "mem") { ret true; }

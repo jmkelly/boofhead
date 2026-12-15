@@ -91,6 +91,13 @@ def contract_builtins() -> list[tuple[str, str]]:
         match = re.match(r"\s*([a-z][a-z0-9_]*)\.([a-z0-9_]+)\(", line)
         if match:
             pairs.append((match.group(1), match.group(2)))
+            continue
+        collapsed = re.match(r"\s*([a-z][a-z0-9_]*)\.([a-z0-9_]+)((?:, [a-z0-9_]+)+):", line)
+        if collapsed:
+            pairs.append((collapsed.group(1), collapsed.group(2)))
+            for name in collapsed.group(3).split(", "):
+                if name:
+                    pairs.append((collapsed.group(1), name))
     if not pairs:
         raise Failure("the library table names no builtin")
     return sorted(set(pairs))

@@ -45,18 +45,23 @@ SOURCE = "selfhost/main.bh"
 TIMEOUT = 1800
 
 # The corpus budget was 10.0s at 117 cases, 15.0s at 148 cases, and 17.0s at
-# 160 cases. It is 19.0s at 164 cases: M12 added four cases, three runnable
+# 160 cases. It was 19.0s at 164 cases: M12 added four cases, three runnable
 # (two wait on a 50ms deadline and one on a pipe), and the runtime text grew
 # from 80,979 to 84,071 C lines, so the cold cc -O2 work rose about 4 percent.
-# At 160 cases the measured median was 15.15s; this run measured 17.19s on a
+# At 160 cases the measured median was 15.15s; that run measured 17.19s on a
 # host also about 5 percent slower on cc -O2 (33.06s against 31.17s). The
 # per-case figure is the regression signal, not the wall clock: 9.02s/117 was
 # 77ms, 13.31s/148 was 90ms, 15.15s/160 was 95ms, 17.19s/164 is 105ms, and
-# 19.0s keeps the same roughly 10 percent margin as the earlier budgets.
+# 19.0s kept the same roughly 10 percent margin as the earlier budgets.
+# It is 21.0s at 166 cases: two cases landed (a filesystem case and a pure
+# byte case) and the emitted C grew from 84,071 to 85,443 lines. Two runs at
+# 166 cases measured medians of 19.15s under load and 18.72s quiet, which is
+# 112 to 115ms per case and under 2 percent under the old budget. 21.0s keeps
+# the same roughly 10 percent margin over the worse median.
 BUDGET = {
     "self-compile": 2.0,
     "edit rebuild corpus": 3.0,
-    "full corpus": 19.0,
+    "full corpus": 21.0,
 }
 
 

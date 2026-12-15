@@ -39,7 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPILER = ROOT / "boofhead"
-HELLO = ROOT / "corpus" / "runtime" / "hello" / "main.bh"
+HELLO = Path("corpus/runtime/hello/main.bh")
 GATE = ROOT / "gates" / "TARGETS.txt"
 TIMEOUT = 300
 
@@ -287,8 +287,8 @@ def main(argv: list[str]) -> int:
     if not compiler.exists():
         sys.stderr.write(f"targets: no compiler at {compiler}\n")
         return 3
-    if not HELLO.exists():
-        sys.stderr.write(f"targets: no program at {HELLO.relative_to(ROOT)}\n")
+    if not (ROOT / HELLO).exists():
+        sys.stderr.write(f"targets: no program at {HELLO}\n")
         return 3
 
     lines: list[str] = []

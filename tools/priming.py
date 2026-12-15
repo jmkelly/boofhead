@@ -17,27 +17,28 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("CHANGELOG.md", 80, "version history and release record"),
+    ("CHANGELOG.md", 85, "version history and release record"),
     ("HANDOFF.md", 108, "current state, commands, loop traps"),
-    ("README.md", 140, "overview for a newcomer"),
+    ("README.md", 141, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
-    ("ROADMAP.md", 191, "milestones, gates, Boofhead-0 subset"),
-    ("SPEC.md", 1415, "normative language specification"),
+    ("ROADMAP.md", 192, "milestones, gates, Boofhead-0 subset"),
+    ("SPEC.md", 1417, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
     ("STDLIB.md", 262, "library scope, measured demand, gates A1 to A4"),
-    ("MODEL-ACCESS.md", 60, "delegation models and re-probe script"),
+    ("CONTRIBUTING.md", 40, "contributor prerequisites, checks, pull requests"),
+    ("SECURITY.md", 15, "vulnerability reporting path"),
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
-    ("compiler/CONTRACT.md", 534, "compiler interfaces, library, C ABI"),
+    ("compiler/CONTRACT.md", 550, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
     ("selfhost/PORT.md", 220, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 306
-TOTAL_BUDGET = 4445
+TOTAL_BUDGET = 4540
 SHINGLE = 10
 
 failures = []
@@ -129,6 +130,7 @@ def duplicate_prose(texts):
 
 
 def referenced_paths(text):
+    text = re.sub(r"https?://\S+", " ", text)
     return set(re.findall(r"(?<![\w/])((?:[\w.-]+/)*[\w.-]+\.md)\b", text))
 
 
@@ -268,6 +270,10 @@ def selftest():
 
 
 def main():
+    if "--help" in sys.argv[1:] or "-h" in sys.argv[1:]:
+        print("usage: python3 tools/priming.py [--selftest]")
+        print("Context priming check for the Boofhead documents.")
+        return 0
     if "--selftest" in sys.argv[1:]:
         print("priming selftest: each mutation must be caught")
         code = selftest()
