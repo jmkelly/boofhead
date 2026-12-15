@@ -177,28 +177,30 @@ fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
       let i: u64 = 0;
       while i < entries.len {
         let ent: DirEnt = entries[i];
-        let name: str = ent.name;
-        call buf.clear(mut path);
-        call buf.push_str(mut path, dir);
-        if dir.len == 0 or dir[dir.len - 1] != 47 {
-          call buf.push(mut path, 47);
-        }
-        call buf.push_str(mut path, name);
-        let child: str = buf.str(path);
-        if ent.kind == 2 {
-          call collect_paths(child, mut out);
-        } else if ent.kind == 1 {
-          call vec.push(mut out, child);
-        } else if ent.kind == 0 {
-          match os.lstat(child) {
-            Ok(st) => {
-              if st.is_dir {
-                call collect_paths(child, mut out);
-              } else if st.is_file {
-                call vec.push(mut out, child);
-              }
-            },
-            Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+        if ent.kind == 1 or ent.kind == 2 or ent.kind == 0 {
+          let name: str = ent.name;
+          call buf.clear(mut path);
+          call buf.push_str(mut path, dir);
+          if dir.len == 0 or dir[dir.len - 1] != 47 {
+            call buf.push(mut path, 47);
+          }
+          call buf.push_str(mut path, name);
+          let child: str = buf.str(path);
+          if ent.kind == 2 {
+            call collect_paths(child, mut out);
+          } else if ent.kind == 1 {
+            call vec.push(mut out, child);
+          } else {
+            match os.lstat(child) {
+              Ok(st) => {
+                if st.is_dir {
+                  call collect_paths(child, mut out);
+                } else if st.is_file {
+                  call vec.push(mut out, child);
+                }
+              },
+              Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+            }
           }
         }
         set i = i + 1;
