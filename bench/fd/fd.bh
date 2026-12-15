@@ -33,18 +33,16 @@ fn walk(dir: str, pat: str) -> unit {
         let i: u64 = 0;
         while i < names.len {
           let name: str = names[i];
-          region {
-            let child: str = join_path(dir, name);
-            match os.lstat(child) {
-              Ok(st) => {
-                if st.is_dir {
-                  call walk(child, pat);
-                } else if st.is_file and contains(name, pat) {
-                  call io.print(child, "\n");
-                }
-              },
-              Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
-            }
+          let child: str = join_path(dir, name);
+          match os.lstat(child) {
+            Ok(st) => {
+              if st.is_dir {
+                call walk(child, pat);
+              } else if st.is_file and contains(name, pat) {
+                call io.print(child, "\n");
+              }
+            },
+            Err(e) => { call io.eprint("fd: ", child, ": ", e.kind, "\n"); }
           }
           set i = i + 1;
         }
