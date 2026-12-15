@@ -221,7 +221,7 @@ function plate({ title, subtitle, fig, body, footerLeft, footerRight, height = 8
   });
 
   body.push(line(76, 604, 1124, 604, inner, 1.5));
-  [["117", "corpus cases, each pinning a trap line"],
+  [["160", "corpus cases, each pinning a trap line"],
    ["7", "runtime traps, all specified"],
    ["0", "undefined behaviours"]].forEach(([n, note], i) => {
     const x = 76 + i * 350;
@@ -256,7 +256,7 @@ function plate({ title, subtitle, fig, body, footerLeft, footerRight, height = 8
   body.push(label("regular", "A systems language for language models.", 23, 96, 392,
     { fill: c["ink-muted"] }));
   body.push(line(96, 424, 1040, 424, inner, 1.5));
-  const facts = ["26 keywords", "no gc", "no unsafe", "0.98s self-compile"];
+  const facts = ["27 keywords", "no gc", "no unsafe", "1.21s self-compile"];
   let fx = 96;
   facts.forEach((fact, i) => {
     body.push(label(mono, fact, 13.5, fx, 456, { fill: c.ink }));
