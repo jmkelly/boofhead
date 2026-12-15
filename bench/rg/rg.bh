@@ -172,11 +172,12 @@ fn read_text(path: str) -> str {
 
 fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
   let path: Buf = buf.init();
-  match os.listdir(dir) {
-    Ok(names) => {
+  match os.listdir_kind(dir) {
+    Ok(entries) => {
       let i: u64 = 0;
-      while i < names.len {
-        let name: str = names[i];
+      while i < entries.len {
+        let ent: DirEnt = entries[i];
+        let name: str = ent.name;
         call buf.clear(mut path);
         call buf.push_str(mut path, dir);
         if dir.len == 0 or dir[dir.len - 1] != 47 {
@@ -184,15 +185,21 @@ fn collect_paths(dir: str, out: mut Vec[str]) -> unit {
         }
         call buf.push_str(mut path, name);
         let child: str = buf.str(path);
-        match os.lstat(child) {
-          Ok(st) => {
-            if st.is_dir {
-              call collect_paths(child, mut out);
-            } else if st.is_file {
-              call vec.push(mut out, child);
-            }
-          },
-          Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+        if ent.kind == 2 {
+          call collect_paths(child, mut out);
+        } else if ent.kind == 1 {
+          call vec.push(mut out, child);
+        } else if ent.kind == 0 {
+          match os.lstat(child) {
+            Ok(st) => {
+              if st.is_dir {
+                call collect_paths(child, mut out);
+              } else if st.is_file {
+                call vec.push(mut out, child);
+              }
+            },
+            Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+          }
         }
         set i = i + 1;
       }
