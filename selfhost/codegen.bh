@@ -1720,34 +1720,6 @@ fn index_lvalue(g: mut Gen, at: u32) -> str {
   ret cat4("((", base, ").data[", cat2(idx, "])"));
 }
 
-fn isolated(g: mut Gen, id: u32) -> str {
-  let start: u64 = g.stage.len;
-  let text: str = emit(mut g, id);
-  if g.stage.len == start {
-    ret text;
-  }
-  let parts: Vec[str] = vec.with_cap(g.stage.len - start);
-  let i: u64 = start;
-  while i < g.stage.len {
-    let line: str = g.stage[i];
-    let k: u64 = 0;
-    while k < line.len and line[k] == 32 {
-      set k = k + 1;
-    }
-    let body: str = str.sub(line, k, line.len);
-    call vec.push(mut parts, body);
-    set i = i + 1;
-  }
-  while g.stage.len > start {
-    match vec.pop(mut g.stage) {
-      Some(_) => {},
-      None => {}
-    }
-  }
-  let body: str = join(parts, " ");
-  ret cat3("({ ", body, cat3(" ", text, "; })"));
-}
-
 fn emit_unary(g: mut Gen, id: u32) -> str {
   let n: Node = ast.node(g.p.ast, id);
   let i64_ty: u32 = prim_id(mut g, "i64");
@@ -1861,20 +1833,44 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
   if str.eq(n.text, "and") or str.eq(n.text, "or") {
     let left_text: str = emit(mut g, n.a);
     let left: str = temp_init(mut g, "uint8_t", left_text);
-    let right: str = isolated(mut g, n.b);
-    let c_op: str = "||";
-    if str.eq(n.text, "and") {
-      set c_op = "&&";
+    let start: u64 = g.stage.len;
+    let right_text: str = emit(mut g, n.b);
+    let parts: Vec[str] = vec.with_cap(g.stage.len - start);
+    let k: u64 = start;
+    while k < g.stage.len {
+      call vec.push(mut parts, g.stage[k]);
+      set k = k + 1;
     }
-    let out: Buf = buf.init();
-    call buf.push_str(mut out, "((uint8_t)(");
-    call buf.push_str(mut out, left);
-    call buf.push_str(mut out, " ");
-    call buf.push_str(mut out, c_op);
-    call buf.push_str(mut out, " (");
-    call buf.push_str(mut out, right);
-    call buf.push_str(mut out, ")))");
-    ret buf.str(out);
+    while g.stage.len > start {
+      match vec.pop(mut g.stage) {
+        Some(_) => {},
+        None => {}
+      }
+    }
+    let result: str = temp_new(mut g);
+    call w(mut g, cat3("uint8_t ", result, ";"));
+    call w(mut g, cat3("if (", left, ") {"));
+    let ri: u64 = 0;
+    if str.eq(n.text, "or") {
+      call w(mut g, cat3("  ", result, " = ((uint8_t)1);"));
+      call w(mut g, "} else {");
+      while ri < parts.len {
+        call w(mut g, cat3("  ", parts[ri], ""));
+        set ri = ri + 1;
+      }
+      call w(mut g, cat4("  ", result, " = ((uint8_t)(", cat2(right_text, "));")));
+      call w(mut g, "}");
+    } else {
+      while ri < parts.len {
+        call w(mut g, cat3("  ", parts[ri], ""));
+        set ri = ri + 1;
+      }
+      call w(mut g, cat4("  ", result, " = ((uint8_t)(", cat2(right_text, "));")));
+      call w(mut g, "} else {");
+      call w(mut g, cat3("  ", result, " = ((uint8_t)0);"));
+      call w(mut g, "}");
+    }
+    ret result;
   }
   let lt: u32 = expr_type(mut g, n.a, rt);
   let ct: str = ctype(mut g, lt);

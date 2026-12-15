@@ -29,6 +29,7 @@ const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json]\n  b
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
 const char_slash: u8 = 0x2f;
+const char_bslash: u8 = 0x5c;
 
 // ------------------------------------------------------------------- usage
 
@@ -349,7 +350,7 @@ fn default_out(root: str) -> str {
   let has_dir: bool = false;
   let i: u64 = 0;
   while i < root.len {
-    if root[i] == char_slash {
+    if root[i] == char_slash or root[i] == char_bslash {
       set last = i;
       set has_dir = true;
     }
