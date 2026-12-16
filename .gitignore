@@ -25,3 +25,7 @@ MODEL-ACCESS.md
 *.obj
 .DS_Store
 .env
+
+# Bake-off working reports are local artifacts
+/bakeoff-report*.md
+/structural-report.md
