@@ -79,6 +79,26 @@ fn walk(dir: str, pat: str, path: mut Buf) -> unit {
   ret ();
 }
 
+// The walker count is the runtime's worker budget when the environment sets it,
+// as `fd -j1` sets its own to one; twenty-four is this tool's default.
+fn worker_budget() -> u64 {
+  match os.env("BOOFHEAD_WORKERS") {
+    Some(text) => {
+      let n: u64 = 0;
+      match str.parse_u64(text) {
+        Ok(v) => { set n = v; },
+        Err(_) => { ret 24; }
+      }
+      if n == 0 {
+        ret 1;
+      }
+      ret n;
+    },
+    None => { ret 24; }
+  }
+  ret 24;
+}
+
 fn walk_slice(job: WalkJob) -> i64 {
   let path: Buf = buf.init();
   let found: i64 = 0;
@@ -105,21 +125,31 @@ fn main() -> i32 {
     Ok(entries) => {
       let count: u64 = entries.len;
       if count > 0 {
-        let table: Frozen[Vec[DirEnt]] = mem.freeze(entries);
-        let workers: u64 = 24;
-        if workers > count {
-          set workers = count;
+        let budget: u64 = worker_budget();
+        if budget <= 1 {
+          let path: Buf = buf.init();
+          let i: u64 = 0;
+          while i < count {
+            let _n: i64 = visit_entry(args[1], entries[i], pat, mut path);
+            set i = i + 1;
+          }
+        } else {
+          let workers: u64 = budget;
+          if workers > count {
+            set workers = count;
+          }
+          let table: Frozen[Vec[DirEnt]] = mem.freeze(entries);
+          let ts: Vec[Task[i64]] = vec.with_cap(workers);
+          let w: u64 = 0;
+          while w < workers {
+            call vec.push(mut ts, task.spawn(walk_slice, WalkJob {
+              root: args[1], pat: pat, entries: table,
+              start: w, step: workers, count: count
+            }));
+            set w = w + 1;
+          }
+          let _parts: Vec[i64] = task.join_all(ts);
         }
-        let ts: Vec[Task[i64]] = vec.with_cap(workers);
-        let w: u64 = 0;
-        while w < workers {
-          call vec.push(mut ts, task.spawn(walk_slice, WalkJob {
-            root: args[1], pat: pat, entries: table,
-            start: w, step: workers, count: count
-          }));
-          set w = w + 1;
-        }
-        let _parts: Vec[i64] = task.join_all(ts);
       }
     },
     Err(e) => { call io.eprint("fd: ", args[1], ": ", e.kind, "\n"); }
