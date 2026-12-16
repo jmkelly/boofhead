@@ -876,9 +876,9 @@ its arguments. This is the only overloading in the language, it exists only for
 builtins, and it never converts. `io.print` is the only form that accepts a variable
 number of arguments.
 
-The library also reserves these type names, so a program cannot shadow them: `File`, `OpenMode`, `IoErr`, `OsErr`, `ParseErr`, `Rng`, `Stat`, and `DirEnt`.
-`os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino` (u64), with `blocks` in 512-byte units.
-`os.listdir(path) -> Res[Vec[DirEnt], OsErr]` returns entries without `.` or `..` in directory order, each `DirEnt { name: str, kind: u8 }` with kind 0 unknown, 1 regular, 2 directory, 3 symlink, 4 other, and `Err(OsErr)` carries the errno; everything else is declared by the program.
+The library also reserves these type names, so a program cannot shadow them: `File`, `OpenMode`, `IoErr`, `OsErr`, `ParseErr`, `Rng`, `Stat`, `DirEnt`, and `DirStat`.
+`os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino`, `nlink` (u64), with `blocks` in 512-byte units.
+`os.listdir(path) -> Res[Vec[DirEnt], OsErr]` returns entries without `.` or `..` in directory order, each `DirEnt { name: str, kind: u8 }` with kind 0 unknown, 1 regular, 2 directory, 3 symlink, 4 other, and `Err(OsErr)` carries the errno; `os.listdir_stat(path) -> Res[Vec[DirStat], OsErr]` returns the same order with `DirStat { name: str, blocks, dev, ino, nlink: u64, is_file, is_dir: bool }`; `os.listdir_stat_range(path, start, limit)` returns a slice of at most `limit` entries after skipping `start`; `os.cpus() -> u64` is the online affinity count; everything else is declared by the program.
 
 `io.print` and `io.eprint` are the only variadic forms in the language. They accept any
 number of `str`, integer, `bool`, and float arguments and write their canonical text.
@@ -887,11 +887,12 @@ the language, the standard library, or the runtime.
 
 ### 10.3 Strings
 
-`str` points only at immutable memory. That invariant is what removes every
+`str` points only at immutable memory, except that `buf.view(b)` lends a `str` view of a live `Buf` for one expression or statement; the buffer must not be mutated or released while that view is used, and storing the view across a mutation is not allowed. That invariant is what removes every
 use-after-free question from the language.
 
 - A literal is program memory, depth 0.
 - `buf.str(b)` copies the bytes into the current region and returns a `str` over them.
+- `buf.view(b)` returns a `str` over `b`'s bytes without copying, scoped to the current statement; `buf.truncate(b, n)` shortens `b` to `n` when `n < b.len`.
 - `str.sub(s, a, b)` returns a `str` over the same immutable memory. It does not copy.
 - `str.trim(s)` drops space, tab, CR, and LF from both ends and returns a view, so it
   copies nothing.

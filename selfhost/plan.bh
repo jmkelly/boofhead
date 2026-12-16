@@ -320,6 +320,10 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       set pn.helper = "boofhead_buf_clear";
     } else if str.eq(nm, "str") {
       set pn.helper = "boofhead_buf_str";
+    } else if str.eq(nm, "view") {
+      set pn.helper = "boofhead_buf_view";
+    } else if str.eq(nm, "truncate") {
+      set pn.helper = "boofhead_buf_truncate";
     } else if str.eq(nm, "shrink") {
       set pn.helper = "boofhead_buf_shrink";
     } else if str.eq(nm, "release") {
@@ -412,6 +416,8 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
     }
     if str.eq(nm, "env") {
       set pn.helper = "boofhead_os_env";
+    } else if str.eq(nm, "cpus") {
+      set pn.helper = "boofhead_os_cpus";
     } else if str.eq(nm, "exit") {
       set pn.helper = "boofhead_os_exit";
     } else if str.eq(nm, "trap") {
@@ -422,6 +428,10 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       call fill_arg(mut pn, 0, pn.arg_ty[0], arg_slice);
     } else if str.eq(nm, "listdir") {
       set pn.helper = "boofhead_os_listdir";
+    } else if str.eq(nm, "listdir_stat") {
+      set pn.helper = "boofhead_os_listdir_stat";
+    } else if str.eq(nm, "listdir_stat_range") {
+      set pn.helper = "boofhead_os_listdir_stat_range";
     } else if str.eq(nm, "lstat") {
       set pn.helper = "boofhead_os_lstat";
     }

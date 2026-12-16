@@ -2247,8 +2247,14 @@ fn b_buf(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call w(mut g, cat3("boofhead_buf_release(", amp(b), ");"));
     ret "((boofhead_unit){0})";
   }
-  if str.eq(t.name, "str") {
+  if str.eq(t.name, "str") or str.eq(t.name, "view") {
     ret cat4(pn.helper, "((boofhead_buf *)", amp(b), ")");
+  }
+  if str.eq(t.name, "truncate") {
+    let value_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let value: str = temp_init(mut g, "uint64_t", value_text);
+    call w(mut g, cat4(cat2(pn.helper, "("), amp(b), ", ", cat2(value, ");")));
+    ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "take_str") {
     ret cat3("boofhead_buf_take_str((boofhead_buf *)", amp(b), ")");
@@ -2644,6 +2650,9 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call w(mut g, cat4(pn.helper, "(&", held, ");"));
     ret held;
   }
+  if str.eq(t.name, "cpus") {
+    ret temp_init(mut g, "uint64_t", cat2(pn.helper, "()"));
+  }
   if str.eq(t.name, "env") {
     let key: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let ct: str = ctype(mut g, pn.ret_ty);
@@ -2692,10 +2701,32 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let result: str = temp_init(mut g, "int", call_text);
     ret result_value(mut g, pn.ret_ty, result, status, true, pn.ok_ty);
   }
-  if str.eq(t.name, "listdir") {
+  if str.eq(t.name, "listdir") or str.eq(t.name, "listdir_stat") {
     let path: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let out: str = temp_empty(mut g, "boofhead_vec");
     let call_text: str = cat4(cat2(pn.helper, "("), path, ", &", cat2(out, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    ret result_value(mut g, pn.ret_ty, result, out, true, pn.ok_ty);
+  }
+  if str.eq(t.name, "listdir_stat_range") {
+    let path: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let s_text: str = emit(mut g, arg_at(mut g, call_id, 1));
+    let start: str = temp_init(mut g, "uint64_t", s_text);
+    let l_text: str = emit(mut g, arg_at(mut g, call_id, 2));
+    let limit: str = temp_init(mut g, "uint64_t", l_text);
+    let out: str = temp_empty(mut g, "boofhead_vec");
+    let line: Buf = buf.init();
+    call buf.push_str(mut line, pn.helper);
+    call buf.push_str(mut line, "(");
+    call buf.push_str(mut line, path);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, start);
+    call buf.push_str(mut line, ", ");
+    call buf.push_str(mut line, limit);
+    call buf.push_str(mut line, ", &");
+    call buf.push_str(mut line, out);
+    call buf.push_str(mut line, ")");
+    let call_text: str = buf.take_str(line);
     let result: str = temp_init(mut g, "int", call_text);
     ret result_value(mut g, pn.ret_ty, result, out, true, pn.ok_ty);
   }
@@ -2735,7 +2766,11 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     call buf.push_str(mut line, held);
     call buf.push_str(mut line, ".u.ok.e.f_ino = ");
     call buf.push_str(mut line, raw);
-    call buf.push_str(mut line, ".ino; } else { ");
+    call buf.push_str(mut line, ".ino; ");
+    call buf.push_str(mut line, held);
+    call buf.push_str(mut line, ".u.ok.e.f_nlink = ");
+    call buf.push_str(mut line, raw);
+    call buf.push_str(mut line, ".nlink; } else { ");
     call buf.push_str(mut line, held);
     call buf.push_str(mut line, ".tag = 1; ");
     call buf.push_str(mut line, held);

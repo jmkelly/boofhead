@@ -4268,11 +4268,21 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
     call ins(mut a, "call", "boofhead_buf_release");
     ret ();
   }
-  if str.eq(t.name, "str") {
+  if str.eq(t.name, "str") or str.eq(t.name, "view") {
     call load_slot_q(mut a, base, 0, "%rdi");
     call ins(mut a, "call", pn.helper);
     call store_slot_q(mut a, out_off, 0, "%rax");
     call store_slot_q(mut a, out_off, 8, "%rdx");
+    ret ();
+  }
+  if str.eq(t.name, "truncate") {
+    let arg: u32 = ast.kid(a.p.ast, id, 1);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movq", "%rax, %rsi");
+    call load_slot_q(mut a, base, 0, "%rdi");
+    call ins(mut a, "call", pn.helper);
     ret ();
   }
   if str.eq(t.name, "take_str") {
@@ -4770,6 +4780,11 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call ins(mut a, "call", pn.helper);
     ret ();
   }
+  if str.eq(t.name, "cpus") {
+    call ins(mut a, "call", pn.helper);
+    call store_slot_scalar(mut a, out_off, pn.ret_ty);
+    ret ();
+  }
   if str.eq(t.name, "env") {
     let arg: u32 = ast.kid(a.p.ast, id, 0);
     call gen_expr(mut a, arg);
@@ -4824,7 +4839,7 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
-  if str.eq(t.name, "listdir") {
+  if str.eq(t.name, "listdir") or str.eq(t.name, "listdir_stat") {
     let arg: u32 = ast.kid(a.p.ast, id, 0);
     call gen_expr(mut a, arg);
     let at: u32 = store_ty(a, expr_ty(a, arg));
@@ -4842,12 +4857,41 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
+  if str.eq(t.name, "listdir_stat_range") {
+    let a0: u32 = ast.kid(a.p.ast, id, 0);
+    let a1: u32 = ast.kid(a.p.ast, id, 1);
+    let a2: u32 = ast.kid(a.p.ast, id, 2);
+    call gen_expr(mut a, a0);
+    let o0: u64 = slot_of_temp(mut a, a0, store_ty(a, expr_ty(a, a0)));
+    call gen_expr(mut a, a1);
+    let t1: u32 = store_ty(a, expr_ty(a, a1));
+    let o1: u64 = slot_of_temp(mut a, a1, t1);
+    call gen_expr(mut a, a2);
+    let t2: u32 = store_ty(a, expr_ty(a, a2));
+    let o2: u64 = slot_of_temp(mut a, a2, t2);
+    call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
+    call load_slot_q(mut a, o0, 0, "%rdi");
+    call load_slot_q(mut a, o0, 8, "%rsi");
+    call load_slot_scalar(mut a, o1, t1);
+    call ins(mut a, "movq", "%rax, %rdx");
+    call load_slot_scalar(mut a, o2, t2);
+    call ins(mut a, "movq", "%rax, %rcx");
+    call lea_slot(mut a, out_off - 8, "%r8");
+    call ins(mut a, "call", pn.helper);
+    call ins(mut a, "testl", "%eax, %eax");
+    let done: str = next_label(mut a, "osl");
+    call ins(mut a, "je", done);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, 8), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
   if str.eq(t.name, "lstat") {
     let arg: u32 = ast.kid(a.p.ast, id, 0);
     call gen_expr(mut a, arg);
     let at: u32 = store_ty(a, expr_ty(a, arg));
     let o0: u64 = slot_of_temp(mut a, arg, at);
-    let scratch: u64 = take_slot(mut a, 40, 8);
+    let scratch: u64 = take_slot(mut a, 48, 8);
     call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
     call load_slot_q(mut a, o0, 0, "%rdi");
     call load_slot_q(mut a, o0, 8, "%rsi");
@@ -4868,6 +4912,7 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     let fs: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "size"));
     let fv: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "dev"));
     let fino: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "ino"));
+    let fnl: u64 = layout.struct_field_offset(a.p, "Stat", struct_field_index(a, "Stat", "nlink"));
     call ins(mut a, "movb", codegen.cat2(memk(scratch, 0), ", %al"));
     call ins(mut a, "movb", codegen.cat3("%al, ", memk(out_off, base + fi), ""));
     call ins(mut a, "movb", codegen.cat2(memk(scratch, 1), ", %al"));
@@ -4880,6 +4925,8 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fv), ""));
     call ins(mut a, "movq", codegen.cat3(memk(scratch, 32), ", %rax", ""));
     call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fino), ""));
+    call ins(mut a, "movq", codegen.cat3(memk(scratch, 40), ", %rax", ""));
+    call ins(mut a, "movq", codegen.cat3("%rax, ", memk(out_off, base + fnl), ""));
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }

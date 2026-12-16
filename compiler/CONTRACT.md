@@ -108,7 +108,7 @@ buf.push_u64(mut b: Buf, v: u64) -> unit
 buf.push_i64(mut b: Buf, v: i64) -> unit
 buf.push_f64(mut b: Buf, v: f64) -> unit
 buf.clear(mut b: Buf) -> unit
-buf.str(b: view Buf) -> str
+buf.str(b: view Buf) -> str; buf.view(b: view Buf) -> str; buf.truncate(mut b: Buf, n: u64) -> unit
 buf.shrink(mut b: Buf) -> unit
 buf.release(b: Buf) -> unit
 buf.take_str(b: Buf) -> str
@@ -151,11 +151,11 @@ io.read_chunk(f: File, mut b: Buf, cap: u64) -> Res[u64, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
 os.args() -> Vec[str]
-os.env(name: str) -> Opt[str]
+os.env(name: str) -> Opt[str]; os.cpus() -> u64
 os.exit(code: i32) -> unit
 os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
-os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]
+os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]; os.listdir_stat(path: str) -> Res[Vec[DirStat], OsErr]; os.listdir_stat_range(path: str, start: u64, limit: u64) -> Res[Vec[DirStat], OsErr]
 os.lstat(path: str) -> Res[Stat, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
@@ -198,7 +198,7 @@ test.fail(msg: str) -> unit
 
 Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and OsErr
 = struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state, inc: u64 },
-DirEnt = struct { name: str, kind: u8 }, Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino: u64 }.
+DirEnt = struct { name: str, kind: u8 }, DirStat = struct { name: str, blocks, dev, ino, nlink: u64, is_file, is_dir: bool }, Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino, nlink: u64 }.
 ```
 
 `io.print` accepts `str`, every integer width, `bool`, and the two float types. It
@@ -413,7 +413,7 @@ void boofhead_buf_push_i64(boofhead_buf *b, int64_t v);
 void boofhead_buf_clear(boofhead_buf *b);
 void boofhead_buf_shrink(boofhead_buf *b);
 void boofhead_buf_release(boofhead_buf *b);
-boofhead_str boofhead_buf_str(boofhead_buf *b);
+boofhead_str boofhead_buf_str(boofhead_buf *b); boofhead_str boofhead_buf_view(boofhead_buf *b); void boofhead_buf_truncate(boofhead_buf *b, uint64_t len);
 boofhead_str boofhead_buf_take_str(boofhead_buf *b);
 
 int boofhead_str_eq(boofhead_str a, boofhead_str b);
@@ -466,7 +466,7 @@ _Noreturn void boofhead_os_exit(int32_t code);
 void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
 _Noreturn void boofhead_os_trap(boofhead_str msg);
 int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
-typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out);
+typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino, nlink; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; typedef struct { boofhead_str name; uint64_t blocks, dev, ino, nlink; uint8_t is_file, is_dir; } boofhead_dirstat; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat_range(boofhead_str path, uint64_t start, uint64_t limit, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out); uint64_t boofhead_os_cpus(void);
 
 void boofhead_mem_swap(void *a, void *b, uint64_t size);
 void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);
@@ -501,7 +501,7 @@ the caller's two words and `boofhead_rand_next` advances them.
 
 Opened `File` values are `int32_t`. `OpenMode` tags are 0 `Read`, 1 `Write`.
 `IoErr.kind` and `OsErr.kind` are the errno value, or 1 for an unsupported operation; `io.read_deadline` takes an absolute `CLOCK_MONOTONIC` nanosecond instant matching `time.mono()` and returns the `Timeout` kind, `110` (`ETIMEDOUT`), when it passes before EOF.
-`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. `os.listdir` omits `.` and `..` and exposes the `readdir` entry class from `d_type` in `DirEnt.kind` (0 means the filesystem left it unknown, 1 regular, 2 directory, 3 symlink, 4 anything else); `os.lstat` is `lstat(2)` with `Stat.blocks = st_blocks`; both return 0 or errno.
+`ParseErr.kind` uses the parse return values. `os.spawn` builds a NUL terminated argv, waits for the child, writes its exit status, and returns 0 or an errno. The two directory readers skip dot entries, take kinds from the directory entry type, and report errno; `os.listdir_stat` additionally performs a relative `fstatat` per child into `DirStat` (`Stat` fields except size), and `os.listdir_stat_range` returns a bounded slice of at most `limit` entries after skipping `start` so a walker can keep its memory bounded. `os.lstat` reports `st_blocks` and `st_nlink`. `buf.view(b)` exposes the buffer bytes as a `str` without copying until the next mutation or release; `io.open` opens nonblocking and `os.cpus` reports the affinity count.
 
 `boofhead_io_read_all` appends to `out` in 8 KiB reads and reserves geometrically from 64 KiB, the same way `boofhead_buf_append` does, and each grow releases the old run; a known regular file reserves `st_size + 1` once and grows geometrically if it grows. A whole file read is linear, and the runs it grows through leave less than twice the file size in the region. `io.read_str` adopts that `Buf` buffer as a `str` without a second allocation or copy; it is admitted under the caller rule for `bench/awk`, `bench/jq`, and `bench/rg`. A short read is a partial `Buf`, not an error.
 `io.open` on a FIFO, `read_all`, `read_str`, `read_deadline`, and `write_all` try the descriptor nonblocking and park the calling task with `poll` until ready or, for `read_deadline`, until the deadline expires with `Timeout`; a FIFO writer open retries. Any other runtime that reads a whole file must keep this property:

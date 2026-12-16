@@ -49,7 +49,7 @@ Arrays, structs, enums, `Opt`, and `Res` values are copy-shaped when every compo
 | `str` | Immutable bytes with a length. Indexing gives one `u8` byte. |
 | `Vec[T]` | A growable owned run of `T` in a region. |
 | `Map[K, V]` | An owned ordered map from `K` to `V`. Iteration uses ascending keys. |
-| `Buf` | Growable owned bytes. `buf.str` copies the bytes out as a `str`. |
+| `Buf` | Growable owned bytes. `buf.str` copies the bytes out as a `str`; `buf.view` lends a non-copying `str` for one statement and `buf.truncate` shortens it. |
 | `Frozen[T]` | A read-only handle over a frozen container. `mem.freeze` consumes the container and returns it. |
 
 **Functions and pure.** A function declares a return type. Add `pure` after that return type to restrict the body.
@@ -284,7 +284,7 @@ None means the module raises no trap of its own in this table.
 | `test` | `assert`, `eq_i64`, `eq_u64`, `eq_str`, `eq_bytes`, `fail` | T0004 from `assert`, an `eq_` call, or `fail` |
 
 `os.listdir(path)` returns `Vec[DirEnt]` entries without `.` or `..` in directory order; `name` is the entry name and `kind` is 0 unknown, 1 regular, 2 directory, 3 symlink, or 4 other.
-`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`); `blocks` is in 512-byte units.
+`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`, `nlink`); `blocks` is in 512-byte units. `os.listdir_stat(path)` returns entries with the same stat fields, `os.listdir_stat_range(path, start, limit)` returns a bounded slice of them, and `os.cpus()` reports the online affinity count.
 Both return `Res[T, OsErr]` with the errno in `e.kind` on failure.
 
 A `sort.by` comparator is your code. It can trap in its own body. The sort calls add no trap code of their own.

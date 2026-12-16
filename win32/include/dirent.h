@@ -27,6 +27,7 @@ typedef struct {
     HANDLE handle;
     WIN32_FIND_DATAA find;
     struct dirent ent;
+    char pattern[MAX_PATH * 2];
     int first;
     int done;
 } DIR;
@@ -84,6 +85,7 @@ static inline DIR *opendir(const char *path) {
         errno = boofhead_win_map_errno(e);
         return NULL;
     }
+    memcpy(d->pattern, pattern, len + 1);
     d->first = 1;
     return d;
 }
@@ -108,6 +110,18 @@ static inline struct dirent *readdir(DIR *d) {
     else
         d->ent.d_type = DT_REG;
     return &d->ent;
+}
+
+static inline void rewinddir(DIR *d) {
+    if (!d) return;
+    if (d->handle != INVALID_HANDLE_VALUE) FindClose(d->handle);
+    d->handle = FindFirstFileA(d->pattern, &d->find);
+    if (d->handle == INVALID_HANDLE_VALUE) {
+        d->done = 1;
+        return;
+    }
+    d->first = 1;
+    d->done = 0;
 }
 
 static inline int closedir(DIR *d) {
