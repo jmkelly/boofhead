@@ -108,7 +108,7 @@ fn scan_file(path: str, pat: str, quiet: bool) -> FileStat {
       ret out;
     }
   }
-  if size > 262144 {
+  if size > 65536 {
     ret scan_bytes(path, pat, quiet);
   }
   match io.open(path, Read) {
