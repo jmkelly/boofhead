@@ -108,18 +108,18 @@ Run `python3 tools/toolbench.py --runs 11` from the repo root on Linux to build,
 Replay commands in `build/toolbench/` with `BOOFHEAD_WORKERS` initially unset (120,000 JSON records, 600,000 CSV lines).
 `rg` is **ripgrep**, not GNU `grep`. Both sides use one worker for `-j1` and their own defaults otherwise.
 `bh-jq` and `bh-awk` implement only the programs shown. All outputs matched (sorted lines for tree walks, exact bytes otherwise).
-Speedup and RAM are original / Boofhead medians (wall time and peak RSS). [Host, versions, inputs and ranges](gates/toolbench.txt).
+Speedup and RAM are original / Boofhead medians (wall time and peak RSS), recorded on Intel Core i7-10810U, 12 logical CPUs; see [gates/toolbench.txt](gates/toolbench.txt) for host, versions, inputs and ranges.
 
 | Original command | Boofhead command | Original ms | Boofhead ms | Speedup | Original RSS (MiB) | Boofhead RSS (MiB) | RAM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore -j1 sockaddr_storage /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-rg tree sockaddr_storage /usr/include` | 516.5 | 1821.6 | 0.28x | 5.9 | 5.4 | 1.10x |
-| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore sockaddr_storage /usr/include` | `./bh-rg tree sockaddr_storage /usr/include` | 58.1 | 193.8 | 0.30x | 9.7 | 8.6 | 1.12x |
-| `fd -t f -H -I -F -s --color=never -j1 struct /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-fd struct /usr/include` | 65.5 | 41.4 | 1.58x | 9.1 | 5.2 | 1.76x |
-| `fd -t f -H -I -F -s --color=never struct /usr/include` | `./bh-fd struct /usr/include` | 14.6 | 13.9 | 1.05x | 15.5 | 4.3 | 3.61x |
-| `du -a -B512 /usr/include` | `./bh-du /usr/include` | 133.3 | 117.8 | 1.13x | 3.1 | 5.5 | 0.57x |
-| `jq -r '.[] \| select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_array.json` | `./bh-jq array corpus_array.json` | 796.6 | 152.3 | 5.23x | 203.7 | 2.2 | 93.12x |
-| `jq -r 'select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_ndjson.jsonl` | `./bh-jq ndjson corpus_ndjson.jsonl` | 538.4 | 149.3 | 3.61x | 3.9 | 2.2 | 1.77x |
-| `gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' corpus_awk.log` | `./bh-awk corpus_awk.log` | 1085.1 | 259.5 | 4.18x | 4.5 | 2.2 | 2.02x |
+| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore -j1 sockaddr_storage /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-rg tree sockaddr_storage /usr/include` | 366.4 | 284.3 | 1.29x | 5.9 | 2.4 | 2.43x |
+| `rg -F -n --no-heading --with-filename --text --hidden --no-ignore sockaddr_storage /usr/include` | `./bh-rg tree sockaddr_storage /usr/include` | 98.6 | 77.5 | 1.27x | 8.9 | 6.4 | 1.39x |
+| `fd -t f -H -I -F -s --color=never -j1 struct /usr/include` | `BOOFHEAD_WORKERS=1 ./bh-fd struct /usr/include` | 65.3 | 36.4 | 1.79x | 8.5 | 6.0 | 1.40x |
+| `fd -t f -H -I -F -s --color=never struct /usr/include` | `./bh-fd struct /usr/include` | 27.6 | 21.1 | 1.31x | 12.6 | 6.3 | 2.00x |
+| `du -a -B512 /usr/include` | `./bh-du /usr/include` | 111.8 | 87.3 | 1.28x | 2.8 | 2.2 | 1.29x |
+| `jq -r '.[] \| select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_array.json` | `./bh-jq array corpus_array.json` | 1256.0 | 249.4 | 5.04x | 203.7 | 2.2 | 93.77x |
+| `jq -r 'select(.active and .score >= 50) \| "\(.name) \(.score)"' corpus_ndjson.jsonl` | `./bh-jq ndjson corpus_ndjson.jsonl` | 833.2 | 242.4 | 3.44x | 3.9 | 2.2 | 1.82x |
+| `gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' corpus_awk.log` | `./bh-awk corpus_awk.log` | 1876.0 | 448.2 | 4.19x | 4.7 | 2.2 | 2.13x |
 
 ## The repository
 

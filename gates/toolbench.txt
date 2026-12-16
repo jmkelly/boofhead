@@ -1,77 +1,77 @@
 command: python3 tools/toolbench.py --runs 11 --record
-host: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz, 24 logical CPUs, kernel 7.3.6-17-omarchy, load 1.12
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical CPUs, kernel 7.3.6-11-omarchy, load 0.51
 cc: /usr/bin/cc (cc (GCC) 16.2.1 20260810)
 versions: rg ripgrep 16.0.0, fd fd 10.5.2, du du (GNU coreutils) 9.12, jq jq-1.8.2, gawk GNU Awk 5.4.1, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 not installed: jaq, mawk, dua, dust
-tree: /usr/include, 41225 entries, 354.0 MiB; ripgrep pattern 'sockaddr_storage', fd pattern 'struct'
+tree: /usr/include, 31004 entries, 287.5 MiB; ripgrep pattern 'sockaddr_storage', fd pattern 'struct'
 json: 120000 records, 13.6 MiB array and 13.5 MiB NDJSON; gawk: 600000 lines, 29.4 MiB
-build boofhead rg: 5448 ms
-build boofhead fd: 550 ms
-build boofhead du: 894 ms
-build boofhead jq: 701 ms
-build boofhead awk: 821 ms
-build total: 8413 ms (default C emitter, /usr/bin/cc)
+build boofhead rg: 23 ms
+build boofhead fd: 12 ms
+build boofhead du: 12 ms
+build boofhead jq: 15 ms
+build boofhead awk: 12 ms
+build total: 73 ms (default C emitter, /usr/bin/cc)
 outputs: 8 of 8 pairs matched
 runs: 11, median, 1 warm-up, tool then boofhead each round; RSS from wait4 ru_maxrss through bench/measure.c
 BOOFHEAD_WORKERS unset unless shown; bh-jq and bh-awk implement fixed programs.
 
 workload                             tool ms boofhead ms  speedup  tool MiB   bh MiB  RAM x
-ripgrep (rg): one worker              516.5     1821.6    0.28x      5.9     5.4  1.10x
+ripgrep (rg): one worker              366.4      284.3    1.29x      5.9     2.4  2.43x
     original: /usr/bin/rg -F -n --no-heading --with-filename --text --hidden --no-ignore -j1 sockaddr_storage /usr/include
-    Boofhead: BOOFHEAD_WORKERS=1 /home/james/Work/cairn/build/toolbench/bh-rg tree sockaddr_storage /usr/include
-    output bytes: tool 9438, boofhead 9438
-    tool min/med/max 504.6/516.5/539.1 ms (spread 6.7%), RSS 5.8/5.9/6.0 MiB
-    bh   min/med/max 1798.2/1821.6/1852.6 ms (spread 3.0%), RSS 5.2/5.4/5.5 MiB
-ripgrep (rg): default workers          58.1      193.8    0.30x      9.7     8.6  1.12x
+    Boofhead: BOOFHEAD_WORKERS=1 /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-rg tree sockaddr_storage /usr/include
+    output bytes: tool 9492, boofhead 9492
+    tool min/med/max 348.7/366.4/441.2 ms (spread 25.3%), RSS 5.7/5.9/6.0 MiB
+    bh   min/med/max 257.7/284.3/327.8 ms (spread 24.7%), RSS 2.3/2.4/2.5 MiB
+ripgrep (rg): default workers          98.6       77.5    1.27x      8.9     6.4  1.39x
     original: /usr/bin/rg -F -n --no-heading --with-filename --text --hidden --no-ignore sockaddr_storage /usr/include
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-rg tree sockaddr_storage /usr/include
-    output bytes: tool 9438, boofhead 9438
-    tool min/med/max 56.0/58.1/64.3 ms (spread 14.4%), RSS 9.2/9.7/10.1 MiB
-    bh   min/med/max 179.0/193.8/204.5 ms (spread 13.2%), RSS 8.1/8.6/9.0 MiB
-fd: one worker                         65.5       41.4    1.58x      9.1     5.2  1.76x
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-rg tree sockaddr_storage /usr/include
+    output bytes: tool 9492, boofhead 9492
+    tool min/med/max 94.6/98.6/107.3 ms (spread 12.9%), RSS 8.6/8.9/9.5 MiB
+    bh   min/med/max 75.8/77.5/95.6 ms (spread 25.5%), RSS 6.2/6.4/6.6 MiB
+fd: one worker                         65.3       36.4    1.79x      8.5     6.0  1.40x
     original: /usr/bin/fd -t f -H -I -F -s --color=never -j1 struct /usr/include
-    Boofhead: BOOFHEAD_WORKERS=1 /home/james/Work/cairn/build/toolbench/bh-fd struct /usr/include
-    output bytes: tool 8960, boofhead 8960
-    tool min/med/max 62.6/65.5/71.9 ms (spread 14.1%), RSS 8.8/9.1/9.3 MiB
-    bh   min/med/max 39.6/41.4/42.1 ms (spread 6.0%), RSS 5.0/5.2/5.3 MiB
-fd: default workers                    14.6       13.9    1.05x     15.5     4.3  3.61x
+    Boofhead: BOOFHEAD_WORKERS=1 /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-fd struct /usr/include
+    output bytes: tool 8449, boofhead 8449
+    tool min/med/max 60.4/65.3/83.7 ms (spread 35.6%), RSS 8.3/8.5/8.6 MiB
+    bh   min/med/max 34.2/36.4/43.6 ms (spread 25.7%), RSS 6.0/6.0/6.1 MiB
+fd: default workers                    27.6       21.1    1.31x     12.6     6.3  2.00x
     original: /usr/bin/fd -t f -H -I -F -s --color=never struct /usr/include
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-fd struct /usr/include
-    output bytes: tool 8960, boofhead 8960
-    tool min/med/max 13.8/14.6/15.8 ms (spread 14.2%), RSS 15.1/15.5/15.8 MiB
-    bh   min/med/max 13.6/13.9/15.0 ms (spread 9.9%), RSS 4.1/4.3/4.5 MiB
-disk usage: du -a -B512               133.3      117.8    1.13x      3.1     5.5  0.57x
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-fd struct /usr/include
+    output bytes: tool 8449, boofhead 8449
+    tool min/med/max 26.4/27.6/31.4 ms (spread 18.1%), RSS 12.2/12.6/12.8 MiB
+    bh   min/med/max 20.1/21.1/24.4 ms (spread 20.2%), RSS 6.1/6.3/6.6 MiB
+disk usage: du -a -B512               111.8       87.3    1.28x      2.8     2.2  1.29x
     original: /usr/bin/du -a -B512 /usr/include
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-du /usr/include
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-du /usr/include
     both walk /usr/include, lstat, and count hardlinked inodes once
-    tool min/med/max 130.3/133.3/136.6 ms (spread 4.7%), RSS 3.1/3.1/3.2 MiB
-    bh   min/med/max 112.8/117.8/124.0 ms (spread 9.5%), RSS 5.4/5.5/5.6 MiB
-json array: jq -r filter              796.6      152.3    5.23x    203.7     2.2 93.12x
-    original: /usr/bin/jq -r '.[] | select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/Work/cairn/build/toolbench/corpus_array.json
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-jq array /home/james/Work/cairn/build/toolbench/corpus_array.json
+    tool min/med/max 106.1/111.8/126.6 ms (spread 18.3%), RSS 2.8/2.8/2.9 MiB
+    bh   min/med/max 84.5/87.3/99.4 ms (spread 17.0%), RSS 2.1/2.2/2.2 MiB
+json array: jq -r filter             1256.0      249.4    5.04x    203.7     2.2 93.77x
+    original: /usr/bin/jq -r '.[] | select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_array.json
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-jq array /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_array.json
     output bytes: tool 449662, boofhead 449662
-    tool min/med/max 783.7/796.6/847.0 ms (spread 7.9%), RSS 203.6/203.7/203.8 MiB
-    bh   min/med/max 145.7/152.3/160.6 ms (spread 9.8%), RSS 2.2/2.2/2.3 MiB
-json NDJSON: jq -r filter             538.4      149.3    3.61x      3.9     2.2  1.77x
-    original: /usr/bin/jq -r 'select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/Work/cairn/build/toolbench/corpus_ndjson.jsonl
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-jq ndjson /home/james/Work/cairn/build/toolbench/corpus_ndjson.jsonl
+    tool min/med/max 1166.6/1256.0/1291.3 ms (spread 9.9%), RSS 203.6/203.7/203.7 MiB
+    bh   min/med/max 245.7/249.4/257.5 ms (spread 4.7%), RSS 2.1/2.2/2.2 MiB
+json NDJSON: jq -r filter             833.2      242.4    3.44x      3.9     2.2  1.82x
+    original: /usr/bin/jq -r 'select(.active and .score >= 50) | "\(.name) \(.score)"' /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_ndjson.jsonl
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-jq ndjson /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_ndjson.jsonl
     output bytes: tool 449662, boofhead 449662
-    tool min/med/max 528.8/538.4/578.4 ms (spread 9.2%), RSS 3.8/3.9/4.0 MiB
-    bh   min/med/max 144.5/149.3/152.4 ms (spread 5.2%), RSS 2.0/2.2/2.3 MiB
-log fields: gawk -F, aggregate       1085.1      259.5    4.18x      4.5     2.2  2.02x
-    original: /usr/bin/gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' /home/james/Work/cairn/build/toolbench/corpus_awk.log
-    Boofhead: /home/james/Work/cairn/build/toolbench/bh-awk /home/james/Work/cairn/build/toolbench/corpus_awk.log
+    tool min/med/max 799.2/833.2/926.7 ms (spread 15.3%), RSS 3.9/3.9/4.0 MiB
+    bh   min/med/max 237.7/242.4/293.2 ms (spread 22.9%), RSS 2.1/2.2/2.2 MiB
+log fields: gawk -F, aggregate       1876.0      448.2    4.19x      4.7     2.2  2.13x
+    original: /usr/bin/gawk -F, '{ n[$2] += 1; total[$2] += $6; if ($5 >= 500) errors++ } END { PROCINFO["sorted_in"] = "@ind_str_asc"; for (h in n) printf "%s %d %d\n", h, n[h], total[h]; printf "errors %d\n", errors }' /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_awk.log
+    Boofhead: /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/bh-awk /home/james/.paseo/worktrees/2gwcj870/boofhead-bakeoff-fd-deepseek/build/toolbench/corpus_awk.log
     output bytes: tool 590, boofhead 590
-    tool min/med/max 1067.8/1085.1/1147.3 ms (spread 7.3%), RSS 4.5/4.5/4.6 MiB
-    bh   min/med/max 248.5/259.5/278.3 ms (spread 11.5%), RSS 2.1/2.2/2.3 MiB
+    tool min/med/max 1818.3/1876.0/1974.2 ms (spread 8.3%), RSS 4.5/4.7/4.8 MiB
+    bh   min/med/max 438.7/448.2/531.3 ms (spread 20.7%), RSS 1.9/2.2/2.2 MiB
 
 speedup is tool median / boofhead median (>1 means Boofhead is faster); RAM x is tool RSS / boofhead RSS (>1 means Boofhead uses less).
 rg/fd/du stdout compared as sorted lines including duplicates; jq/gawk stdout compared byte for byte. Timed output goes to /dev/null.
-summary rg-j1      speedup 0.28x tool/bh (516 ms vs 1822 ms), RAM 1.10x tool/bh (5.9 vs 5.4 MiB; below 1 means Boofhead uses more)
-summary rg-default speedup 0.30x tool/bh (58 ms vs 194 ms), RAM 1.12x tool/bh (9.7 vs 8.6 MiB; below 1 means Boofhead uses more)
-summary fd-j1      speedup 1.58x tool/bh (65 ms vs 41 ms), RAM 1.76x tool/bh (9.1 vs 5.2 MiB; below 1 means Boofhead uses more)
-summary fd-default speedup 1.05x tool/bh (15 ms vs 14 ms), RAM 3.61x tool/bh (15.5 vs 4.3 MiB; below 1 means Boofhead uses more)
-summary du         speedup 1.13x tool/bh (133 ms vs 118 ms), RAM 0.57x tool/bh (3.1 vs 5.5 MiB; below 1 means Boofhead uses more)
-summary jq-array   speedup 5.23x tool/bh (797 ms vs 152 ms), RAM 93.12x tool/bh (203.7 vs 2.2 MiB; below 1 means Boofhead uses more)
-summary jq-ndjson  speedup 3.61x tool/bh (538 ms vs 149 ms), RAM 1.77x tool/bh (3.9 vs 2.2 MiB; below 1 means Boofhead uses more)
-summary awk        speedup 4.18x tool/bh (1085 ms vs 259 ms), RAM 2.02x tool/bh (4.5 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary rg-j1      speedup 1.29x tool/bh (366 ms vs 284 ms), RAM 2.43x tool/bh (5.9 vs 2.4 MiB; below 1 means Boofhead uses more)
+summary rg-default speedup 1.27x tool/bh (99 ms vs 78 ms), RAM 1.39x tool/bh (8.9 vs 6.4 MiB; below 1 means Boofhead uses more)
+summary fd-j1      speedup 1.79x tool/bh (65 ms vs 36 ms), RAM 1.40x tool/bh (8.5 vs 6.0 MiB; below 1 means Boofhead uses more)
+summary fd-default speedup 1.31x tool/bh (28 ms vs 21 ms), RAM 2.00x tool/bh (12.6 vs 6.3 MiB; below 1 means Boofhead uses more)
+summary du         speedup 1.28x tool/bh (112 ms vs 87 ms), RAM 1.29x tool/bh (2.8 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary jq-array   speedup 5.04x tool/bh (1256 ms vs 249 ms), RAM 93.77x tool/bh (203.7 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary jq-ndjson  speedup 3.44x tool/bh (833 ms vs 242 ms), RAM 1.82x tool/bh (3.9 vs 2.2 MiB; below 1 means Boofhead uses more)
+summary awk        speedup 4.19x tool/bh (1876 ms vs 448 ms), RAM 2.13x tool/bh (4.7 vs 2.2 MiB; below 1 means Boofhead uses more)

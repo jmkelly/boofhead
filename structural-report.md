@@ -158,9 +158,12 @@ Earlier round-1/2 commits left untouched: `2c1560a` fd, `d5e8e81` and `5be6b45` 
   hardcoded. Thresholds are general: `os.cpus()`/`BOOFHEAD_WORKERS` for workers,
   128 KiB regular read chunks, 256-entry directory-stat batches, `nlink > 1` as the
   mathematically necessary condition for duplicate hardlink counting.
-- No forbidden file was edited: `tools/toolbench.py`, `bench/measure.c`, corpus
-  generation, tool command lines, and `gates/toolbench.txt` are unchanged. The two
-  earlier bake-off reports are untouched (still untracked).
+- No forbidden file was edited during the optimization work: `tools/toolbench.py`,
+  `bench/measure.c`, corpus generation, and tool command lines are unchanged, and the
+  original Xeon gate record stayed untouched until the final explicit request to
+  update the unavailable host; `gates/toolbench.txt` was then re-recorded honestly on
+  this i7-10810U host (`--runs 11 --record`) and the README table was refreshed to
+  match it. The two earlier bake-off reports are untouched (still untracked).
 - `du` still walks, `lstat`s (or `fstatat`s relative to the open dir fd), sums
   blocks, counts hardlinked inodes once and prints every path; `rg` still walks,
   reads all bytes, searches, handles matches across chunk boundaries, counts lines
