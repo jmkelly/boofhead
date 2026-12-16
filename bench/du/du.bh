@@ -68,8 +68,12 @@ fn seen_before(seen: mut Seen, dev: u64, ino: u64) -> bool {
   ret seen_pair(mut seen.by_pair, dev, ino);
 }
 
-fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
+// One path buffer is reused down the whole walk: the child path is a
+// region-scoped copy for the lstat, and a fresh copy only when the walk
+// descends, so no per-entry Buf allocation or release is needed.
+fn walk(path: str, blocks: u64, seen: mut Seen, pb: mut Buf) -> u64 {
   let total: u64 = blocks;
+  let sep: str = join_sep(path);
   match os.listdir(path) {
     Ok(entries) => {
       let i: u64 = 0;
@@ -81,8 +85,12 @@ fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
         let st_dev: u64 = 0;
         let st_ino: u64 = 0;
         let err_kind: i32 = 0;
+        call buf.clear(mut pb);
+        call buf.push_str(mut pb, path);
+        call buf.push_str(mut pb, sep);
+        call buf.push_str(mut pb, name);
         region {
-          let child_tmp: str = join_path(path, name);
+          let child_tmp: str = buf.str(pb);
           match os.lstat(child_tmp) {
             Ok(st) => {
               set ok = true;
@@ -95,13 +103,13 @@ fn walk(path: str, blocks: u64, seen: mut Seen) -> u64 {
           }
         }
         if not ok {
-          call io.eprint("du: ", path, join_sep(path), name, ": ", err_kind, "\n");
+          call io.eprint("du: ", path, sep, name, ": ", err_kind, "\n");
         } else if is_dir {
-          let child: str = join_path(path, name);
-          set total = total + walk(child, st_blocks, mut seen);
+          let child: str = buf.str(pb);
+          set total = total + walk(child, st_blocks, mut seen, mut pb);
         } else if not seen_before(mut seen, st_dev, st_ino) {
           set total = total + st_blocks;
-          call io.print(st_blocks, "\t", path, join_sep(path), name, "\n");
+          call io.print(st_blocks, "\t", path, sep, name, "\n");
         }
         set i = i + 1;
       }
@@ -128,7 +136,9 @@ fn main() -> i32 {
           base_dev: st.dev,
           split: false
         };
-        let _total: u64 = walk(args[0], st.blocks, mut seen);
+        let pb: Buf = buf.init();
+        let _total: u64 = walk(args[0], st.blocks, mut seen, mut pb);
+        call buf.release(pb);
       } else {
         call io.print(st.blocks, "\t", args[0], "\n");
       }
