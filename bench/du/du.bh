@@ -7,6 +7,7 @@ use buf;
 use io;
 use map;
 use os;
+use str;
 use vec;
 
 struct Seen {
@@ -14,21 +15,6 @@ struct Seen {
   by_pair: Map[str, bool],
   base_dev: u64,
   split: bool
-}
-
-fn join_sep(dir: str) -> str {
-  if dir.len == 0 or dir[dir.len - 1] == 47 {
-    ret "";
-  }
-  ret "/";
-}
-
-fn join_path(dir: str, name: str) -> str {
-  let out: Buf = buf.init();
-  call buf.push_str(mut out, dir);
-  call buf.push_str(mut out, join_sep(dir));
-  call buf.push_str(mut out, name);
-  ret buf.take_str(out);
 }
 
 fn inode_key(dev: u64, ino: u64) -> str {
@@ -68,56 +54,77 @@ fn seen_before(seen: mut Seen, dev: u64, ino: u64) -> bool {
   ret seen_pair(mut seen.by_pair, dev, ino);
 }
 
-// One path buffer is reused down the whole walk: the child path is a
-// region-scoped copy for the lstat, and a fresh copy only when the walk
-// descends, so no per-entry Buf allocation or release is needed.
-fn walk(path: str, blocks: u64, seen: mut Seen, pb: mut Buf) -> u64 {
+// `pb` carries the current directory path in its first `dir_len` bytes. Each
+// entry appends its slash and name for one view and the next iteration
+// truncates back, so the whole walk builds paths in one reused buffer with no
+// per-entry copy. Only inodes with more than one link can be counted twice,
+// so the seen map holds only those.
+fn walk(dir_len: u64, blocks: u64, seen: mut Seen, pb: mut Buf) -> u64 {
   let total: u64 = blocks;
-  let sep: str = join_sep(path);
-  match os.listdir(path) {
-    Ok(entries) => {
-      let i: u64 = 0;
-      while i < entries.len {
-        let name: str = entries[i].name;
-        let ok: bool = false;
-        let is_dir: bool = false;
-        let st_blocks: u64 = 0;
-        let st_dev: u64 = 0;
-        let st_ino: u64 = 0;
-        let err_kind: i32 = 0;
-        call buf.clear(mut pb);
-        call buf.push_str(mut pb, path);
-        call buf.push_str(mut pb, sep);
-        call buf.push_str(mut pb, name);
-        region {
-          let child_tmp: str = buf.str(pb);
-          match os.lstat(child_tmp) {
-            Ok(st) => {
-              set ok = true;
-              set is_dir = st.is_dir;
-              set st_blocks = st.blocks;
-              set st_dev = st.dev;
-              set st_ino = st.ino;
-            },
-            Err(e) => { set err_kind = e.kind; }
+  let base: u64 = pb.len;
+  let need_sep: bool = base == 0 or pb[base - 1] != 47;
+  let first: u64 = base;
+  if need_sep {
+    call buf.push(mut pb, 47);
+    set base = base + 1;
+  }
+  let sep_len: u64 = base - first;
+  let subnames: Buf = buf.init();
+  let subblocks: Vec[u64] = vec.init();
+  let start: u64 = 0;
+  let eof: bool = false;
+  while not eof {
+    match os.listdir_stat_range(buf.view(pb), start, 256) {
+      Ok(entries) => {
+        let n: u64 = entries.len;
+        if n == 0 {
+          set eof = true;
+        } else {
+          let i: u64 = 0;
+          while i < n {
+            let ent: DirStat = entries[i];
+            if ent.is_dir {
+              call buf.push_str(mut subnames, ent.name);
+              call buf.push(mut subnames, 0);
+              call vec.push(mut subblocks, ent.blocks);
+            } else {
+              call buf.push_str(mut pb, ent.name);
+              if ent.nlink <= 1 or not seen_before(mut seen, ent.dev, ent.ino) {
+                set total = total + ent.blocks;
+                call io.print(ent.blocks, "\t", buf.view(pb), "\n");
+              }
+              call buf.truncate(mut pb, first + sep_len);
+            }
+            set i = i + 1;
+          }
+          set start = start + n;
+          if n < 256 {
+            set eof = true;
           }
         }
-        if not ok {
-          call io.eprint("du: ", path, sep, name, ": ", err_kind, "\n");
-        } else if is_dir {
-          let child: str = buf.str(pb);
-          set total = total + walk(child, st_blocks, mut seen, mut pb);
-        } else if not seen_before(mut seen, st_dev, st_ino) {
-          set total = total + st_blocks;
-          call io.print(st_blocks, "\t", path, sep, name, "\n");
-        }
-        set i = i + 1;
+        call vec.release(entries);
+      },
+      Err(e) => {
+        call io.eprint("du: ", buf.view(pb), ": ", e.kind, "\n");
+        set eof = true;
       }
-      call vec.release(entries);
-    },
-    Err(e) => { call io.eprint("du: ", path, ": ", e.kind, "\n"); }
+    }
   }
-  call io.print(total, "\t", path, "\n");
+  let si: u64 = 0;
+  let pos: u64 = 0;
+  while si < subblocks.len {
+    let endn: u64 = str.scan(buf.view(subnames), pos, subnames.len, 0);
+    call buf.truncate(mut pb, base);
+    call buf.push_str(mut pb, str.sub(buf.view(subnames), pos, endn));
+    let child_len: u64 = pb.len;
+    set total = total + walk(child_len, subblocks[si], mut seen, mut pb);
+    set pos = endn + 1;
+    set si = si + 1;
+  }
+  call buf.release(subnames);
+  call vec.release(subblocks);
+  call buf.truncate(mut pb, first);
+  call io.print(total, "\t", buf.view(pb), "\n");
   ret total;
 }
 
@@ -137,7 +144,8 @@ fn main() -> i32 {
           split: false
         };
         let pb: Buf = buf.init();
-        let _total: u64 = walk(args[0], st.blocks, mut seen, mut pb);
+        call buf.push_str(mut pb, args[0]);
+        let _total: u64 = walk(pb.len, st.blocks, mut seen, mut pb);
         call buf.release(pb);
       } else {
         call io.print(st.blocks, "\t", args[0], "\n");
