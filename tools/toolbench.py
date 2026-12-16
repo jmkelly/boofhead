@@ -50,6 +50,14 @@ def fail(msg):
     raise Failure(msg)
 
 
+def shown(text):
+    text = str(text)
+    root = str(ROOT) + os.sep
+    if text == str(ROOT):
+        return "."
+    return text[len(root):] if text.startswith(root) else text
+
+
 def cpu_model():
     try:
         with open("/proc/cpuinfo", "r", encoding="utf-8", errors="replace") as f:
@@ -295,7 +303,7 @@ def main():
 
     report = Report(args.record)
     report.say(f"command: python3 tools/toolbench.py "
-               f"{' '.join(sys.argv[1:])}".rstrip())
+               f"{' '.join(shown(a) for a in sys.argv[1:])}".rstrip())
     report.say(f"host: {cpu_model()}, {os.cpu_count()} logical CPUs, kernel {os.uname().release}, "
                f"load {os.getloadavg()[0]:.2f}")
     report.say(f"cc: {cc} ({run([cc, '--version']).stdout.decode().splitlines()[0]})")
@@ -389,8 +397,8 @@ def main():
         report.say(f"{pair.label:34} {ms(ts['median']):8.1f} "
                    f"{ms(bs['median']):10.1f} {speedup:7.2f}x "
                    f"{mib(tr['median']):8.1f} {mib(br['median']):7.1f} {ramx:5.2f}x")
-        report.say(f"    original: {shlex.join(pair.tool_argv)}")
-        report.say(f"    Boofhead: {pair.prefix}{shlex.join(pair.bh_argv)}")
+        report.say(f"    original: {shlex.join(shown(a) for a in pair.tool_argv)}")
+        report.say(f"    Boofhead: {pair.prefix}{shlex.join(shown(a) for a in pair.bh_argv)}")
         report.say(f"    {pair.note}" if pair.note else
                    f"    output bytes: tool {pair.tool_bytes}, boofhead {pair.bh_bytes}")
         report.say(f"    tool min/med/max {ms(ts['min']):.1f}/{ms(ts['median']):.1f}/"

@@ -959,7 +959,7 @@ def report(title: str, tasks: list[Task], runs: list[dict], settings: Settings,
     lines.append("commands")
     lines.append("  solver: " + solver_command(settings, pi, template))
     lines.append("  boofhead:  " + " ".join(map(str, build_argv("boofhead", rustc))))
-    lines.append("  rust:   " + " ".join(map(str, build_argv("rust", rustc))))
+    lines.append("  rust:   " + public_path(" ".join(map(str, build_argv("rust", rustc)))))
     lines.append(f"  check:  {CHECK} (public cases only)")
     lines.append("")
     if runs:
@@ -1037,9 +1037,19 @@ def solver_command(settings: Settings, pi: str, template: str) -> str:
               f"--tmpfs {home}/.pi --dir {home}/.pi/agent/bin "
               f"--chdir <workspace> --setenv HOME {home} "
               f"--setenv PI_CODING_AGENT_DIR /agent -- ")
-    return (f"{prefix}{pi} --model {settings.model} --thinking {settings.thinking} "
-            f"--no-session --no-skills --no-mcp --no-context-files --mode json -p "
-            f"<rendered eval/prompt.txt sha256:{digest}>")
+    shown_command = (f"{prefix}{pi} --model {settings.model} --thinking {settings.thinking} "
+                     f"--no-session --no-skills --no-mcp --no-context-files --mode json -p "
+                     f"<rendered eval/prompt.txt sha256:{digest}>")
+    return public_path(shown_command)
+
+
+def public_path(text: str) -> str:
+    home = str(Path.home())
+    if text == home:
+        return "$HOME"
+    if text.startswith(home + os.sep):
+        return "$HOME" + text[len(home):]
+    return text
 
 
 # ---------------------------------------------------------------- main
