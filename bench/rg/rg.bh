@@ -64,7 +64,134 @@ fn buf_contains(line: view Buf, pat: str) -> bool {
   ret false;
 }
 
+// Walk the lines of one whole-file string. Every line is a `str.sub` view, so
+// the search is the library's vectorised `str.find` and line breaks are
+// `str.scan` (memchr): nothing is copied per byte.
+fn scan_lines(s: str, path: str, pat: str, quiet: bool, first: u64) -> u64 {
+  let hits: u64 = 0;
+  let n: u64 = first;
+  let i: u64 = 0;
+  while i < s.len {
+    let le: u64 = str.scan(s, i, s.len, nl);
+    let line: str = str.sub(s, i, le);
+    if str_find(line, pat) {
+      set hits = hits + 1;
+      if not quiet {
+        call io.print(path, ":", n, ":", line, "\n");
+      }
+    }
+    set n = n + 1;
+    set i = le + 1;
+  }
+  ret hits;
+}
+
+fn str_find(hay: str, pat: str) -> bool {
+  match str.find(hay, pat) {
+    Some(_) => { ret true; },
+    None => { ret false; }
+  }
+  ret false;
+}
+
+// A file that fits in one chunk is scanned as a whole-file string: one read,
+// one copy into the region, then line views. A larger file keeps the byte-wise
+// path below, which holds no more than one chunk, so peak memory does not grow
+// with the largest file in the tree.
+fn scan_file(path: str, pat: str, quiet: bool) -> FileStat {
+  let out: FileStat = FileStat { hits: 0, bytes: 0 };
+  let size: u64 = 0;
+  match os.lstat(path) {
+    Ok(st) => { set size = st.size; },
+    Err(e) => {
+      call io.eprint("rg: ", path, ": ", e.kind, "\n");
+      ret out;
+    }
+  }
+  if size > 262144 {
+    ret scan_bytes(path, pat, quiet);
+  }
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_str(f) {
+        Ok(data) => {
+          set out.bytes = data.len;
+          set out.hits = scan_lines(data, path, pat, quiet, 1);
+        },
+        Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret out;
+}
+
+fn scan_bytes(path: str, pat: str, quiet: bool) -> FileStat {
+  let out: FileStat = FileStat { hits: 0, bytes: 0 };
+  match io.open(path, Read) {
+    Ok(f) => {
+      let chunk: Buf = buf.init();
+      let line: Buf = buf.init();
+      let lineno: u64 = 1;
+      let eof: bool = false;
+      while not eof {
+        match io.read_chunk(f, mut chunk, 65536) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              set out.bytes = out.bytes + got;
+              let i: u64 = 0;
+              while i < chunk.len {
+                let b: u8 = chunk[i];
+                if b == nl {
+                  if buf_contains(line, pat) {
+                    set out.hits = out.hits + 1;
+                    if not quiet {
+                      region {
+                        let text: str = buf.str(line);
+                        call io.print(path, ":", lineno, ":", text, "\n");
+                      }
+                    }
+                  }
+                  set lineno = lineno + 1;
+                  call buf.clear(mut line);
+                } else {
+                  call buf.push(mut line, b);
+                }
+                set i = i + 1;
+              }
+            }
+          },
+          Err(e) => {
+            call io.eprint("rg: ", path, ": ", e.kind, "\n");
+            set eof = true;
+          }
+        }
+      }
+      if line.len > 0 and buf_contains(line, pat) {
+        set out.hits = out.hits + 1;
+        if not quiet {
+          region {
+            let text: str = buf.str(line);
+            call io.print(path, ":", lineno, ":", text, "\n");
+          }
+        }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+      call buf.release(chunk);
+      call buf.release(line);
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret out;
+}
+
 fn read_file(path: str, pat: str, mode: str) -> FileStat {
+  if str.eq(mode, "scan") {
+    ret scan_file(path, pat, false);
+  }
   let out: FileStat = FileStat { hits: 0, bytes: 0 };
   let search: bool = not str.eq(mode, "io") and not str.eq(mode, "copy");
   let quiet: bool = str.eq(mode, "count") or str.eq(mode, "fastcount");
