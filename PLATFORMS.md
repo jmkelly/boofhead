@@ -59,13 +59,10 @@ because `cc_win` calls it. Open a Developer PowerShell for Visual Studio 2022 so
 run. In `cmd`, set the same variables with `set CC=%CD%\win32\cc_win.exe` and
 `set PATH=%CD%\build;%PATH%`.
 
-Set the line-ending policy before the first checkout, because the bootstrap and corpus
-fixtures are compared byte for byte. A checkout that already has CRLF needs a fresh
-clone after this setting changes:
-
-```
-git config --global core.autocrlf false
-```
+`.gitattributes` disables line-ending conversion because the bootstrap and corpus
+fixtures are compared byte for byte, so no global git setting is needed. A clone made
+before that file existed needs a fresh clone, or, with no uncommitted work,
+`git rm --cached -r . && git reset --hard` in its root.
 
 `win32/cc_win.exe` translates the driver's GNU-style `cc` flags, calls `cl.exe`, and
 force-includes `win32/win32_compat.h`. Keep it beside `win32_compat.h`, `include\`,

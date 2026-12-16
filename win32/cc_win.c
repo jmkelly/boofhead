@@ -311,6 +311,8 @@ int main(int argc, char **argv) {
     int compile_only = 0;
     int i;
     char work[MAX_PATH * 4];
+    char rewrite[MAX_PATH * 2];
+    char link_obj[MAX_PATH * 2 + 32];
     Str clargs;
     Str cmdline;
 
@@ -380,11 +382,12 @@ int main(int argc, char **argv) {
     }
 
     work[0] = 0;
+    rewrite[0] = 0;
+    link_obj[0] = 0;
     if (source) snprintf(work, sizeof(work), "%s", source);
     if (source && file_contains(source, "({")) {
         Str py;
-        char tmp[MAX_PATH * 2];
-        snprintf(tmp, sizeof(tmp), "%s.win%lu.c", source,
+        snprintf(rewrite, sizeof(rewrite), "%s.win%lu.c", source,
                  (unsigned long)GetCurrentProcessId());
         str_init(&py);
         str_add(&py, "python ");
@@ -392,15 +395,16 @@ int main(int argc, char **argv) {
         str_add(&py, " ");
         str_quote(&py, source);
         str_add(&py, " ");
-        str_quote(&py, tmp);
+        str_quote(&py, rewrite);
         if (run_process(&py, 1) != 0) {
             fprintf(stderr, "cc_win: statement-expression rewrite failed for %s\n",
                     source);
             free(py.data);
-            return 3;
+            i = 3;
+            goto cleanup;
         }
         free(py.data);
-        snprintf(work, sizeof(work), "%s", tmp);
+        snprintf(work, sizeof(work), "%s", rewrite);
     }
 
     str_init(&clargs);
@@ -429,6 +433,20 @@ int main(int argc, char **argv) {
     } else if (output) {
         str_add(&clargs, " /Fe");
         str_quote(&clargs, output);
+    }
+    if (source && !compile_only) {
+        int len = snprintf(link_obj, sizeof(link_obj), "%s.%lu.obj",
+                           output ? output : source,
+                           (unsigned long)GetCurrentProcessId());
+        if (len < 0 || (size_t)len >= sizeof(link_obj)) {
+            fprintf(stderr, "cc_win: object path too long for %s\n",
+                    output ? output : source);
+            free(clargs.data);
+            i = 3;
+            goto cleanup;
+        }
+        str_add(&clargs, " /Fo");
+        str_quote(&clargs, link_obj);
     }
     if (source) {
         str_add(&clargs, " ");
@@ -482,5 +500,7 @@ int main(int argc, char **argv) {
     free(cmdline.data);
 cleanup:
     while (n_copies) DeleteFileA(copies[--n_copies]);
+    if (rewrite[0]) DeleteFileA(rewrite);
+    if (link_obj[0]) DeleteFileA(link_obj);
     return i;
 }

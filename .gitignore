@@ -22,5 +22,6 @@ brand/scripts/fonts/*.ttf
 MODEL-ACCESS.md
 
 *.o
+*.obj
 .DS_Store
 .env

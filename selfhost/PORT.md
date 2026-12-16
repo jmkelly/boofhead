@@ -20,7 +20,7 @@ proven index bound.
 One Boofhead program, one binary, modules from `selfhost/`.
 
 ```
-./boofhead build selfhost/main.bh -o build/boofhead-c-stage1
+./boofhead build selfhost/main.bh -o build/boofhead-selfhost
 ./boofhead build examples/sum.bh --emit=asm -o build/sum   # native backend, Linux x86-64
 python3 tools/g7.py              # native against C, on every program
 python3 tools/g5.py              # four stages, corpus, fmt and grammar
@@ -199,7 +199,7 @@ host, and `tools/g5.py` holds the same ground now.
 | 4 | types, library | 163-line byte comparison of types and builtin resolution |
 | 5 | checker | 96 of 96 corpus cases on code, file, start, and end |
 | 6 | codegen | `tools/g4.py --c`, 63 of 63 byte identical |
-| 7 | driver | `tools/corpus.py --boofhead build/boofhead-c-stage1`, 96 of 96 |
+| 7 | driver | `tools/corpus.py --boofhead build/boofhead-selfhost`, 96 of 96 |
 | 8 | gate | `gates/G4.txt`, docs and decisions updated |
 
 ## Result

@@ -341,8 +341,8 @@ static inline int clock_gettime(int clk, struct timespec *ts) {
     }
 }
 
-/* The generated program defines main(argc, argv); rename it and supply the
- * real entry point so stdio is switched to binary before any program code. */
+/* The runtime defines main(argc, argv); rename it in that translation unit and
+ * supply the entry point that switches stdio to binary before any program code. */
 #ifdef BOOFHEAD_WIN_HAS_MAIN
 int boofhead_win_native_main(int argc, char **argv);
 int main(int argc, char **argv) {

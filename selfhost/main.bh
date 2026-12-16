@@ -837,9 +837,9 @@ fn cc_argv(cc: str, cpath: str, out: str) -> Vec[str] {
   let argv: Vec[str] = vec.with_cap(8);
   call vec.push(mut argv, cc); call vec.push(mut argv, "-std=gnu11");
   call vec.push(mut argv, "-O2"); call vec.push(mut argv, "-fno-strict-aliasing");
-  call vec.push(mut argv, "-lm"); call vec.push(mut argv, "-pthread");
+  call vec.push(mut argv, "-pthread");
   call vec.push(mut argv, "-o"); call vec.push(mut argv, out);
-  call vec.push(mut argv, cpath);
+  call vec.push(mut argv, cpath); call vec.push(mut argv, "-lm");
   ret argv;
 }
 

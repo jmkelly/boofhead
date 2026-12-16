@@ -86,7 +86,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - **Emitter order is contract.** Interning, declaration order, binding uids, and temp
   numbering follow one traversal, so two builds of one source emit the same bytes.
 - **Temp files persist.** Boofhead-0 has no file removal, so the C or assembly, the object,
-  and the runtime object stay under the host temp directory (`/tmp` on POSIX, `%TEMP%` on Windows) keyed by text hash, never shared mid-write.
+  and the runtime object stay under the host temp root (`BOOFHEAD_TMPDIR`, then `TMPDIR`, then `/tmp` on POSIX or `%TEMP%` on Windows) keyed by text hash, never shared mid-write.
 - **Artifacts are content addressed.** The key is the text hash mixed with the driver; a
   hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
   warm corpus 0.2s. The runtime object uses runtime text and driver as its key. The entry is

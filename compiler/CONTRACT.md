@@ -35,9 +35,9 @@ object with keys `version`, `keywords`, `grammar`, `codes`, `traps` to stdout.
 
 `boofhead build` writes program C keyed by its text, compiles it to its own object, and
 links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
-writes the combined single-TU C, invokes `cc` with `-std=gnu11 -O2 -fno-strict-aliasing -pthread -lm -o <output>`, and prints the C path.
+writes the combined single-TU C, invokes `cc -std=gnu11 -O2 -fno-strict-aliasing -pthread -o <output> <c> -lm`, and prints the C path.
 On Windows, `win32/cc_win` translates those flags for MSVC. Temporary paths are
-`$BOOFHEAD_TMPDIR`, then `$TMPDIR`, then `/tmp` on POSIX, or `%TEMP%`, `%TMP%`, then `.` on Windows, with a `boofhead-<hash><suffix>` name appended; they are left (no removal in Boofhead-0).
+`$BOOFHEAD_TMPDIR`, then `$TMPDIR` (on both platforms), then on Windows `%TEMP%`, `%TMP%`, then `.`, or `/tmp` on POSIX, with a `boofhead-<hash><suffix>` name appended; they are left (no removal in Boofhead-0).
 `--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
 the runtime object. The default output is `<stem>` beside the root file. `boofhead run`
 builds to a temporary directory, runs the binary with the remaining arguments, and returns
@@ -50,13 +50,13 @@ first 20 bytes must match that row, and only a match is renamed to `-o`; a misma
 `B0003`. `run`, `test`, and `--emit=asm` take no target.
 
 Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
-mixed with the driver string and the target, the entry is `<BOOFHEAD_CACHE>/<key>.bin`,
-and `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache`, or `%TEMP%\boofhead-cache` on Windows. A hit copies the entry to `-o`
-(or execs it, for `run`) and never invokes the toolchain; a miss builds as above and
-stores the result. The store writes beside the entry and renames it into place, so a
-concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache,
-because it asks for the emitted text. The key covers the generated program, not the
-toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
+mixed with the driver string and the target, the entry is `<BOOFHEAD_CACHE>/<key>.bin`.
+`BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache` on POSIX, ignoring `TMPDIR`, and on
+Windows to `boofhead-cache` under the temp root above, so `BOOFHEAD_TMPDIR` and `TMPDIR`
+win before `%TEMP%`. A hit copies the entry to `-o` (or execs it, for `run`) and never
+invokes the toolchain; a miss builds as above and stores the result. The store writes
+beside the entry and renames it into place, so a concurrent build never reads a partial
+file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text. The key covers the generated program, not the toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current
 working directory when possible. `Span.file` is that string. Sort diagnostics by `(file, start, code)`.

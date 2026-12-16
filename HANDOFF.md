@@ -9,7 +9,7 @@ lives in the issue tracker.
 ## Commands
 
 ```
-./boofhead build selfhost/main.bh --emit=asm -o build/boofhead-native    # 1.31s, the dev loop
+./boofhead build selfhost/main.bh --emit=asm -o build/boofhead-selfhost    # 1.31s, the dev loop
 python3 tools/corpus.py
 python3 tools/strict.py                                    # emitted C, -Werror, sanitizers; Linux
 python3 tools/g8.py --record                                # v1 surface
@@ -40,9 +40,9 @@ emitter changed: `tools/bootstrap.py` runs the compiler with `CC=true`, so the l
 rebuild a missing stage 0, and one pass emits the compiler with the previous compiler. Keep
 `build/boofhead-c` present and run bootstrap, a serial build, then bootstrap again before
 `--check`. After a bootstrap, run one build serially before any `-j` sweep so parallel
-invocations do not each rebuild stage 0. `BOOFHEAD_CACHE` names the artifact cache
-(`/tmp/boofhead-cache` on POSIX, `%TEMP%\boofhead-cache` on Windows); `BOOFHEAD_TMPDIR`
-or `TMPDIR` (or `%TEMP%` on Windows) names the temp root, so give each worktree its own on a shared host.
+invocations do not each rebuild stage 0. `BOOFHEAD_TMPDIR`, then `TMPDIR`, names the temp
+root (fallback `/tmp`, or `%TEMP%` on Windows). `BOOFHEAD_CACHE` names the artifact cache
+(`/tmp/boofhead-cache` on POSIX; on Windows under the temp root). Give each worktree its own on a shared host.
 
 ## Layout
 
