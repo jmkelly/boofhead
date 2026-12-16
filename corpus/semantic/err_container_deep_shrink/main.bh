@@ -1,0 +1,22 @@
+use buf;
+use map;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[u64] = vec.with_cap(1);
+  region {
+    call vec.shrink(mut v);
+  }
+  let b: Buf = buf.init();
+  region {
+    call buf.shrink(mut b);
+  }
+  let m: Map[u64, u64] = map.init();
+  region {
+    call map.shrink(mut m);
+  }
+  call vec.release(v);
+  call buf.release(b);
+  call map.release(m);
+  ret 0;
+}

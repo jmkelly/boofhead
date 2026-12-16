@@ -392,7 +392,7 @@ The three allocation patterns are:
 
 1. Per-iteration region. `while c { region { ... } }` bounds memory at one iteration.
 2. Retained container. A `Vec` or `Map` declared outside the loop, reused with
-   `vec.clear` and `map.clear`, which keep capacity. Growing it inside a deeper
+   `vec.clear` and `map.clear`, which keep capacity. Growing or shrinking it inside a deeper
    `region` is rejected (`E0302`), because its elements can carry pointers from the
    current depth and one symbolic depth is cheaper than per-element comparison.
 3. Program region. One long lived arena for data that lives for the whole run.

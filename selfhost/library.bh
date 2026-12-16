@@ -1532,12 +1532,15 @@ fn is_allocating_mut(key: str) -> bool {
   if str.eq(key, "vec.insert") { ret true; }
   if str.eq(key, "vec.copy") { ret true; }
   if str.eq(key, "vec.reserve") { ret true; }
+  if str.eq(key, "vec.shrink") { ret true; }
   if str.eq(key, "map.set") { ret true; }
+  if str.eq(key, "map.shrink") { ret true; }
   if str.eq(key, "buf.push") { ret true; }
   if str.eq(key, "buf.push_str") { ret true; }
   if str.eq(key, "buf.push_u64") { ret true; }
   if str.eq(key, "buf.push_i64") { ret true; }
   if str.eq(key, "buf.push_f64") { ret true; }
+  if str.eq(key, "buf.shrink") { ret true; }
   if str.eq(key, "io.read_chunk") { ret true; }
   if str.eq(key, "sort.u64") { ret true; }
   if str.eq(key, "sort.i64") { ret true; }

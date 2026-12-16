@@ -5,7 +5,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 
 ## Rules with a soundness reason
 
-- **Equal depth for allocating builtins.** `vec.push`, `vec.insert`, `vec.copy`, `vec.reserve`, `map.set`, and allocating `buf.push*` need the container at the caller's depth (`ALLOCATING_MUT`), because a pointer from the current depth must not enter a shallower container; one integer keeps that local. `clear` is safe.
+- **Equal depth for allocating builtins.** `vec.push`, `vec.insert`, `vec.copy`, `vec.reserve`, `vec.shrink`, `map.set`, `map.shrink`, and allocating `buf.push*` and `buf.shrink` need the container at the caller's depth (`ALLOCATING_MUT`), because a pointer from the current depth must not enter a shallower container; one integer keeps that local. `clear` is safe: `map.clear` and `map.del` only spend preallocated free-list capacity.
 - **Container storage is owned heap memory, released explicitly.** `Vec`, `Buf`, and `Map` own a backing run outside the region arena; grow and shrink release the old run, and `vec.release`, `buf.release`, `map.release` consume the value under the affine move rule. No implicit destructor runs at scope exit; region exit also releases any linked run, and `buf.take_str` copies to the region then releases. `buf.view` lends a zero-copy `str` over a live `Buf` for one statement; `buf.truncate` shortens its length. `os.listdir` and `os.listdir_stat` return one heap block per call, tagged aligned so `vec.release` frees it directly; `Stat`/`DirStat` carry `nlink`, and `os.cpus` reports the affinity count.
 - **A `mut` argument is at the caller's depth**, scalars too, so a `mut` scalar inside a
   region is `E0302`; `mem.swap` is exempt. One symbolic depth, no per-parameter symbols.

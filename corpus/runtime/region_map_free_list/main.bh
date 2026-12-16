@@ -1,0 +1,41 @@
+use io;
+use map;
+use vec;
+
+fn main() -> i32 {
+  let m: Map[u64, u64] = map.init();
+  call map.set(mut m, 1, 10);
+  call map.set(mut m, 2, 20);
+  region {
+    call map.clear(mut m);
+  }
+  let w: Vec[u64] = vec.with_cap(4);
+  call vec.push(mut w, 111);
+  call vec.push(mut w, 222);
+  call vec.push(mut w, 333);
+  call vec.push(mut w, 444);
+  call map.set(mut m, 9, 90);
+  call io.print("clear ", map.has(m, 9), " ", m.len, "\n");
+
+  let d: Map[u64, u64] = map.init();
+  let i: u64 = 0;
+  while i < 65 {
+    call map.set(mut d, i, i * 10);
+    set i = i + 1;
+  }
+  region {
+    let j: u64 = 0;
+    while j < 65 {
+      let _gone: Opt[u64] = map.del(mut d, j);
+      set j = j + 1;
+    }
+  }
+  let z: Vec[u64] = vec.with_cap(4);
+  call vec.push(mut z, 555);
+  call vec.push(mut z, 666);
+  call vec.push(mut z, 777);
+  call vec.push(mut z, 888);
+  call map.set(mut d, 100, 1000);
+  call io.print("del ", map.has(d, 100), " ", d.len, "\n");
+  ret 0;
+}
