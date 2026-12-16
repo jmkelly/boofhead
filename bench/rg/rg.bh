@@ -401,6 +401,466 @@ fn scan_roots(job: WalkJob) -> FileStat {
   ret sum;
 }
 
+
+// --------------------------------------------------------- tree scanner
+
+struct TreeJob {
+  root: str,
+  pat: str,
+  entries: Frozen[Vec[DirEnt]],
+  start: u64,
+  step: u64,
+  count: u64
+}
+
+fn tree_workers() -> u64 {
+  match os.env("BOOFHEAD_WORKERS") {
+    Some(text) => {
+      let n: u64 = 0;
+      match str.parse_u64(text) {
+        Ok(v) => { set n = v; },
+        Err(_) => { ret os.cpus(); }
+      }
+      if n == 0 {
+        ret 1;
+      }
+      ret n;
+    },
+    None => { ret os.cpus(); }
+  }
+  ret os.cpus();
+}
+
+// Does the pattern occur anywhere in the file? Chunks are searched with the
+// library finder; the window catches a match spanning a chunk boundary.
+// Files with no match are never scanned line by line.
+fn tree_has_match(path: str, pat: str, cbuf: mut Buf, tail: mut Buf,
+                  win: mut Buf) -> bool {
+  let found: bool = false;
+  let plen: u64 = pat.len;
+  let keep: u64 = 0;
+  if plen > 1 {
+    set keep = plen - 1;
+  }
+  match io.open(path, Read) {
+    Ok(f) => {
+      let eof: bool = false;
+      while not eof and not found {
+        match io.read_chunk(f, mut cbuf, 131072) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              // Files in the walk are regular files: a short read is the end.
+              if got < 131072 {
+                set eof = true;
+              }
+              let s: str = buf.view(cbuf);
+              if str_find(s, pat) {
+                set found = true;
+              } else {
+                if keep > 0 and tail.len > 0 {
+                  let take: u64 = keep;
+                  if got < take {
+                    set take = got;
+                  }
+                  if take > 0 {
+                    call buf.clear(mut win);
+                    call buf.push_str(mut win, buf.view(tail));
+                    call buf.push_str(mut win, str.sub(s, 0, take));
+                    if str_find(buf.view(win), pat) {
+                      set found = true;
+                    }
+                  }
+                }
+                if not found and keep > 0 {
+                  if got >= keep {
+                    call buf.clear(mut tail);
+                    call buf.push_str(mut tail, str.sub(s, got - keep, got));
+                  } else {
+                    call buf.push_str(mut tail, s);
+                    if tail.len > keep {
+                      let skip: u64 = tail.len - keep;
+                      call buf.clear(mut win);
+                      call buf.push_str(mut win,
+                        str.sub(buf.view(tail), skip, tail.len));
+                      call buf.clear(mut tail);
+                      call buf.push_str(mut tail, buf.view(win));
+                    }
+                  }
+                }
+              }
+            }
+          },
+          Err(e) => {
+            call io.eprint("rg: ", path, ": ", e.kind, "\n");
+            set eof = true;
+          }
+        }
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret found;
+}
+
+// Stream the lines of a matching file and print every line that contains the
+// pattern. Only matching files take this path.
+fn tree_print_lines(path: str, pat: str, cbuf: mut Buf, line: mut Buf) -> unit {
+  let lineno: u64 = 1;
+  match io.open(path, Read) {
+    Ok(f) => {
+      let eof: bool = false;
+      while not eof {
+        match io.read_chunk(f, mut cbuf, 65536) {
+          Ok(got) => {
+            if got == 0 {
+              set eof = true;
+            } else {
+              let s: str = buf.view(cbuf);
+              let i: u64 = 0;
+              while i < got {
+                let nl: u64 = str.scan(s, i, got, 10);
+                if nl < got {
+                  if nl > i {
+                    call buf.push_str(mut line, str.sub(s, i, nl));
+                  }
+                  if buf_contains(line, pat) {
+                    call io.print(path, ":", lineno, ":", buf.view(line), "\n");
+                  }
+                  set lineno = lineno + 1;
+                  call buf.clear(mut line);
+                  set i = nl + 1;
+                } else {
+                  if got > i {
+                    call buf.push_str(mut line, str.sub(s, i, got));
+                  }
+                  set i = got;
+                }
+              }
+            }
+          },
+          Err(e) => {
+            call io.eprint("rg: ", path, ": ", e.kind, "\n");
+            set eof = true;
+          }
+        }
+      }
+      if line.len > 0 and buf_contains(line, pat) {
+        call io.print(path, ":", lineno, ":", buf.view(line), "\n");
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+    },
+    Err(e) => { call io.eprint("rg: ", path, ": ", e.kind, "\n"); }
+  }
+  ret ();
+}
+
+fn tree_scan_file(path: str, pat: str, cbuf: mut Buf, tail: mut Buf,
+                  win: mut Buf, line: mut Buf) -> unit {
+  if tree_has_match(path, pat, mut cbuf, mut tail, mut win) {
+    call tree_print_lines(path, pat, mut cbuf, mut line);
+  }
+  ret ();
+}
+
+fn tree_scan_dir(pat: str, pb: mut Buf, cbuf: mut Buf, tail: mut Buf,
+                 win: mut Buf, line: mut Buf) -> unit {
+  let first: u64 = pb.len;
+  let need_sep: bool = first == 0 or pb[first - 1] != 47;
+  if need_sep {
+    call buf.push(mut pb, 47);
+  }
+  let base: u64 = pb.len;
+  match os.listdir(buf.view(pb)) {
+    Ok(entries) => {
+      let i: u64 = 0;
+      while i < entries.len {
+        let ent: DirEnt = entries[i];
+        call buf.push_str(mut pb, ent.name);
+        if ent.kind == 2 {
+          call tree_scan_dir(pat, mut pb, mut cbuf, mut tail, mut win, mut line);
+        } else if ent.kind == 1 {
+          call tree_scan_file(buf.view(pb), pat, mut cbuf, mut tail, mut win,
+            mut line);
+        } else if ent.kind == 0 {
+          let is_file: bool = false;
+          let is_dir: bool = false;
+          match os.lstat(buf.view(pb)) {
+            Ok(st) => {
+              set is_file = st.is_file;
+              set is_dir = st.is_dir;
+            },
+            Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+          }
+          if is_dir {
+            call tree_scan_dir(pat, mut pb, mut cbuf, mut tail, mut win,
+              mut line);
+          } else if is_file {
+            call tree_scan_file(buf.view(pb), pat, mut cbuf, mut tail, mut win,
+              mut line);
+          }
+        }
+        call buf.truncate(mut pb, base);
+        set i = i + 1;
+      }
+      call vec.release(entries);
+    },
+    Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+  }
+  call buf.truncate(mut pb, first);
+  ret ();
+}
+
+fn tree_scan_job(job: TreeJob) -> unit {
+  let pb: Buf = buf.init();
+  let cbuf: Buf = buf.init();
+  let tail: Buf = buf.init();
+  let win: Buf = buf.init();
+  let line: Buf = buf.init();
+  let i: u64 = job.start;
+  while i < job.count {
+    let ent: DirEnt = job.entries[i];
+    call buf.clear(mut pb);
+    call buf.push_str(mut pb, job.root);
+    if job.root.len == 0 or job.root[job.root.len - 1] != 47 {
+      call buf.push(mut pb, 47);
+    }
+    call buf.push_str(mut pb, ent.name);
+    if ent.kind == 2 {
+      call tree_scan_dir(job.pat, mut pb, mut cbuf, mut tail, mut win, mut line);
+    } else if ent.kind == 1 {
+      call tree_scan_file(buf.view(pb), job.pat, mut cbuf, mut tail, mut win,
+        mut line);
+    } else if ent.kind == 0 {
+      let is_file: bool = false;
+      let is_dir: bool = false;
+      match os.lstat(buf.view(pb)) {
+        Ok(st) => {
+          set is_file = st.is_file;
+          set is_dir = st.is_dir;
+        },
+        Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+      }
+      if is_dir {
+        call tree_scan_dir(job.pat, mut pb, mut cbuf, mut tail, mut win,
+          mut line);
+      } else if is_file {
+        call tree_scan_file(buf.view(pb), job.pat, mut cbuf, mut tail, mut win,
+          mut line);
+      }
+    }
+    set i = i + job.step;
+  }
+  call buf.release(pb);
+  call buf.release(cbuf);
+  call buf.release(tail);
+  call buf.release(win);
+  call buf.release(line);
+  ret ();
+}
+
+
+// ------------------------------------------------------ parallel file scanner
+
+struct Leaf {
+  path: str,
+  kind: u8
+}
+
+fn expand_dir_children(pb: mut Buf, out: mut Vec[Leaf]) -> unit {
+  let base: u64 = pb.len;
+  match os.listdir(buf.view(pb)) {
+    Ok(entries) => {
+      let i: u64 = 0;
+      while i < entries.len {
+        let ent: DirEnt = entries[i];
+        if ent.kind == 2 or ent.kind == 1 or ent.kind == 0 {
+          call buf.truncate(mut pb, base);
+          call buf.push(mut pb, 47);
+          call buf.push_str(mut pb, ent.name);
+          call vec.push(mut out, Leaf { path: buf.str(pb), kind: ent.kind });
+        }
+        set i = i + 1;
+      }
+      call vec.release(entries);
+    },
+    Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+  }
+  call buf.truncate(mut pb, base);
+  ret ();
+}
+
+struct ExpandJob {
+  root: str,
+  entries: Frozen[Vec[DirEnt]],
+  start: u64,
+  step: u64,
+  count: u64
+}
+
+fn expand_top_job(job: ExpandJob) -> Frozen[Vec[Leaf]] {
+  let out: Vec[Leaf] = vec.init();
+  let pb: Buf = buf.init();
+  call buf.push_str(mut pb, job.root);
+  if job.root.len == 0 or job.root[job.root.len - 1] != 47 {
+    call buf.push(mut pb, 47);
+  }
+  let root_base: u64 = pb.len;
+  let i: u64 = job.start;
+  while i < job.count {
+    let ent: DirEnt = job.entries[i];
+    call buf.truncate(mut pb, root_base);
+    call buf.push_str(mut pb, ent.name);
+    if ent.kind == 2 {
+      call expand_dir_children(mut pb, mut out);
+    } else if ent.kind == 1 {
+      call vec.push(mut out, Leaf { path: buf.str(pb), kind: 1 });
+    } else if ent.kind == 0 {
+      let is_file: bool = false;
+      let is_dir: bool = false;
+      match os.lstat(buf.view(pb)) {
+        Ok(st) => {
+          set is_file = st.is_file;
+          set is_dir = st.is_dir;
+        },
+        Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+      }
+      if is_dir {
+        call expand_dir_children(mut pb, mut out);
+      } else if is_file {
+        call vec.push(mut out, Leaf { path: buf.str(pb), kind: 1 });
+      }
+    }
+    set i = i + job.step;
+  }
+  call buf.release(pb);
+  ret mem.freeze(out);
+}
+
+fn flatten_into(pb: mut Buf, out: mut Vec[str]) -> unit {
+  let first: u64 = pb.len;
+  let need_sep: bool = first == 0 or pb[first - 1] != 47;
+  if need_sep {
+    call buf.push(mut pb, 47);
+  }
+  let base: u64 = pb.len;
+  match os.listdir(buf.view(pb)) {
+    Ok(entries) => {
+      let i: u64 = 0;
+      while i < entries.len {
+        let ent: DirEnt = entries[i];
+        call buf.push_str(mut pb, ent.name);
+        if ent.kind == 2 {
+          call flatten_into(mut pb, mut out);
+        } else if ent.kind == 1 {
+          call vec.push(mut out, buf.str(pb));
+        } else if ent.kind == 0 {
+          match os.lstat(buf.view(pb)) {
+            Ok(st) => {
+              if st.is_dir {
+                call flatten_into(mut pb, mut out);
+              } else if st.is_file {
+                call vec.push(mut out, buf.str(pb));
+              }
+            },
+            Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+          }
+        }
+        call buf.truncate(mut pb, base);
+        set i = i + 1;
+      }
+      call vec.release(entries);
+    },
+    Err(e) => { call io.eprint("rg: ", buf.view(pb), ": ", e.kind, "\n"); }
+  }
+  call buf.truncate(mut pb, first);
+  ret ();
+}
+
+struct FlattenJob {
+  lists: Frozen[Vec[Frozen[Vec[Leaf]]]],
+  worker: u64,
+  workers: u64,
+  cap_est: u64
+}
+
+fn flatten_leaves_job(job: FlattenJob) -> Frozen[Vec[str]] {
+  let out: Vec[str] = vec.with_cap(job.cap_est);
+  let pb: Buf = buf.init();
+  let step: u64 = job.workers;
+  let phase: u64 = 0;
+  let li: u64 = 0;
+  while li < job.lists.len {
+    let part: Frozen[Vec[Leaf]] = job.lists[li];
+    let off: u64 = (job.worker + step - phase) % step;
+    let j: u64 = off;
+    while j < part.len {
+      let leaf: Leaf = part[j];
+      if leaf.kind == 1 {
+        call vec.push(mut out, leaf.path);
+      } else if leaf.kind == 2 {
+        call buf.clear(mut pb);
+        call buf.push_str(mut pb, leaf.path);
+        call flatten_into(mut pb, mut out);
+      } else {
+        match os.lstat(leaf.path) {
+          Ok(st) => {
+            if st.is_dir {
+              call buf.clear(mut pb);
+              call buf.push_str(mut pb, leaf.path);
+              call flatten_into(mut pb, mut out);
+            } else if st.is_file {
+              call vec.push(mut out, leaf.path);
+            }
+          },
+          Err(e) => { call io.eprint("rg: ", leaf.path, ": ", e.kind, "\n"); }
+        }
+      }
+      set j = j + step;
+    }
+    set phase = (phase + (part.len % step)) % step;
+    set li = li + 1;
+  }
+  call buf.release(pb);
+  ret mem.freeze(out);
+}
+
+struct ListScanJob {
+  pat: str,
+  lists: Frozen[Vec[Frozen[Vec[str]]]],
+  worker: u64,
+  workers: u64
+}
+
+fn tree_scan_lists_job(job: ListScanJob) -> unit {
+  let cbuf: Buf = buf.init();
+  let tail: Buf = buf.init();
+  let win: Buf = buf.init();
+  let line: Buf = buf.init();
+  let step: u64 = job.workers;
+  let phase: u64 = 0;
+  let li: u64 = 0;
+  while li < job.lists.len {
+    let part: Frozen[Vec[str]] = job.lists[li];
+    let off: u64 = (job.worker + step - phase) % step;
+    let j: u64 = off;
+    while j < part.len {
+      let p: str = part[j];
+      call tree_scan_file(p, job.pat, mut cbuf, mut tail, mut win, mut line);
+      set j = j + step;
+    }
+    set phase = (phase + (part.len % step)) % step;
+    set li = li + 1;
+  }
+  call buf.release(cbuf);
+  call buf.release(tail);
+  call buf.release(win);
+  call buf.release(line);
+  ret ();
+}
+
 fn main() -> i32 {
   let args: Vec[str] = os.args();
   if args.len != 3 {
@@ -415,62 +875,80 @@ fn main() -> i32 {
   }
   if str.eq(mode, "tree") {
     let root: str = args[2];
-    let dirs: Vec[str] = vec.init();
-    let top_files: Vec[str] = vec.init();
     match os.listdir(root) {
       Ok(entries) => {
-        let path: Buf = buf.init();
-        let i: u64 = 0;
-        while i < entries.len {
-          let ent: DirEnt = entries[i];
-          call buf.clear(mut path);
-          call buf.push_str(mut path, root);
-          if root.len == 0 or root[root.len - 1] != 47 {
-            call buf.push(mut path, 47);
+        let count: u64 = entries.len;
+        if count > 0 {
+          let workers: u64 = tree_workers();
+          if workers > count {
+            set workers = count;
           }
-          call buf.push_str(mut path, ent.name);
-          let child: str = buf.str(path);
-          if ent.kind == 2 {
-            call vec.push(mut dirs, child);
-          } else if ent.kind == 1 {
-            call vec.push(mut top_files, child);
-          } else if ent.kind == 0 {
-            match os.lstat(child) {
-              Ok(st) => {
-                if st.is_dir {
-                  call vec.push(mut dirs, child);
-                } else if st.is_file {
-                  call vec.push(mut top_files, child);
-                }
-              },
-              Err(e) => { call io.eprint("rg: ", child, ": ", e.kind, "\n"); }
+          if workers <= 1 {
+            let table: Frozen[Vec[DirEnt]] = mem.freeze(entries);
+            call tree_scan_job(TreeJob {
+              root: root, pat: pat, entries: table,
+              start: 0, step: 1, count: count
+            });
+          } else {
+            let root_table: Frozen[Vec[DirEnt]] = mem.freeze(entries);
+            let ex_ts: Vec[Task[Frozen[Vec[Leaf]]]] = vec.with_cap(workers);
+            let ew: u64 = 0;
+            while ew < workers {
+              call vec.push(mut ex_ts, task.spawn(expand_top_job, ExpandJob {
+                root: root, entries: root_table,
+                start: ew, step: workers, count: count
+              }));
+              set ew = ew + 1;
             }
+            let eparts: Vec[Frozen[Vec[Leaf]]] = task.join_all(ex_ts);
+            let leaf_count: u64 = 0;
+            let ep: u64 = 0;
+            while ep < eparts.len {
+              let part: Frozen[Vec[Leaf]] = eparts[ep];
+              set leaf_count = leaf_count + part.len;
+              set ep = ep + 1;
+            }
+            let leaf_lists: Vec[Frozen[Vec[Leaf]]] = vec.with_cap(eparts.len);
+            set ep = 0;
+            while ep < eparts.len {
+              call vec.push(mut leaf_lists, eparts[ep]);
+              set ep = ep + 1;
+            }
+            let leaf_table: Frozen[Vec[Frozen[Vec[Leaf]]]] = mem.freeze(leaf_lists);
+            let cap_est: u64 = (leaf_count / workers) * 5 + 64;
+            let fl_ts: Vec[Task[Frozen[Vec[str]]]] = vec.with_cap(workers);
+            let fw: u64 = 0;
+            while fw < workers {
+              call vec.push(mut fl_ts, task.spawn(flatten_leaves_job, FlattenJob {
+                lists: leaf_table, worker: fw, workers: workers, cap_est: cap_est
+              }));
+              set fw = fw + 1;
+            }
+            let flparts: Vec[Frozen[Vec[str]]] = task.join_all(fl_ts);
+            let lists: Vec[Frozen[Vec[str]]] = vec.with_cap(flparts.len);
+            let fi: u64 = 0;
+            while fi < flparts.len {
+              call vec.push(mut lists, flparts[fi]);
+              set fi = fi + 1;
+            }
+            let list_table: Frozen[Vec[Frozen[Vec[str]]]] = mem.freeze(lists);
+            let ts: Vec[Task[unit]] = vec.with_cap(workers);
+            let tw: u64 = 0;
+            while tw < workers {
+              call vec.push(mut ts, task.spawn(tree_scan_lists_job, ListScanJob {
+                pat: pat, lists: list_table, worker: tw, workers: workers
+              }));
+              set tw = tw + 1;
+            }
+            let _parts: Vec[unit] = task.join_all(ts);
+
           }
-          set i = i + 1;
         }
       },
-      Err(e) => { call io.eprint("rg: ", root, ": ", e.kind, "\n"); }
-    }
-    let dir_count: u64 = dirs.len;
-    let file_count: u64 = top_files.len;
-    let total: u64 = dir_count + file_count;
-    if total > 0 {
-      let workers: u64 = 24;
-      if workers > total {
-        set workers = total;
+      Err(e) => {
+        call io.eprint("rg: ", root, ": ", e.kind, "\n");
+        ret 2;
       }
-      let dir_table: Frozen[Vec[str]] = mem.freeze(dirs);
-      let file_table: Frozen[Vec[str]] = mem.freeze(top_files);
-      let ts: Vec[Task[FileStat]] = vec.with_cap(workers);
-      let w: u64 = 0;
-      while w < workers {
-        call vec.push(mut ts, task.spawn(scan_roots, WalkJob {
-          dirs: dir_table, files: file_table, pat: pat,
-          start: w, step: workers, dir_count: dir_count, file_count: file_count
-        }));
-        set w = w + 1;
-      }
-      let _parts: Vec[FileStat] = task.join_all(ts);
     }
     ret 0;
   }
