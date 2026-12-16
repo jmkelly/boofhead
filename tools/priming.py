@@ -27,19 +27,20 @@ DOCS = [
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
+    ("PLATFORMS.md", 135, "host setup for Linux, macOS, Windows, and cross builds"),
     ("STDLIB.md", 262, "library scope, measured demand, gates A1 to A4"),
-    ("CONTRIBUTING.md", 40, "contributor prerequisites, checks, pull requests"),
+    ("CONTRIBUTING.md", 44, "contributor prerequisites, checks, pull requests"),
     ("SECURITY.md", 15, "vulnerability reporting path"),
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
-    ("BENCHMARKING.md", 150, "benchmark methods, fast suite, gate cadence"),
-    ("compiler/CONTRACT.md", 555, "compiler interfaces, library, C ABI"),
+    ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
+    ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
     ("selfhost/PORT.md", 222, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 306
-TOTAL_BUDGET = 4615
+TOTAL_BUDGET = 4760
 SHINGLE = 10
 
 failures = []

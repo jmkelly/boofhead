@@ -20,10 +20,13 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 ## The tool loop
 
 - Give the root file an identifier stem. `main.bh` works. The stem names the module.
-- The first `./boofhead` run compiles the committed stage 0 compiler with `cc` and can sit silent for a minute. Later runs reuse `build/boofhead-c`. Linux and `cc` are required. Python 3 and git are required only for the check scripts in this repo.
+- The first `./boofhead` run compiles the committed stage 0 compiler and can sit silent
+  for a minute. Later runs reuse `build/boofhead-c`. A C compiler is required, Python 3
+  and git only for the checks in this repo, and `PLATFORMS.md` gives the Linux, macOS,
+  and Windows setup; the commands below use the POSIX launcher.
 - `./boofhead check main.bh` reports diagnostics and builds nothing. Text diagnostics go to stderr. `--format=json` prints one JSON object per diagnostic on stdout.
-- `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native backend. `--target=<arch>-<os>` is build-only and names a cross artifact to check.
-- Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. A level with no `--emit` selects the native backend. `--opt` with `--emit=c` is `B0003`.
+- `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native x86-64 Linux backend. `--target=<arch>-<os>` is build-only and names a cross artifact to check.
+- Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. A level with no `--emit` selects the native x86-64 Linux backend. `--opt` with `--emit=c` is `B0003`.
 - `./boofhead run main.bh -- arg1 arg2` builds and runs a program. Arguments for the program follow `--`.
 - `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`. `--emit` and `--opt` select the backend as in `run`.
 - `./boofhead fmt main.bh` prints the canonical form. `--check` exits 1 at the first differing line.
@@ -292,4 +295,4 @@ A `sort.by` comparator is your code. It can trap in its own body. The sort calls
 - Run the programs in examples/. Start with `hello.bh` and `sum.bh`. Read `parse.bh` for a larger program.
 - Read eval/manual.md for the compact eval text.
 - Look in corpus/traps/ for programs that trap on purpose.
-- Run `python3 docs/check_guide.py` after editing this guide.
+- Run `python3 docs/check_guide.py` on Linux or macOS (it needs the POSIX launcher) after editing this guide.

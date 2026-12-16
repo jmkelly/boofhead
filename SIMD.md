@@ -16,7 +16,7 @@ put one there.
 There are only two homes for one. The C runtime text, which is pasted into every
 program the compiler emits and is therefore in reach of both backends with no emitter
 change. Or the emitted loop itself, which the system C compiler vectorises on its own
-when it can prove the trip count and see no trap in the body. The native backend is not
+when it can prove the trip count and see no trap in the body. The native x86-64 Linux backend is not
 a third home: it is the development loop, and G6 already meets its budget.
 
 Four constraints decide the answer before any measurement.

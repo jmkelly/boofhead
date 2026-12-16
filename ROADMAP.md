@@ -126,7 +126,7 @@ generics, synchronous networking, and `--emit=wasm` are not scheduled.
 ### M10. Concurrency
 
 Done. `pure`, `Frozen[T]`, `mem.freeze`, and the three `par` calls run in both backends
-over a pthread pool; output, traps, and chunk bounds are deterministic at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
+over a fixed thread pool; output, traps, and chunk bounds are deterministic at every worker count. Gates G10, G11, G13, G14, G15, G17, and G18 are recorded.
 
 ### M11. Tasks
 

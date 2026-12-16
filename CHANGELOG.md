@@ -20,7 +20,7 @@ code needs a minor version bump; removing or reusing one never happens.
 - M8 authoring eval: 40 tasks, 120 public and 316 hidden cases.
 - M9 optimiser: three levels, optdiff agreement, native self-host identical.
 - M10 concurrency: `pure`, `Frozen[T]`, `mem.freeze`, and `par.map`, `par.update`,
-  `par.chunks` over a pthread pool in both backends; output is deterministic and kernels are pure.
+  `par.chunks` over a fixed thread pool in both backends; output is deterministic and kernels are pure.
 - M11 tasks: `Task[T]` spawn, join, and join_all with region-exit joins, per-task stack
   guards, and atomic buffered `io.print`/`io.eprint` in both backends.
 - M12 suspending I/O: blocking `io` reads suspend the task stack and resume on readiness; `io.read_deadline` yields `Timeout`; `--deny=nondet` bans `io`. G12 passed 8/8;
@@ -33,7 +33,7 @@ code needs a minor version bump; removing or reusing one never happens.
 - Target X2: cross-built corpus and example programs agree with x86_64 under
   qemu; `tools/x2.py` and `tools/x2.Dockerfile` hold the run.
 - Release: `docs/GUIDE.md` with a snippet checker, `CHANGELOG.md`, and
-  `tools/install.sh`, which installs one binary named `boofhead`.
+  `tools/install.sh` (POSIX), which installs one binary named `boofhead`.
 - License: MIT for the software (`LICENSE`), with `NOTICE` for the bundled
   brand fonts, which stay OFL 1.1 (`brand/fonts/OFL-Archivo.txt`,
   `brand/fonts/OFL-IBMPlexMono.txt`).

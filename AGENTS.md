@@ -18,6 +18,7 @@ This file governs agents working in this checkout, and nowhere else.
 - `CONCURRENCY.md` is the multicore and async study, and the gates that would pay for it.
 - `SIMD.md` is the vector study, the baseline ISA rule, and the gates that would pay for it.
 - `TARGETS.md` is the target axis, the artifact check, and its gates.
+- `PLATFORMS.md` is the host setup: Linux, macOS, Windows MSVC, and cross architectures.
 - `STDLIB.md` is the library scope, the measured demand, and gates A1 to A4.
 - `compiler/CONTRACT.md` is the compiler interfaces, library, and C ABI.
 - `compiler/DECISIONS.md` is the live interpretation choices.
@@ -29,9 +30,9 @@ This file governs agents working in this checkout, and nowhere else.
 
 ## Checks
 
-Run `./boofhead run examples/hello.bh` once per checkout. The first run builds stage 0 with `cc` and can take a minute.
+Run `./boofhead run examples/hello.bh` once per checkout (Windows builds stage 0 as in `PLATFORMS.md`, then runs `build\boofhead-c.exe run examples\hello.bh`). The first run builds stage 0 with the host C compiler and can take a minute.
 
-Before changing documents, run the document checks (`python3 tools/speclint.py`, `python3 tools/priming.py`). Before declaring compiler work done, run `python3 tools/corpus.py`, and the relevant gate from `HANDOFF.md` for gate work. A change to the emitted C needs `python3 tools/bootstrap.py` to regenerate `bootstrap/boofhead-c.c`.
+Before changing documents, run the document checks (`python3 tools/speclint.py`, `python3 tools/priming.py`; on Windows use `python`, with setup in `PLATFORMS.md`). Before declaring compiler work done, run `python3 tools/corpus.py`, and the relevant gate from `HANDOFF.md` for gate work. A change to the emitted C needs `python3 tools/bootstrap.py` to regenerate `bootstrap/boofhead-c.c`.
 
 ## Brand
 

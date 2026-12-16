@@ -3,15 +3,17 @@
 `SPEC.md` is normative and wins over this file. This file fixes the command line, the library signatures the spec leaves open, the C ABI, and the corpus format. The compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
-`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 assembly and
-is the development path, and `--emit=native` names the same one. `--opt` names the
+`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 Linux assembly and
+is the development path, and `--emit=native` names the same one; the MSVC shim has no
+assembly path. `--opt` names the
 native optimiser level, and an unknown flag or `--emit`/`--opt` value is `B0003`, as is
 `--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
 
 ## Driver and command line
 
-`./boofhead` is a shell launcher. It compiles `bootstrap/boofhead-c.c`, the committed stage 0
-C, into `build/boofhead-c` when that is missing or older than the C, then execs it. Every
+`./boofhead` is a POSIX shell launcher. It compiles `bootstrap/boofhead-c.c`, the committed
+stage 0 C, into `build/boofhead-c` when that is missing or older than the C, then execs it.
+Windows builds stage 0 through `win32/cc_win`; `PLATFORMS.md` has the commands. Every
 command below is that binary's, and `SPEC.md` Section 14 fixes what each one does.
 
 ```
@@ -33,8 +35,9 @@ object with keys `version`, `keywords`, `grammar`, `codes`, `traps` to stdout.
 
 `boofhead build` writes program C keyed by its text, compiles it to its own object, and
 links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
-writes the combined single-TU C, invokes `cc` with `-std=gnu11 -O2 -fno-strict-aliasing -lm -o <output>`, and prints the C path.
-Temporary paths are `$TMPDIR/boofhead-<hash><suffix>` (`/tmp` when unset) and are left (no removal in Boofhead-0).
+writes the combined single-TU C, invokes `cc` with `-std=gnu11 -O2 -fno-strict-aliasing -pthread -lm -o <output>`, and prints the C path.
+On Windows, `win32/cc_win` translates those flags for MSVC. Temporary paths are
+`$BOOFHEAD_TMPDIR`, then `$TMPDIR`, then `/tmp` on POSIX, or `%TEMP%`, `%TMP%`, then `.` on Windows, with a `boofhead-<hash><suffix>` name appended; they are left (no removal in Boofhead-0).
 `--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
 the runtime object. The default output is `<stem>` beside the root file. `boofhead run`
 builds to a temporary directory, runs the binary with the remaining arguments, and returns
@@ -48,7 +51,7 @@ first 20 bytes must match that row, and only a match is renamed to `-o`; a misma
 
 Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
 mixed with the driver string and the target, the entry is `<BOOFHEAD_CACHE>/<key>.bin`,
-and `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache`. A hit copies the entry to `-o`
+and `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache`, or `%TEMP%\boofhead-cache` on Windows. A hit copies the entry to `-o`
 (or execs it, for `run`) and never invokes the toolchain; a miss builds as above and
 stores the result. The store writes beside the entry and renames it into place, so a
 concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache,
@@ -300,8 +303,9 @@ void boofhead_task_join(boofhead_task t, void *out, uint64_t rsize);
 boofhead_vec boofhead_task_join_all(const void *tasks, uint64_t len, uint64_t rsize);
 ```
 
-Thread rule. Emitted C is pthread based. `boofhead_call_depth`, `boofhead_stack_limit`,
-`boofhead_task_stack_limit`, the frame chain, and `boofhead_region_current` are
+Thread rule. Emitted C uses the pthread API; `win32/win32_compat.h` supplies the subset on
+MSVC. `boofhead_call_depth`, `boofhead_stack_limit`, `boofhead_task_stack_limit`, the frame
+chain, and `boofhead_region_current` are
 `_Thread_local`, so a worker's trap chain, stack guard, and arena are its own; the program
 region stays process wide and a worker never allocates in it. The pool and task spawn are the only thread creation in the runtime, a program cannot reach them, and the driver passes `-pthread` at compile and link. The asm backend emits the
 same kernel thunk as assembly: it copies the context and the element into its own frame

@@ -237,4 +237,4 @@ L0 programs share no mutable state and keep `io`, `os`, `time`, and `rand` out o
 
 Also: `E0101 function returning T can reach the end without a return` means a missing `ret`; `E0311 assignment to a read-only place` means you assigned a value parameter, a view, or `.len`; `E0101 '==' is not defined on str` means use `str.eq`.
 
-Build and run with `./boofhead build main.bh -o prog && ./prog < in > out`, `./boofhead run main.bh -- arg1 arg2`, or `./boofhead check main.bh --format=json`. Name the file with an identifier-only stem (`main.bh`, not `my-task.bh`); the stem is the module name.
+Build and run with `./boofhead build main.bh -o prog && ./prog < in > out`, `./boofhead run main.bh -- arg1 arg2`, or `./boofhead check main.bh --format=json`. On Windows, use `build\boofhead-c.exe` and `.exe` outputs. Name the file with an identifier-only stem (`main.bh`, not `my-task.bh`); the stem is the module name.

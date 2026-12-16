@@ -10,7 +10,7 @@ A systems language for language models. Static safety, no garbage collector,
 deterministic parallel tasks, fast compiles, near C performance, few semantics, and
 the same answer every time.
 
-`SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide.
+`SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide. `PLATFORMS.md` is the host setup for Linux, macOS, Windows, and cross builds.
 `HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; the issue tracker holds the backlog. `CHANGELOG.md` holds the release history. The software is MIT-licensed (`LICENSE`); the bundled fonts are under the SIL Open Font License 1.1 (`brand/fonts/`).
 
 ## For agents
@@ -18,13 +18,13 @@ the same answer every time.
 1. Read `AGENTS.md` for session rules and the document map. Then read `HANDOFF.md` for
    measured state, commands, and loop traps, and `compiler/DECISIONS.md` for checker
    choices that fail silently.
-2. Install the prerequisites: Linux, a C compiler (`cc`), Python 3, and git.
-   The first `./boofhead` run compiles stage 0 with `cc` and can take a minute.
-3. Run `./boofhead run examples/hello.bh` to check the toolchain works, then build the
-   self-hosted compiler with
-   `./boofhead build selfhost/main.bh --emit=asm -o /tmp/boofhead-c`.
-4. Run `python3 tools/corpus.py` for conformance and
-   `python3 tools/speclint.py && python3 tools/priming.py` before changing documents.
+2. Install the host toolchain from `PLATFORMS.md` for Linux, macOS, or Windows; it
+   also covers cross builds. The first build compiles stage 0 and can take a minute.
+3. Run `./boofhead run examples/hello.bh` on Linux or macOS, or `build\boofhead-c.exe
+   run examples\hello.bh` on Windows, then build the self-hosted compiler with
+   `./boofhead build selfhost/main.bh -o build/boofhead-selfhost` (Windows: `PLATFORMS.md`).
+4. Run `python3 tools/corpus.py` for conformance (Windows: `PLATFORMS.md`) and
+   `python3 tools/speclint.py && python3 tools/priming.py` (Windows: `python`) before changing documents.
    Run the relevant gate from `HANDOFF.md` before declaring work done.
 5. Follow `compiler/CONTRACT.md` for launcher commands and exit codes. Regenerate brand
    assets with `cd brand && npm run build`.
@@ -47,7 +47,7 @@ worker count.
 | Type inference | Every binding is annotated | More tokens, fewer repair loops |
 | Traits and monomorphisation | Function pointers and eight builtin containers | No generic abstraction |
 | Threads, async, and shared mutable state | `pure` kernels over frozen or moved data, tasks joined at region exit | No shared mutable state, locks, or detached tasks |
-| LLVM by default | An x86-64 backend for development, a C emitter for release and cross targets | Some peak performance |
+| LLVM by default | An x86-64 Linux backend for development, a C emitter for release and cross targets | Some peak performance |
 
 ## The language
 
@@ -98,13 +98,13 @@ enclosing region consumes. There is no `async`, lock, atomic, or cancellation; b
 I/O parks the task stack, `io.read_deadline` returns a timeout value, and `--deny=nondet`
 rejects `io`. The library adds `str.scan`, `str.trim`, `str.lines`, `str.split`, and
 `byte`, and a trap prints up to sixteen call frames. `--target` checks the C emitter's
-ELF artifact for `x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=asm` stays
-on the host. G20 refused the parallel authoring gate on first-attempt cost, so channels,
+ELF artifact for `x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=asm` is
+the x86-64 Linux development backend. G20 refused the parallel authoring gate on first-attempt cost, so channels,
 `select`, and cancellation stay unscheduled.
 
 ## Tool benchmarks
 
-Run `python3 tools/toolbench.py --runs 11` from the repo root to build, generate inputs and measure.
+Run `python3 tools/toolbench.py --runs 11` from the repo root on Linux to build, generate inputs and measure.
 Replay commands in `build/toolbench/` with `BOOFHEAD_WORKERS` initially unset (120,000 JSON records, 600,000 CSV lines).
 `rg` is **ripgrep**, not GNU `grep`. Both sides use one worker for `-j1` and their own defaults otherwise.
 `bh-jq` and `bh-awk` implement only the programs shown. All outputs matched (sorted lines for tree walks, exact bytes otherwise).
@@ -124,11 +124,11 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS). [Host,
 ## The repository
 
 - `SPEC.md`, `DESIGN.md`, and `ROADMAP.md` are the language, rationale, and plan; `CONCURRENCY.md`, `SIMD.md`, `TARGETS.md`, and `STDLIB.md` are the studies; `HANDOFF.md` is the brief for the next agent.
-- `selfhost/` is `boofhead-c`, the compiler written in Boofhead. `./boofhead` builds it from `bootstrap/boofhead-c.c`; `--emit=asm` selects its x86-64 backend and C is the release path.
+- `selfhost/` is `boofhead-c`, the compiler written in Boofhead. The repo launcher builds it from `bootstrap/boofhead-c.c`; `--emit=asm` selects its x86-64 Linux backend and C is the release path on every host.
 - `compiler/` is the interface and decision documents that outlive the deleted Python host.
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `brand/` holds the mark, palette, type, specimen plates, and brand sheet; `cd brand && npm run build` rebuilds every asset from one seed.
-- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH). A C compiler stays necessary: every build invokes `cc`. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`.
+- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH). A C compiler stays necessary on a cache miss. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`. Windows uses the copy steps in `PLATFORMS.md`.
 
 ## Numbers
 

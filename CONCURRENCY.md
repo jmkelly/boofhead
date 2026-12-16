@@ -301,8 +301,8 @@ and the row keeps its force only if the count cannot change output.
 
 ## 9. Measured costs
 
-Measured on 2026-12-13 on a shared 24-thread Xeon E5-2697 v2, pinned to eight CPUs, at
-load average 2.5 rising to 2.9, by `python3 tools/parcost.py --record`, whose output is
+Measured on 2026-12-13 on Linux, a shared 24-thread Xeon E5-2697 v2, pinned to eight CPUs,
+at load average 2.5 rising to 2.9, by `python3 tools/parcost.py --record`, whose output is
 `gates/par.txt`. Median of nine runs, or best of nine for the throughput rows. A busy box
 inflates every row that involves a wake, so read them as upper bounds.
 

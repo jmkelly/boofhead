@@ -12,7 +12,7 @@ with each program's own default parallelism. Both Boofhead tools spawn tasks.
 
 ## Measure
 
-Run `python3 tools/toolbench.py --runs 7` from the worktree. Never pass `--skip-build`.
+Run `python3 tools/toolbench.py --runs 7` from the worktree on Linux. Never pass `--skip-build`.
 Use medians with run count and spread. Name the limiter before changing code. Do not trust
 one run.
 

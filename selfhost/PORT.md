@@ -20,16 +20,16 @@ proven index bound.
 One Boofhead program, one binary, modules from `selfhost/`.
 
 ```
-./boofhead build selfhost/main.bh -o /tmp/boofhead-c
-./boofhead build examples/sum.bh --emit=asm -o /tmp/sum   # native backend
+./boofhead build selfhost/main.bh -o build/boofhead-c-stage1
+./boofhead build examples/sum.bh --emit=asm -o build/sum   # native backend, Linux x86-64
 python3 tools/g7.py              # native against C, on every program
 python3 tools/g5.py              # four stages, corpus, fmt and grammar
 python3 tools/bootstrap.py --check   # stage 0 C matches a fresh emit
 python3 tools/embed_grammar.py --check
 ```
 
-`./boofhead` compiles `bootstrap/boofhead-c.c` into `build/boofhead-c` when it is missing or
-older, then runs it, so a checkout needs a C compiler and nothing else.
+The POSIX launcher compiles `bootstrap/boofhead-c.c` into `build/boofhead-c` when it is missing or older, then runs it, so a checkout needs a C compiler and nothing else.
+Windows uses `build\boofhead-c.exe`; `PLATFORMS.md` has the setup.
 
 Two texts are embedded as Boofhead string chunks. `selfhost/runtime_text.bh` is the
 runtime C, and `selfhost/grammar_text.bh` is `grammar/boofhead.ebnf`. Generation was
@@ -199,7 +199,7 @@ host, and `tools/g5.py` holds the same ground now.
 | 4 | types, library | 163-line byte comparison of types and builtin resolution |
 | 5 | checker | 96 of 96 corpus cases on code, file, start, and end |
 | 6 | codegen | `tools/g4.py --c`, 63 of 63 byte identical |
-| 7 | driver | `tools/corpus.py --boofhead /tmp/boofhead-c`, 96 of 96 |
+| 7 | driver | `tools/corpus.py --boofhead build/boofhead-c-stage1`, 96 of 96 |
 | 8 | gate | `gates/G4.txt`, docs and decisions updated |
 
 ## Result
@@ -214,7 +214,7 @@ Recorded 2026-12-13. The gate is green. `gates/G5.txt` and `gates/G6.txt` supers
 - The compiler is 19,195 lines, excluding the generated text and the probes.
 
 ## Known limitations to record
-- Temp files persist under `/tmp`, keyed by an FNV hash of their text. The
+- Temp files persist under the host temp directory, keyed by an FNV hash of their text. The
   `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
 - Module paths are built from the root's directory string. Absolute roots stay
   absolute; relative roots stay relative. There is no canonicalising filesystem call.

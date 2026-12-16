@@ -7,7 +7,9 @@ fast suite is an iteration tool, not a recorded gate.
 
 `tools/quickbench.py` runs the fast suite. `tools/bench.py`, `tools/toolbench.py`,
 `tools/rgbench.py`, `tools/g6.py`, and `tools/g12.py` remain the record owners, and
-`HANDOFF.md` lists their gate commands.
+`HANDOFF.md` lists their gate commands. The harness reads `/proc` and pins CPUs, so
+these records are Linux measurements; the compiler and corpus run on the hosts in
+`PLATFORMS.md`.
 
 ## Rules the suite follows
 

@@ -143,7 +143,7 @@ paths stay byte for byte as they are. The flag is additive.
 | `-march` or a target-specific ISA flag | the artifact stops running on other machines of the same arch, and the flags would enter the cache key |
 | `--emit=wasm` | already unscheduled in `ROADMAP.md`, and it is a runtime and ABI project, not a label |
 
-This study claims little-endian 64-bit POSIX and two libcs. It does not claim 32-bit,
+This target study claims little-endian 64-bit Linux ELF and two libcs. It does not claim 32-bit,
 big-endian, no-libc, or a self-contained binary. X4 measured riscv64-linux as the third
 row; `armv7-linux` stays unmeasured because a 32-bit target would test `size_t` and C
 emitter assumptions and has not earned a row. A static artifact is the C toolchain's business, not this flag's.

@@ -75,7 +75,7 @@ Not a proof. Each claim, and where it is checked.
 - **No undefined behaviour.** No pointer arithmetic, no uninitialised value, no
   `unsafe`, no FFI, and no wrapping unless requested. Every runtime fault is a fixed
   trap.
-- **No data races.** Version 1 runs a fixed pthread pool for `par` kernels and one
+- **No data races.** Version 1 runs a fixed thread pool for `par` kernels and one
   thread per `task.spawn`. A task boundary admits only moved, copied, and immutable
   values, so no location reachable from two tasks is mutable.
 

@@ -17,8 +17,8 @@ usage: sh tools/install.sh [--prefix DIR] [--help]
 Build stage 0 and install one binary named boofhead into DIR/bin.
 Default prefix: \$HOME/.local
 The C compiler is \$CC or cc. A C compiler stays necessary afterwards:
-every boofhead build invokes it. The installed binary reads
-BOOFHEAD_WORKERS instead of the launcher's --workers=N flag.
+a cache miss invokes it. The installed binary reads BOOFHEAD_WORKERS instead
+of the launcher's --workers=N flag.
 EOF
 }
 
