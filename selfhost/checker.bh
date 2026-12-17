@@ -149,6 +149,7 @@ struct Chk {
   cur_module: str,
   cur_fn: u32,
   has_fn: bool,
+  sizes_ready: bool,
   depth: u32,
   loop_depth: u32,
   match_depth: u32,
@@ -178,6 +179,7 @@ fn chk_init(root_dir: str) -> Chk {
     cur_module: "",
     cur_fn: 0,
     has_fn: false,
+    sizes_ready: false,
     depth: 0,
     loop_depth: 0,
     match_depth: 0,
@@ -518,6 +520,272 @@ fn size_align(p: view Program, t: u32) -> Size {
     ret res_size_align(p, r.a, r.b);
   }
   ret Size { size: 8, align: 8 };
+}
+fn add_ok(a: u64, b: u64) -> Opt[u64] {
+  let max: u64 = 0xffffffffffffffff;
+  if a > max - b {
+    ret None;
+  }
+  ret Some(a + b);
+}
+fn mul_ok(a: u64, b: u64) -> Opt[u64] {
+  let max: u64 = 0xffffffffffffffff;
+  if a != 0 and b > max / a {
+    ret None;
+  }
+  ret Some(a * b);
+}
+fn align_up_ok(v: u64, a: u64) -> Opt[u64] {
+  if a <= 1 {
+    ret Some(v);
+  }
+  let rem: u64 = v % a;
+  if rem == 0 {
+    ret Some(v);
+  }
+  ret add_ok(v, a - rem);
+}
+fn enum_frame_ok(payload_size: u64, payload_align: u64) -> Opt[Size] {
+  let align: u64 = 4;
+  if payload_align > align {
+    set align = payload_align;
+  }
+  match align_up_ok(4, payload_align) {
+    Some(offset) => {
+      match add_ok(offset, payload_size) {
+        Some(total) => {
+          match align_up_ok(total, align) {
+            Some(size) => { ret Some(Size { size: size, align: align }); },
+            None => {}
+          }
+        },
+        None => {}
+      }
+    },
+    None => {}
+  }
+  ret None;
+}
+fn variant_payload_ok(
+  p: view Program, vr: VariantRec, start_align: u64
+) -> Opt[Size] {
+  let off: u64 = 0;
+  let align: u64 = start_align;
+  let i: u64 = 0;
+  while i < vr.nparams as u64 {
+    match size_align_checked(p, program.variant_param(p, vr, i)) {
+      Some(s) => {
+        if s.align > align {
+          set align = s.align;
+        }
+        match align_up_ok(off, s.align) {
+          Some(at) => {
+            match add_ok(at, s.size) {
+              Some(next) => { set off = next; },
+              None => { ret None; }
+            }
+          },
+          None => { ret None; }
+        }
+      },
+      None => { ret None; }
+    }
+    set i = i + 1;
+  }
+  ret Some(Size { size: off, align: align });
+}
+fn named_enum_size_align_ok(p: view Program, name: str) -> Opt[Size] {
+  let info: EnumRec = program.enum_rec(p, name);
+  let ps: u64 = 0;
+  let pa: u64 = 1;
+  let i: u64 = 0;
+  while i < info.nvariants as u64 {
+    let vr: VariantRec = p.variants[info.variants_start as u64 + i];
+    match variant_payload_ok(p, vr, pa) {
+      Some(v) => {
+        set pa = v.align;
+        match align_up_ok(v.size, pa) {
+          Some(cand) => {
+            if cand > ps {
+              set ps = cand;
+            }
+          },
+          None => { ret None; }
+        }
+      },
+      None => { ret None; }
+    }
+    set i = i + 1;
+  }
+  ret enum_frame_ok(ps, pa);
+}
+fn opt_size_align_ok(p: view Program, elem: u32) -> Opt[Size] {
+  match size_align_checked(p, elem) {
+    Some(s) => {
+      match align_up_ok(s.size, s.align) {
+        Some(ps) => { ret enum_frame_ok(ps, s.align); },
+        None => {}
+      }
+    },
+    None => {}
+  }
+  ret None;
+}
+fn res_size_align_ok(p: view Program, ok: u32, err: u32) -> Opt[Size] {
+  let a: Opt[Size] = size_align_checked(p, ok);
+  let b: Opt[Size] = size_align_checked(p, err);
+  let sa: Size = Size { size: 0, align: 1 };
+  let sb: Size = Size { size: 0, align: 1 };
+  match a {
+    Some(s) => { set sa = s; },
+    None => { ret None; }
+  }
+  match b {
+    Some(s) => { set sb = s; },
+    None => { ret None; }
+  }
+  let ps: u64 = 0;
+  let pa: u64 = 1;
+  if sa.align > pa {
+    set pa = sa.align;
+  }
+  if sb.align > pa {
+    set pa = sb.align;
+  }
+  match align_up_ok(sa.size, pa) {
+    Some(o0) => {
+      if o0 > ps {
+        set ps = o0;
+      }
+    },
+    None => { ret None; }
+  }
+  match align_up_ok(sb.size, pa) {
+    Some(o1) => {
+      if o1 > ps {
+        set ps = o1;
+      }
+    },
+    None => { ret None; }
+  }
+  ret enum_frame_ok(ps, pa);
+}
+fn size_align_checked(p: view Program, t: u32) -> Opt[Size] {
+  let r: TypeRec = p.types.recs[t as u64];
+  if r.kind == ty_prim {
+    ret Some(prim_size(r.name));
+  }
+  if r.kind == ty_array {
+    match size_align_checked(p, r.a) {
+      Some(e) => {
+        match mul_ok(e.size, r.n) {
+          Some(size) => { ret Some(Size { size: size, align: e.align }); },
+          None => {}
+        }
+      },
+      None => {}
+    }
+    ret None;
+  }
+  if r.kind == ty_slice or r.kind == ty_str or r.kind == ty_frozen {
+    ret Some(Size { size: 16, align: 8 });
+  }
+  if r.kind == ty_task {
+    ret Some(Size { size: 8, align: 8 });
+  }
+  if r.kind == ty_fnptr or r.kind == ty_view {
+    ret Some(Size { size: 8, align: 8 });
+  }
+  if r.kind == ty_vec or r.kind == ty_buf {
+    ret Some(Size { size: 24, align: 8 });
+  }
+  if r.kind == ty_map {
+    ret Some(Size { size: 16, align: 8 });
+  }
+  if r.kind == ty_struct {
+    if str.eq(r.name, "File") {
+      ret Some(Size { size: 4, align: 4 });
+    }
+    let info: StructRec = program.struct_rec(p, r.name);
+    let offset: u64 = 0;
+    let align: u64 = 1;
+    let i: u64 = 0;
+    while i < info.nfields as u64 {
+      let f: FieldRec = p.fields[info.fields_start as u64 + i];
+      match size_align_checked(p, f.ty) {
+        Some(fs) => {
+          if fs.align > align {
+            set align = fs.align;
+          }
+          match align_up_ok(offset, fs.align) {
+            Some(at) => {
+              match add_ok(at, fs.size) {
+                Some(next) => { set offset = next; },
+                None => { ret None; }
+              }
+            },
+            None => { ret None; }
+          }
+        },
+        None => { ret None; }
+      }
+      set i = i + 1;
+    }
+    match align_up_ok(offset, align) {
+      Some(size) => { ret Some(Size { size: size, align: align }); },
+      None => {}
+    }
+    ret None;
+  }
+  if r.kind == ty_enum {
+    ret named_enum_size_align_ok(p, r.name);
+  }
+  if r.kind == ty_opt {
+    if types.is_prim_named(p.types, r.a, "bool") {
+      ret Some(Size { size: 1, align: 1 });
+    }
+    if types.is_str(p.types, r.a) {
+      ret Some(Size { size: 16, align: 8 });
+    }
+    ret opt_size_align_ok(p, r.a);
+  }
+  if r.kind == ty_res {
+    ret res_size_align_ok(p, r.a, r.b);
+  }
+  ret Some(Size { size: 8, align: 8 });
+}
+fn check_declared_sizes(p: mut Program, d: mut Diags) -> unit {
+  let i: u64 = 0;
+  while i < p.structs.len {
+    let s: StructRec = p.structs[i];
+    if not s.builtin {
+      let ty: u32 = types.struct_ty(mut p.types, s.name);
+      match size_align_checked(p, ty) {
+        Some(_) => {},
+        None => {
+          call err_at(mut d, "E0104", decl_span(p.ast, s.decl),
+            cat3("type ", bq(s.name), " is too large to lay out"));
+        }
+      }
+    }
+    set i = i + 1;
+  }
+  set i = 0;
+  while i < p.enums.len {
+    let e: EnumRec = p.enums[i];
+    if not e.builtin {
+      let ty: u32 = types.enum_ty(mut p.types, e.name);
+      match size_align_checked(p, ty) {
+        Some(_) => {},
+        None => {
+          call err_at(mut d, "E0104", decl_span(p.ast, e.decl),
+            cat3("type ", bq(e.name), " is too large to lay out"));
+        }
+      }
+    }
+    set i = i + 1;
+  }
+  ret ();
 }
 fn has_id(v: []u32, id: u32) -> bool {
   let i: u64 = 0;
@@ -1147,7 +1415,18 @@ fn resolve_type(
       }
       set length = rec.ival;
     }
-    ret types.array_of(mut p.types, elem, length);
+    let id: u32 = types.array_of(mut p.types, elem, length);
+    if st.sizes_ready {
+      match size_align_checked(p, id) {
+        Some(_) => {},
+        None => {
+          call err_at(mut d, "E0104", sp(n),
+            "array type is too large to lay out");
+          ret types.array_of(mut p.types, elem, 0);
+        }
+      }
+    }
+    ret id;
   }
   if n.kind == nk_tfn {
     let params: Vec[u32] = vec.with_cap(4);
@@ -1534,7 +1813,11 @@ fn collect_items(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   call collect_fields(mut st, mut p, mut d);
   call check_finite_types(mut st, mut p, mut d);
   if diag.error_count(d) == 0 {
+    call check_declared_sizes(mut p, mut d);
+  }
+  if diag.error_count(d) == 0 {
     call canonical_fields(mut p);
+    set st.sizes_ready = true;
   }
   call collect_const_values(mut st, mut p, mut d);
   ret ();
