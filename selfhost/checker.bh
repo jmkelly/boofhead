@@ -4101,9 +4101,40 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
   let n: Node = ast.node(p.ast, id);
   let base: u32 = check_expr(mut st, mut p, mut d, n.a, library.no_hint());
   let depth: u32 = depth_of(st, ast.unparen(p.ast, n.a));
+  let base_place: u32 = place_of(p.ast, n.a);
+  let base_root: BindLook = BindLook { ok: false, b: null_bind() };
+  let base_was_moved: bool = false;
+  let base_name: str = "";
+  if base_place != 0 {
+    set base_root = lookup_root(st, p, base_place);
+    if base_root.ok {
+      set base_name = ast.place_root(p.ast, base_place);
+      set base_was_moved = in_set(st.moved, base_root.b.uid);
+    }
+  }
+  let roots_mark: u64 = st.roots.len;
   let u64_ty: u32 = prim_id(p, "u64");
   let index: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(u64_ty));
   call coerce(mut st, mut p, mut d, index, u64_ty, sp(ast.node(p.ast, n.b)));
+  if base_root.ok {
+    if base_name.len > 0 {
+      let ri: u64 = roots_mark;
+      while ri < st.roots.len {
+        let r: Root = st.roots[ri];
+        if str.eq(r.name, base_name) and r.mode != access_view {
+          call err_at(mut d, "E0402", sp(ast.node(p.ast, n.b)), cat3(
+            "the index expression mutates the place it indexes: ", bq(base_name), ""));
+          set ri = st.roots.len;
+        } else {
+          set ri = ri + 1;
+        }
+      }
+    }
+    if not base_was_moved and in_set(st.moved, base_root.b.uid) {
+      call err_at(mut d, "E0410", sp(ast.node(p.ast, n.b)), cat3(
+        "the index expression moves the place it indexes: ", bq(base_name), ""));
+    }
+  }
   let elem: u32 = unit_id;
   let found: bool = false;
   if types.is_array(p.types, base) or types.is_vec(p.types, base)
