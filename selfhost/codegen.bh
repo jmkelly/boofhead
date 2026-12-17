@@ -1999,9 +1999,9 @@ fn b_vec(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     ret "((boofhead_unit){0})";
   }
   if str.eq(t.name, "insert") {
-    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
     let index_text: str = emit(mut g, arg_at(mut g, call_id, 1));
     let index: str = temp_init(mut g, "uint64_t", index_text);
+    let held: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
     let cn: Node = ast.node(g.p.ast, call_id);
     let where: str = loc(mut g, cn.file, cn.start);
     let out: Buf = buf.init();
@@ -2938,9 +2938,9 @@ fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
   }
   let body: str = cat3("*(", cres, cat3(" *)o = ", kern, cat3("(*(const ", cctx, cat3(" *)c, i, *(const ", cval, " *)e);"))));
   call par_thunk(mut g, th, "const void *c, uint64_t i, const void *e, void *o", body);
-  let grain: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
   if str.eq(t.name, "update") {
     let place: str = amp(coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]));
+    let grain: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
     let out: Buf = buf.init();
     call buf.push_str(mut out, pn.helper);
     call buf.push_str(mut out, "(");
@@ -2960,6 +2960,7 @@ fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     ret "((boofhead_unit){0})";
   }
   let src: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
+  let grain: str = coerce_arg(mut g, arg_at(mut g, call_id, 2), pn.arg_ty[2], pn.arg_shape[2]);
   let out: Buf = buf.init();
   call buf.push_str(mut out, pn.helper);
   call buf.push_str(mut out, "(");
