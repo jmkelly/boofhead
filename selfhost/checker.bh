@@ -4497,7 +4497,7 @@ fn check_builtin(
     call check_pure_sort_callback(mut p, mut d, call_id, args);
   }
   if str.eq(module, "task") {
-    call check_task_spawn(mut p, mut d, call_id, n.text2, args);
+    call check_task_spawn(mut p, mut d, call_id, n.text2, args, sig.ret_ty);
   }
   call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
   call map.set(mut p.call_targets, call_id as u64, Target {
@@ -4594,10 +4594,17 @@ fn check_par_kernel(
 // that shape; this catches the direct reference whose declaration used `mut` or
 // `view`, which a function-pointer type does not spell.
 fn check_task_spawn(
-  p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64
+  p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64,
+  ret_ty: u32
 ) -> unit {
   if not str.eq(name, "spawn") or args == 0 {
     ret ();
+  }
+  if types.is_task(p.types, ret_ty)
+    and contains_task(p, types.task_inner(p.types, ret_ty))
+  {
+    call err_at(mut d, "E0412", sp(ast.node(p.ast, call_id)),
+      "a task function cannot return a Task handle");
   }
   let arg: u32 = ast.kid(p.ast, call_id, 0);
   let node: u32 = ast.unparen(p.ast, arg);
