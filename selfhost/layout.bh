@@ -201,7 +201,8 @@ fn variant_field_offset(p: view Program, name: str, tag: u64, index: u64) -> u64
     set offset = align_up(offset, s.align) + s.size;
     set i = i + 1;
   }
-  ret offset;
+  let target: Size = layout(p, program.variant_param(p, v, index));
+  ret align_up(offset, target.align);
 }
 
 fn enum_union_offset(p: view Program, name: str) -> u64 {
