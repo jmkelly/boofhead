@@ -3687,13 +3687,16 @@ fn check_nested_conflicts(
     while j < st.roots.len {
       let b: Root = st.roots[j];
       if str.eq(a.name, b.name) {
-        if a.mode == access_view and a.snapshot
-          and (b.mode == access_mut or b.mode == access_move)
-        {
+        if a.mode == access_view and a.snapshot and b.mode == access_mut {
           call err_at(mut d, "E0402", Sp {
             file: b.file, start: b.start, end: b.end,
           }, cat4("a view of ", bq(a.name),
             " and a mutation of it collide in one statement", ""));
+        } else if a.mode == access_view and b.mode == access_move {
+          call err_at(mut d, "E0402", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat4("a view of ", bq(a.name),
+            " and a move of it collide in one statement", ""));
         } else if a.mode == access_mut and b.mode == access_move {
           call err_at(mut d, "E0402", Sp {
             file: b.file, start: b.start, end: b.end,
@@ -4756,6 +4759,15 @@ fn check_argument(
   let actual: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(param));
   call coerce(mut st, mut p, mut d, actual, param, sp(n));
   call consume(mut st, mut p, mut d, arg, actual);
+  if not copy_shaped(p, actual) and place != 0 {
+    let name: str = ast.place_root(p.ast, place);
+    if name.len > 0 {
+      call vec.push(mut roots, Root {
+        mode: access_move, name: name, file: n.file, start: n.start,
+        end: n.end, interior: false, snapshot: false,
+      });
+    }
+  }
   ret ();
 }
 fn slice_ok(p: view Program, actual: u32, param: u32) -> bool {
@@ -4841,11 +4853,22 @@ fn exclusive_range(d: mut Diags, roots: []Root, start: u64) -> unit {
           call err_at(mut d, "E0401", Sp {
             file: b.file, start: b.start, end: b.end,
           }, cat3("two `mut` arguments reach ", bq(a.name), " in one call"));
-        } else if a.mode == access_mut or b.mode == access_mut {
+        } else if a.mode == access_mut and b.mode == access_view
+          or a.mode == access_view and b.mode == access_mut
+        {
           call err_at(mut d, "E0402", Sp {
             file: b.file, start: b.start, end: b.end,
           }, cat4("a `mut` argument and a view of ", bq(a.name),
             " in one call", ""));
+        } else if a.mode == access_move and b.mode == access_move {
+          call err_at(mut d, "E0410", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat3("a value is moved twice: ", bq(a.name), " in one call"));
+        } else if a.mode == access_move or b.mode == access_move {
+          call err_at(mut d, "E0402", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat4("a move and another use of ", bq(a.name),
+            " collide in one call", ""));
         }
       }
       set j = j + 1;
