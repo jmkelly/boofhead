@@ -1404,20 +1404,38 @@ fn is_arith(op: str) -> bool {
     or str.eq(op, "/") or str.eq(op, "%");
 }
 
-// `((T)((U)left OP (U)right))` with `left` and `right` already materialised.
+// `((T)((W)N left OP (W)N right))` with `left` and `right` already
+// materialised. Narrow operands first convert to their unsigned width, then to
+// uint32_t so C's integer promotions cannot overflow signed `int` in `*%`.
 fn wrap_unsigned(ct: str, unsigned: str, left: str, op: str, right: str) -> str {
+  let wide: str = unsigned;
+  let narrow: bool = false;
+  if str.eq(unsigned, "u8") or str.eq(unsigned, "u16") {
+    set wide = "uint32_t";
+    set narrow = true;
+  }
   let out: Buf = buf.init();
   call buf.push_str(mut out, "((");
   call buf.push_str(mut out, ct);
   call buf.push_str(mut out, ")((");
-  call buf.push_str(mut out, unsigned);
+  call buf.push_str(mut out, wide);
   call buf.push_str(mut out, ")");
+  if narrow {
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, unsigned);
+    call buf.push_str(mut out, ")");
+  }
   call buf.push_str(mut out, left);
   call buf.push_str(mut out, " ");
   call buf.push_str(mut out, op);
   call buf.push_str(mut out, " (");
-  call buf.push_str(mut out, unsigned);
+  call buf.push_str(mut out, wide);
   call buf.push_str(mut out, ")");
+  if narrow {
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, unsigned);
+    call buf.push_str(mut out, ")");
+  }
   call buf.push_str(mut out, right);
   call buf.push_str(mut out, "))");
   ret buf.take_str(out);
