@@ -2750,10 +2750,18 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
     call err_at(mut d, "E0311", sp(ast.node(p.ast, n.a)),
       "assignment to a read-only place");
   }
+  let root_was_moved: bool = root.ok and in_set(st.moved, root.b.uid);
   let actual: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(target));
   call reject_view_escape(mut st, p, mut d, n.b);
   call coerce(mut st, mut p, mut d, actual, target, sp(ast.node(p.ast, n.b)));
   call consume(mut st, mut p, mut d, n.b, actual);
+  if root.ok and not whole and not root_was_moved
+    and in_set(st.moved, root.b.uid)
+  {
+    call err_at(mut d, "E0410", sp(ast.node(p.ast, n.b)), cat3(
+      "the assigned expression moves the place it stores through: ",
+      bq(root.b.name), ""));
+  }
   let dest: u32 = st.depth;
   if root.ok {
     set dest = root.b.depth as u32;
@@ -4124,7 +4132,7 @@ fn check_index(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> u32 {
       let ri: u64 = roots_mark;
       while ri < st.roots.len {
         let r: Root = st.roots[ri];
-        if str.eq(r.name, base_name) and r.mode != access_view {
+        if str.eq(r.name, base_name) and r.mode == access_mut {
           call err_at(mut d, "E0402", sp(ast.node(p.ast, n.b)), cat3(
             "the index expression mutates the place it indexes: ", bq(base_name), ""));
           set ri = st.roots.len;
