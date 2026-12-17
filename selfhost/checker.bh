@@ -41,6 +41,7 @@ const vs_bool: u32 = 4;
 // An argument's access mode at one call, for the exclusivity rule.
 const access_view: u32 = 0;
 const access_mut: u32 = 1;
+const access_move: u32 = 2;
 // A file, start, and end, so a diagnostic site is one value to pass around.
 struct Sp {
   file: u32,
@@ -90,7 +91,9 @@ struct Root {
   name: str,
   file: u32,
   start: u64,
-  end: u64
+  end: u64,
+  interior: bool,
+  snapshot: bool
 }
 struct TagSeen {
   tag: u32,
@@ -146,6 +149,9 @@ struct Chk {
   match_depth: u32,
   quiet: bool,
   borrow_match: bool,
+  expr_depth: u32,
+  roots: Vec[Root],
+  views: Vec[u64],
   reg: Vec[RegMod],
   imports: Vec[Imp],
   use_sites: Vec[UseSite],
@@ -171,6 +177,9 @@ fn chk_init(root_dir: str) -> Chk {
     match_depth: 0,
     quiet: false,
     borrow_match: false,
+    expr_depth: 0,
+    roots: vec.with_cap(4),
+    views: vec.with_cap(4),
     reg: vec.with_cap(8),
     imports: vec.with_cap(8),
     use_sites: vec.with_cap(8),
@@ -2686,6 +2695,7 @@ fn check_let(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   }
   let init: Node = ast.node(p.ast, n.b);
   let actual: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(kind));
+  call reject_view_escape(mut st, p, mut d, n.b);
   call coerce(mut st, mut p, mut d, actual, kind, sp(init));
   call consume(mut st, mut p, mut d, n.b, actual);
   call check_store_depth(mut st, mut p, mut d, n.b, st.depth, "E0301");
@@ -2735,6 +2745,7 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
       "assignment to a read-only place");
   }
   let actual: u32 = check_expr(mut st, mut p, mut d, n.b, library.hint(target));
+  call reject_view_escape(mut st, p, mut d, n.b);
   call coerce(mut st, mut p, mut d, actual, target, sp(ast.node(p.ast, n.b)));
   call consume(mut st, mut p, mut d, n.b, actual);
   let dest: u32 = st.depth;
@@ -3085,6 +3096,10 @@ fn check_ret(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   }
   let value: Node = ast.node(p.ast, n.a);
   let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(ret_ty));
+  if expr_has_view(st, p, n.a) {
+    call err_at(mut d, "E0313", sp(value),
+      "a buffer view cannot be returned");
+  }
   call coerce(mut st, mut p, mut d, actual, ret_ty, sp(value));
   if types.is_view_type(p.types, ret_ty) {
     call err_at(mut d, "E0313", sp(value), "a view cannot be returned");
@@ -3550,7 +3565,179 @@ fn bind_pattern(
   ret ();
 }
 // ---------------------------------------------------------------- expressions
+fn has_view_node(st: view Chk, id: u32) -> bool {
+  let i: u64 = 0;
+  while i < st.views.len {
+    if st.views[i] == id as u64 {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+fn expr_has_view(st: view Chk, p: view Program, id: u32) -> bool {
+  let at: u32 = ast.unparen(p.ast, id);
+  if has_view_node(st, id) or has_view_node(st, at) {
+    ret true;
+  }
+  let n: Node = ast.node(p.ast, at);
+  if n.kind != nk_call or n.text.len == 0 {
+    ret false;
+  }
+  if str.eq(n.text, "buf") and str.eq(n.text2, "view") {
+    ret true;
+  }
+  if str.eq(n.text, "str") {
+    let count: u64 = ast.kid_count(p.ast, at);
+    if count > 0 and (str.eq(n.text2, "sub") or str.eq(n.text2, "trim")
+      or str.eq(n.text2, "lines") or str.eq(n.text2, "split"))
+      and expr_has_view(st, p, ast.kid(p.ast, at, 0))
+    {
+      ret true;
+    }
+    if str.eq(n.text2, "split") and count > 1
+      and expr_has_view(st, p, ast.kid(p.ast, at, 1))
+    {
+      ret true;
+    }
+  }
+  ret false;
+}
+fn mark_view(st: mut Chk, id: u32) -> unit {
+  if not has_view_node(st, id) {
+    call vec.push(mut st.views, id as u64);
+  }
+  ret ();
+}
+fn reject_view_escape(st: mut Chk, p: view Program, d: mut Diags, id: u32) -> unit {
+  if expr_has_view(st, p, id) {
+    call err_at(mut d, "E0313", sp(ast.node(p.ast, id)),
+      "a buffer view cannot escape its statement");
+  }
+  ret ();
+}
+fn view_root_name(p: view Program, id: u32) -> str {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind != nk_call or n.text.len == 0 {
+    ret "";
+  }
+  let count: u64 = ast.kid_count(p.ast, at);
+  if str.eq(n.text, "buf") and str.eq(n.text2, "view") {
+    if count > 0 {
+      let place: u32 = place_of(p.ast, ast.kid(p.ast, at, 0));
+      if place != 0 {
+        ret ast.place_root(p.ast, place);
+      }
+    }
+    ret "";
+  }
+  if str.eq(n.text, "str") and count > 0
+    and (str.eq(n.text2, "sub") or str.eq(n.text2, "trim")
+      or str.eq(n.text2, "lines") or str.eq(n.text2, "split"))
+  {
+    let r: str = view_root_name(p, ast.kid(p.ast, at, 0));
+    if r.len > 0 {
+      ret r;
+    }
+    if str.eq(n.text2, "split") and count > 1 {
+      ret view_root_name(p, ast.kid(p.ast, at, 1));
+    }
+  }
+  ret "";
+}
+fn place_has_index(p: view Program, id: u32) -> bool {
+  let at: u32 = ast.unparen(p.ast, id);
+  let n: Node = ast.node(p.ast, at);
+  if n.kind == nk_index {
+    ret true;
+  }
+  if n.kind == nk_field_expr {
+    ret place_has_index(p, n.a);
+  }
+  ret false;
+}
+fn check_nested_conflicts(
+  d: mut Diags, st: view Chk, direct: []Root, nested_start: u64
+) -> unit {
+  let i: u64 = 0;
+  while i < direct.len {
+    let a: Root = direct[i];
+    let j: u64 = nested_start;
+    while j < st.roots.len {
+      let b: Root = st.roots[j];
+      if str.eq(a.name, b.name) {
+        if a.mode == access_view and a.snapshot
+          and (b.mode == access_mut or b.mode == access_move)
+        {
+          call err_at(mut d, "E0402", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat4("a view of ", bq(a.name),
+            " and a mutation of it collide in one statement", ""));
+        } else if a.mode == access_mut and b.mode == access_move {
+          call err_at(mut d, "E0402", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat4("a `mut` argument and a move of ", bq(a.name),
+            " collide in one statement", ""));
+        } else if a.mode == access_mut and b.mode == access_mut and a.interior {
+          call err_at(mut d, "E0401", Sp {
+            file: b.file, start: b.start, end: b.end,
+          }, cat3("two `mut` arguments reach ", bq(a.name),
+            " in one statement"));
+        }
+      }
+      set j = j + 1;
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+fn check_view_arg_conflicts(
+  d: mut Diags, st: view Chk, p: view Program, direct: []Root, call_id: u32
+) -> unit {
+  let count: u64 = ast.kid_count(p.ast, call_id);
+  let i: u64 = 0;
+  while i < count {
+    let arg: u32 = ast.kid(p.ast, call_id, i);
+    if expr_has_view(st, p, arg) {
+      let vr: str = view_root_name(p, arg);
+      if vr.len > 0 {
+        let j: u64 = 0;
+        while j < direct.len {
+          let a: Root = direct[j];
+          if str.eq(a.name, vr) and a.mode != access_view {
+            call err_at(mut d, "E0402", sp(ast.node(p.ast, arg)), cat4(
+              "a buffer view of ", bq(vr),
+              " and a mutation of it collide in one call", ""));
+            ret ();
+          }
+          set j = j + 1;
+        }
+      }
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
 fn check_expr(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
+) -> u32 {
+  let top: bool = st.expr_depth == 0;
+  let mark: u64 = st.roots.len;
+  set st.expr_depth = st.expr_depth + 1;
+  let out: u32 = check_expr_inner(mut st, mut p, mut d, id, expected);
+  set st.expr_depth = st.expr_depth - 1;
+  if expr_has_view(st, p, id) {
+    call mark_view(mut st, id);
+  }
+  if top {
+    while st.roots.len > mark {
+      let _r: Opt[Root] = vec.pop(mut st.roots);
+    }
+  }
+  ret out;
+}
+fn check_expr_inner(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
   let n: Node = ast.node(p.ast, id);
@@ -4032,19 +4219,29 @@ fn check_direct(
     call err_at(mut d, "E0101", sp(ast.node(p.ast, call_id)),
       arity_message(f.name, nparams, args));
   }
+  let nested_start: u64 = st.roots.len;
   let roots: Vec[Root] = vec.with_cap(4);
   let i: u64 = 0;
   while i < args {
     let arg: u32 = ast.kid(p.ast, call_id, i);
     if i < nparams {
+      call reject_view_escape(mut st, p, mut d, arg);
       let b: Bind = program.param_at(p, f, i);
       call check_argument(mut st, mut p, mut d, arg, b.ty, b.mode, mut roots, true);
     } else {
+      call reject_view_escape(mut st, p, mut d, arg);
       let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
     }
     set i = i + 1;
   }
-  call exclusive(mut d, roots);
+  call check_nested_conflicts(mut d, st, roots, nested_start);
+  call check_view_arg_conflicts(mut d, st, p, roots, call_id);
+  call exclusive_range(mut d, roots, 0);
+  let ri: u64 = 0;
+  while ri < roots.len {
+    call vec.push(mut st.roots, roots[ri]);
+    set ri = ri + 1;
+  }
   call vec.release(roots);
   let depth: u32 = 0;
   if contains_pointer(p, f.ret_ty) {
@@ -4073,19 +4270,29 @@ fn check_indirect(
     call err_at(mut d, "E0107", sp(n),
       arity_message("function pointer", nparams, args));
   }
+  let nested_start: u64 = st.roots.len;
   let roots: Vec[Root] = vec.with_cap(4);
   let i: u64 = 0;
   while i < args {
     let arg: u32 = ast.kid(p.ast, call_id, i);
     if i < nparams {
-      call check_argument(mut st, mut p, mut d, arg, types.fn_param(p.types, callee, i),
-        mode_none, mut roots, true);
+      call reject_view_escape(mut st, p, mut d, arg);
+      call check_argument(mut st, mut p, mut d, arg,
+        types.fn_param(p.types, callee, i), mode_none, mut roots, true);
     } else {
+      call reject_view_escape(mut st, p, mut d, arg);
       let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
     }
     set i = i + 1;
   }
-  call exclusive(mut d, roots);
+  call check_nested_conflicts(mut d, st, roots, nested_start);
+  call check_view_arg_conflicts(mut d, st, p, roots, call_id);
+  call exclusive_range(mut d, roots, 0);
+  let ri: u64 = 0;
+  while ri < roots.len {
+    call vec.push(mut st.roots, roots[ri]);
+    set ri = ri + 1;
+  }
   call vec.release(roots);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_indirect, module: "", name: "", func: 0, ty: callee,
@@ -4159,8 +4366,10 @@ fn check_builtin(
       ));
     }
   }
-  let roots: Vec[Root] = vec.with_cap(4);
   let allocating: bool = library.is_allocating_mut(cat(module, cat(".", n.text2)));
+  let key0: str = cat(module, cat(".", n.text2));
+  let nested_start: u64 = st.roots.len;
+  let roots: Vec[Root] = vec.with_cap(4);
   let k: u64 = 0;
   while k < args {
     let arg: u32 = ast.kid(p.ast, call_id, k);
@@ -4179,12 +4388,33 @@ fn check_builtin(
       }
       call check_argument(mut st, mut p, mut d, arg, ptype, pmode, mut roots,
         allocating);
+      if expr_has_view(st, p, arg) {
+        if str.eq(key0, "vec.push") and k == 1 {
+          call reject_view_escape(mut st, p, mut d, arg);
+        } else if str.eq(key0, "vec.insert") and k == 2 {
+          call reject_view_escape(mut st, p, mut d, arg);
+        } else if str.eq(key0, "map.set") and (k == 1 or k == 2) {
+          call reject_view_escape(mut st, p, mut d, arg);
+        } else if str.eq(key0, "task.spawn") and k == 1 {
+          call reject_view_escape(mut st, p, mut d, arg);
+        } else if str.eq(module, "par") {
+          call reject_view_escape(mut st, p, mut d, arg);
+        }
+      }
     } else {
+      call reject_view_escape(mut st, p, mut d, arg);
       let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
     }
     set k = k + 1;
   }
-  call exclusive(mut d, roots);
+  call check_nested_conflicts(mut d, st, roots, nested_start);
+  call check_view_arg_conflicts(mut d, st, p, roots, call_id);
+  call exclusive_range(mut d, roots, 0);
+  let ri: u64 = 0;
+  while ri < roots.len {
+    call vec.push(mut st.roots, roots[ri]);
+    set ri = ri + 1;
+  }
   call vec.release(roots);
   call vec.release(hints);
   if str.eq(module, "par") {
@@ -4382,6 +4612,7 @@ fn check_argument(
     if name.len > 0 {
       call vec.push(mut roots, Root {
         mode: access_mut, name: name, file: n.file, start: n.start, end: n.end,
+        interior: place_has_index(p, place), snapshot: false,
       });
     }
     ret ();
@@ -4407,7 +4638,7 @@ fn check_argument(
     if name.len > 0 {
       call vec.push(mut roots, Root {
         mode: access_view, name: name, file: n.file, start: n.start,
-        end: n.end,
+        end: n.end, interior: false, snapshot: types.is_slice(p.types, param),
       });
     }
     ret ();
@@ -4419,7 +4650,7 @@ fn check_argument(
       if name.len > 0 {
         call vec.push(mut roots, Root {
           mode: access_view, name: name, file: n.file, start: n.start,
-          end: n.end,
+          end: n.end, interior: false, snapshot: true,
         });
       }
       ret ();
@@ -4503,8 +4734,8 @@ fn store_depth(d: mut Diags, value: u32, place: u32, s: Sp) -> unit {
   }
   ret ();
 }
-fn exclusive(d: mut Diags, roots: []Root) -> unit {
-  let i: u64 = 0;
+fn exclusive_range(d: mut Diags, roots: []Root, start: u64) -> unit {
+  let i: u64 = start;
   while i < roots.len {
     let j: u64 = i + 1;
     while j < roots.len {
@@ -4599,6 +4830,7 @@ fn check_struct_lit(
       cont;
     }
     let actual: u32 = check_expr(mut st, mut p, mut d, init.a, library.hint(ftype));
+    call reject_view_escape(mut st, p, mut d, init.a);
     call coerce(mut st, mut p, mut d, actual, ftype, sp(value));
     call consume(mut st, mut p, mut d, init.a, ftype);
     let idpth: u32 = depth_of(st, ast.unparen(p.ast, init.a));
@@ -4694,6 +4926,7 @@ fn check_variant_lit(
     if i < pc {
       let ptype: u32 = vset_param(p, vs, tag, i);
       let actual: u32 = check_expr(mut st, mut p, mut d, arg, library.hint(ptype));
+      call reject_view_escape(mut st, p, mut d, arg);
       call coerce(mut st, mut p, mut d, actual, ptype, sp(ast.node(p.ast, arg)));
       call consume(mut st, mut p, mut d, arg, ptype);
       let adepth: u32 = depth_of(st, ast.unparen(p.ast, arg));
@@ -4736,6 +4969,7 @@ fn check_array_lit(
   let depth: u32 = 0;
   if n.flags & flag_repeat != 0 {
     let actual: u32 = check_expr(mut st, mut p, mut d, n.a, library.hint(elem));
+    call reject_view_escape(mut st, p, mut d, n.a);
     call coerce(mut st, mut p, mut d, actual, elem, sp(ast.node(p.ast, n.a)));
     if not copy_shaped(p, elem) {
       call err_at(mut d, "E0412", sp(ast.node(p.ast, n.a)),
@@ -4757,6 +4991,7 @@ fn check_array_lit(
     while i < count {
       let item: u32 = ast.kid(p.ast, id, i);
       let actual: u32 = check_expr(mut st, mut p, mut d, item, library.hint(elem));
+      call reject_view_escape(mut st, p, mut d, item);
       call coerce(mut st, mut p, mut d, actual, elem, sp(ast.node(p.ast, item)));
       call consume(mut st, mut p, mut d, item, elem);
       let idepth: u32 = depth_of(st, ast.unparen(p.ast, item));
