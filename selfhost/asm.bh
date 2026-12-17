@@ -1699,7 +1699,8 @@ fn cast_chain(a: view Asm, cast: u32, uid: u64, ct: u32) -> bool {
 
 // Whether one operand of the multiply is the counter, a cast of it, or a local
 // initialised from one. `alias` names that local, so the caller can refuse a
-// body that writes it.
+// body that writes it and can check that the counter does not advance between
+// the alias's initialisation and the residue's use.
 fn chain_ok(a: view Asm, id: u32, uid: u64, ct: u32, body: u32, alias: mut u64) -> bool {
   let at: u32 = ast.unparen(a.p.ast, id);
   let n: Node = ast.node(a.p.ast, at);
@@ -1722,6 +1723,39 @@ fn chain_ok(a: view Asm, id: u32, uid: u64, ct: u32, body: u32, alias: mut u64) 
   }
   set alias = nu;
   ret true;
+}
+
+fn counter_written_between(
+  a: view Asm, id: u32, uid: u64, lo: u64, hi: u64
+) -> bool {
+  if id == 0 {
+    ret false;
+  }
+  let n: Node = ast.node(a.p.ast, id);
+  if n.kind == nk_set {
+    let lhs: u32 = ast.unparen(a.p.ast, n.a);
+    if ast.node(a.p.ast, lhs).kind == nk_name
+      and analysis.uid_of(a.p, lhs) == uid
+      and n.start > lo and n.start < hi
+    {
+      ret true;
+    }
+  }
+  if counter_written_between(a, n.a, uid, lo, hi)
+    or counter_written_between(a, n.b, uid, lo, hi)
+    or counter_written_between(a, n.c, uid, lo, hi)
+  {
+    ret true;
+  }
+  let count: u64 = ast.kid_count(a.p.ast, id);
+  let i: u64 = 0;
+  while i < count {
+    if counter_written_between(a, ast.kid(a.p.ast, id, i), uid, lo, hi) {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
 }
 
 // The residue a `%` node computes, when the constants make it one.
@@ -1770,6 +1804,17 @@ fn residue_of(a: mut Asm, id: u32, uid: u64, ct: u32, body: u32) -> Opt[Resid] {
   }
   if k < 1 {
     ret None;
+  }
+  if alias != 0 {
+    let init: u32 = find_let(a, body, alias);
+    if init == 0 {
+      ret None;
+    }
+    let lo: u64 = ast.node(a.p.ast, init).start;
+    let hi: u64 = ast.node(a.p.ast, at).start;
+    if lo >= hi or counter_written_between(a, body, uid, lo, hi) {
+      ret None;
+    }
   }
   let step: u64 = (k as u64) % (m as u64);
   ret Some(Resid {
@@ -1968,7 +2013,7 @@ fn loop_residues(a: mut Asm, cond: u32, body: u32, epoch: u64) -> unit {
       call analysis.drop_bounds(mut a.facts, probe);
       match band {
         Some(bd) => {
-          if bd.lo < 0 {
+          if bd.lo < 0 or bd.top {
             ret ();
           }
           let mark: u64 = a.resids.len;
@@ -2415,7 +2460,7 @@ fn const_div(a: mut Asm, op: str, t: u32, d: u64, band: Opt[Band]) -> bool {
   let plain: bool = false;
   match band {
     Some(bd) => {
-      if bd.lo >= 0 {
+      if bd.lo >= 0 and not bd.top {
         let e: u64 = d *% magic;
         if e == 0 or (bd.hi as u64) <= max / e {
           set plain = true;
@@ -5752,7 +5797,9 @@ fn stmt_let(a: mut Asm, id: u32) -> unit {
   // interval would have rested on.
   if a.opt >= 2 and types.is_integer(a.p.types, b.ty) {
     match analysis.expr_band(a.facts, a.p, n.b) {
-      Some(bd) => { call analysis.push_band(mut a.facts, b.uid, bd.lo, bd.hi); },
+      Some(bd) => {
+        call analysis.push_band(mut a.facts, b.uid, bd.lo, bd.hi, bd.top);
+      },
       None => {}
     }
   }

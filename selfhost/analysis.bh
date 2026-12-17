@@ -28,15 +28,18 @@ struct Bound {
   uid: u64,
   lo: i64,
   hi: i64,
+  top: bool,
   ver: u64,
   epoch: u64
 }
 
 // The interval an integer expression's value lies in. Every value in a band is
-// its own i64 view, so an unsigned value at or above 2^63 has no band.
+// its own i64 view, so an unsigned value at or above 2^63 has no band. A top
+// band on u64 records only a proved lower bound; its hi is not an upper bound.
 struct Band {
   lo: i64,
-  hi: i64
+  hi: i64,
+  top: bool
 }
 
 struct Analysis {
@@ -260,7 +263,16 @@ fn in_window(p: view Program, t: u32, lo: i64, hi: i64) -> bool {
 
 fn keep_range(p: view Program, t: u32, lo: i64, hi: i64) -> Opt[Band] {
   if in_window(p, t, lo, hi) {
-    ret Some(Band { lo: lo, hi: hi });
+    ret Some(Band { lo: lo, hi: hi, top: false });
+  }
+  ret None;
+}
+
+fn keep_top(p: view Program, t: u32, lo: i64) -> Opt[Band] {
+  if lo >= 0 and types.int_bits(p.types, t) == 64
+    and not types.is_signed(p.types, t)
+  {
+    ret Some(Band { lo: lo, hi: window_hi(p, t), top: true });
   }
   ret None;
 }
@@ -485,6 +497,33 @@ fn mul_end(x: i64, k: i64) -> Opt[i64] {
 // leaves the type. `+` is monotone; `-` is antitone in the right side; `*` is
 // monotone in each side for a fixed sign, so the four corners hold both ends.
 fn combine_band(p: view Program, op: str, t: u32, a: Band, b: Band) -> Opt[Band] {
+  if a.top or b.top {
+    if str.eq(op, "+") {
+      if not a.top and a.lo == 0 and a.hi == 0 and b.top {
+        ret keep_top(p, t, b.lo);
+      }
+      if not b.top and b.lo == 0 and b.hi == 0 and a.top {
+        ret keep_top(p, t, a.lo);
+      }
+      ret None;
+    }
+    if str.eq(op, "-") {
+      if a.top and not b.top {
+        match sub_end(a.lo, b.hi) {
+          Some(l) => { ret keep_top(p, t, l); },
+          None => {}
+        }
+      }
+      ret None;
+    }
+    if not a.top and a.lo == 0 and a.hi == 0 {
+      ret Some(Band { lo: 0, hi: 0, top: false });
+    }
+    if not b.top and b.lo == 0 and b.hi == 0 {
+      ret Some(Band { lo: 0, hi: 0, top: false });
+    }
+    ret None;
+  }
   if str.eq(op, "+") {
     match add_end(a.lo, b.lo) {
       Some(l) => {
@@ -535,7 +574,7 @@ fn combine_band(p: view Program, op: str, t: u32, a: Band, b: Band) -> Opt[Band]
 }
 
 fn combine_step(p: view Program, op: str, t: u32, x: Band, k: i64) -> Opt[Band] {
-  ret combine_band(p, op, t, x, Band { lo: k, hi: k });
+  ret combine_band(p, op, t, x, Band { lo: k, hi: k, top: false });
 }
 
 // The newest live interval for a binding, if any. A newer entry for the same
@@ -550,7 +589,7 @@ fn lookup_band(f: view Analysis, uid: u64) -> Opt[Band] {
     let b: Bound = f.bounds[i];
     if b.uid == uid {
       if b.ver == ver and b.epoch == f.epoch {
-        ret Some(Band { lo: b.lo, hi: b.hi });
+        ret Some(Band { lo: b.lo, hi: b.hi, top: b.top });
       }
       ret None;
     }
@@ -560,9 +599,10 @@ fn lookup_band(f: view Analysis, uid: u64) -> Opt[Band] {
 
 // Push a bound narrowed by whatever the block already proved, so a second
 // condition on the same binding intersects instead of replacing the first.
-fn push_band(f: mut Analysis, uid: u64, lo: i64, hi: i64) -> unit {
+fn push_band(f: mut Analysis, uid: u64, lo: i64, hi: i64, top: bool) -> unit {
   let l: i64 = lo;
   let h: i64 = hi;
+  let t: bool = top;
   if l > h {
     ret ();
   }
@@ -570,13 +610,14 @@ fn push_band(f: mut Analysis, uid: u64, lo: i64, hi: i64) -> unit {
     Some(old) => {
       if l < old.lo { set l = old.lo; }
       if h > old.hi { set h = old.hi; }
+      set t = old.top and t;
       if l > h { ret (); }
-      if l == old.lo and h == old.hi { ret (); }
+      if l == old.lo and h == old.hi and t == old.top { ret (); }
     },
     None => {}
   }
   let b: Bound = Bound {
-    uid: uid, lo: l, hi: h, ver: version(f, uid), epoch: f.epoch,
+    uid: uid, lo: l, hi: h, top: t, ver: version(f, uid), epoch: f.epoch,
   };
   call vec.push(mut f.bounds, b);
   ret ();
@@ -665,7 +706,12 @@ fn range_of(f: view Analysis, p: view Program, id: u32) -> Opt[Band] {
     let uid: u64 = uid_of(p, at);
     if uid != 0 {
       match lookup_band(f, uid) {
-        Some(r) => { ret keep_range(p, t, r.lo, r.hi); },
+        Some(r) => {
+          if r.top {
+            ret keep_top(p, t, r.lo);
+          }
+          ret keep_range(p, t, r.lo, r.hi);
+        },
         None => {}
       }
     }
@@ -694,9 +740,10 @@ fn proof_bound(f: view Analysis, p: view Program, cond: u32, epoch: u64) -> Opt[
   }
   match range_of(f, p, n.b) {
     Some(r) => {
-      if r.lo >= 0 and r.hi > 0 {
+      if not r.top and r.lo >= 0 and r.hi > 0 {
         ret Some(Bound {
-          uid: uid, lo: 0, hi: r.hi - 1, ver: version(f, uid), epoch: f.epoch,
+          uid: uid, lo: 0, hi: r.hi - 1, top: false, ver: version(f, uid),
+          epoch: f.epoch,
         });
       }
     },
@@ -714,7 +761,7 @@ fn proof_arith(f: view Analysis, p: view Program, n: Node, t: u32) -> bool {
   if c_type(p, n.a) != t or c_type(p, n.b) != t {
     ret false;
   }
-  let left: Band = Band { lo: 0, hi: 0 };
+  let left: Band = Band { lo: 0, hi: 0, top: false };
   match range_of(f, p, n.a) {
     Some(r) => { set left = r; },
     None => { ret false; }
@@ -766,7 +813,7 @@ fn expr_band(f: view Analysis, p: view Program, id: u32) -> Opt[Band] {
     ret None;
   }
   match const_i64(p, at, t) {
-    Some(k) => { ret Some(Band { lo: k, hi: k }); },
+    Some(k) => { ret Some(Band { lo: k, hi: k, top: false }); },
     None => {}
   }
   let n: Node = ast.node(p.ast, at);
@@ -780,7 +827,7 @@ fn expr_band(f: view Analysis, p: view Program, id: u32) -> Opt[Band] {
   if n.kind == nk_cast {
     match expr_band(f, p, n.a) {
       Some(b) => {
-        if in_window(p, t, b.lo, b.hi) {
+        if not b.top and in_window(p, t, b.lo, b.hi) {
           ret Some(b);
         }
       },
@@ -801,7 +848,7 @@ fn band_at_most(p: view Program, t: u32, k: i64) -> Opt[Band] {
   if k < lo {
     ret None;
   }
-  ret Some(Band { lo: lo, hi: lower_i64(k, hi) });
+  ret Some(Band { lo: lo, hi: lower_i64(k, hi), top: false });
 }
 
 fn band_at_least(p: view Program, t: u32, k: i64) -> Opt[Band] {
@@ -810,14 +857,20 @@ fn band_at_least(p: view Program, t: u32, k: i64) -> Opt[Band] {
   if k > hi {
     ret None;
   }
-  ret Some(Band { lo: higher_i64(k, lo), hi: hi });
+  if types.int_bits(p.types, t) == 64 and not types.is_signed(p.types, t) {
+    if k >= 0 {
+      ret Some(Band { lo: higher_i64(k, lo), hi: hi, top: true });
+    }
+    ret None;
+  }
+  ret Some(Band { lo: higher_i64(k, lo), hi: hi, top: false });
 }
 
 fn band_at_point(p: view Program, t: u32, k: i64) -> Opt[Band] {
   if not in_window(p, t, k, k) {
     ret None;
   }
-  ret Some(Band { lo: k, hi: k });
+  ret Some(Band { lo: k, hi: k, top: false });
 }
 
 fn flip_cmp(op: str) -> str {
@@ -830,9 +883,12 @@ fn flip_cmp(op: str) -> str {
 
 // The interval `op k` gives on the edge taken, or nothing when the edge leaves a
 // hole instead of one end: `!=` and a false `==` are holes.
-fn propose_band(out: mut Vec[Bound], f: view Analysis, uid: u64, lo: i64, hi: i64) -> unit {
+fn propose_band(
+  out: mut Vec[Bound], f: view Analysis, uid: u64, lo: i64, hi: i64, top: bool
+) -> unit {
   let l: i64 = lo;
   let h: i64 = hi;
+  let t: bool = top;
   if l > h {
     ret ();
   }
@@ -841,13 +897,14 @@ fn propose_band(out: mut Vec[Bound], f: view Analysis, uid: u64, lo: i64, hi: i6
     Some(found) => {
       if l < found.lo { set l = found.lo; }
       if h > found.hi { set h = found.hi; }
+      set t = found.top and t;
       if l > h { ret (); }
-      if l == found.lo and h == found.hi { ret (); }
+      if l == found.lo and h == found.hi and t == found.top { ret (); }
     },
     None => {}
   }
   let b: Bound = Bound {
-    uid: uid, lo: l, hi: h, ver: version(f, uid), epoch: f.epoch,
+    uid: uid, lo: l, hi: h, top: t, ver: version(f, uid), epoch: f.epoch,
   };
   call vec.push(mut out, b);
   ret ();
@@ -861,7 +918,7 @@ fn lookup_proposed(f: view Analysis, out: view Vec[Bound], uid: u64) -> Opt[Band
     let b: Bound = out[i];
     if b.uid == uid {
       if b.ver == ver and b.epoch == f.epoch {
-        ret Some(Band { lo: b.lo, hi: b.hi });
+        ret Some(Band { lo: b.lo, hi: b.hi, top: b.top });
       }
       ret None;
     }
@@ -873,7 +930,7 @@ fn lookup_proposed(f: view Analysis, out: view Vec[Bound], uid: u64) -> Opt[Band
     let b: Bound = f.bounds[j];
     if b.uid == uid {
       if b.ver == ver and b.epoch == f.epoch {
-        ret Some(Band { lo: b.lo, hi: b.hi });
+        ret Some(Band { lo: b.lo, hi: b.hi, top: b.top });
       }
       ret None;
     }
@@ -919,7 +976,7 @@ fn propose_edge(out: mut Vec[Bound], f: view Analysis, p: view Program, uid: u64
     set band = band_at_most(p, t, k - 1);
   }
   match band {
-    Some(b) => { call propose_band(mut out, f, uid, b.lo, b.hi); },
+    Some(b) => { call propose_band(mut out, f, uid, b.lo, b.hi, b.top); },
     None => {}
   }
   ret ();
