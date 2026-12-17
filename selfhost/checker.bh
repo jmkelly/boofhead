@@ -152,6 +152,7 @@ struct Chk {
   expr_depth: u32,
   roots: Vec[Root],
   views: Vec[u64],
+  borrows: Vec[u64],
   reg: Vec[RegMod],
   imports: Vec[Imp],
   use_sites: Vec[UseSite],
@@ -180,6 +181,7 @@ fn chk_init(root_dir: str) -> Chk {
     expr_depth: 0,
     roots: vec.with_cap(4),
     views: vec.with_cap(4),
+    borrows: vec.with_cap(4),
     reg: vec.with_cap(8),
     imports: vec.with_cap(8),
     use_sites: vec.with_cap(8),
@@ -2737,6 +2739,10 @@ fn check_set(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.quiet = saved;
   if root.ok {
     call add_set(mut st.used, root.b.uid);
+    if whole and in_set(st.borrows, root.b.uid) {
+      call err_at(mut d, "E0402", sp(ast.node(p.ast, n.a)),
+        cat3("cannot assign to ", bq(root.b.name), " while it is iterated"));
+    }
   } else {
     call err_at(mut d, "E0201", sp(ast.node(p.ast, n.a)), "unresolved place");
   }
@@ -2978,6 +2984,7 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   let var_type: u32 = unit_id;
   let var_depth: u32 = 0;
   let kind: u32 = for_range;
+  let root_uid: u64 = 0;
   if src.kind == nk_for_range {
     let start: u32 = check_expr(mut st, mut p, mut d, src.a, library.hint(u64_ty));
     call coerce(mut st, mut p, mut d, start, u64_ty, sp(ast.node(p.ast, src.a)));
@@ -2990,6 +2997,10 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
       call err_at(mut d, "E0101", sp(ast.node(p.ast, src.a)),
         "`for` needs a place to iterate");
     } else {
+      let root: BindLook = lookup_root(st, p, place);
+      if root.ok {
+        set root_uid = root.b.uid;
+      }
       set var_type = iter_elem(mut st, mut p, mut d, place);
       if contains_pointer(p, var_type) {
         set var_depth = depth_of(st, ast.unparen(p.ast, place));
@@ -3021,6 +3032,9 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   call map.set(mut p.bindings, id as u64, b);
   call push_scope(mut st);
   call declare(mut st, b);
+  if root_uid != 0 {
+    call vec.push(mut st.borrows, root_uid);
+  }
   let items0: u64 = d.items.len;
   let notes0: u64 = d.notes.len;
   let binds0: u64 = st.bindings.len;
@@ -3031,6 +3045,9 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   set st.loop_depth = st.loop_depth - 1;
   if not new_outer_moved(st, outer, saved) {
     set st.moved = union_u64(saved, st.moved);
+    if root_uid != 0 {
+      let _pop: Opt[u64] = vec.pop(mut st.borrows);
+    }
     call pop_scope(mut st);
     ret ();
   }
@@ -3062,6 +3079,9 @@ fn check_for(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> unit {
   call check_block(mut st, mut p, mut d, n.b, false);
   set st.loop_depth = st.loop_depth - 1;
   set st.moved = union_u64(saved, st.moved);
+  if root_uid != 0 {
+    let _pop: Opt[u64] = vec.pop(mut st.borrows);
+  }
   call pop_scope(mut st);
   ret ();
 }
@@ -4626,6 +4646,11 @@ fn check_argument(
       ret ();
     }
     let actual: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+    let rb: BindLook = lookup_root(st, p, place);
+    if rb.ok and in_set(st.borrows, rb.b.uid) {
+      call err_at(mut d, "E0402", sp(n),
+        cat3("cannot mutate ", bq(rb.b.name), " while it is iterated"));
+    }
     if types.is_slice(p.types, param) and types.is_str(p.types, actual) {
       call err_at(mut d, "E0311", sp(n),
         "a `str` place cannot convert to a mutable slice");
@@ -5333,6 +5358,11 @@ fn consume(st: mut Chk, p: mut Program, d: mut Diags, id: u32, t: u32) -> unit {
     match map.get(p.bindings, at as u64) {
       Some(b) => {
         if b.decl == decl_let or b.decl == decl_param {
+          if in_set(st.borrows, b.uid) {
+            call err_at(mut d, "E0412", s, cat3("cannot move ",
+              bq(b.name), " while it is iterated"));
+            ret ();
+          }
           call add_set(mut st.moved, b.uid);
         }
       },
