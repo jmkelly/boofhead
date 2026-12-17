@@ -111,6 +111,11 @@ struct CLook {
   ok: bool,
   index: u32
 }
+struct CountVal {
+  ok: bool,
+  value: u64,
+  negative: bool
+}
 // A resolved local binding. `ok` false is the host's `None`.
 struct BindLook {
   ok: bool,
@@ -5116,10 +5121,27 @@ fn check_array_lit(
       call err_at(mut d, "E0412", sp(ast.node(p.ast, n.a)),
         "an array repeat needs a copy-shaped value");
     }
-    let total: CLook = eval_count(mut st, mut p, mut d, n.b);
-    if total.ok and total.index as u64 != want {
-      call err_at(mut d, "E0104", sp(n), cat4("array repeat length ",
-        num(total.index as u64), " does not match ", num(want)));
+    let errors_before: u64 = diag.error_count(d);
+    let count_ty: u32 = check_expr(
+      mut st, mut p, mut d, n.b, library.hint(prim_id(p, "u64"))
+    );
+    if diag.error_count(d) == errors_before {
+      if not types.is_integer(p.types, count_ty) {
+        call err_at(mut d, "E0101", sp(ast.node(p.ast, n.b)),
+          "array repeat length needs an integer");
+      } else {
+        let total: CountVal = eval_count(mut st, mut p, mut d, n.b);
+        if not total.ok {
+          call err_at(mut d, "E0104", sp(ast.node(p.ast, n.b)),
+            "array repeat length must be a constant integer");
+        } else if total.negative {
+          call err_at(mut d, "E0104", sp(ast.node(p.ast, n.b)),
+            "array repeat length is negative");
+        } else if total.value != want {
+          call err_at(mut d, "E0104", sp(n), cat4("array repeat length ",
+            num(total.value), " does not match ", num(want)));
+        }
+      }
     }
     set depth = depth_of(st, ast.unparen(p.ast, n.a));
   } else {
@@ -5144,12 +5166,12 @@ fn check_array_lit(
   }
   ret record(mut st, mut p, id, expected.ty, depth);
 }
-// The repeat count as a constant integer. `index` carries the value.
-fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CLook {
+// The repeat count as a constant integer.
+fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CountVal {
   let at: u32 = ast.unparen(p.ast, id);
   let n: Node = ast.node(p.ast, at);
   if n.kind == nk_int {
-    ret CLook { ok: true, index: n.n as u32 };
+    ret CountVal { ok: true, value: n.n, negative: false };
   }
   if n.kind == nk_name {
     let c: CLook = lookup_const(st, p, st.cur_module, n.text);
@@ -5157,11 +5179,13 @@ fn eval_count(st: mut Chk, p: mut Program, _d: mut Diags, id: u32) -> CLook {
       let rec: ConstRec = p.consts[c.index as u64];
       if rec.kind == const_int or rec.kind == const_byte {
         call mark_const_used(mut st, rec);
-        ret CLook { ok: true, index: rec.ival as u32 };
+        ret CountVal {
+          ok: true, value: rec.ival, negative: rec.negative,
+        };
       }
     }
   }
-  ret CLook { ok: false, index: 0 };
+  ret CountVal { ok: false, value: 0, negative: false };
 }
 // ---------------------------------------------------------------- operators
 fn check_unary(
