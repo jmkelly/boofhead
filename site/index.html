@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boofhead — a systems language for language models</title>
+<meta name="description" content="Boofhead is an experimental systems language for language models: static safety, no garbage collector, deterministic parallel tasks, fast compiles, near C performance, few semantics, and the same answer every time.">
+<meta property="og:title" content="Boofhead — a systems language for language models">
+<meta property="og:description" content="Static safety, no garbage collector, deterministic parallel tasks, fast compiles, near C performance, few semantics, and the same answer every time.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jmkelly.github.io/boofhead/">
+<meta property="og:image" content="https://jmkelly.github.io/boofhead/art/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="favicon-180.png">
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem("boofhead-theme");
+    if (saved !== "dark" && saved !== "light") {
+      saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = saved;
+  } catch (error) {
+    document.documentElement.dataset.theme = "light";
+  }
+})();
+</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="styles.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <nav class="nav" aria-label="Primary">
+      <a class="nav-home" href="#top" aria-label="Boofhead home">
+        <img class="mark-light" src="mark.svg" alt="" width="22" height="22">
+        <img class="mark-dark" src="mark-reverse.svg" alt="" width="22" height="22">
+        <span>Boofhead</span>
+        <span class="nav-ver">0.1.0</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#language">Language</a></li>
+        <li><a href="#trade">Trade</a></li>
+        <li><a href="#measured">Measured</a></li>
+        <li><a href="#start">Get started</a></li>
+        <li><a href="https://github.com/jmkelly/boofhead">GitHub</a></li>
+      </ul>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme">Dark</button>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="site-title">
+    <div class="wrap">
+      <div class="label">Boofhead · v0.1.0 · experimental</div>
+      <h1 class="wordmark" id="site-title">
+        <img class="logo-light" src="logo.svg" alt="Boofhead" width="972" height="182">
+        <img class="logo-dark" src="logo-reverse.svg" alt="Boofhead" width="972" height="182">
+      </h1>
+      <p class="tagline">A systems language for language models.</p>
+      <p class="lead">Static safety, no garbage collector, deterministic parallel tasks, fast compiles, near C performance, few semantics, and the same answer every time.</p>
+      <div class="actions">
+        <a class="btn primary" href="#start">Get started</a>
+        <a class="btn" href="https://github.com/jmkelly/boofhead/blob/main/docs/GUIDE.md">Read the guide</a>
+        <a class="btn" href="https://github.com/jmkelly/boofhead">Source on GitHub</a>
+      </div>
+
+      <dl class="facts" aria-label="Boofhead at a glance">
+        <div class="fact"><dt>Keywords</dt><dd>27</dd></div>
+        <div class="fact"><dt>Statement forms</dt><dd>11</dd></div>
+        <div class="fact"><dt>Runtime traps</dt><dd>7</dd></div>
+        <div class="fact"><dt>Unsafe</dt><dd>0</dd></div>
+        <div class="fact"><dt>Garbage collector</dt><dd>0</dd></div>
+        <div class="fact"><dt>Native self-compile</dt><dd>1.12s</dd></div>
+      </dl>
+      <p class="notice"><strong>Experimental.</strong> Boofhead is a research language and compiler, not a supported product. Syntax, semantics, libraries, and tooling change without notice, and some features remain incomplete.</p>
+    </div>
+  </section>
+
+  <section id="language" aria-labelledby="language-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">01</div>
+        <h2 id="language-title">The language</h2>
+      </div>
+      <div class="grid g2 align-start">
+        <div class="prose">
+          <p class="lead">A whole language in 27 keywords and 11 statement forms. Every binding carries its type; nothing is inferred across statements.</p>
+          <p>There is no null, no exceptions, no <code>unsafe</code>, no macros, no closures, no detached tasks, no generics, and no package manager. <code>Opt[T]</code> and <code>Res[T, E]</code> carry absence and failure. The source is the program.</p>
+          <ul class="checks">
+            <li>Scalars are <code>i8</code> to <code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f32</code>, <code>f64</code>, <code>bool</code>, and <code>unit</code>.</li>
+            <li>Builtin containers include <code>Vec[T]</code>, <code>Map[K, V]</code>, <code>Buf</code>, and <code>Frozen[T]</code>.</li>
+            <li>Memory is owned by values and freed by scope. A <code>region</code> frees everything allocated inside it at once.</li>
+            <li>Deterministic <code>pure</code> kernels and tasks give the same result at every worker count.</li>
+            <li>Two backends: an x86-64 Linux native backend for development, and a C emitter for release and cross targets.</li>
+          </ul>
+        </div>
+        <div class="code-card">
+          <div class="code-head">
+            <span class="mono">examples/sum.bh</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+<pre><code><span class="tok-kw">use</span> io;
+<span class="tok-kw">use</span> vec;
+
+<span class="tok-kw">fn</span> <span class="tok-type">sum</span>(v: []<span class="tok-type">i64</span>) -&gt; <span class="tok-type">i64</span> {
+  <span class="tok-kw">let</span> total: <span class="tok-type">i64</span> = <span class="tok-num">0</span>;
+  <span class="tok-kw">let</span> i: <span class="tok-type">u64</span> = <span class="tok-num">0</span>;
+  <span class="tok-kw">while</span> i &lt; v.len {
+    <span class="tok-kw">set</span> total = total + v[i];
+    <span class="tok-kw">set</span> i = i + <span class="tok-num">1</span>;
+  }
+  <span class="tok-kw">ret</span> total;
+}
+
+<span class="tok-kw">fn</span> <span class="tok-type">main</span>() -&gt; <span class="tok-type">i32</span> {
+  <span class="tok-kw">let</span> v: <span class="tok-type">Vec</span>[<span class="tok-type">i64</span>] = vec.with_cap(<span class="tok-num">8</span>);
+  <span class="tok-kw">call</span> vec.push(<span class="tok-kw">mut</span> v, <span class="tok-num">10</span>);
+  <span class="tok-kw">call</span> vec.push(<span class="tok-kw">mut</span> v, <span class="tok-num">20</span>);
+  <span class="tok-kw">call</span> vec.push(<span class="tok-kw">mut</span> v, <span class="tok-num">12</span>);
+  <span class="tok-kw">let</span> t: <span class="tok-type">i64</span> = sum(v);
+  <span class="tok-kw">call</span> io.print(<span class="tok-str">"total = "</span>, t, <span class="tok-str">"\n"</span>);
+  <span class="tok-kw">ret</span> <span class="tok-num">0</span>;
+}</code></pre>
+          <div class="code-out">
+            <span class="label">Output</span>
+            <pre><code>total = 42</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g3 pillars">
+        <article class="pillar">
+          <span class="label">Pillar 1</span>
+          <h3>One statement of scope</h3>
+          <p>A view cannot be stored or returned, so the checker never asks how long a borrow lives. The whole surface of the rule is <code>E0312</code> and <code>E0313</code>.</p>
+        </article>
+        <article class="pillar">
+          <span class="label">Pillar 2</span>
+          <h3>One integer of depth</h3>
+          <p>Escape checking is <code>k &lt;= j</code>, joined with max, in one pass. There is no region inference and no constraint solve.</p>
+        </article>
+        <article class="pillar">
+          <span class="label">Pillar 3</span>
+          <h3>One fixed address per fault</h3>
+          <p>Seven runtime traps, one line on stderr, exit 101. A harness classifies a failure without reading prose.</p>
+        </article>
+      </div>
+
+      <figure class="plate">
+        <img src="art/fig-2-one-statement.svg" alt="Specimen plate: views last one statement, with accepted and rejected calls" width="1200" height="800">
+        <figcaption><b>Fig. 2</b><span>Views: the borrows that live and the two that are refused.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="trade" aria-labelledby="trade-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">02</div>
+        <h2 id="trade-title">The trade</h2>
+      </div>
+      <div class="prose">
+        <p class="lead">Rust already offers compile-time safety without a collector. It is slow to compile because four features cost the compiler its most expensive passes, and because a human writer needs the expressiveness those features buy. A generated program does not need most of it.</p>
+        <p>Boofhead keeps the safety and pays for speed by removing the features that make checking expensive. Deterministic tasks and <code>pure</code> parallel kernels give the same result at every worker count.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Rust features replaced in Boofhead and their costs</caption>
+          <thead>
+            <tr><th scope="col">Rust feature</th><th scope="col">What Boofhead does instead</th><th scope="col">What it costs</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Lifetimes and borrows across blocks</th><td>Views are parameter modes that last one statement</td><td>No iterator that yields borrowed elements</td></tr>
+            <tr><th scope="row">Region inference and ownership graphs</th><td>One integer depth per binding, one comparison per store</td><td>A value cannot outlive its allocating region</td></tr>
+            <tr><th scope="row">Type inference</th><td>Every binding is annotated</td><td>More tokens, fewer repair loops</td></tr>
+            <tr><th scope="row">Traits and monomorphisation</th><td>Function pointers and eight builtin containers</td><td>No generic abstraction</td></tr>
+            <tr><th scope="row">Threads, async, and shared mutable state</th><td><code>pure</code> kernels over frozen or moved data, tasks joined at region exit</td><td>No shared mutable state, locks, or detached tasks</td></tr>
+            <tr><th scope="row">LLVM by default</th><td>An x86-64 Linux backend for development, a C emitter for release and cross targets</td><td>Some peak performance</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="memory" aria-labelledby="memory-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">03</div>
+        <h2 id="memory-title">Memory by scope</h2>
+      </div>
+      <div class="grid g2 align-start">
+        <div class="prose">
+          <p class="lead">Memory is freed by scope. A <code>region</code> block frees everything allocated inside it at once, which is the only deallocation primitive in the language.</p>
+          <p>Every binding carries its allocation depth. Entering a region bumps the depth, and storing a value of depth <code>k</code> into a place of depth <code>j</code> requires <code>k &lt;= j</code>. It is one pass, joined with max, and it needs no inference.</p>
+          <p><code>Vec</code>, <code>Buf</code>, and <code>Map</code> own one heap run outside the region arena. Growth and shrink transfer to a new run and release the old one; <code>vec.release</code>, <code>buf.release</code>, and <code>map.release</code> consume the value. There is no destructor or implicit scope drop.</p>
+        </div>
+        <div>
+          <div class="code-card">
+            <div class="code-head">
+              <span class="mono">region sketch</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+<pre><code><span class="tok-kw">while</span> running {
+  <span class="tok-kw">region</span> {
+    <span class="tok-kw">let</span> request: <span class="tok-type">Vec</span>[<span class="tok-type">u8</span>] = read_request();
+    <span class="tok-kw">call</span> handle(request);
+  }
+}</code></pre>
+          </div>
+          <p class="muted" style="margin:14px 0 0;font-size:13.5px">Illustrative. <code>read_request</code> and <code>handle</code> are left undefined on purpose. A value allocated inside a region cannot escape it.</p>
+        </div>
+      </div>
+      <figure class="plate">
+        <img src="art/fig-1-region-depth.svg" alt="Specimen plate: region depth, showing nested region frames and the k less than or equal to j store rule" width="1200" height="800">
+        <figcaption><b>Fig. 1</b><span>Region depth: one integer per binding decides whether a store is legal.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="determinism" aria-labelledby="determinism-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">04</div>
+        <h2 id="determinism-title">Determinism is correctness</h2>
+      </div>
+      <div class="grid g2 align-start">
+        <div class="prose">
+          <p class="lead">Deterministic tasks and <code>pure</code> parallel kernels give the same result at every worker count. There is no shared mutable state, no lock, no atomic, no <code>async</code>, and no detached task.</p>
+          <p>Layout is canonical field order with two fixed niches, overflow traps, <code>Map</code> iterates in key order, and the PRNG and hash are specified bit for bit. There is no <code>unsafe</code>.</p>
+          <p class="notice" style="margin-top:22px">Channels, <code>select</code>, and cancellation stay unscheduled: G20 refused the parallel authoring gate on first-attempt cost.</p>
+        </div>
+        <div class="grid gap-sm">
+          <article class="card">
+            <span class="label">Pure kernels</span>
+            <h3>par.map, par.update, par.chunks</h3>
+            <p>Spread a <code>pure</code> kernel over a fixed source partition. <code>Frozen[T]</code> and <code>mem.freeze</code> share data read-only, and the kernel call joins before returning.</p>
+          </article>
+          <article class="card">
+            <span class="label">Tasks</span>
+            <h3>task.spawn returns Task[T]</h3>
+            <p><code>task.join</code>, <code>task.join_all</code>, or the enclosing region consumes the handle. A task boundary admits only moved, copied, and immutable values.</p>
+          </article>
+          <article class="card">
+            <span class="label">I/O and reproducibility</span>
+            <h3>Blocking I/O parks the task stack</h3>
+            <p><code>io.read_deadline</code> returns a timeout value, and <code>--deny=nondet</code> rejects programs that import <code>io</code>, <code>os</code>, <code>time</code>, or <code>rand</code>.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="traps" aria-labelledby="traps-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">05</div>
+        <h2 id="traps-title">Every fault is a fixed trap</h2>
+      </div>
+      <div class="grid g2 align-start">
+        <div class="prose">
+          <p class="lead">A trap writes one line on stderr, then up to sixteen call frames, and exits 101. A harness reads the code and the exit status, never the prose.</p>
+          <p>There is no undefined behaviour: no pointer arithmetic, no uninitialised value, no wrapping unless requested.<br>Checked arithmetic, bounds, shifts, and float casts all fail at a fixed address.</p>
+        </div>
+        <div>
+          <div class="trap-box">trap: <span class="code-tag">T0001</span> bounds at src/main.bh:42:9 (index 9, len 8)</div>
+          <p class="muted" style="margin:14px 0 0;font-size:13.5px">One line: code, kind, site, detail. The code is stable, greppable, and specified.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">The seven runtime traps</caption>
+          <thead>
+            <tr><th scope="col">Code</th><th scope="col">Cause</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="code-tag">T0001</span></td><td>index out of range</td></tr>
+            <tr><td><span class="code-tag">T0002</span></td><td>integer overflow</td></tr>
+            <tr><td><span class="code-tag">T0003</span></td><td>division by zero</td></tr>
+            <tr><td><span class="code-tag">T0004</span></td><td>explicit trap</td></tr>
+            <tr><td><span class="code-tag">T0005</span></td><td>stack exhausted</td></tr>
+            <tr><td><span class="code-tag">T0006</span></td><td>shift amount too large</td></tr>
+            <tr><td><span class="code-tag">T0007</span></td><td>float to integer out of range</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="plate">
+        <img src="art/fig-3-fixed-trap.svg" alt="Specimen plate: the fixed trap line, its fields, and the seven runtime trap codes" width="1200" height="800">
+        <figcaption><b>Fig. 3</b><span>The trap line, dimensioned, with the seven codes.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="measured" aria-labelledby="measured-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">06</div>
+        <h2 id="measured-title">Measured</h2>
+      </div>
+      <div class="prose">
+        <p class="lead">The compiler checks its own 26,062 lines in 0.18s and builds itself natively in 1.12s; a warm artifact cache makes a repeat build free. The corpus holds 187 cases through stages 0, 2, and 3.</p>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <span class="value">0.18s</span>
+          <span class="what">to check its own 26,062 lines</span>
+        </div>
+        <div class="metric">
+          <span class="value">1.12s</span>
+          <span class="what">native self-compile against a 2.0s budget</span>
+        </div>
+        <div class="metric">
+          <span class="value">187</span>
+          <span class="what">corpus cases through stages 0, 2, and 3</span>
+        </div>
+        <div class="metric">
+          <span class="value">1.13x</span>
+          <span class="what">median vs <code>clang -O2</code> on seven pairs (0.61x to 1.50x)</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Tool benchmarks: original command against the Boofhead implementation</caption>
+          <thead>
+            <tr><th scope="col">Task</th><th scope="col">Original ms</th><th scope="col">Boofhead ms</th><th scope="col">Speedup</th><th scope="col">RAM</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>rg</code> (ripgrep), 1 worker</td><td class="num">366.4</td><td class="num">284.3</td><td class="num">1.29x</td><td class="num">2.43x</td></tr>
+            <tr><td><code>rg</code> (ripgrep), default workers</td><td class="num">98.6</td><td class="num">77.5</td><td class="num">1.27x</td><td class="num">1.39x</td></tr>
+            <tr><td><code>fd</code>, default workers</td><td class="num">27.6</td><td class="num">21.1</td><td class="num">1.31x</td><td class="num">2.00x</td></tr>
+            <tr><td><code>du -a -B512 /usr/include</code></td><td class="num">111.8</td><td class="num">87.3</td><td class="num">1.28x</td><td class="num">1.29x</td></tr>
+            <tr><td><code>jq</code> filter, 120,000 JSON records</td><td class="num">1256.0</td><td class="num">249.4</td><td class="num">5.04x</td><td class="num">93.77x</td></tr>
+            <tr><td><code>gawk</code> aggregation, 600,000 CSV lines</td><td class="num">1876.0</td><td class="num">448.2</td><td class="num">4.19x</td><td class="num">2.13x</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin:14px 0 0;font-size:13.5px;max-width:84ch">Speedup and RAM are original / Boofhead medians (wall time and peak RSS). Measured on Intel Core i7-10810U, 12 logical CPUs; all outputs matched. Host, versions, inputs, and ranges are in <a href="https://github.com/jmkelly/boofhead/blob/main/gates/toolbench.txt">gates/toolbench.txt</a>; methods are in <a href="https://github.com/jmkelly/boofhead/blob/main/BENCHMARKING.md">BENCHMARKING.md</a>.</p>
+    </div>
+  </section>
+
+  <section id="start" aria-labelledby="start-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="label">07</div>
+        <h2 id="start-title">Get started</h2>
+      </div>
+      <ol class="steps">
+        <li class="step">
+          <span class="label">01 · Run a program</span>
+          <h3>Clone and run hello</h3>
+          <p>Clone the repository and build stage 0 with the host C compiler. The first run can take a minute.</p>
+          <pre class="cmd"><code>git clone https://github.com/jmkelly/boofhead.git
+cd boofhead
+./boofhead run examples/hello.bh</code></pre>
+          <span class="output">hello, boofhead</span>
+        </li>
+        <li class="step">
+          <span class="label">02 · Build the compiler</span>
+          <h3>Build the self-hosted binary</h3>
+          <p>The compiler is written in Boofhead. The default backend emits C; <code>--emit=asm</code> selects the x86-64 Linux native backend.</p>
+          <pre class="cmd"><code>./boofhead build selfhost/main.bh -o build/boofhead-selfhost
+./boofhead build selfhost/main.bh --emit=asm -o build/boofhead-selfhost</code></pre>
+        </li>
+        <li class="step">
+          <span class="label">03 · Install</span>
+          <h3>Put boofhead on PATH</h3>
+          <p>The install script builds and installs one binary to <code>$HOME/.local/bin</code>; override with <code>--prefix=DIR</code>. A C compiler stays necessary on a cache miss.</p>
+          <pre class="cmd"><code>sh tools/install.sh
+export PATH="$HOME/.local/bin:$PATH"</code></pre>
+        </li>
+      </ol>
+      <p class="muted" style="margin:20px 0 0;font-size:14px">Windows and other hosts: see <a href="https://github.com/jmkelly/boofhead/blob/main/PLATFORMS.md">PLATFORMS.md</a>.</p>
+
+      <div class="sec-head" id="docs" style="margin-top:72px">
+        <div class="label">08</div>
+        <h2>Documents</h2>
+      </div>
+      <div class="doc-grid">
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/docs/GUIDE.md">
+          <span class="label">docs/GUIDE.md</span>
+          <h3>Guide</h3>
+          <p>Teach yourself Boofhead from an empty file to working programs.</p>
+        </a>
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/SPEC.md">
+          <span class="label">SPEC.md</span>
+          <h3>Specification</h3>
+          <p>The normative language specification.</p>
+        </a>
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/DESIGN.md">
+          <span class="label">DESIGN.md</span>
+          <h3>Design notes</h3>
+          <p>The six decisions, the rejected designs, and the open risks.</p>
+        </a>
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/ROADMAP.md">
+          <span class="label">ROADMAP.md</span>
+          <h3>Roadmap</h3>
+          <p>Milestones, the Boofhead-0 subset, and the gates.</p>
+        </a>
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/PLATFORMS.md">
+          <span class="label">PLATFORMS.md</span>
+          <h3>Platforms</h3>
+          <p>Host setup for Linux, macOS, Windows, and cross builds.</p>
+        </a>
+        <a class="doc" href="https://github.com/jmkelly/boofhead/blob/main/CHANGELOG.md">
+          <span class="label">CHANGELOG.md</span>
+          <h3>Changelog</h3>
+          <p>Version history and release record.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand">
+          <img class="mark-light" src="mark.svg" alt="" width="26" height="26">
+          <img class="mark-dark" src="mark-reverse.svg" alt="" width="26" height="26">
+          <strong>Boofhead</strong>
+          <span>0.1.0</span>
+        </div>
+        <p class="footer-note">An experimental research language and compiler. Software is MIT-licensed; bundled fonts are under the SIL Open Font License 1.1. The name and logo are identifying material for this project.</p>
+      </div>
+      <ul class="footer-links">
+        <li><a href="https://github.com/jmkelly/boofhead">GitHub</a></li>
+        <li><a href="https://github.com/jmkelly/boofhead/issues">Issues</a></li>
+        <li><a href="https://github.com/jmkelly/boofhead/blob/main/LICENSE">License</a></li>
+        <li><a href="https://github.com/jmkelly/boofhead/blob/main/NOTICE">Notice</a></li>
+        <li><a href="brand.html">Brand sheet</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

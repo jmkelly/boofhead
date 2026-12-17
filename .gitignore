@@ -1,5 +1,6 @@
 .boofhead/
 build/
+_site/
 
 # Beads / Dolt files (added by bd init)
 .dolt/
