@@ -4855,7 +4855,6 @@ fn gen_os(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
       call ins(mut a, "call", "boofhead_region_exit");
       set i = i + 1;
     }
-    set a.regions = 0;
     call gen_expr(mut a, arg);
     let at: u32 = store_ty(a, expr_ty(a, arg));
     call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);

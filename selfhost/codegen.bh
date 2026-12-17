@@ -2742,7 +2742,6 @@ fn b_os(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
       call w(mut g, "boofhead_region_exit();");
       set i = i + 1;
     }
-    set g.regions = 0;
     let value_text: str = emit(mut g, arg_at(mut g, call_id, 0));
     let held: str = temp_init(mut g, "int32_t", value_text);
     call w(mut g, cat4(pn.helper, "(", held, ");"));
