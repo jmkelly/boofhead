@@ -49868,7 +49868,7 @@ static boofhead_unit F_asm_gen_vec(T_s_Asm *v1571, u32 v1572, T_s_Target v1573, 
   u64 v5126 = F_asm_slot_of_base(&((*v1571)), t34);
   (void)v5126;
   u32 t35 = v5125;
-  (void)(F_asm_addr(&((*v1571)), t35));
+  (void)(F_asm_base_addr(&((*v1571)), t35));
   u64 t36 = v5126;
   u64 t37 = ((u64)0ULL);
   boofhead_str t38 = ((boofhead_str){ (const uint8_t *)s853, 4 });
@@ -50569,7 +50569,7 @@ static boofhead_unit F_asm_gen_map(T_s_Asm *v1577, u32 v1578, T_s_Target v1579, 
   u64 v5160 = F_asm_slot_of_base(&((*v1577)), t12);
   (void)v5160;
   u32 t13 = v5159;
-  (void)(F_asm_addr(&((*v1577)), t13));
+  (void)(F_asm_base_addr(&((*v1577)), t13));
   u64 t14 = v5160;
   u64 t15 = ((u64)0ULL);
   boofhead_str t16 = ((boofhead_str){ (const uint8_t *)s853, 4 });
@@ -50904,7 +50904,7 @@ static boofhead_unit F_asm_gen_buf(T_s_Asm *v1583, u32 v1584, T_s_Target v1585, 
   u64 v5169 = F_asm_slot_of_base(&((*v1583)), t8);
   (void)v5169;
   u32 t9 = v5168;
-  (void)(F_asm_addr(&((*v1583)), t9));
+  (void)(F_asm_base_addr(&((*v1583)), t9));
   u64 t10 = v5169;
   u64 t11 = ((u64)0ULL);
   boofhead_str t12 = ((boofhead_str){ (const uint8_t *)s853, 4 });

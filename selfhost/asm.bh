@@ -4020,7 +4020,7 @@ fn gen_vec(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   }
   let first: u32 = ast.kid(a.p.ast, id, 0);
   let base: u64 = slot_of_base(mut a, id);
-  call addr(mut a, first);
+  call base_addr(mut a, first);
   call store_slot_q(mut a, base, 0, "%rax");
   let n: Node = ast.node(a.p.ast, id);
   if str.eq(t.name, "push") {
@@ -4214,7 +4214,7 @@ fn gen_map(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   let vsize: u64 = layout.layout(a.p, value_ty).size;
   let first: u32 = ast.kid(a.p.ast, id, 0);
   let base: u64 = slot_of_base(mut a, id);
-  call addr(mut a, first);
+  call base_addr(mut a, first);
   call store_slot_q(mut a, base, 0, "%rax");
   if str.eq(t.name, "clear") {
     call load_slot_q(mut a, base, 0, "%rdi");
@@ -4302,7 +4302,7 @@ fn gen_buf(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) 
   }
   let first: u32 = ast.kid(a.p.ast, id, 0);
   let base: u64 = slot_of_base(mut a, id);
-  call addr(mut a, first);
+  call base_addr(mut a, first);
   call store_slot_q(mut a, base, 0, "%rax");
   if str.eq(t.name, "clear") {
     call load_slot_q(mut a, base, 0, "%rdi");
