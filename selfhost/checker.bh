@@ -4599,6 +4599,11 @@ fn check_argument(
       ret ();
     }
     let actual: u32 = check_expr(mut st, mut p, mut d, place, library.no_hint());
+    if types.is_slice(p.types, param) and types.is_str(p.types, actual) {
+      call err_at(mut d, "E0311", sp(n),
+        "a `str` place cannot convert to a mutable slice");
+      ret ();
+    }
     call coerce(mut st, mut p, mut d, actual, param, sp(n));
     if not place_mutable(mut st, mut p, place) {
       call err_at(mut d, "E0311", sp(n),
