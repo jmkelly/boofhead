@@ -4015,7 +4015,14 @@ fn fnptr_of(p: mut Program, f: FuncRec) -> u32 {
   let ps: Vec[u32] = vec.with_cap(f.nparams as u64);
   let i: u64 = 0;
   while i < f.nparams as u64 {
-    call vec.push(mut ps, p.params[f.params_start as u64 + i].ty);
+    let b: Bind = p.params[f.params_start as u64 + i];
+    if b.mode == mode_mut {
+      call vec.push(mut ps, types.view_ty(mut p.types, b.ty, true));
+    } else if b.mode == mode_view {
+      call vec.push(mut ps, types.view_ty(mut p.types, b.ty, false));
+    } else {
+      call vec.push(mut ps, b.ty);
+    }
     set i = i + 1;
   }
   ret types.fnptr(mut p.types, ps, f.ret_ty);
