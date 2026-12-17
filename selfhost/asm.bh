@@ -2873,16 +2873,16 @@ fn gen_unary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
   if str.eq(n.text, "-") {
     let inner: u32 = ast.unparen(a.p.ast, n.a);
     let inn: Node = ast.node(a.p.ast, inner);
-    if inn.kind == nk_int {
-      call set_rax(mut a, (0 as u64) -% inn.n);
-      call normalize(mut a, t);
-      call put(mut a, off, t);
-      ret ();
-    }
     if types.is_float(a.p.types, t) {
-      call gen_expr(mut a, n.a);
-      let ot: u32 = store_ty(a, expr_ty(a, n.a));
-      call load_float(mut a, t, slot_of_temp(mut a, n.a, ot), "%xmm0");
+      if inn.kind == nk_int {
+        let label: str = float_label(mut a, codegen.deci(inn.n), t);
+        call raw(mut a, codegen.cat3("  leaq ", codegen.cat2(label, "(%rip)"), ", %rax"));
+        call load_float_at(mut a, t, "0(%rax)", "%xmm0");
+      } else {
+        call gen_expr(mut a, n.a);
+        let ot: u32 = store_ty(a, expr_ty(a, n.a));
+        call load_float(mut a, t, slot_of_temp(mut a, n.a, ot), "%xmm0");
+      }
       let mask: str = sign_mask(mut a, t);
       if is_f32_ty(a, t) {
         call ins(mut a, "xorps", codegen.cat3(codegen.cat2(mask, "(%rip)"), ", %xmm0", ""));
@@ -2890,6 +2890,12 @@ fn gen_unary(a: mut Asm, n: Node, t: u32, off: u64) -> unit {
         call ins(mut a, "xorpd", codegen.cat3(codegen.cat2(mask, "(%rip)"), ", %xmm0", ""));
       }
       call store_float(mut a, t, "%xmm0", off);
+      ret ();
+    }
+    if inn.kind == nk_int {
+      call set_rax(mut a, (0 as u64) -% inn.n);
+      call normalize(mut a, t);
+      call put(mut a, off, t);
       ret ();
     }
     call gen_value(mut a, n.a);
