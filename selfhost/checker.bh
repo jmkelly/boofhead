@@ -1841,6 +1841,14 @@ fn resolve_const_value(
   call check_const_value(mut st, mut p, mut d, n.b, leaf, ty);
   let value: CVal = eval_const(mut st, mut p, mut d, n.b, leaf);
   if value.has {
+    if types.is_float(p.types, ty)
+      and (value.kind == const_int or value.kind == const_byte)
+    {
+      set value = CVal {
+        has: true, kind: const_float, ival: 0, negative: value.negative,
+        bval: false, sval: cat(num(value.ival), ".0"),
+      };
+    }
     call store_const(mut p, index, value);
   }
   ret ();
