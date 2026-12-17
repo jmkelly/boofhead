@@ -6496,6 +6496,29 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   call emit_out(mut a, codegen.cat2(name, ":"));
   call emit_out(mut a, "  pushq %rbp");
   call emit_out(mut a, "  movq %rsp, %rbp");
+  if frame >= 32768 {
+    let gn: str = str_label(mut a, f.name);
+    let gf: str = str_label(mut a, file_path(a, decl.file));
+    call emit_out(mut a, "  pushq %rdi");
+    call emit_out(mut a, "  pushq %rsi");
+    call emit_out(mut a, "  pushq %rdx");
+    call emit_out(mut a, "  pushq %rcx");
+    call emit_out(mut a, "  pushq %r8");
+    call emit_out(mut a, "  pushq %r9");
+    call emit_out(mut a, "  movq %rbp, %rdi");
+    call emit_out(mut a, codegen.cat3("  movq $", codegen.deci(frame), ", %rsi"));
+    call emit_out(mut a, codegen.cat3("  leaq ", codegen.cat2(gn, "(%rip)"), ", %rdx"));
+    call emit_out(mut a, codegen.cat3("  leaq ", codegen.cat2(gf, "(%rip)"), ", %rcx"));
+    call emit_out(mut a, codegen.cat3("  movl $", codegen.deci(pos.line), ", %r8d"));
+    call emit_out(mut a, codegen.cat3("  movl $", codegen.deci(pos.col), ", %r9d"));
+    call emit_out(mut a, "  call boofhead_check_frame");
+    call emit_out(mut a, "  popq %r9");
+    call emit_out(mut a, "  popq %r8");
+    call emit_out(mut a, "  popq %rcx");
+    call emit_out(mut a, "  popq %rdx");
+    call emit_out(mut a, "  popq %rsi");
+    call emit_out(mut a, "  popq %rdi");
+  }
   call emit_out(mut a, codegen.cat3("  subq $", codegen.deci(frame), ", %rsp"));
   call save_carry(mut a, true);
   call emit_out(mut a, codegen.cat3("  movq %rdi, ", mem(a.ret_off), ""));
