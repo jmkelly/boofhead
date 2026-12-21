@@ -58,6 +58,7 @@ PROGRAMS = {
     "math_abs": "corpus/traps/math_abs/main.bh",
     "explicit": "corpus/traps/explicit/main.bh",
     "bounds_str": "corpus/traps/bounds_str/main.bh",
+    "str_scan_bounds": "corpus/traps/str_scan_bounds/main.bh",
 }
 
 # Straight-line reflected functions: program key -> (Lean definition name,
@@ -687,6 +688,16 @@ def lean_bounds_sites(sites: list[dict], indent: int = 0) -> str:
     return "[\n" + ",\n".join(items) + f"\n{pad}]"
 
 
+def lean_str_scan_calls(calls: list[dict], indent: int = 0) -> str:
+    pad = " " * indent
+    items = [
+        f"{pad}  {{ len := {c['len']}, start := {c['start']}, "
+        f"stopAt := {c['stopAt']}, stop := {c['stop']} }}"
+        for c in calls
+    ]
+    return "[\n" + ",\n".join(items) + f"\n{pad}]"
+
+
 def translate_straight(c_text: str) -> dict:
     """Reflect the scalar subset of `boofhead_main` as a straight-line Func."""
     _, suffix = split_emitted(c_text)
@@ -704,6 +715,8 @@ def translate_program(key: str, c_text: str) -> dict:
         return translate_bounds(c_text)
     if key == "sum":
         return translate_sum(c_text)
+    if key == "str_scan_bounds":
+        return translate_str_scan(c_text)
     raise TranslationError(f"no translator for program {key}")
 
 
@@ -721,6 +734,83 @@ def translate_sum(c_text: str) -> dict:
     stmts, parser = parse_sum_function(sig, body)
     machine = extract_sum_machine(stmts, parser)
     return {"func": stmts, "machine": machine, "vars": len(parser.vars)}
+
+
+def translate_str_scan(c_text: str) -> dict:
+    """Reflect every emitted `boofhead_str_scan` call with its resolved args.
+
+    String lengths come from the emitted string literal initializers, `from`/
+    `end`/`stop` from the scalar temporaries passed at the call (following
+    string aliases and `.len` reads), so the generated theorem is about the
+    emitted call rather than hand-written constants.
+    """
+    _, suffix = split_emitted(c_text)
+    _, body = extract_function(suffix, "boofhead_main")
+    str_lens: dict[str, int] = {}
+    str_alias: dict[str, str] = {}
+    scalar_lit: dict[str, int] = {}
+    scalar_len: dict[str, str] = {}
+
+    def resolve_str(name: str) -> int:
+        seen: set[str] = set()
+        while name in str_alias:
+            if name in seen:
+                raise TranslationError(f"string alias cycle at {name}")
+            seen.add(name)
+            name = str_alias[name]
+        if name in str_lens:
+            return str_lens[name]
+        raise TranslationError(f"cannot resolve string length of {name}")
+
+    def resolve_int(name: str) -> int:
+        name = name.strip()
+        if name in scalar_lit:
+            return scalar_lit[name]
+        if name in scalar_len:
+            return resolve_str(scalar_len[name])
+        if name.isdigit():
+            return int(name)
+        raise TranslationError(f"cannot resolve integer argument {name}")
+
+    calls: list[dict] = []
+    for raw in body[1:]:
+        line = raw.strip()
+        m = re.match(
+            r"boofhead_str\s+(\w+)\s*=\s*\(\(boofhead_str\)\{\s*"
+            r"\(const uint8_t \*\)\w+,\s*(\d+)\s*\}\);", line)
+        if m:
+            str_lens[m.group(1)] = int(m.group(2))
+            continue
+        m = re.match(r"boofhead_str\s+(\w+)\s*=\s*(\w+);", line)
+        if m:
+            str_alias[m.group(1)] = m.group(2)
+            continue
+        m = re.match(r"uint64_t\s+(\w+)\s*=\s*\(\(u64\)(\d+)ULL\);", line)
+        if m:
+            scalar_lit[m.group(1)] = int(m.group(2))
+            continue
+        m = re.match(r"uint64_t\s+(\w+)\s*=\s*(\w+)\.len;", line)
+        if m:
+            scalar_len[m.group(1)] = m.group(2)
+            continue
+        m = re.match(r"u8\s+(\w+)\s*=\s*\(\(u8\)(\d+)ULL\);", line)
+        if m:
+            scalar_lit[m.group(1)] = int(m.group(2))
+            continue
+        m = re.search(r"boofhead_str_scan\(([^;]*)\);", line)
+        if m:
+            args = split_top_level(m.group(1))
+            if len(args) < 4:
+                raise TranslationError(f"str_scan call has too few arguments: {line}")
+            calls.append({
+                "len": resolve_str(args[0]),
+                "start": resolve_int(args[1]),
+                "stopAt": resolve_int(args[2]),
+                "stop": resolve_int(args[3]),
+            })
+    if not calls:
+        raise TranslationError("no reflected boofhead_str_scan call")
+    return {"calls": calls}
 
 
 def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]],
@@ -758,6 +848,11 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
             parts.append("def emittedSumMachine : SumMachine :=")
             parts.append(lean_sum_machine(a["machine"], 2))
             parts.append(f"-- reflected scalar variables: {a['vars']}")
+        elif key == "str_scan_bounds":
+            a = artifacts[key]
+            parts.append("def emittedStrScanCalls : List StrScanCall :=")
+            parts.append(lean_str_scan_calls(a["calls"], 2))
+            parts.append(f"-- reflected str.scan calls: {len(a['calls'])}")
         parts.append("")
     parts.append(template.rstrip())
     parts.append("")
@@ -900,6 +995,7 @@ GENERATED_THEOREMS = [
     "emitted_overflow_traps", "emitted_divzero_traps", "emitted_shift_traps",
     "emitted_math_abs_traps", "emitted_explicit_traps",
     "emitted_bounds_str_traps",
+    "emitted_str_scan_bounds_traps",
     "emitted_bounds_sites_nonempty",
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
@@ -932,6 +1028,8 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          lambda text: _remove_unique_line(text, "boofhead_os_trap_at")),
         ("bounds-str-index-two", "bounds_str", "emitted_bounds_str_traps",
          suffix_replace("uint64_t t4 = ((u64)3ULL);", "uint64_t t4 = ((u64)2ULL);")),
+        ("str-scan-end-nine", "str_scan_bounds", "emitted_str_scan_bounds_traps",
+         suffix_replace("((u64)11ULL)", "((u64)9ULL)")),
         ("bounds-comparator-gt", "bounds", "emitted_bounds_sites_safe",
          suffix_replace("if (t6 >= (v1).len)", "if (t6 > (v1).len)")),
         ("bounds-missing-guard", "bounds", "emitted_bounds_sites_safe",
@@ -1196,6 +1294,13 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
                          f"cond={artifacts['sum']['machine']['condCmp']} "
                          f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
                          f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
+        elif key == "str_scan_bounds":
+            calls = artifacts[key]["calls"]
+            rendered = ", ".join(
+                f"(len {c['len']}, start {c['start']}, end {c['stopAt']})"
+                for c in calls)
+            lines.append(f"emitted str_scan: {PROGRAMS[key]} "
+                         f"sha256 {emitted[key][1][:16]} calls {len(calls)}: {rendered}")
     lines.append("generated Lean check: ok")
     # Compiled axiom audit of the generated theorems, in a copy of the
     # generated module with #print axioms appended after its final `end`.

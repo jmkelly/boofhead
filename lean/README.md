@@ -28,33 +28,27 @@ source, bootstrap C, or central documentation is changed by this gate.
 
 ## Proof pattern
 
-The gate uses a two-layer proof pattern. The core models are small decidable
-transition systems: each keeps an invariant (`Valid` or `WellFormed`), a
-reference step function that rejects failed guards with `none`, preservation
-theorems, path lifting, and concrete bad-trace theorems. The mutation
-discipline copies the Lean model, weakens one guard textually, requires Lean to
-fail, and requires the error to land in the named theorem the mutation
-violates.
+The gate uses a two-layer proof pattern. Core models are small decidable
+transition systems: an invariant (`Valid`/`WellFormed`), a reference step that
+rejects failed guards with `none`, preservation theorems, path lifting, and
+concrete bad-trace theorems. A mutation copies a model, weakens one guard
+textually, and must fail Lean at the named theorem it violates.
 
 The emitted-code bridge reflects actual compiler output into Lean definitions,
 keeps the static statements in a committed proof template, and requires the
-reflected definitions to satisfy them. In this project `lean/EmittedProofs.lean.in`
-is that template; `tools/lean_check.py` writes
-`build/lean/generated/GeneratedEmitted.lean` from the actual emitted C, inserts
-the template, and runs Lean. Emitted-code mutations are applied to the emitted
-C text, re-reflected through the same translator, and must fail at the named
-theorem. The split between proving a model of a rule and proving statements
-about emitted code keeps honest limits rather than claiming compiler-wide
-coverage.
+reflected definitions to satisfy them. `lean/EmittedProofs.lean.in` is that
+template; `tools/lean_check.py` writes `build/lean/generated/GeneratedEmitted.lean`
+from the actual emitted C, inserts the template, and runs Lean. Emitted-code
+mutations are applied to the emitted C text, re-reflected through the same
+translator, and must fail at the named theorem.
 
 ## What is checked
 
 ### `BoofheadLean/Affine.lean` — affine moves and consuming release
 
-Model: binding slots with `empty`, `owned token`, `moved token` and
-`released token` states, an issued-token list for freshness, and a reference
-`step` for `bind`, `move`, `use`, `release`. `WellFormed` = every recorded
-token was issued and at most one slot owns a token.
+Model: binding slots (`empty`, `owned token`, `moved token`, `released
+token`), an issued-token list for freshness, and a reference `step` for `bind`,
+`move`, `use`, `release`. `WellFormed` = issued tokens, unique ownership.
 
 Proved:
 
@@ -74,13 +68,12 @@ Proved:
 
 ### `BoofheadLean/Regions.lean` — allocation depth and escape (`k <= j`)
 
-Model: current region depth, bindings carrying a declared capacity depth and
-optional `(allocation id, value depth)`, and live allocations with their
-allocation depths. Actions are `enter`, `exit`, `declare`, `alloc`, `store`,
-`escape`. The `store` guard is exactly `value depth <= destination capacity`
-and `escape` is `value depth <= destination depth`; `exit` frees allocations
-deeper than the enclosing depth and drops bindings declared inside the region.
-`WellFormed` includes scope, capacity and liveness invariants.
+Model: current region depth, bindings with a declared capacity depth and
+optional `(allocation id, value depth)`, and live allocations with depths.
+Actions: `enter`, `exit`, `declare`, `alloc`, `store`, `escape`. The `store`
+guard is exactly `value depth <= destination capacity` and `escape` is
+`value depth <= destination depth`; `exit` frees deeper allocations and drops
+bindings declared inside. `WellFormed` includes scope, capacity and liveness.
 
 Proved:
 
@@ -143,7 +136,7 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
 ### `BoofheadLean/Emitted.lean` + generated module — reflected emitted C
 
 `tools/lean_check.py` runs `BOOFHEAD_KEEP_C=1 ./boofhead build <program>` for
-eight checked-in programs, reads the emitted C after the generated-code marker
+the checked-in programs, reads the emitted C after the generated-code marker
 `typedef struct { uint8_t _pad; } boofhead_unit;`, and reflects a clearly
 specified subset into `BoofheadEmitted.*` definitions in
 `build/lean/generated/GeneratedEmitted.lean`:
@@ -179,11 +172,16 @@ specified subset into `BoofheadEmitted.*` definitions in
    `sumInt xs`; the bounds-elided load is checked and no bounds or overflow
    trap occurs. `emitted_sum_sound` instantiates that theorem for the actual
    emitted machine.
-4. **Straight-line trap programs.** `corpus/traps/divzero`, `shift`,
-   `math_abs`, `explicit` and `bounds_str` reflect checked division, shift
-   guards, `math.abs`, `boofhead_os_trap_at` and a string load; the first
-   four reach `.divzero`, `.shift`, `.overflow`, `.explicit` and the last
-   (`emittedBoundsStrFunc`) traps `.bounds` for any length-3 string contents.
+4. **Straight-line trap programs.** `corpus/traps/divzero`, `shift`, `math_abs`,
+   `explicit` and `bounds_str` reflect checked division, shift guards, `math.abs`,
+   `boofhead_os_trap_at` and a string load, reaching `.divzero`, `.shift`,
+   `.overflow`, `.explicit` and (the last) `.bounds` for any length-3 contents.
+5. **Runtime string scan bounds — `corpus/traps/str_scan_bounds/main.bh`.**
+   Each emitted `boofhead_str_scan` call is reflected with its resolved string
+   length, `start`, `end` and stop byte. `str_scan_end_gt_len_traps` proves the
+   helper model traps `.bounds` before scanning when `end > len`, and
+   `emitted_str_scan_bounds_traps` proves the reflected calls with `end > len`
+   trap. This models the runtime helper, not the C implementation.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -219,6 +217,7 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `math-abs-constant-127` | `emitted_math_abs_traps` |
 | `explicit-no-trap` | `emitted_explicit_traps` |
 | `bounds-str-index-two` | `emitted_bounds_str_traps` |
+| `str-scan-end-nine` | `emitted_str_scan_bounds_traps` |
 | `bounds-comparator-gt` | `emitted_bounds_sites_safe` |
 | `bounds-missing-guard` | `emitted_bounds_sites_safe` |
 | `bounds-wrong-index` | `emitted_bounds_sites_safe` |
@@ -250,9 +249,10 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   reflected `>=` guard semantics; the concrete corpus case is simple.
 - The sum model interprets u64 indices as `Nat`, requires slice length below
   `2^64`, and assumes every prefix sum fits `i64` for the exact-sum theorem.
-  Checked-arithmetic failure is represented by the `evalArith` overflow trap
-  in the semantics; a proof that every overflowing input reports the trap is a
-  direct unfolding away but not stated as a separate theorem.
+  Checked-arithmetic failure is the `evalArith` overflow trap; a proof that
+  every overflowing input reports it is a direct unfolding away, not stated.
+- The string-scan case models the runtime helper's bounds guard with reflected
+  call arguments; it does not prove the C `boofhead_str_scan` implementation.
 - The affine model is a single per-edge slot ledger: it does not model struct
   fields, `mem.swap`, control-flow joins, drop ordering or branch-sensitive
   move states at full compiler scale. The region model uses symbolic depths
@@ -264,7 +264,6 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 - Only Lean core is used. `decide`/`rfl` discharge the finite generated facts
   in the kernel; the gate rejects any `sorry`, `admit` or `axiom` in the
   project sources and checks every module with warnings as errors.
-- This gate complements, and does not replace, `tools/corpus.py`,
-  `tools/strict.py`, the compiler gates or CI. The orchestrator owns central
-  documentation and CI wiring; this change intentionally keeps all docs in
-  `lean/README.md`.
+- This gate complements `tools/corpus.py`, `tools/strict.py`, the compiler
+  gates and CI; it does not replace them. Central documentation and CI wiring
+  stay with the orchestrator.

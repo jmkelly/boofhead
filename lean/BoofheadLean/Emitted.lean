@@ -359,6 +359,88 @@ theorem all_bounds_sites_sound {sites : List BoundsSite}
     (hmem : b ∈ sites) : b.safe = true := by
   simpa [allBoundsSitesSafe, List.all_eq_true] using (List.all_eq_true.mp hs) b hmem
 
+/- Runtime string scan helper (`str.scan`, T0001)
+
+   The helper is emitted by `emit_str_scan_fn` in selfhost/runtime_text.bh:
+
+     uint64_t boofhead_str_scan(boofhead_str s, uint64_t from, uint64_t end,
+                                uint8_t stop, const char *f, int l, int c) {
+         const uint8_t *p;
+         if (from > end || end > s.len) boofhead_bounds(end, s.len, f, l, c);
+         if (from == end) return end;
+         p = memchr(s.data + from, stop, (size_t)(end - from));
+         return p ? (uint64_t)(p - s.data) : end;
+     }
+
+   The model below is of that guard and scan, not of the C implementation.
+   tools/lean_check.py reflects the actual `boofhead_str_scan` call arguments
+   (string length, from, end, stop) out of the emitted program so the
+   generated theorem is about the emitted call, not hand-copied numbers. -/
+
+/-- One emitted `boofhead_str_scan` call. `len` is the length of the string
+    value passed as the first argument (resolved through the emitted literal
+    and aliases); `from`, `end` and `stop` are the remaining arguments. The
+    file/line/column arguments do not affect the bounds decision. -/
+structure StrScanCall where
+  len : Nat
+  start : Nat
+  stopAt : Nat
+  stop : Int
+  deriving DecidableEq, Repr
+
+/-- The helper's guard `from > end || end > s.len`, as a pass condition.
+    `true` means both comparisons hold and scanning may start. -/
+def StrScanCall.inBounds (c : StrScanCall) : Bool :=
+  decide (c.start ≤ c.stopAt) && decide (c.stopAt ≤ c.len)
+
+/-- Bounded `memchr(data + from, stop, end - from)`, with `end - from` as fuel:
+    the first index in `[from, end)` holding `stop`, or `end`. -/
+def scanAux (data : List Int) (stop : Int) (stopAt : Nat) : Nat → Nat → Nat
+  | 0, _ => stopAt
+  | fuel + 1, start =>
+    if h : start < stopAt ∧ start < data.length then
+      if data[start]'(h.2) = stop then start
+      else scanAux data stop stopAt fuel (start + 1)
+    else stopAt
+
+def scanIndex (data : List Int) (stop : Int) (start stopAt : Nat) : Nat :=
+  scanAux data stop stopAt (stopAt - start) start
+
+inductive StrScanOutcome where
+  | trapped (t : Trap)
+  | returned (v : Nat)
+  deriving DecidableEq, Repr
+
+/-- Executable model of `boofhead_str_scan`. The bounds guard runs first, so a
+    failing guard traps T0001 before `memchr` is reached. -/
+def runStrScan (c : StrScanCall) (data : List Int) : StrScanOutcome :=
+  if c.inBounds then
+    if c.start = c.stopAt then .returned c.stopAt
+    else .returned (scanIndex data c.stop c.start c.stopAt)
+  else .trapped .bounds
+
+theorem str_scan_inBounds_iff (c : StrScanCall) :
+    c.inBounds = true ↔ c.start ≤ c.stopAt ∧ c.stopAt ≤ c.len := by
+  simp [StrScanCall.inBounds]
+
+/-- The guard precedes the scan: if `end` exceeds the string length then the
+    helper traps `.bounds` for every string contents. This is a theorem about
+    the model above, not a proof of the C helper. -/
+theorem str_scan_end_gt_len_traps (c : StrScanCall) (data : List Int)
+    (h : c.len < c.stopAt) : runStrScan c data = .trapped .bounds := by
+  have hle : ¬ c.stopAt ≤ c.len := by omega
+  have hb : c.inBounds = false := by
+    simp [StrScanCall.inBounds, hle]
+  simp [runStrScan, hb]
+
+/-- Symmetrically, `from` beyond `end` traps `.bounds` before scanning. -/
+theorem str_scan_from_gt_end_traps (c : StrScanCall) (data : List Int)
+    (h : c.stopAt < c.start) : runStrScan c data = .trapped .bounds := by
+  have hle : ¬ c.start ≤ c.stopAt := by omega
+  have hb : c.inBounds = false := by
+    simp [StrScanCall.inBounds, hle]
+  simp [runStrScan, hb]
+
 /- Sum loop translation validation and semantics -/
 
 structure SumMachine where

@@ -23,6 +23,14 @@ theorem emitted_bounds_str_traps (xs : List Int) (hlen : xs.length = 3) :
   simp [runFunc, execStmts, evalExpr, emittedBoundsStrFunc, hlen, setVar,
     Cmp.holds]
 
+/-- Every emitted `str.scan` call whose `end` exceeds the string length traps
+    `.bounds`: the helper's guard runs before any byte is scanned. The call
+    arguments are reflected from the emitted C, so the theorem is about the
+    emitted call, not hand-copied numbers. -/
+theorem emitted_str_scan_bounds_traps :
+    (emittedStrScanCalls.filter (fun c => decide (c.len < c.stopAt))).map
+      (fun c => runStrScan c []) = [.trapped .bounds] := by decide
+
 theorem emitted_bounds_sites_nonempty :
     0 < emittedBoundsSites.length := by decide
 
