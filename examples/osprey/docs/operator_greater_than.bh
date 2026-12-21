@@ -1,0 +1,10 @@
+use io;
+
+// Port of docs/operators/greater-than.md.
+fn main() -> i32 {
+  let a: i64 = 7;
+  let b: i64 = 3;
+  let is_greater: bool = a > b;
+  call io.print("isGreater = ", is_greater, "\n");
+  ret 0;
+}

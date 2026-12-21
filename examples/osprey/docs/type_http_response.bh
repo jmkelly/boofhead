@@ -1,0 +1,24 @@
+use io;
+
+// Port of docs/types/httpresponse.md with a plain record in place of the HTTP type.
+struct HttpResponse {
+  status: i64,
+  headers: str,
+  content_type: str,
+  stream_fd: i64,
+  is_complete: bool,
+  partial_body: str
+}
+
+fn main() -> i32 {
+  let response: HttpResponse = HttpResponse {
+    status: 200,
+    headers: "Content-Type: application/json\r\n",
+    content_type: "application/json",
+    stream_fd: -1,
+    is_complete: true,
+    partial_body: "{\"message\": \"Hello\"}"
+  };
+  call io.print(response.status, ": ", response.partial_body, "\n");
+  ret 0;
+}

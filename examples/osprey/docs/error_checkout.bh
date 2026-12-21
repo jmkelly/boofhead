@@ -1,0 +1,83 @@
+use buf;
+use io;
+
+// Port of docs/error-handling.md (and checkout-example.njk): flat Result pipeline.
+struct Customer {
+  name: str,
+  credit: i64
+}
+
+fn find_customer(id: i64) -> Res[Customer, str] {
+  if id == 1 {
+    ret Ok(Customer { name: "Ada", credit: 500 });
+  }
+  if id == 2 {
+    ret Ok(Customer { name: "Bob", credit: 50 });
+  }
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "no customer ");
+  call buf.push_i64(mut b, id);
+  ret Err(buf.str(b));
+}
+
+fn check_credit(c: Customer, amount: i64) -> Res[Customer, str] {
+  if c.credit >= amount {
+    ret Ok(c);
+  }
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, c.name);
+  call buf.push_str(mut b, " needs ");
+  call buf.push_i64(mut b, amount);
+  call buf.push_str(mut b, ", has ");
+  call buf.push_i64(mut b, c.credit);
+  ret Err(buf.str(b));
+}
+
+fn charge(id: i64, amount: i64) -> Res[str, str] {
+  match find_customer(id) {
+    Ok(customer) => {
+      match check_credit(customer, amount) {
+        Ok(checked) => {
+          let b: Buf = buf.init();
+          call buf.push_str(mut b, "charged ");
+          call buf.push_str(mut b, checked.name);
+          call buf.push_str(mut b, " ");
+          call buf.push_i64(mut b, amount);
+          ret Ok(buf.str(b));
+        },
+        Err(error) => {
+          ret Err(error);
+        }
+      }
+    },
+    Err(error) => {
+      ret Err(error);
+    }
+  }
+}
+
+fn describe(result: Res[str, str]) -> unit {
+  match result {
+    Ok(value) => {
+      call io.print(value, "\n");
+    },
+    Err(error) => {
+      call io.print("declined: ", error, "\n");
+    }
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  call describe(charge(1, 120));
+  call describe(charge(2, 120));
+  match charge(3, 120) {
+    Ok(value) => {
+      call io.print(value, "\n");
+    },
+    Err(_) => {
+      call io.print("fallback\n");
+    }
+  }
+  ret 0;
+}

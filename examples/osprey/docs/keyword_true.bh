@@ -1,0 +1,11 @@
+use io;
+
+// Port of docs/keywords/true.md.
+fn main() -> i32 {
+  let is_ready: bool = true;
+  match is_ready {
+    true => { call io.print("Ready!\n"); },
+    false => { call io.print("Wait\n"); }
+  }
+  ret 0;
+}

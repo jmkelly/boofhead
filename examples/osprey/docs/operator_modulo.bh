@@ -1,0 +1,8 @@
+use io;
+
+// Port of docs/operators/modulo.md.
+fn main() -> i32 {
+  let result: i64 = 17 % 5;
+  call io.print("result = ", result, "\n");
+  ret 0;
+}

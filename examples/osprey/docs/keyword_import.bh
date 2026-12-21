@@ -1,0 +1,11 @@
+use io;
+
+// Port of docs/keywords/import.md: single-file equivalent of the aliased module call.
+fn double_cents(cents: i64) -> i64 {
+  ret cents *% 2;
+}
+
+fn main() -> i32 {
+  call io.print(double_cents(21), " ", double_cents(21), "\n");
+  ret 0;
+}

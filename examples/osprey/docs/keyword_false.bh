@@ -1,0 +1,11 @@
+use io;
+
+// Port of docs/keywords/false.md.
+fn main() -> i32 {
+  let is_complete: bool = false;
+  match is_complete {
+    false => { call io.print("Not done yet\n"); },
+    true => { call io.print("Done\n"); }
+  }
+  ret 0;
+}

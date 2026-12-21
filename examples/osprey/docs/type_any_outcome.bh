@@ -1,0 +1,23 @@
+use io;
+
+// Port of docs/types/any.md Outcome example; struct + Result stand in for any.
+struct Outcome {
+  answer: Res[i64, str],
+  note: str
+}
+
+fn main() -> i32 {
+  let original: Outcome = Outcome { answer: Err("saved"), note: "first" };
+  let copied: Outcome = Outcome { answer: original.answer, note: "copy" };
+  call io.print("{ answer: ");
+  match copied.answer {
+    Ok(value) => {
+      call io.print("Ok(", value, ")");
+    },
+    Err(error) => {
+      call io.print("Error(", error, ")");
+    }
+  }
+  call io.print(", note: \"", copied.note, "\" }\n");
+  ret 0;
+}

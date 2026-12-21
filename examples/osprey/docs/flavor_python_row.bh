@@ -1,0 +1,14 @@
+use io;
+
+// Port of docs/flavors.md Python flavor record example.
+struct Row {
+  id: i64,
+  name: str,
+  score: f64
+}
+
+fn main() -> i32 {
+  let row: Row = Row { id: 42, name: "Ada", score: 3.5 };
+  call io.print(row.name, " scored ", row.score, "\n");
+  ret 0;
+}

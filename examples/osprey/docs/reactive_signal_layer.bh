@@ -1,0 +1,46 @@
+use io;
+use str;
+
+// Port of docs/reactive-signals.md keyed Signal layer as direct frame revisions.
+struct Route {
+  tab: str
+}
+
+struct Frame {
+  key: str,
+  value: str,
+  revision: i64
+}
+
+fn render(route: Route, previous: Opt[Frame], changed: bool) -> Frame {
+  let revision: i64 = 1;
+  match previous {
+    Some(frame) => {
+      if changed {
+        set revision = frame.revision + 1;
+      } else {
+        set revision = frame.revision;
+      }
+    },
+    None => {
+      set revision = 1;
+    }
+  }
+  ret Frame { key: "nav", value: route.tab, revision: revision };
+}
+
+fn frame_from_json(frame: Frame) -> Frame {
+  // Stand-in for encode/decode: JSON preserves the frame fields and revision.
+  ret Frame { key: frame.key, value: frame.value, revision: frame.revision };
+}
+
+fn main() -> i32 {
+  let home: Route = Route { tab: "home" };
+  let away: Route = Route { tab: "away" };
+  let first: Frame = render(home, None, false);
+  let changed: bool = not str.eq(home.tab, away.tab);
+  let second: Frame = render(away, Some(first), changed);
+  let across: Frame = frame_from_json(second);
+  call io.print("nav@", second.revision, " kept@", across.revision, "\n");
+  ret 0;
+}

@@ -1,0 +1,12 @@
+use io;
+
+// Port of docs/types/any.md Note example without the erased any type.
+struct Note {
+  text: str
+}
+
+fn main() -> i32 {
+  let value: Note = Note { text: "Hello" };
+  call io.print("note: ", value.text, "\n");
+  ret 0;
+}
