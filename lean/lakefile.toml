@@ -1,0 +1,6 @@
+name = "boofhead_lean"
+version = "0.1.0"
+defaultTargets = ["BoofheadLean"]
+
+[[lean_lib]]
+name = "BoofheadLean"

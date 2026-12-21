@@ -1,0 +1,28 @@
+/- Static proof obligations checked against the definitions generated from the
+   committed `./boofhead` compiler's emitted C. A change to the emitted code
+   is reflected by tools/lean_check.py into these definitions; a broken
+   emitted artifact makes the corresponding theorem below fail in Lean. -/
+
+theorem emitted_overflow_traps :
+    runFunc emptySlices emittedOverflowFunc = .trapped .overflow := by decide
+
+theorem emitted_bounds_sites_nonempty :
+    0 < emittedBoundsSites.length := by decide
+
+theorem emitted_bounds_sites_safe :
+    allBoundsSitesSafe emittedBoundsSites = true := by decide
+
+theorem emitted_bounds_sites_sound {b : BoundsSite}
+    (hmem : b ∈ emittedBoundsSites) : b.safe = true :=
+  all_bounds_sites_sound emitted_bounds_sites_safe hmem
+
+theorem emitted_sum_translation_valid :
+    validateSumTranslation emittedSumFunc emittedSumMachine = true := by decide
+
+theorem emitted_sum_valid :
+    SumMachine.Valid emittedSumMachine = true := by decide
+
+theorem emitted_sum_sound (xs : List Int)
+    (hlen : xs.length < 18446744073709551616) (hfit : PrefixesFit xs) :
+    runSumMachine emittedSumMachine xs = .returned (sumInt xs) :=
+  sumMachine_sound emittedSumMachine emitted_sum_valid xs hlen hfit
