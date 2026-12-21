@@ -1,0 +1,28 @@
+use io;
+use str;
+
+// Port of docs/error-handling.md: return a Result and match both cases.
+fn check_name(name: str) -> Res[str, str] {
+  if str.eq(name, "") {
+    ret Err("Missing name");
+  }
+  ret Ok(name);
+}
+
+fn badge(name: str) -> unit {
+  match check_name(name) {
+    Ok(value) => {
+      call io.print("Hello, ", value, "!\n");
+    },
+    Err(error) => {
+      call io.print(error, "\n");
+    }
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  call badge("Ada");
+  call badge("");
+  ret 0;
+}

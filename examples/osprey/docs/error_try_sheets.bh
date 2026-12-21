@@ -1,0 +1,29 @@
+use io;
+
+// Port of docs/error-handling.md: try/finally and ?: mapped to Res and match.
+fn sheets(size: i64) -> Res[i64, str] {
+  if size == 0 {
+    ret Err("DivideByZero");
+  }
+  ret Ok(12 / size);
+}
+
+fn show(size: i64) -> unit {
+  let result: Res[i64, str] = sheets(size);
+  call io.print("Count finished\n");
+  match result {
+    Ok(count) => {
+      call io.print(count, ".0 sheets\n");
+    },
+    Err(_) => {
+      call io.print("Check sheet size\n");
+    }
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  call show(4);
+  call show(0);
+  ret 0;
+}

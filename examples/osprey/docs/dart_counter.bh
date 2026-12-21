@@ -1,0 +1,9 @@
+use io;
+
+// Port of docs/dart.md: the mutable Counter becomes a direct computation.
+fn main() -> i32 {
+  let count: i64 = 0;
+  set count = count + 2;
+  call io.print(count, "\n");
+  ret 0;
+}

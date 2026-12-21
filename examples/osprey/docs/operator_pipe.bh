@@ -1,0 +1,23 @@
+use buf;
+use io;
+
+// Port of docs/operators/pipe-operator.md.
+fn double(n: i64) -> i64 {
+  ret n *% 2;
+}
+
+fn main() -> i32 {
+  let b: Buf = buf.init();
+  let i: i64 = 1;
+  while i <= 3 {
+    if i > 1 {
+      call buf.push_str(mut b, ",");
+    }
+    call buf.push_i64(mut b, double(i));
+    set i = i + 1;
+  }
+  let values: str = buf.str(b);
+  let difference: i64 = 7 - 2;
+  call io.print(values, " / ", difference, "\n");
+  ret 0;
+}

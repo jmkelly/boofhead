@@ -1,0 +1,29 @@
+use io;
+use vec;
+
+// Port of docs/memory.md: squares built with closures, List and fold become a loop.
+fn squares(n: u64) -> Vec[i64] {
+  let xs: Vec[i64] = vec.with_cap(n);
+  let i: u64 = 0;
+  while i < n {
+    let value: i64 = i as i64;
+    call vec.push(mut xs, value * value);
+    set i = i + 1;
+  }
+  ret xs;
+}
+
+fn main() -> i32 {
+  let xs: Vec[i64] = squares(5);
+  call io.print("squares: [");
+  let j: u64 = 0;
+  while j < xs.len {
+    if j > 0 {
+      call io.print(", ");
+    }
+    call io.print(xs[j]);
+    set j = j + 1;
+  }
+  call io.print("]\n");
+  ret 0;
+}

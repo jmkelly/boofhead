@@ -1,0 +1,10 @@
+use io;
+
+// Port of docs/operators/less-equal.md.
+fn main() -> i32 {
+  let a: i64 = 5;
+  let b: i64 = 5;
+  let is_less_or_equal: bool = a <= b;
+  call io.print("isLessOrEqual = ", is_less_or_equal, "\n");
+  ret 0;
+}

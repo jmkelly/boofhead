@@ -1,0 +1,8 @@
+use io;
+
+// Port of docs/types/string.md.
+fn main() -> i32 {
+  let name: str = "Zoë";
+  call io.print("Hello, ", name, "! ", name.len, " bytes\n");
+  ret 0;
+}

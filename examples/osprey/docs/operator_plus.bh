@@ -1,0 +1,8 @@
+use io;
+
+// Port of docs/operators/plus.md.
+fn main() -> i32 {
+  let result: i64 = 5 + 3;
+  call io.print("result = ", result, "\n");
+  ret 0;
+}

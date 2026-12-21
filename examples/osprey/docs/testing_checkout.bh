@@ -1,0 +1,68 @@
+use io;
+use str;
+
+// Port of docs/testing.md checkout example with handlers/tests mapped directly.
+struct Outcome {
+  message: str,
+  charges: i64
+}
+
+fn checkout(card: str, cents: i64, mode: i64) -> Outcome {
+  if cents <= 0 {
+    ret Outcome { message: "nothing to pay", charges: 0 };
+  }
+  if mode == 1 {
+    ret Outcome { message: "declined: card expired", charges: 1 };
+  }
+  ret Outcome { message: "paid, receipt r-42", charges: 1 };
+}
+
+fn tap(number: i64, name: str, passed: bool) -> unit {
+  if passed {
+    call io.print("ok ", number, " - ", name, "\n");
+  } else {
+    call io.print("not ok ", number, " - ", name, "\n");
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  let approved: Outcome = checkout("4242", 1999, 0);
+  let declined: Outcome = checkout("4000", 1999, 1);
+  let empty: Outcome = checkout("4242", 0, 2);
+
+  let t1: bool = str.eq(approved.message, "paid, receipt r-42");
+  let t2: bool = str.eq(declined.message, "declined: card expired");
+  let t3: bool = str.eq(empty.message, "nothing to pay") and empty.charges == 0;
+
+  call tap(1, "an approved card gets a receipt", t1);
+  call tap(2, "a declined card says why", t2);
+  call tap(3, "an empty order never reaches the bank", t3);
+
+  let passed: i64 = 0;
+  let failed: i64 = 0;
+  if t1 {
+    set passed = passed + 1;
+  } else {
+    set failed = failed + 1;
+  }
+  if t2 {
+    set passed = passed + 1;
+  } else {
+    set failed = failed + 1;
+  }
+  if t3 {
+    set passed = passed + 1;
+  } else {
+    set failed = failed + 1;
+  }
+
+  call io.print("1..3\n");
+  call io.print("# tests=3 passed=", passed, " failed=", failed, " skipped=0\n");
+  if failed == 0 {
+    call io.print("# suites: 1 passed, 0 failed\n");
+  } else {
+    call io.print("# suites: 0 passed, 1 failed\n");
+  }
+  ret 0;
+}

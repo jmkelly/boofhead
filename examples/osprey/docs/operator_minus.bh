@@ -1,0 +1,8 @@
+use io;
+
+// Port of docs/operators/minus.md.
+fn main() -> i32 {
+  let result: i64 = 10 - 4;
+  call io.print("result = ", result, "\n");
+  ret 0;
+}

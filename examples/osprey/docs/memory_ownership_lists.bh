@@ -1,0 +1,35 @@
+use io;
+use vec;
+
+// Port of docs/memory.md ownership example: direct computation of both lists.
+fn print_list(v: []i64) -> unit {
+  call io.print("[");
+  for i in 0..v.len {
+    if i > 0 {
+      call io.print(", ");
+    }
+    call io.print(v[i]);
+  }
+  call io.print("]");
+  ret ();
+}
+
+fn append_copy(src: []i64, x: i64) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(src.len + 1);
+  for value in src {
+    call vec.push(mut out, value);
+  }
+  call vec.push(mut out, x);
+  ret out;
+}
+
+fn main() -> i32 {
+  let base: [i64; 3] = [0, 1, 4];
+  let left: Vec[i64] = append_copy(base, 4);
+  let right: Vec[i64] = append_copy(base, 5);
+  call print_list(left);
+  call io.print(" ");
+  call print_list(right);
+  call io.print("\n");
+  ret 0;
+}

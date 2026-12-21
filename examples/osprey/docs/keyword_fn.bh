@@ -1,0 +1,12 @@
+use io;
+
+// Port of docs/keywords/fn.md.
+fn greet(name: str) -> unit {
+  call io.print("Hello, ", name, "!\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  call greet("Alice");
+  ret 0;
+}

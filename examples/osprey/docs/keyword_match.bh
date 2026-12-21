@@ -1,0 +1,27 @@
+use buf;
+use io;
+
+// Port of docs/keywords/match.md; Choice variant names avoid builtin Some/None.
+enum Choice {
+  Pick(i64),
+  Empty
+}
+
+fn describe(choice: Choice) -> str {
+  let value: i64 = 100;
+  let selected: i64 = 0;
+  match choice {
+    Pick(value) => { set selected = value; },
+    Empty => { set selected = value; }
+  }
+  let b: Buf = buf.init();
+  call buf.push_i64(mut b, selected);
+  call buf.push_str(mut b, ":");
+  call buf.push_i64(mut b, value);
+  ret buf.str(b);
+}
+
+fn main() -> i32 {
+  call io.print(describe(Pick(2)), " / ", describe(Empty), "\n");
+  ret 0;
+}

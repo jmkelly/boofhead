@@ -1,0 +1,10 @@
+use io;
+
+// Port of docs/operators/not-equal.md.
+fn main() -> i32 {
+  let a: i64 = 5;
+  let b: i64 = 3;
+  let is_not_equal: bool = a != b;
+  call io.print("isNotEqual = ", is_not_equal, "\n");
+  ret 0;
+}

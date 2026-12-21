@@ -1,0 +1,34 @@
+use buf;
+use io;
+
+// Port of docs/reactive-signals.md count/label example as cached computations.
+struct Snapshot {
+  value: i64,
+  revision: i64
+}
+
+fn snapshot(value: i64) -> Snapshot {
+  ret Snapshot { value: value, revision: 1 };
+}
+
+fn refresh(cached: Snapshot, new_value: i64, changed: bool) -> Snapshot {
+  if changed {
+    ret Snapshot { value: new_value, revision: cached.revision + 1 };
+  }
+  ret cached;
+}
+
+fn label(count: i64) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "count=");
+  call buf.push_i64(mut b, count);
+  ret buf.str(b);
+}
+
+fn main() -> i32 {
+  let first: Snapshot = snapshot(1);
+  let changed: bool = first.value != 2;
+  let updated: Snapshot = refresh(first, 2, changed);
+  call io.print(label(first.value), " / ", label(updated.value), "\n");
+  ret 0;
+}

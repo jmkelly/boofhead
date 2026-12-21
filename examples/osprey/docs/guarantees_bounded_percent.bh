@@ -1,0 +1,37 @@
+use io;
+
+// Port of the docs/guarantees.md bounded Percent example as runtime checks.
+fn scale(p: i64, total: i64) -> Res[i64, str] {
+  if p < 0 or p > 100 {
+    ret Err("bounded/out-of-range");
+  }
+  ret Ok((total * p) / 100);
+}
+
+fn half(total: i64) -> Res[i64, str] {
+  ret scale(50, total);
+}
+
+fn quarter(total: i64) -> Res[i64, str] {
+  ret scale(25, total);
+}
+
+fn show(label: str, result: Res[i64, str]) -> unit {
+  call io.print(label);
+  match result {
+    Ok(value) => {
+      call io.print(value, "\n");
+    },
+    Err(error) => {
+      call io.print(error, "\n");
+    }
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  call show("scale 50 200 = ", scale(50, 200));
+  call show("half 200 = ", half(200));
+  call show("quarter 200 = ", quarter(200));
+  ret 0;
+}
