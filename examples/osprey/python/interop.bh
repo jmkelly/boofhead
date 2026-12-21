@@ -1,0 +1,40 @@
+// Port of Osprey python/interop.osp.
+// Boofhead has no CPython FFI, extern JSON bridge, or handler test doubles.
+// The live sqrt call is computed with Boofhead's math.sqrt, formatted like
+// Python's float text (9.0 rather than Boofhead's shortest form 9), and the
+// mock capability is a direct function returning the same test answer.
+use buf;
+use io;
+use math;
+
+fn python_float_text(value: f64) -> str {
+  let b: Buf = buf.init();
+  call buf.push_f64(mut b, value);
+  let text: str = buf.str(b);
+  let has_decimal_point: bool = false;
+  let i: u64 = 0;
+  while i < text.len {
+    let c: u8 = text[i];
+    if c == b'.' or c == b'e' {
+      set has_decimal_point = true;
+    }
+    set i = i + 1;
+  }
+  if not has_decimal_point {
+    call buf.push_str(mut b, ".0");
+  }
+  ret buf.str(b);
+}
+
+fn live_square_root(value: f64) -> str {
+  ret python_float_text(math.sqrt(value));
+}
+
+fn mocked_square_root() -> str {
+  ret "test answer";
+}
+
+fn main() -> i32 {
+  call io.print("live: ", live_square_root(81.0), "; mock: ", mocked_square_root(), "\n");
+  ret 0;
+}

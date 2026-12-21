@@ -1,0 +1,26 @@
+// Port of Osprey handlers/staging-scope.osp.
+// Both Osprey handlers capture the outer binding (1) while the inner block
+// shadows it with 2. Without effect handlers, passing the captured outer value
+// directly preserves the same answer.
+use io;
+
+fn static_read(captured: i64) -> i64 {
+  ret captured;
+}
+
+fn dynamic_read(captured: i64) -> i64 {
+  ret captured;
+}
+
+fn main() -> i32 {
+  let outer: i64 = 1;
+  let inner: i64 = 2;
+  let stat: i64 = 0;
+  let dynamic_result: i64 = 0;
+  if inner == 2 {
+    set stat = static_read(outer);
+    set dynamic_result = dynamic_read(outer);
+  }
+  call io.print("static=", stat, " dynamic=", dynamic_result, "\n");
+  ret 0;
+}

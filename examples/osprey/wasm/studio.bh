@@ -1,0 +1,163 @@
+// Port of Osprey wasm/studio.osp and studio.ospml.
+// The Osprey Db effect handler writes seed rows and folds totals in one pass.
+// Boofhead has no algebraic effects, so a direct record function updates the
+// seed Buf and a Totals struct; the manifest is byte-identical.
+use buf;
+use io;
+
+enum Region {
+  North,
+  South,
+  East,
+  West
+}
+
+enum Grade {
+  Premium,
+  Standard,
+  Budget
+}
+
+struct Sale {
+  id: i64,
+  product: str,
+  region_text: str,
+  qty: i64,
+  price: i64
+}
+
+struct Totals {
+  revenue: i64,
+  units: i64,
+  count: i64,
+  premium: i64
+}
+
+fn region_name(r: Region) -> str {
+  match r {
+    North => { ret "North"; },
+    South => { ret "South"; },
+    East => { ret "East"; },
+    West => { ret "West"; }
+  }
+}
+
+fn grade(price: i64) -> Grade {
+  if price >= 15 {
+    ret Premium;
+  }
+  if price >= 9 {
+    ret Standard;
+  }
+  ret Budget;
+}
+
+fn is_premium(price: i64) -> i64 {
+  match grade(price) {
+    Premium => { ret 1; },
+    Standard => { ret 0; },
+    Budget => { ret 0; }
+  }
+}
+
+fn tier(revenue: i64) -> str {
+  if revenue >= 400 {
+    ret "FLAGSHIP";
+  }
+  if revenue >= 150 {
+    ret "GROWING";
+  }
+  ret "STARTER";
+}
+
+fn mk_sale(id: i64, product: str, area: Region, qty: i64, price: i64) -> Sale {
+  ret Sale {
+    id: id,
+    product: product,
+    region_text: region_name(area),
+    qty: qty,
+    price: price
+  };
+}
+
+fn ddl() -> str {
+  ret "CREATE TABLE sales (\n  id      INTEGER PRIMARY KEY,\n  product TEXT    NOT NULL,\n  region  TEXT    NOT NULL,\n  qty     INTEGER NOT NULL,\n  price   INTEGER NOT NULL\n);";
+}
+
+fn append_insert(out: mut Buf, sale: Sale) -> unit {
+  call buf.push_str(mut out, "INSERT INTO sales VALUES (");
+  call buf.push_i64(mut out, sale.id);
+  call buf.push_str(mut out, ", '");
+  call buf.push_str(mut out, sale.product);
+  call buf.push_str(mut out, "', '");
+  call buf.push_str(mut out, sale.region_text);
+  call buf.push_str(mut out, "', ");
+  call buf.push_i64(mut out, sale.qty);
+  call buf.push_str(mut out, ", ");
+  call buf.push_i64(mut out, sale.price);
+  call buf.push_str(mut out, ");\n");
+  ret ();
+}
+
+fn record(sale: Sale, seed: mut Buf, totals: mut Totals) -> i64 {
+  call append_insert(mut seed, sale);
+  set totals.revenue = totals.revenue + sale.qty * sale.price;
+  set totals.units = totals.units + sale.qty;
+  set totals.count = totals.count + 1;
+  set totals.premium = totals.premium + is_premium(sale.price);
+  ret totals.revenue;
+}
+
+fn books(seed: mut Buf, totals: mut Totals) -> i64 {
+  call record(mk_sale(1, "Espresso", North, 4, 18), mut seed, mut totals);
+  call record(mk_sale(2, "Latte", South, 6, 12), mut seed, mut totals);
+  call record(mk_sale(3, "ColdBrew", East, 3, 15), mut seed, mut totals);
+  call record(mk_sale(4, "Espresso", West, 5, 18), mut seed, mut totals);
+  call record(mk_sale(5, "Drip", North, 8, 7), mut seed, mut totals);
+  call record(mk_sale(6, "Latte", East, 4, 12), mut seed, mut totals);
+  call record(mk_sale(7, "ColdBrew", South, 2, 15), mut seed, mut totals);
+  let last: i64 = record(mk_sale(8, "Drip", West, 10, 7), mut seed, mut totals);
+  ret last;
+}
+
+fn queries() -> str {
+  ret "::QUERY|revenue_by_region|Revenue by region\nSELECT region, SUM(qty * price) AS revenue, SUM(qty) AS units\nFROM sales GROUP BY region ORDER BY revenue DESC;\n::QUERY|top_products|Top products by revenue\nSELECT product, SUM(qty) AS units, SUM(qty * price) AS revenue\nFROM sales GROUP BY product ORDER BY revenue DESC;\n::QUERY|grade_mix|Order grade mix\nSELECT CASE WHEN price >= 15 THEN 'Premium'\n            WHEN price >= 9  THEN 'Standard'\n            ELSE 'Budget' END AS grade,\n       COUNT(*) AS orders, SUM(qty * price) AS revenue\nFROM sales GROUP BY grade ORDER BY revenue DESC;\n::QUERY|big_orders|Biggest orders\nSELECT id, product, region, qty, price, qty * price AS revenue\nFROM sales ORDER BY revenue DESC LIMIT 5;";
+}
+
+fn run_studio() -> str {
+  let seed: Buf = buf.init();
+  let totals: Totals = Totals {
+    revenue: 0,
+    units: 0,
+    count: 0,
+    premium: 0
+  };
+  let last: i64 = books(mut seed, mut totals);
+
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, "::OSPREY-STUDIO|1\n::DDL\n");
+  call buf.push_str(mut out, ddl());
+  call buf.push_str(mut out, "\n::SEED\n");
+  call buf.push_str(mut out, buf.str(seed));
+  call buf.push_str(mut out, "::END-SEED\n");
+  call buf.push_str(mut out, queries());
+  call buf.push_str(mut out, "\n::METRIC|total_revenue|");
+  call buf.push_i64(mut out, totals.revenue);
+  call buf.push_str(mut out, "\n::METRIC|total_units|");
+  call buf.push_i64(mut out, totals.units);
+  call buf.push_str(mut out, "\n::METRIC|order_count|");
+  call buf.push_i64(mut out, totals.count);
+  call buf.push_str(mut out, "\n::METRIC|premium_orders|");
+  call buf.push_i64(mut out, totals.premium);
+  call buf.push_str(mut out, "\n::METRIC|revenue_tier|");
+  call buf.push_str(mut out, tier(totals.revenue));
+  call buf.push_str(mut out, "\n::END");
+  let _last_revenue: i64 = last;
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  call io.print(run_studio());
+  call io.print("\n");
+  ret 0;
+}

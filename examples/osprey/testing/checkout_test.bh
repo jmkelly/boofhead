@@ -1,0 +1,75 @@
+// Port of Osprey testing/src/checkout.osp and testing/tests/checkout.test.osp.
+// The Payments effect handler is replaced by direct charge stubs. Boofhead's
+// test.eq_str/test.eq_i64 trap when an assertion fails, so a failing case stops
+// the program with a non-zero exit instead of printing a soft TAP failure line.
+use buf;
+use io;
+use test;
+
+fn payment_message(charge: Res[str, str]) -> str {
+  match charge {
+    Ok(value) => {
+      let b: Buf = buf.init();
+      call buf.push_str(mut b, "paid, receipt ");
+      call buf.push_str(mut b, value);
+      ret buf.str(b);
+    },
+    Err(message) => {
+      let b: Buf = buf.init();
+      call buf.push_str(mut b, "declined: ");
+      call buf.push_str(mut b, message);
+      ret buf.str(b);
+    }
+  }
+}
+
+fn approved_charge(card: str, cents: i64) -> Res[str, str] {
+  ret Ok("r-42");
+}
+
+fn declined_charge(card: str, cents: i64) -> Res[str, str] {
+  ret Err("card expired");
+}
+
+fn checkout_with_approved(card: str, cents: i64) -> str {
+  if cents <= 0 {
+    ret "nothing to pay";
+  }
+  ret payment_message(approved_charge(card, cents));
+}
+
+fn checkout_with_declined(card: str, cents: i64) -> str {
+  if cents <= 0 {
+    ret "nothing to pay";
+  }
+  ret payment_message(declined_charge(card, cents));
+}
+
+fn checkout_with_spy(card: str, cents: i64, charges: mut i64) -> str {
+  if cents <= 0 {
+    ret "nothing to pay";
+  }
+  set charges = charges + 1;
+  let charge: Res[str, str] = Ok("r-42");
+  ret payment_message(charge);
+}
+
+fn main() -> i32 {
+  let first: str = checkout_with_approved("4242", 1999);
+  call test.eq_str(first, "paid, receipt r-42");
+  call io.print("ok 1 - an approved card gets a receipt\n");
+
+  let second: str = checkout_with_declined("4000", 1999);
+  call test.eq_str(second, "declined: card expired");
+  call io.print("ok 2 - a declined card says why\n");
+
+  let charges: i64 = 0;
+  let third: str = checkout_with_spy("4242", 0, mut charges);
+  call test.eq_str(third, "nothing to pay");
+  call test.eq_i64(charges, 0);
+  call io.print("ok 3 - an empty order never reaches the bank\n");
+
+  call io.print("1..3\n");
+  call io.print("# tests=3 passed=3 failed=0 skipped=0\n");
+  ret 0;
+}

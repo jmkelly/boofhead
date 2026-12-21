@@ -1,0 +1,38 @@
+// Port of Osprey handlers/semantics.osp and semantics.ospml.
+// Each probe pins one handler answer: resume(41) then add 1, resume(41) then add
+// 100 around the whole result, abandon resumption and return 0, and a resume in
+// an unreachable branch that still returns 0. Direct functions keep the values
+// without Boofhead having algebraic effects or one-shot continuations.
+use io;
+
+fn work() -> i64 {
+  ret 41 + 1;
+}
+
+fn around_work() -> i64 {
+  ret work() + 100;
+}
+
+fn no_resume_work() -> i64 {
+  ret 0;
+}
+
+fn dead_resume_work() -> i64 {
+  let reach_resume: bool = false;
+  if reach_resume {
+    ret 0;
+  }
+  ret 0;
+}
+
+fn main() -> i32 {
+  let replacement: i64 = work();
+  let resumed: i64 = around_work();
+  let returned: i64 = no_resume_work();
+  let dead_branch: i64 = dead_resume_work();
+  call io.print("replace=", replacement, "\n");
+  call io.print("resume=", resumed, "\n");
+  call io.print("no-resume=", returned, "\n");
+  call io.print("dead-resume=", dead_branch, "\n");
+  ret 0;
+}
