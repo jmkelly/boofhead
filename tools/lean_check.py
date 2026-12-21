@@ -899,14 +899,27 @@ def parse_print_axioms(output: str) -> dict[str, list[str]]:
     `'NAME' does not depend on any axioms`.
     """
     found: dict[str, list[str]] = {}
-    # Names are single-line and quote-free; keep both captures on one line
-    # so a report cannot span across a neighbouring theorem's report. The
-    # axiom list itself may wrap, hence DOTALL only there.
-    for m in re.finditer(r"'([^'\n]+)' depends on axioms:\s*\[(.*?)\]", output, re.DOTALL):
-        axioms = [a.strip() for a in m.group(2).split(",") if a.strip()]
-        found[m.group(1).strip()] = axioms
-    for m in re.finditer(r"'([^'\n]+)' does not depend on any axioms", output):
-        found[m.group(1).strip()] = []
+    # Names can contain a prime (`join_cell'`), so a report is matched line by
+    # line: the name is everything up to the last quote before the fixed
+    # suffix, and the axiom list may wrap onto following lines.
+    lines = output.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^'(.*)' does not depend on any axioms\s*$", line)
+        if m:
+            found[m.group(1)] = []
+            i += 1
+            continue
+        m = re.match(r"^'(.*)' depends on axioms:\s*\[(.*)$", line)
+        if m:
+            name, rest = m.group(1), m.group(2)
+            while "]" not in rest and i + 1 < len(lines):
+                i += 1
+                rest += " " + lines[i]
+            axioms = [a.strip() for a in rest.split("]", 1)[0].split(",") if a.strip()]
+            found[name] = axioms
+        i += 1
     return found
 
 
