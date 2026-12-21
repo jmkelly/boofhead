@@ -350,4 +350,343 @@ theorem exit_keeps_shallow_binding :
     (run initialState [.declare 1 0, .enter, .exit]).isSome = true := by
   simp [run, step, initialState, State.setEnv, pruneEnv, pruneAlloc]
 
+/- ## Resource close order at region exit (SPEC.md 5.3 and 7.5)
+
+   A Cyclone-style LIFO stack of per-region open-resource lists. This is a
+   self-contained additive model: it does not change `State`, `Action`, or
+   `step` above. Each region frame lists its resources in open order
+   (oldest first); the stack head is the innermost region. `exitRegion`
+   pops only the innermost frame and appends its `closeSequence` (the
+   reverse of its open list) to the closed trace, so nested regions close
+   inner-before-outer and the exited frame's list is gone. -/
+
+abbrev ResourceId := Nat
+
+/-- The close sequence for one region: exact reverse of open order. -/
+def closeSequence (opened : List ResourceId) : List ResourceId :=
+  opened.reverse
+
+theorem resource_closeSequence_reverse_open_order (a b c : ResourceId) :
+    closeSequence [a, b, c] = [c, b, a] :=
+  rfl
+
+theorem resource_closeSequence_length (opened : List ResourceId) :
+    (closeSequence opened).length = opened.length := by
+  simp [closeSequence]
+
+theorem resource_closeSequence_mem {r : ResourceId} {opened : List ResourceId} :
+    r ∈ closeSequence opened ↔ r ∈ opened := by
+  simp [closeSequence]
+
+theorem resource_closeSequence_reverse_reverse (opened : List ResourceId) :
+    (closeSequence opened).reverse = opened := by
+  simp [closeSequence]
+
+/-- Opening one more resource appends it at the end of the open list, so
+    it is the first of that region to close. -/
+theorem resource_last_opened_closes_first (opened : List ResourceId)
+    (r : ResourceId) :
+    closeSequence (opened ++ [r]) = r :: closeSequence opened := by
+  simp [closeSequence, List.reverse_append]
+
+structure ResourceState where
+  stack : List (List ResourceId)
+  closed : List ResourceId
+  deriving DecidableEq, Repr
+
+/-- The program/call region: one empty frame, nothing closed yet. -/
+def initialResourceState : ResourceState := ⟨[[]], []⟩
+
+/-- All currently open resources, flattened from the region stack. -/
+def openResources (s : ResourceState) : List ResourceId :=
+  s.stack.flatten
+
+inductive ResourceAction where
+  | enterRegion
+  | openResource (r : ResourceId)
+  | exitRegion
+  deriving DecidableEq, Repr
+
+def resourceStep (s : ResourceState) : ResourceAction → Option ResourceState
+  | .enterRegion => some ⟨[] :: s.stack, s.closed⟩
+  | .openResource r =>
+    match s.stack with
+    | [] => none
+    | top :: rest => some ⟨(top ++ [r]) :: rest, s.closed⟩
+  | .exitRegion =>
+    match s.stack with
+    | [] => none
+    | top :: rest => some ⟨rest, s.closed ++ closeSequence top⟩
+
+def runResources (s : ResourceState) : List ResourceAction → Option ResourceState
+  | [] => some s
+  | a :: rest =>
+    match resourceStep s a with
+    | none => none
+    | some s' => runResources s' rest
+
+/-- Opening appends to the innermost frame's open-order list. -/
+theorem resource_open_appends {s s' : ResourceState} {top : List ResourceId} {rest : List (List ResourceId)}
+    {r : ResourceId} (hstack : s.stack = top :: rest)
+    (accepted : resourceStep s (.openResource r) = some s') :
+    s'.stack = (top ++ [r]) :: rest ∧ s'.closed = s.closed := by
+  cases hs : s.stack with
+  | nil => simp [hs] at hstack
+  | cons top' rest' =>
+    have htop : top' :: rest' = top :: rest := hs.symm.trans hstack
+    simp only [List.cons.injEq] at htop
+    obtain ⟨rfl, rfl⟩ := htop
+    simp only [resourceStep, hs] at accepted
+    cases accepted
+    exact ⟨rfl, rfl⟩
+
+/-- Exit pops exactly the innermost frame and appends its reverse-open
+    close sequence to the closed trace. No other frame is touched. -/
+theorem resource_exit_closes_reverse_open_order {s s' : ResourceState}
+    (accepted : resourceStep s .exitRegion = some s') :
+    ∃ top rest, s.stack = top :: rest ∧ s'.stack = rest ∧
+      s'.closed = s.closed ++ closeSequence top := by
+  cases hs : s.stack with
+  | nil => simp [resourceStep, hs] at accepted
+  | cons top rest =>
+      refine ⟨top, rest, rfl, ?_, ?_⟩ <;>
+        · simp only [resourceStep, hs] at accepted
+          cases accepted
+          rfl
+
+/-- Exit empties the exited region: its frame is removed from the stack,
+    so its resources are no longer open resources. -/
+theorem resource_exit_empties_innermost_region {s s' : ResourceState}
+    {top : List ResourceId} {rest : List (List ResourceId)} {r : ResourceId}
+    (hstack : s.stack = top :: rest)
+    (accepted : resourceStep s .exitRegion = some s') :
+    s'.stack = rest ∧ openResources s' = rest.flatten ∧
+      (r ∈ top → r ∉ rest.flatten → r ∉ openResources s') := by
+  obtain ⟨top', rest', htop, hstack', hclosed⟩ :=
+    resource_exit_closes_reverse_open_order accepted
+  rw [hstack] at htop
+  simp only [List.cons.injEq] at htop
+  obtain ⟨rfl, rfl⟩ := htop
+  refine ⟨hstack', ?_, ?_⟩
+  · simp [openResources, hstack']
+  · intro _ hnot
+    simp [openResources, hstack', hnot]
+
+/-- The resource opened last in a region is the first closed at its exit. -/
+theorem resource_opened_last_closed_first {s s' s'' : ResourceState}
+    {top : List ResourceId} {rest : List (List ResourceId)} {r : ResourceId}
+    (hstack : s.stack = top :: rest)
+    (opened : resourceStep s (.openResource r) = some s')
+    (exited : resourceStep s' .exitRegion = some s'') :
+    s''.closed = s.closed ++ (r :: closeSequence top) ∧
+      s''.stack = rest := by
+  obtain ⟨hopenStack, hopenClosed⟩ := resource_open_appends hstack opened
+  obtain ⟨top', rest', htop, hexitStack, hexitClosed⟩ :=
+    resource_exit_closes_reverse_open_order exited
+  rw [hopenStack] at htop
+  simp only [List.cons.injEq] at htop
+  obtain ⟨rfl, rfl⟩ := htop
+  refine ⟨?_, hexitStack⟩
+  rw [hexitClosed, hopenClosed, resource_last_opened_closes_first]
+
+/-- Nested regions close inner-before-outer: the first exit appends the
+    whole reversed inner list, and only the second exit appends the
+    outer list afterwards. -/
+theorem nested_resources_close_inner_before_outer {s s₁ s₂ : ResourceState}
+    {inner outer : List ResourceId} {rest : List (List ResourceId)}
+    (hstack : s.stack = inner :: outer :: rest)
+    (first : resourceStep s .exitRegion = some s₁)
+    (second : resourceStep s₁ .exitRegion = some s₂) :
+    s₁.stack = outer :: rest ∧
+      s₁.closed = s.closed ++ closeSequence inner ∧
+      s₂.stack = rest ∧
+      s₂.closed = s.closed ++ closeSequence inner ++ closeSequence outer := by
+  obtain ⟨inner', rest₁, h1, hs₁, hc₁⟩ :=
+    resource_exit_closes_reverse_open_order first
+  rw [hstack] at h1
+  simp only [List.cons.injEq] at h1
+  obtain ⟨rfl, rfl⟩ := h1
+  obtain ⟨outer', rest₂, h2, hs₂, hc₂⟩ :=
+    resource_exit_closes_reverse_open_order second
+  rw [hs₁] at h2
+  simp only [List.cons.injEq] at h2
+  obtain ⟨rfl, rfl⟩ := h2
+  refine ⟨hs₁, hc₁, hs₂, ?_⟩
+  rw [hc₂, hc₁]
+
+/-- One region opened 1, 2, 3 closes in exact reverse order 3, 2, 1. -/
+theorem resource_single_region_close_trace :
+    runResources initialResourceState
+        [.enterRegion, .openResource 1, .openResource 2, .openResource 3,
+          .exitRegion]
+      = some ⟨[[]], [3, 2, 1]⟩ := by
+  decide
+
+/-- The inner region's resources close (in reverse) while the outer
+    resource 10 is still open. -/
+theorem resource_nested_inner_closes_first_trace :
+    runResources initialResourceState
+        [.openResource 10, .enterRegion, .openResource 20, .openResource 21,
+          .exitRegion]
+      = some ⟨[[10]], [21, 20]⟩ := by
+  decide
+
+/-- Full nested trace: inner 21, 20 close before outer 11, 10, and every
+    frame — hence every open resource — is gone at the end. -/
+theorem resource_nested_full_close_trace :
+    runResources initialResourceState
+        [.openResource 10, .enterRegion, .openResource 20, .openResource 21,
+          .exitRegion, .openResource 11, .exitRegion]
+      = some ⟨[], [21, 20, 11, 10]⟩ := by
+  decide
+
+/- ## Depth joins at control-flow merges (SPEC.md 5.4)
+
+   Depths join with `max` at `if`/`else`, `match`, and loop back edges.
+   Two readings of the same `max`, both needed by the checker:
+
+   - joined destination: a value of depth `k` fits a destination whose
+     depth is the join `max d₁ d₂` iff `k ≤ max d₁ d₂`, i.e. iff it fits
+     at least one branch depth; if `k > max d₁ d₂` it is rejected at
+     both branch depths `d₁` and `d₂`;
+   - joined value: a value whose depth is the join `max k₁ k₂` (deep on
+     one branch only) fits destination `j` iff both branch depths fit,
+     so one deep branch is enough to reject it at the merge. -/
+
+def joinDepth (d₁ d₂ : Nat) : Nat := max d₁ d₂
+
+theorem le_joinDepth_left (d₁ d₂ : Nat) : d₁ ≤ joinDepth d₁ d₂ := by
+  unfold joinDepth
+  exact Nat.le_max_left d₁ d₂
+
+theorem le_joinDepth_right (d₁ d₂ : Nat) : d₂ ≤ joinDepth d₁ d₂ := by
+  unfold joinDepth
+  exact Nat.le_max_right d₁ d₂
+
+theorem joinDepth_comm (d₁ d₂ : Nat) :
+    joinDepth d₁ d₂ = joinDepth d₂ d₁ := by
+  simp [joinDepth, Nat.max_comm]
+
+theorem joinDepth_assoc (d₁ d₂ d₃ : Nat) :
+    joinDepth (joinDepth d₁ d₂) d₃ = joinDepth d₁ (joinDepth d₂ d₃) := by
+  simp [joinDepth, Nat.max_assoc]
+
+theorem joinDepth_idempotent (d : Nat) : joinDepth d d = d := by
+  simp [joinDepth]
+
+/-- A loop back-edge join is stable: joining the loop-head depth again
+    with the already-joined depth changes nothing. -/
+theorem joinDepth_loop_stable (d e : Nat) :
+    joinDepth d (joinDepth d e) = joinDepth d e := by
+  unfold joinDepth
+  omega
+
+/-- Joined value fits iff both branch values fit the destination. -/
+theorem joinDepth_le_iff {d₁ d₂ j : Nat} :
+    joinDepth d₁ d₂ ≤ j ↔ d₁ ≤ j ∧ d₂ ≤ j := by
+  unfold joinDepth
+  omega
+
+/-- Value fits a joined destination iff it fits at least one branch depth. -/
+theorem le_joinDepth_iff {k d₁ d₂ : Nat} :
+    k ≤ joinDepth d₁ d₂ ↔ k ≤ d₁ ∨ k ≤ d₂ := by
+  unfold joinDepth
+  omega
+
+/-- Deeper than the join means rejected at every branch depth. -/
+theorem joined_dest_rejects_both {k d₁ d₂ : Nat}
+    (h : joinDepth d₁ d₂ < k) : ¬ k ≤ d₁ ∧ ¬ k ≤ d₂ := by
+  unfold joinDepth at h
+  omega
+
+/-- A value that fits either branch depth fits the joined destination. -/
+theorem branch_value_fits_joined_dest_left {k d₁ d₂ : Nat}
+    (h : k ≤ d₁) : k ≤ joinDepth d₁ d₂ :=
+  Nat.le_trans h (le_joinDepth_left d₁ d₂)
+
+theorem branch_value_fits_joined_dest_right {k d₁ d₂ : Nat}
+    (h : k ≤ d₂) : k ≤ joinDepth d₁ d₂ :=
+  Nat.le_trans h (le_joinDepth_right d₁ d₂)
+
+/-- The joined value depth fits `j` iff both branch depths do; hence a
+    value deep on one branch only is rejected at the merge. -/
+theorem joined_value_fits_iff {k₁ k₂ j : Nat} :
+    joinDepth k₁ k₂ ≤ j ↔ k₁ ≤ j ∧ k₂ ≤ j :=
+  joinDepth_le_iff
+
+theorem joined_deep_one_branch_rejected {k₁ k₂ j : Nat}
+    (hdeep : j < k₁) : ¬ joinDepth k₁ k₂ ≤ j := by
+  intro hfit
+  have := (joinDepth_le_iff.mp hfit).1
+  omega
+
+theorem joined_shallow_both_accepted {k₁ k₂ j : Nat}
+    (h₁ : k₁ ≤ j) (h₂ : k₂ ≤ j) : joinDepth k₁ k₂ ≤ j :=
+  joinDepth_le_iff.mpr ⟨h₁, h₂⟩
+
+/-- Connection to the existing `escape` guard: escaping allocation `id`
+    to the joined destination depth `max d₁ d₂` is accepted iff its
+    depth fits the join. -/
+theorem escape_at_joined_depth_iff {s : State} {id : AllocId}
+    {d₁ d₂ k : Nat} (ha : s.alloc id = some k) :
+    (∃ s', step s (.escape id (joinDepth d₁ d₂)) = some s') ↔
+      k ≤ joinDepth d₁ d₂ := by
+  constructor
+  · rintro ⟨s', hs'⟩
+    obtain ⟨k', hk', hfit⟩ := escape_rule hs'
+    rw [ha] at hk'
+    cases hk'
+    exact hfit
+  · intro hk
+    exact ⟨s, by simp [step, ha, hk]⟩
+
+/-- Connection to the existing `store` guard: storing into a binding
+    whose capacity is the joined depth `max d₁ d₂` is accepted iff the
+    value depth fits the join. -/
+theorem store_at_joined_cap_iff {s : State} {slot : Slot} {id : AllocId}
+    {d₁ d₂ k : Nat} {b : Binding}
+    (hb : s.env slot = some b) (hcap : b.cap = joinDepth d₁ d₂)
+    (ha : s.alloc id = some k) :
+    (∃ s', step s (.store slot id) = some s') ↔ k ≤ joinDepth d₁ d₂ := by
+  constructor
+  · rintro ⟨s', hs'⟩
+    obtain ⟨b', k', hb', ha', hfit⟩ := store_enforces_cap hs'
+    rw [hb] at hb'
+    cases hb'
+    rw [ha] at ha'
+    cases ha'
+    rwa [hcap] at hfit
+  · intro hk
+    have hkcap : k ≤ b.cap := by rwa [hcap]
+    exact ⟨s.setEnv slot { b with val := some (id, k) },
+      by simp [step, hb, ha, hkcap]⟩
+
+/-- Deep on one branch only (`max 1 0 = 1`), escaping to depth 0 at the
+    merge is rejected by the existing escape guard. -/
+theorem joined_deep_one_branch_escape_rejected :
+    run initialState [.enter, .alloc 7 (joinDepth 1 0), .escape 7 0] = none := by
+  simp [run, step, initialState, State.setAlloc, joinDepth]
+
+/-- Shallow on both branches (`max 0 0 = 0`), escaping to depth 0 at the
+    merge is accepted. -/
+theorem joined_shallow_both_escape_accepted :
+    (run initialState [.alloc 7 (joinDepth 0 0), .escape 7 0]).isSome = true := by
+  simp [run, step, initialState, State.setAlloc, joinDepth]
+
+/-- A depth-1 value fits a destination whose depth is the join of the
+    branch depths 0 and 1, so the existing store guard accepts it. -/
+theorem joined_dest_store_accepted :
+    (run initialState
+      [.enter, .declare 1 (joinDepth 0 1), .alloc 7 1, .store 1 7]).isSome
+      = true := by
+  simp [run, step, initialState, State.setAlloc, State.setEnv, joinDepth]
+
+/-- A depth-2 value exceeds the join of branch depths 0 and 1, so the
+    existing store guard rejects it into the joined-capacity binding. -/
+theorem joined_dest_deep_store_rejected :
+    run initialState
+      [.enter, .enter, .declare 1 (joinDepth 0 1), .alloc 7 2, .store 1 7]
+      = none := by
+  simp [run, step, initialState, State.setAlloc, State.setEnv, joinDepth]
+
 end BoofheadLean.Regions
