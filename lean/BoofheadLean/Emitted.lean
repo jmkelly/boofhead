@@ -42,6 +42,24 @@ def Ty.hi : Ty → Int
   | .u32 => 4294967295
   | .u64 => 18446744073709551615
 
+/-- Bit width of the type; the T0006 shift guard compares the amount to this. -/
+def Ty.width : Ty → Nat
+  | .i8 => 8
+  | .i16 => 16
+  | .i32 => 32
+  | .i64 => 64
+  | .u8 => 8
+  | .u16 => 16
+  | .u32 => 32
+  | .u64 => 64
+
+def Ty.signed : Ty → Bool
+  | .i8 => true
+  | .i16 => true
+  | .i32 => true
+  | .i64 => true
+  | _ => false
+
 def inRange (ty : Ty) (v : Int) : Bool :=
   decide (ty.lo ≤ v ∧ v ≤ ty.hi)
 
@@ -49,6 +67,7 @@ inductive Trap where
   | overflow
   | bounds
   | divzero
+  | shift
   | unbound
   | stuck
   deriving DecidableEq, Repr
@@ -62,14 +81,79 @@ inductive ArithOp where
   | add
   | sub
   | mul
+  | div
+  | rem
+  | shl
+  | shr
   deriving DecidableEq, Repr
 
+/-- The T0003 guard, mirroring the emitted runtime helpers (selfhost/runtime_text.bh):
+    for signed types both `div` and `rem` trap on a zero divisor and on `MIN / -1`
+    (the signed `boofhead_rem` carries the identical `a == MINV && b == -1` check,
+    before the C `%`); for unsigned types only a zero divisor traps. -/
+def divModTrap (ty : Ty) (a b : Int) : Bool :=
+  decide (b = 0 ∨ (ty.signed = true ∧ a = ty.lo ∧ b = -1))
+
+/-- The sign-bit value `2^(width-1)` for signed types, `2^width` otherwise:
+    the threshold above which a bit pattern is negative. -/
+def Ty.cut : Ty → Int
+  | .i8 => 128
+  | .i16 => 32768
+  | .i32 => 2147483648
+  | .i64 => 9223372036854775808
+  | .u8 => 256
+  | .u16 => 65536
+  | .u32 => 4294967296
+  | .u64 => 18446744073709551616
+
+/-- The span subtracted when a pattern is negative: `2^width` for signed
+    types (so the result lands in `[lo, 0)`), `0` for unsigned. -/
+def Ty.base : Ty → Int
+  | .i8 => 256
+  | .i16 => 65536
+  | .i32 => 4294967296
+  | .i64 => 18446744073709551616
+  | _ => 0
+
+/-- Reinterpret the low `ty.width` bits of `v` as a `ty` value: reduce modulo
+    `2^width` (result in `[0, 2^width)`), then fold a negative pattern down by
+    `ty.base`. This is the model's version of the emitted cast back to the C
+    type after an unsigned shift (selfhost/codegen.bh: `<<` shifts the
+    unsigned reinterpretation, then casts). -/
+def wrapToTy (ty : Ty) (v : Int) : Int :=
+  let r := v % (2 : Int) ^ ty.width
+  if ty.cut ≤ r then r - ty.base else r
+
+/-- `<<`: amount outside `[0, width)` traps T0006 (the emitted guard casts the
+    amount to `uint64_t`, so a negative amount traps as a huge one); otherwise
+    the mathematical shift wrapped to the type width (shifts never trap
+    overflow in Boofhead). -/
+def evalShiftLeft (ty : Ty) (a b : Int) : EvalResult Int :=
+  if 0 ≤ b ∧ b < (ty.width : Int) then .ok (wrapToTy ty (a * (2 : Int) ^ b.toNat))
+  else .trapped .shift
+
+/-- `>>`: amount outside `[0, width)` traps T0006; otherwise floor division by
+    `2^b`. For signed values C's arithmetic `>>` on two's complement is exactly
+    floor division, which is Lean's `Int` `/` (`ediv`) and `Int.shiftRight`
+    (see `shr_eq_shiftRight`); for unsigned values (nonnegative here) floor and
+    logical shift coincide. -/
+def evalShiftRight (ty : Ty) (a b : Int) : EvalResult Int :=
+  if 0 ≤ b ∧ b < (ty.width : Int) then .ok (a / (2 : Int) ^ b.toNat)
+  else .trapped .shift
+
 def evalArith (op : ArithOp) (ty : Ty) (a b : Int) : EvalResult Int :=
-  let r := match op with
-    | .add => a + b
-    | .sub => a - b
-    | .mul => a * b
-  if inRange ty r then .ok r else .trapped .overflow
+  match op with
+  | .add => if inRange ty (a + b) then .ok (a + b) else .trapped .overflow
+  | .sub => if inRange ty (a - b) then .ok (a - b) else .trapped .overflow
+  | .mul => if inRange ty (a * b) then .ok (a * b) else .trapped .overflow
+  | .div =>
+      if divModTrap ty a b then .trapped .divzero
+      else if inRange ty (a.tdiv b) then .ok (a.tdiv b) else .trapped .overflow
+  | .rem =>
+      if divModTrap ty a b then .trapped .divzero
+      else if inRange ty (a.tmod b) then .ok (a.tmod b) else .trapped .overflow
+  | .shl => evalShiftLeft ty a b
+  | .shr => evalShiftRight ty a b
 
 /- Expressions and statements of the supported emitted-C subset -/
 
@@ -463,6 +547,152 @@ theorem sumMachine_sound (m : SumMachine) (hvalid : SumMachine.Valid m = true)
   rw [haccInit, hidxInitNat]
   exact sumMachineLoop_correct m hcond haccOp haccTy hidxOp hidxTy hidxStep
     xs hlen hfit (xs.length + 2) 0 0 (by omega) (by simp [sumInt]) (by omega)
+
+/- Trapping division, remainder, and shifts (T0003, T0006) -/
+
+theorem div_rem_zero_trap (ty : Ty) (a : Int) :
+    evalArith .div ty a 0 = .trapped .divzero ∧
+    evalArith .rem ty a 0 = .trapped .divzero := by
+  constructor <;> rfl
+
+theorem divModTrap_eq_false {ty : Ty} {a b : Int} (h : divModTrap ty a b = false) :
+    b ≠ 0 ∧ ¬(ty.signed = true ∧ a = ty.lo ∧ b = -1) := by
+  simp only [divModTrap, decide_eq_false_iff_not, not_or] at h
+  exact ⟨h.1, h.2⟩
+
+/-- Both `/` and `%` trap on `MIN / -1` for a signed type, matching the emitted
+    runtime, which checks it before the C operation for div and rem alike. -/
+theorem div_rem_min_neg_one_trap (ty : Ty) (hs : ty.signed = true) :
+    evalArith .div ty ty.lo (-1) = .trapped .divzero ∧
+    evalArith .rem ty ty.lo (-1) = .trapped .divzero := by
+  have ht : divModTrap ty ty.lo (-1) = true := by
+    simp [divModTrap, hs]
+  simp [evalArith, ht]
+
+theorem i64_min_div_neg_one_trap :
+    evalArith .div .i64 (-9223372036854775808) (-1) = .trapped .divzero ∧
+    evalArith .rem .i64 (-9223372036854775808) (-1) = .trapped .divzero :=
+  div_rem_min_neg_one_trap .i64 rfl
+
+/-- Without the `MIN / -1` guard the quotient would be out of range (it is
+    `hi + 1`), which is why the runtime traps instead of computing it. -/
+theorem min_div_neg_one_out_of_range (ty : Ty) (hs : ty.signed = true) :
+    inRange ty (ty.lo.tdiv (-1)) = false := by
+  have hneg : ty.lo.tdiv (-1) = -ty.lo := by
+    rw [Int.tdiv_neg, Int.tdiv_one]
+  rw [hneg]
+  cases ty <;> simp_all [Ty.lo, Ty.hi, inRange, Ty.signed]
+
+theorem i64_min_div_neg_one_needs_trap :
+    divModTrap .i64 (-9223372036854775808) (-1) = true ∧
+    inRange .i64 ((-9223372036854775808).tdiv (-1)) = false := by
+  constructor <;> decide
+
+/-- Unsigned types have no `MIN / -1` case: `0 / -1` is checked, not trapped. -/
+theorem u64_zero_div_neg_one_ok :
+    evalArith .div .u64 0 (-1) = .ok 0 ∧ evalArith .rem .u64 0 (-1) = .ok 0 := by
+  constructor <;> decide
+
+theorem tdiv_tmod_identity (a b : Int) : a = b * (a.tdiv b) + a.tmod b := by
+  rw [Int.mul_tdiv_add_tmod]
+
+theorem div_identity_under_guard (a b : Int) (h : divModTrap .i64 a b = false) :
+    b ≠ 0 ∧ a = b * (a.tdiv b) + a.tmod b :=
+  ⟨(divModTrap_eq_false h).1, tdiv_tmod_identity a b⟩
+
+theorem div_ok_value (ty : Ty) (a b : Int) (hne : divModTrap ty a b = false)
+    (h : inRange ty (a.tdiv b) = true) : evalArith .div ty a b = .ok (a.tdiv b) := by
+  simp [evalArith, hne, h]
+
+theorem rem_ok_value (ty : Ty) (a b : Int) (hne : divModTrap ty a b = false)
+    (h : inRange ty (a.tmod b) = true) : evalArith .rem ty a b = .ok (a.tmod b) := by
+  simp [evalArith, hne, h]
+
+/-- A truncating remainder takes the dividend's sign. -/
+theorem tmod_sign (a b : Int) :
+    (0 ≤ a → 0 ≤ a.tmod b) ∧ (a ≤ 0 → a.tmod b ≤ 0) := by
+  refine ⟨fun ha => Int.tmod_nonneg b ha, fun ha => ?_⟩
+  have hn : 0 ≤ (-a).tmod b := Int.tmod_nonneg b (by omega)
+  rw [Int.neg_tmod] at hn
+  omega
+
+theorem wrapToTy_inRange (ty : Ty) (v : Int) : inRange ty (wrapToTy ty v) = true := by
+  rcases ty <;>
+    simp only [Ty.lo, Ty.hi, Ty.width, Ty.cut, Ty.base, wrapToTy, inRange,
+      decide_eq_true_eq] <;>
+    split <;> omega
+
+theorem shl_amount_ge_trap (ty : Ty) (a b : Int) (hb : (ty.width : Int) ≤ b) :
+    evalArith .shl ty a b = .trapped .shift := by
+  have hb' : ¬(0 ≤ b ∧ b < (ty.width : Int)) := by omega
+  simp [evalArith, evalShiftLeft, hb']
+
+theorem shl_amount_neg_trap (ty : Ty) (a b : Int) (hb : b < 0) :
+    evalArith .shl ty a b = .trapped .shift := by
+  have hb' : ¬(0 ≤ b ∧ b < (ty.width : Int)) := by omega
+  simp [evalArith, evalShiftLeft, hb']
+
+theorem shr_amount_ge_trap (ty : Ty) (a b : Int) (hb : (ty.width : Int) ≤ b) :
+    evalArith .shr ty a b = .trapped .shift := by
+  have hb' : ¬(0 ≤ b ∧ b < (ty.width : Int)) := by omega
+  simp [evalArith, evalShiftRight, hb']
+
+theorem shr_amount_neg_trap (ty : Ty) (a b : Int) (hb : b < 0) :
+    evalArith .shr ty a b = .trapped .shift := by
+  have hb' : ¬(0 ≤ b ∧ b < (ty.width : Int)) := by omega
+  simp [evalArith, evalShiftRight, hb']
+
+theorem shl_ok_value (ty : Ty) (a b : Int) (h : 0 ≤ b ∧ b < (ty.width : Int)) :
+    evalArith .shl ty a b = .ok (wrapToTy ty (a * (2 : Int) ^ b.toNat)) := by
+  simp [evalArith, evalShiftLeft, h]
+
+theorem shr_ok_value (ty : Ty) (a b : Int) (h : 0 ≤ b ∧ b < (ty.width : Int)) :
+    evalArith .shr ty a b = .ok (a / (2 : Int) ^ b.toNat) := by
+  simp [evalArith, evalShiftRight, h]
+
+/-- `>>` in the model is `Int.shiftRight`: floor division, i.e. C's arithmetic
+    shift on two's complement. -/
+theorem shr_eq_shiftRight (ty : Ty) (a b : Int) (h : 0 ≤ b ∧ b < (ty.width : Int)) :
+    evalArith .shr ty a b = .ok (a >>> b.toNat) := by
+  simp [evalArith, evalShiftRight, h, Int.shiftRight_eq_div_pow]
+
+/-- Arithmetic `>>` rounds toward -inf, not toward zero: `-7 >> 1 = -4` while
+    truncating division gives `-7 / 2 = -3`. -/
+theorem shr_neg_rounds_floor :
+    Int.shiftRight (-7) 1 = -4 ∧ (-7 : Int).tdiv 2 = -3 := by decide
+
+theorem shl_u8_width_trap : evalArith .shl .u8 1 8 = .trapped .shift := by decide
+
+theorem shr_i64_width_trap : evalArith .shr .i64 1 64 = .trapped .shift := by decide
+
+theorem shl_i64_wrap_example : evalArith .shl .i64 1 63 = .ok (-9223372036854775808) := by
+  decide
+
+theorem shl_u8_wrap_example : evalArith .shl .u8 200 1 = .ok 144 := by decide
+
+theorem shl_i8_wrap_example : evalArith .shl .i8 100 1 = .ok (-56) := by decide
+
+/-- `corpus/traps/divzero/main.bh` shape: `let z = 0; 10 / z`. -/
+theorem emitted_divzero_func_traps :
+    runFunc emptySlices
+      ⟨[.decl 0 (.lit 0),
+        .decl 1 (.arith .div .i64 (.lit 10) (.var 0)),
+        .ret (.var 1)]⟩ = .trapped .divzero := by decide
+
+/-- `corpus/traps/shift/main.bh` shape: `let x: u8 = 1; x << 8`. -/
+theorem emitted_shift_func_traps :
+    runFunc emptySlices
+      ⟨[.decl 0 (.lit 1),
+        .decl 1 (.lit 8),
+        .decl 2 (.arith .shl .u8 (.var 0) (.var 1)),
+        .ret (.var 2)]⟩ = .trapped .shift := by decide
+
+theorem emitted_shift_in_range_returns :
+    runFunc emptySlices
+      ⟨[.decl 0 (.lit 1),
+        .decl 1 (.lit 7),
+        .decl 2 (.arith .shl .u8 (.var 0) (.var 1)),
+        .ret (.var 2)]⟩ = .returned 128 := by decide
 
 
 end BoofheadLean.Emitted
