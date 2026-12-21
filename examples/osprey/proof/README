@@ -1,0 +1,55 @@
+# Osprey proof/safety examples in Boofhead
+
+Ports and per-file classifications for Osprey's
+`src/osprey/examples/proof/safety/*.osp` programs (all 8 files are enumerated
+in `examples/osprey/manifests/proof_safety.json`; `source` paths are relative
+to `src/osprey/examples`, while `boofhead` and `expected_output` paths are
+relative to this `examples/osprey/` directory).
+
+The Osprey `.osp` files have no `expectedoutput` goldens. Where a program is
+runnable in Boofhead, its `*.expectedoutput` records the captured stdout of
+the Boofhead port after checking it matches the source's semantics. Where the
+source computes a value without printing, the Boofhead port prints the value
+so the result is observable; `checked_arith` also prints probes for its
+overflow/division/quote fault paths.
+
+## Ported equivalents
+
+| Source (`.osp`) | Boofhead port | Output |
+| --- | --- | --- |
+| `bounds_and_phi.osp` | `bounds_and_phi.bh` | `10` |
+| `checked_arith.osp` | `checked_arith.bh` | `result = 3` plus fault probes |
+| `list_fusion.osp` | `list_fusion.bh` | `55` |
+| `loop_records.osp` | `loop_records.bh` | `10` |
+| `short_circuit.osp` | `short_circuit.bh` | `7` |
+| `tco_and_inline.osp` | `tco_and_inline.bh` | `107` |
+
+Boofhead has no closures, Osprey `fold`/`range`/`listGet` builtins,
+`structuralEquals`, `try`, or IR-level proof verifier. The ports use explicit
+loops and helper functions, `Res`/`Opt` for checked operations, `Buf` for
+string construction, and direct field comparisons. The compiler-optimization
+proofs (bounds/phi, list fusion, loop record splitting, TCO/inline,
+short-circuiting) are not expressible as Boofhead language checks, so the ports
+preserve behavior rather than claim those proofs.
+
+## Not applicable
+
+- `deadline_poll.osp`: Osprey `spawn(deadline: budget)`/`await` timeout and
+  task cancellation are absent. Boofhead `task.spawn`/`task.join` has no
+  deadline and `io.read_deadline` only covers I/O; replace with explicit budget
+  checks/cooperative polling or `Res`/`Opt` results.
+- `try_finally.osp`: Osprey `try`/`finally`, exceptions, and static effect
+  handlers guarantee cleanup on every exit. Boofhead has no `try`, exceptions,
+  or effects; replace with explicit `Res`/`Opt` error returns and cleanup
+  before `ret`, or `region` scope (which frees resources in reverse order).
+  The happy-path `501 612` is not ported because it would fake `finally`
+  semantics on error.
+
+## Verification
+
+From the repository root, for each `.bh` above:
+
+```sh
+./boofhead run examples/osprey/proof/safety/<name>.bh |
+  diff -u examples/osprey/proof/safety/<name>.expectedoutput -
+```

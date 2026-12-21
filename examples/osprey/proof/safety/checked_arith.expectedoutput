@@ -1,0 +1,5 @@
+result = 3
+overflow faults = true true true
+division faults = true true
+float remainder ok = true
+quote paths = -1 -2

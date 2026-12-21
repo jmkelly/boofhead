@@ -1,0 +1,43 @@
+use io;
+use vec;
+
+// Boofhead equivalent of Osprey's proof/safety/bounds_and_phi.osp.
+// `listGet` simply returns Res in Boofhead; the checked access is explicit
+// here and the conditional list append is expressed with a Vec loop. The
+// proof's IR bounds/phi guarantee is replaced by ordinary Boofhead bounds
+// checks at run time.
+
+fn safeGet(xs: []i64, i: u64) -> Res[i64, str] {
+  if i < xs.len {
+    ret Ok(xs[i]);
+  }
+  ret Err("out of bounds");
+}
+
+fn safeIf(xs: []i64, x: i64, cond: bool) -> Vec[i64] {
+  let out: Vec[i64] = vec.with_cap(xs.len + 1);
+  let i: u64 = 0;
+  while i < xs.len {
+    call vec.push(mut out, xs[i]);
+    set i = i + 1;
+  }
+  if cond {
+    call vec.push(mut out, x);
+  }
+  ret out;
+}
+
+fn main() -> i32 {
+  let base: Vec[i64] = vec.with_cap(3);
+  call vec.push(mut base, 10);
+  call vec.push(mut base, 20);
+  call vec.push(mut base, 30);
+  let ys: Vec[i64] = safeIf(base, 40, true);
+  let answer: i64 = 0;
+  match safeGet(ys, 0) {
+    Ok(value) => { set answer = value; },
+    Err(_) => { set answer = 0; }
+  }
+  call io.print(answer, "\n");
+  ret 0;
+}

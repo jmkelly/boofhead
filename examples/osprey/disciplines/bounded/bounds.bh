@@ -1,0 +1,184 @@
+use buf;
+use io;
+use str;
+
+// Boofhead equivalent of Osprey's disciplines/bounded/src/bounds.ospml.
+// The interval operations are pure and portable; Osprey's Words::Known /
+// Unknown and checkedAdd/Sub/Mul are represented by a local Interval enum and
+// Res-returning checked arithmetic. Boofhead has no module without a main to
+// run, so this file adds a small driver that exercises every operation.
+
+struct Bound {
+  lo: i64,
+  hi: i64
+}
+
+enum Interval {
+  Known(Bound),
+  Unknown
+}
+
+fn maxVal() -> i64 {
+  ret 9223372036854775807;
+}
+
+fn minVal() -> i64 {
+  let top: i64 = 9223372036854775807;
+  ret -top - 1;
+}
+
+fn checkedAdd(a: i64, b: i64) -> Res[i64, str] {
+  let r: i64 = a +% b;
+  if (a > 0 and b > 0 and r < 0) or (a < 0 and b < 0 and r >= 0) {
+    ret Err("overflow");
+  }
+  ret Ok(r);
+}
+
+fn checkedSub(a: i64, b: i64) -> Res[i64, str] {
+  let r: i64 = a -% b;
+  if (a >= 0 and b < 0 and r < 0) or (a < 0 and b > 0 and r > 0) {
+    ret Err("overflow");
+  }
+  ret Ok(r);
+}
+
+fn checkedMul(a: i64, b: i64) -> Res[i64, str] {
+  if a == 0 or b == 0 {
+    ret Ok(0);
+  }
+  let max: i64 = maxVal();
+  let min: i64 = minVal();
+  if a > 0 {
+    if b > 0 {
+      if a > max / b {
+        ret Err("overflow");
+      }
+    } else {
+      if b < min / a {
+        ret Err("overflow");
+      }
+    }
+  } else {
+    if b > 0 {
+      if a < min / b {
+        ret Err("overflow");
+      }
+    } else {
+      if a < max / b {
+        ret Err("overflow");
+      }
+    }
+  }
+  ret Ok(a *% b);
+}
+
+fn literal(n: i64) -> Bound {
+  ret Bound { lo: n, hi: n };
+}
+
+fn covers(outer: Bound, inner: Bound) -> bool {
+  ret inner.lo >= outer.lo and inner.hi <= outer.hi;
+}
+
+fn written(bound: Bound) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, "[");
+  call buf.push_i64(mut b, bound.lo);
+  call buf.push_str(mut b, ", ");
+  call buf.push_i64(mut b, bound.hi);
+  call buf.push_str(mut b, "]");
+  ret buf.str(b);
+}
+
+fn span(low: Res[i64, str], high: Res[i64, str]) -> Interval {
+  match low {
+    Ok(bottom) => {
+      match high {
+        Ok(top) => { ret Known(Bound { lo: bottom, hi: top }); },
+        Err(_) => { ret Unknown; }
+      }
+    },
+    Err(_) => { ret Unknown; }
+  }
+  ret Unknown;
+}
+
+fn add(a: Bound, b: Bound) -> Interval {
+  ret span(checkedAdd(a.lo, b.lo), checkedAdd(a.hi, b.hi));
+}
+
+fn subtract(a: Bound, b: Bound) -> Interval {
+  ret span(checkedSub(a.lo, b.hi), checkedSub(a.hi, b.lo));
+}
+
+fn multiply(a: Bound, b: Bound) -> Interval {
+  let corners: [Res[i64, str]; 4] = [
+    checkedMul(a.lo, b.lo),
+    checkedMul(a.lo, b.hi),
+    checkedMul(a.hi, b.lo),
+    checkedMul(a.hi, b.hi)
+  ];
+  let low: i64 = 0;
+  let high: i64 = 0;
+  let found: bool = false;
+  for i in 0..4 {
+    match corners[i] {
+      Ok(value) => {
+        if not found {
+          set low = value;
+          set high = value;
+          set found = true;
+        } else {
+          if value < low { set low = value; }
+          if value > high { set high = value; }
+        }
+      },
+      Err(_) => { ret Unknown; }
+    }
+  }
+  if not found {
+    ret Unknown;
+  }
+  ret Known(Bound { lo: low, hi: high });
+}
+
+fn intervalWritten(value: Interval) -> str {
+  let text: str = "Unknown";
+  match value {
+    Known(bound) => { set text = written(bound); },
+    Unknown => {}
+  }
+  ret text;
+}
+
+fn startsWith(text: str, prefix: str) -> bool {
+  if text.len < prefix.len {
+    ret false;
+  }
+  ret str.eq(str.sub(text, 0, prefix.len), prefix);
+}
+
+fn main() -> i32 {
+  let five: Bound = literal(5);
+  let outer: Bound = Bound { lo: -10, hi: 10 };
+  let a: Bound = Bound { lo: 0, hi: 100 };
+  let b: Bound = Bound { lo: 50, hi: 150 };
+  let c: Bound = Bound { lo: 10, hi: 20 };
+  let d: Bound = Bound { lo: -2, hi: 3 };
+  let e: Bound = Bound { lo: -4, hi: 5 };
+  call io.print("literal 5 = ", written(five), "\n");
+  call io.print("covers [5, 5] in [-10, 10] = ", covers(outer, five), "\n");
+  call io.print("add [0, 100] + [50, 150] = ", intervalWritten(add(a, b)), "\n");
+  call io.print("subtract [0, 100] - [10, 20] = ", intervalWritten(subtract(a, c)), "\n");
+  call io.print("multiply [-2, 3] * [-4, 5] = ", intervalWritten(multiply(d, e)), "\n");
+  let top: Bound = Bound { lo: maxVal(), hi: maxVal() };
+  let one: Bound = literal(1);
+  let two: Bound = literal(2);
+  call io.print("add overflow = ", intervalWritten(add(top, one)), "\n");
+  call io.print("mul overflow = ", intervalWritten(multiply(top, two)), "\n");
+  let probe: str = "// osprey: types=bounded";
+  let probe2: str = "# osprey: types=bounded";
+  call io.print("startsWith helper = ", startsWith(probe, "//"), " ", startsWith(probe2, "#"), "\n");
+  ret 0;
+}
