@@ -43,3 +43,10 @@ theorem emitted_sum_sound (xs : List Int)
     (hlen : xs.length < 18446744073709551616) (hfit : PrefixesFit xs) :
     runSumMachine emittedSumMachine xs = .returned (sumInt xs) :=
   sumMachine_sound emittedSumMachine emitted_sum_valid xs hlen hfit
+
+theorem emitted_float_nan_traps :
+    runFFunc emittedFloatNanFunc = .trapped (.cast .nan) := by decide
+
+set_option exponentiation.threshold 1024 in
+theorem emitted_float_range_traps :
+    runFFunc emittedFloatRangeFunc = .trapped (.cast .outOfRange) := by decide
