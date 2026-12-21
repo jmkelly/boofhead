@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "codes": [
+    "E0606"
+  ],
+  "description": "boofhead check must reject this case; error codes are pinned exactly."
+}

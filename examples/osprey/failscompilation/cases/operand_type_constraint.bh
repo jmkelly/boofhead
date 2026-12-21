@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let s: str = "a";
+  let y: f64 = s * 1.5;
+  ret 0;
+}

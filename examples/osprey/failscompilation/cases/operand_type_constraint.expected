@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "codes": [
+    "E0101",
+    "E0101"
+  ],
+  "description": "boofhead check must reject this case; error codes are pinned exactly."
+}

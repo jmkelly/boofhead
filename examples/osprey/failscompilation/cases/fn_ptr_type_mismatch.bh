@@ -1,0 +1,12 @@
+struct Adder {
+  add: fn(i64) -> i64
+}
+
+fn add(x: i64) -> str {
+  ret "s";
+}
+
+fn main() -> i32 {
+  let a: Adder = Adder { add: add };
+  ret 0;
+}

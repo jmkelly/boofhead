@@ -1,0 +1,7 @@
+struct Map {
+  x: i64
+}
+
+fn main() -> i32 {
+  ret 0;
+}

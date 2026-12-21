@@ -1,0 +1,11 @@
+use vec;
+
+struct P {
+  v: Vec[i64]
+}
+
+fn main() -> i32 {
+  let p: P = P { v: vec.with_cap(1) };
+  let q: Vec[i64] = p.v;
+  ret 0;
+}

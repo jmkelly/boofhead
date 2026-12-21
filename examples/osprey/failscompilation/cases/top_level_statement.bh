@@ -1,0 +1,7 @@
+use io;
+
+call io.print("hi\n");
+
+fn main() -> i32 {
+  ret 0;
+}

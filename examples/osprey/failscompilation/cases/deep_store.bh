@@ -1,0 +1,15 @@
+use vec;
+
+fn fill(out: mut Vec[i64]) -> unit {
+  region {
+    let inner: Vec[i64] = vec.with_cap(1);
+    set out = inner;
+  }
+  ret ();
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1);
+  call fill(mut v);
+  ret 0;
+}
