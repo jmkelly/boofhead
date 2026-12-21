@@ -205,6 +205,8 @@ inductive Expr where
   | arith (op : ArithOp) (ty : Ty) (a b : Expr)
   | abs (ty : Ty) (e : Expr)
   | cmp (c : Cmp) (a b : Expr)
+  | vecLen (vec : Nat)
+  | vecLoad (vec : Nat) (idx : Expr) (ty : Ty)
   deriving DecidableEq, Repr
 
 inductive Stmt where
@@ -213,6 +215,9 @@ inductive Stmt where
   | guardTrap (cond : Expr) (trap : Trap)
   | whileLoop (pre : List Stmt) (cond : Expr) (body : List Stmt)
   | ret (e : Expr)
+  | vecDecl (id : Nat) (cap : Nat)
+  | vecPush (id : Nat)
+  | vecRelease (id : Nat)
   deriving Repr
 
 structure Func where
@@ -229,6 +234,9 @@ mutual
     | .whileLoop p c b, .whileLoop q d e =>
       stmtListEq p q && exprEq c d && stmtListEq b e
     | .ret e, .ret f => exprEq e f
+    | .vecDecl i c, .vecDecl j d => i == j && c == d
+    | .vecPush i, .vecPush j => i == j
+    | .vecRelease i, .vecRelease j => i == j
     | _, _ => false
   def stmtListEq : List Stmt → List Stmt → Bool
     | [], [] => true
@@ -245,21 +253,86 @@ def emptySlices : Slices := fun _ => []
 def setVar (env : Env) (id : Nat) (v : Int) : Env :=
   fun x => if x = id then some v else env x
 
+/- Abstract vector shape for the reflected vec operations.
+
+   The bridge tracks only what the emitted bounds guard reads: the live length,
+   the capacity and whether the handle was released. Element values are not
+   modelled, so a successful indexed load yields an unconstrained `0`; the
+   theorems here are about the guard and the shape, not the data. -/
+
+structure VecEntry where
+  len : Nat
+  cap : Nat
+  released : Bool
+  deriving DecidableEq, Repr
+
+abbrev Vecs := Nat → Option VecEntry
+
+def emptyVecs : Vecs := fun _ => none
+
+def setVec (vecs : Vecs) (id : Nat) (v : VecEntry) : Vecs :=
+  fun x => if x = id then some v else vecs x
+
+/-- `vec.with_cap n`: an empty, live vector with capacity `n`. -/
+def VecEntry.fresh (cap : Nat) : VecEntry :=
+  { len := 0, cap := cap, released := false }
+
+/-- `vec.push`: one more element. The capacity grows only when the old one is
+    too small, which is the runtime's reallocation-on-growth shape. A released
+    handle is left unchanged; the emitted program never pushes one. -/
+def VecEntry.push (e : VecEntry) : VecEntry :=
+  if e.released then e else { e with len := e.len + 1, cap := max e.cap (e.len + 1) }
+
+/-- `vec.release`: the handle is no longer live. -/
+def VecEntry.release (e : VecEntry) : VecEntry :=
+  { e with released := true }
+
+theorem withCap_len (cap : Nat) : (VecEntry.fresh cap).len = 0 := rfl
+
+theorem push_len_of_not_released {e : VecEntry} (h : e.released = false) :
+    e.push.len = e.len + 1 := by
+  simp [VecEntry.push, h]
+
+/-- One push into a fresh vector leaves exactly one element. -/
+theorem push_fresh_len (cap : Nat) : (VecEntry.fresh cap).push.len = 1 := by
+  simp [VecEntry.fresh, VecEntry.push]
+
+theorem release_marks {e : VecEntry} : e.release.released = true := rfl
+
+/-- The emitted `index >= len` guard fires exactly on the out-of-range side. -/
+theorem ge_guard_fires {index len : Int} (h : len ≤ index) :
+    Cmp.holds .ge index len = true := by
+  simp only [Cmp.holds, decide_eq_true_eq]
+  exact h
+
 def loadList (xs : List Int) (idx : Int) : EvalResult Int :=
   if h : 0 ≤ idx ∧ idx.toNat < xs.length then
     .ok (xs[idx.toNat]'(h.2))
   else
     .trapped .bounds
 
-def evalExpr (env : Env) (slices : Slices) : Expr → EvalResult Int
+/-- Reflection state: scalar bindings and the abstract vector shapes. -/
+structure State where
+  env : Env
+  vecs : Vecs
+
+def emptyState : State := { env := emptyEnv, vecs := emptyVecs }
+
+/-- Length of a live vector; a missing or released handle is unbound. -/
+def vecLenOf (vecs : Vecs) (id : Nat) : EvalResult Nat :=
+  match vecs id with
+  | some e => if e.released then .trapped .unbound else .ok e.len
+  | none => .trapped .unbound
+
+def evalExpr (st : State) (slices : Slices) : Expr → EvalResult Int
   | .lit n => .ok n
   | .var id =>
-    match env id with
+    match st.env id with
     | some v => .ok v
     | none => .trapped .unbound
   | .len s => .ok (Int.ofNat (slices s).length)
   | .load s idx _ =>
-    match evalExpr env slices idx with
+    match evalExpr st slices idx with
     | .trapped t => .trapped t
     | .ok i =>
       let xs := slices s
@@ -267,26 +340,40 @@ def evalExpr (env : Env) (slices : Slices) : Expr → EvalResult Int
         .ok (xs[i.toNat]'(h.2))
       else .trapped .bounds
   | .arith op ty a b =>
-    match evalExpr env slices a with
+    match evalExpr st slices a with
     | .trapped t => .trapped t
     | .ok x =>
-      match evalExpr env slices b with
+      match evalExpr st slices b with
       | .trapped t => .trapped t
       | .ok y => evalArith op ty x y
   | .abs ty e =>
-    match evalExpr env slices e with
+    match evalExpr st slices e with
     | .trapped t => .trapped t
     | .ok v => evalAbs ty v
   | .cmp c a b =>
-    match evalExpr env slices a with
+    match evalExpr st slices a with
     | .trapped t => .trapped t
     | .ok x =>
-      match evalExpr env slices b with
+      match evalExpr st slices b with
       | .trapped t => .trapped t
       | .ok y => .ok (if Cmp.holds c x y then 1 else 0)
+  | .vecLen id =>
+    match vecLenOf st.vecs id with
+    | .ok n => .ok (Int.ofNat n)
+    | .trapped t => .trapped t
+  | .vecLoad id idx _ =>
+    match evalExpr st slices idx with
+    | .trapped t => .trapped t
+    | .ok i =>
+      match st.vecs id with
+      | some e =>
+        if e.released then .trapped .unbound
+        else if 0 ≤ i ∧ i.toNat < e.len then .ok 0
+        else .trapped .bounds
+      | none => .trapped .unbound
 
 inductive BlockOutcome where
-  | normal (env : Env)
+  | normal (st : State)
   | returned (v : Int)
   | trapped (t : Trap)
   | stuck
@@ -297,30 +384,41 @@ inductive Outcome where
   | stuck
   deriving DecidableEq, Repr
 
-/-- Straight-line execution of the reflected scalar statements. Loops are
-    validated separately as a SumMachine; encountering one here is `stuck`. -/
-def execStmts (slices : Slices) (env : Env) : List Stmt → BlockOutcome
-  | [] => .normal env
+/-- Straight-line execution of the reflected statements, including the abstract
+    vec shape machine (`with_cap`, `push`, `release`). Loops are validated
+    separately as a SumMachine; encountering one here is `stuck`. -/
+def execStmts (slices : Slices) (st : State) : List Stmt → BlockOutcome
+  | [] => .normal st
   | .decl id e :: rest =>
-    match evalExpr env slices e with
-    | .ok v => execStmts slices (setVar env id v) rest
+    match evalExpr st slices e with
+    | .ok v => execStmts slices { st with env := setVar st.env id v } rest
     | .trapped t => .trapped t
   | .assign id e :: rest =>
-    match evalExpr env slices e with
-    | .ok v => execStmts slices (setVar env id v) rest
+    match evalExpr st slices e with
+    | .ok v => execStmts slices { st with env := setVar st.env id v } rest
     | .trapped t => .trapped t
   | .guardTrap cond trap :: rest =>
-    match evalExpr env slices cond with
-    | .ok v => if v ≠ 0 then .trapped trap else execStmts slices env rest
+    match evalExpr st slices cond with
+    | .ok v => if v ≠ 0 then .trapped trap else execStmts slices st rest
     | .trapped t => .trapped t
   | .whileLoop _ _ _ :: _ => .stuck
   | .ret e :: _ =>
-    match evalExpr env slices e with
+    match evalExpr st slices e with
     | .ok v => .returned v
     | .trapped t => .trapped t
+  | .vecDecl id cap :: rest =>
+    execStmts slices { st with vecs := setVec st.vecs id (.fresh cap) } rest
+  | .vecPush id :: rest =>
+    match st.vecs id with
+    | some e => execStmts slices { st with vecs := setVec st.vecs id e.push } rest
+    | none => .trapped .unbound
+  | .vecRelease id :: rest =>
+    match st.vecs id with
+    | some e => execStmts slices { st with vecs := setVec st.vecs id e.release } rest
+    | none => .trapped .unbound
 
 def runFunc (slices : Slices) (f : Func) : Outcome :=
-  match execStmts slices emptyEnv f.body with
+  match execStmts slices emptyState f.body with
   | .returned v => .returned v
   | .trapped t => .trapped t
   | .normal _ => .stuck

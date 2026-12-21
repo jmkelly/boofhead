@@ -21,7 +21,10 @@ theorem emitted_explicit_traps :
 theorem emitted_bounds_str_traps (xs : List Int) (hlen : xs.length = 3) :
     runFunc (fun _ => xs) emittedBoundsStrFunc = .trapped .bounds := by
   simp [runFunc, execStmts, evalExpr, emittedBoundsStrFunc, hlen, setVar,
-    Cmp.holds]
+    emptyState, Cmp.holds]
+
+theorem emitted_container_traps :
+    runFunc emptySlices emittedContainerFunc = .trapped .bounds := by decide
 
 theorem emitted_bounds_sites_nonempty :
     0 < emittedBoundsSites.length := by decide

@@ -1,11 +1,8 @@
 # Boofhead Lean 4 proof gate
 
 This directory is a self-contained Lean 4 Lake project pinned to
-`leanprover/lean4:v4.25.0` with no Mathlib, no external packages and no network
-access at check time. It formalizes core Boofhead safety/reasoning invariants
-and reflects a clearly specified subset of the C emitted by the checked-in
-`./boofhead` compiler into Lean, so the bridge proves properties of compiler
-output rather than hand-written copies alone.
+`leanprover/lean4:v4.25.0` with no Mathlib, no external packages and no network access at check time.
+It formalizes core Boofhead safety/reasoning invariants and reflects a clearly specified subset of the C emitted by the checked-in `./boofhead` compiler into Lean, so the bridge proves properties of compiler output rather than hand-written copies alone.
 
 The gate entry point is `tools/lean_check.py`:
 
@@ -17,44 +14,34 @@ python3 tools/lean_check.py --record    # also writes gates/LEAN.txt
 
 `--check` builds the Lean library, checks every core module with
 `-DwarningAsError=true`, compiles the selected Boofhead programs, generates the
-reflected Lean module, checks it, and runs all negative mutation tests. It
-exits 0 only if every check passes and every mutant is rejected. `--record`
-does the same and records the exact compiler/Lean hashes, reflected values and
-results in `gates/LEAN.txt`.
+reflected Lean module, checks it, and runs all negative mutation tests. It exits 0 only if every check passes and every mutant is rejected.
+`--record` does the same and records the exact compiler/Lean hashes, reflected
+values and results in `gates/LEAN.txt`.
 
-Generated and mutation artifacts live under `build/lean/` (already ignored by
-the repository) and `lean/.lake/` is ignored by `lean/.gitignore`. No compiler
-source, bootstrap C, or central documentation is changed by this gate.
+Generated and mutation artifacts live under `build/lean/` (already ignored by the repository) and `lean/.lake/` is ignored by `lean/.gitignore`.
+No compiler source, bootstrap C, or central documentation is changed by this gate.
 
 ## Proof pattern
 
 The gate uses a two-layer proof pattern. The core models are small decidable
 transition systems: each keeps an invariant (`Valid` or `WellFormed`), a
 reference step function that rejects failed guards with `none`, preservation
-theorems, path lifting, and concrete bad-trace theorems. The mutation
-discipline copies the Lean model, weakens one guard textually, requires Lean to
-fail, and requires the error to land in the named theorem the mutation
-violates.
+theorems, path lifting, and concrete bad-trace theorems. The mutation discipline copies the Lean model, weakens one guard textually, requires Lean to fail, and requires the error to land in the named theorem the mutation violates.
 
 The emitted-code bridge reflects actual compiler output into Lean definitions,
 keeps the static statements in a committed proof template, and requires the
 reflected definitions to satisfy them. In this project `lean/EmittedProofs.lean.in`
 is that template; `tools/lean_check.py` writes
 `build/lean/generated/GeneratedEmitted.lean` from the actual emitted C, inserts
-the template, and runs Lean. Emitted-code mutations are applied to the emitted
-C text, re-reflected through the same translator, and must fail at the named
-theorem. The split between proving a model of a rule and proving statements
-about emitted code keeps honest limits rather than claiming compiler-wide
-coverage.
+the template, and runs Lean. Emitted-code mutations are applied to the emitted C text, re-reflected through the same translator, and must fail at the named theorem.
+The split between proving a model of a rule and proving statements about emitted code keeps honest limits rather than claiming compiler-wide coverage.
 
 ## What is checked
 
 ### `BoofheadLean/Affine.lean` — affine moves and consuming release
 
-Model: binding slots with `empty`, `owned token`, `moved token` and
-`released token` states, an issued-token list for freshness, and a reference
-`step` for `bind`, `move`, `use`, `release`. `WellFormed` = every recorded
-token was issued and at most one slot owns a token.
+Model: binding slots with `empty`, `owned token`, `moved token` and `released token` states, an issued-token list for freshness, and a reference `step` for `bind`, `move`, `use`, `release`.
+`WellFormed` = every recorded token was issued and at most one slot owns a token.
 
 Proved:
 
@@ -143,7 +130,7 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
 ### `BoofheadLean/Emitted.lean` + generated module — reflected emitted C
 
 `tools/lean_check.py` runs `BOOFHEAD_KEEP_C=1 ./boofhead build <program>` for
-eight checked-in programs, reads the emitted C after the generated-code marker
+nine checked-in programs, reads the emitted C after the generated-code marker
 `typedef struct { uint8_t _pad; } boofhead_unit;`, and reflects a clearly
 specified subset into `BoofheadEmitted.*` definitions in
 `build/lean/generated/GeneratedEmitted.lean`:
@@ -184,6 +171,13 @@ specified subset into `BoofheadEmitted.*` definitions in
    guards, `math.abs`, `boofhead_os_trap_at` and a string load; the first
    four reach `.divzero`, `.shift`, `.overflow`, `.explicit` and the last
    (`emittedBoundsStrFunc`) traps `.bounds` for any length-3 string contents.
+5. **Container shape and vec bounds — `corpus/traps/container_after_release/main.bh`.**
+   The vec calls feed a small abstract shape machine beside the scalar
+   environment: `VecEntry` carries length, capacity and a released flag, and
+   `vecDecl`/`vecPush`/`vecRelease` model `with_cap`, `push` and `release`.
+   The program releases one vector, creates a fresh one, pushes once (length
+   1), then indexes 2 through the emitted `>=` guard; `emitted_container_traps`
+   proves `.trapped .bounds`.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -219,6 +213,7 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `math-abs-constant-127` | `emitted_math_abs_traps` |
 | `explicit-no-trap` | `emitted_explicit_traps` |
 | `bounds-str-index-two` | `emitted_bounds_str_traps` |
+| `container-index-zero` | `emitted_container_traps` |
 | `bounds-comparator-gt` | `emitted_bounds_sites_safe` |
 | `bounds-missing-guard` | `emitted_bounds_sites_safe` |
 | `bounds-wrong-index` | `emitted_bounds_sites_safe` |
@@ -242,8 +237,13 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   calls and stack instrumentation are omitted from the scalar model; they are
   assumed not to change reflected scalar bindings or trap. Unsupported
   constructs raise a translation error rather than being silently accepted.
-  Traps raised inside runtime helpers (float casts, recursion/stack, tasks,
-  vec operations) are not yet reflected.
+  Traps raised inside runtime helpers (float casts, recursion/stack, tasks)
+  are not yet reflected.
+- The vec bridge is an abstract shape machine: `with_cap`, `push` and
+  `release` update length/capacity/liveness, not element values. The container
+  theorem proves the emitted `index >= len` guard against that model; it does
+  not prove the C runtime's `boofhead_vec_push`, `_with_cap` or `_release`
+  implementations, allocation, or the data they store.
 - Bounds-site reflection checks the syntactic guard/access pairing and
   comparator in the selected printed pattern; it is not a general dataflow
   analysis of arbitrary emitted C. The general soundness theorem covers the

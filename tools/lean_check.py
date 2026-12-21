@@ -58,6 +58,7 @@ PROGRAMS = {
     "math_abs": "corpus/traps/math_abs/main.bh",
     "explicit": "corpus/traps/explicit/main.bh",
     "bounds_str": "corpus/traps/bounds_str/main.bh",
+    "container": "corpus/traps/container_after_release/main.bh",
 }
 
 # Straight-line reflected functions: program key -> (Lean definition name,
@@ -69,6 +70,7 @@ STRAIGHT_PROGRAMS = {
     "math_abs": ("emittedMathAbsFunc", "emitted_math_abs_traps", "overflow"),
     "explicit": ("emittedExplicitFunc", "emitted_explicit_traps", "explicit"),
     "bounds_str": ("emittedBoundsStrFunc", "emitted_bounds_str_traps", "bounds"),
+    "container": ("emittedContainerFunc", "emitted_container_traps", "bounds"),
 }
 
 SCALAR_TYPES = {
@@ -237,6 +239,7 @@ class Parser:
                  lazy_slices: bool = False):
         self.vars: dict[str, int] = {}
         self.slices: dict[str, int] = slices or {}
+        self.vecs: dict[str, int] = {}
         self.lazy_slices = lazy_slices
 
     def var_id(self, name: str) -> int:
@@ -251,6 +254,16 @@ class Parser:
             else:
                 raise TranslationError(f"unknown slice parameter {name}")
         return self.slices[name]
+
+    def declare_vec(self, name: str) -> int:
+        if name not in self.vecs:
+            self.vecs[name] = len(self.vecs)
+        return self.vecs[name]
+
+    def vec_id(self, name: str) -> int:
+        if name not in self.vecs:
+            raise TranslationError(f"vec variable {name} used before its declaration")
+        return self.vecs[name]
 
     def expr(self, text: str):
         s = text.strip().rstrip(";").strip()
@@ -277,21 +290,29 @@ class Parser:
         m = re.match(rf"^{lit}$", s)
         if m:
             return ("lit", int(m.group(1)))
-        # slice length
+        # slice/vec length
         m = re.match(r"^(?:\((\w+)\)|(\w+))\.len$", s)
         if m:
             name = m.group(1) or m.group(2)
+            if name in self.vecs:
+                return ("vecLen", self.vecs[name])
             if name in self.slices or self.lazy_slices:
                 return ("len", self.slice_id(name))
-        # slice/array load
+        # slice/array/vec load
         m = re.match(r"^\(\((?:const\s+)?(\w+)\s*\*\)\(\((\w+)\)\.data\)\)\[(.+)\]$", s)
         if m:
             ty = SCALAR_TYPES.get(m.group(1), m.group(1))
-            return ("load", self.slice_id(m.group(2)), self.expr(m.group(3)), ty)
-        # direct slice load without a cast: ((s).data)[i]
+            root = m.group(2)
+            if root in self.vecs:
+                return ("vecLoad", self.vecs[root], self.expr(m.group(3)), ty)
+            return ("load", self.slice_id(root), self.expr(m.group(3)), ty)
+        # direct slice/vec load without a cast: ((s).data)[i]
         m = re.match(r"^\(\((\w+)\)\.data\)\[(.+)\]$", s)
         if m:
-            return ("load", self.slice_id(m.group(1)), self.expr(m.group(2)), "u8")
+            root = m.group(1)
+            if root in self.vecs:
+                return ("vecLoad", self.vecs[root], self.expr(m.group(2)), "u8")
+            return ("load", self.slice_id(root), self.expr(m.group(2)), "u8")
         # shift with optional cast operands: (u8)x << y
         m = re.match(r"^(?:\((\w+)\)\s*)?(\w+)\s*(<<|>>)\s*(?:\((\w+)\)\s*)?(\w+)$", s)
         if m:
@@ -322,6 +343,23 @@ class Parser:
         if t.startswith("(void)") or t.startswith("boofhead_enter(") or \
            t.startswith("boofhead_leave(") or t.startswith("memset("):
             return None
+        # Abstract vec shape machine: with_cap, push, release.
+        m = re.match(r"^boofhead_vec\s+(\w+)\s*=\s*boofhead_vec_with_cap\s*\((.*)\)$", t)
+        if m:
+            name, arg_text = m.group(1), m.group(2)
+            args = split_top_level(arg_text)
+            if not args:
+                raise TranslationError(f"vec.with_cap has no argument: {s}")
+            cap = self.expr(args[0])
+            if cap[0] != "lit" or cap[1] < 0:
+                raise TranslationError(f"vec.with_cap capacity is not a nonnegative literal: {s}")
+            return ("vecDecl", self.declare_vec(name), cap[1])
+        m = re.match(r"^boofhead_vec_push\s*\(&\((\w+)\)\s*,.*\)$", t)
+        if m:
+            return ("vecPush", self.vec_id(m.group(1)))
+        m = re.match(r"^boofhead_vec_release\s*\(&\((\w+)\)\)$", t)
+        if m:
+            return ("vecRelease", self.vec_id(m.group(1)))
         if t.startswith("return "):
             return ("ret", self.expr(t[len("return "):]))
         # single-line trap guard: if (cond) { boofhead_shift(...); }
@@ -606,6 +644,10 @@ def lean_expr(e) -> str:
         return f"(.abs .{e[1]} {lean_expr(e[2])})"
     if k == "cmp":
         return f"(.cmp .{e[1]} {lean_expr(e[2])} {lean_expr(e[3])})"
+    if k == "vecLen":
+        return f"(.vecLen {e[1]})"
+    if k == "vecLoad":
+        return f"(.vecLoad {e[1]} {lean_expr(e[2])} .{e[3]})"
     raise TranslationError(f"unknown AST expr {e!r}")
 
 
@@ -618,6 +660,12 @@ def lean_stmt(s, indent: int) -> str:
         return f"{pad}(.ret {lean_expr(s[1])})"
     if k == "guardTrap":
         return f"{pad}(.guardTrap {lean_expr(s[1])} .{s[2]})"
+    if k == "vecDecl":
+        return f"{pad}(.vecDecl {s[1]} {s[2]})"
+    if k == "vecPush":
+        return f"{pad}(.vecPush {s[1]})"
+    if k == "vecRelease":
+        return f"{pad}(.vecRelease {s[1]})"
     if k == "whileLoop":
         pre, cond, body = s[1], s[2], s[3]
         if not pre:
@@ -899,7 +947,7 @@ STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 GENERATED_THEOREMS = [
     "emitted_overflow_traps", "emitted_divzero_traps", "emitted_shift_traps",
     "emitted_math_abs_traps", "emitted_explicit_traps",
-    "emitted_bounds_str_traps",
+    "emitted_bounds_str_traps", "emitted_container_traps",
     "emitted_bounds_sites_nonempty",
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
@@ -932,6 +980,10 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          lambda text: _remove_unique_line(text, "boofhead_os_trap_at")),
         ("bounds-str-index-two", "bounds_str", "emitted_bounds_str_traps",
          suffix_replace("uint64_t t4 = ((u64)3ULL);", "uint64_t t4 = ((u64)2ULL);")),
+        # index 2 -> 0 is inside the one-element vector, so the guard no longer
+        # fires and the theorem that requires the bounds trap must fail.
+        ("container-index-zero", "container", "emitted_container_traps",
+         suffix_replace("uint64_t t1 = ((u64)2ULL);", "uint64_t t1 = ((u64)0ULL);")),
         ("bounds-comparator-gt", "bounds", "emitted_bounds_sites_safe",
          suffix_replace("if (t6 >= (v1).len)", "if (t6 > (v1).len)")),
         ("bounds-missing-guard", "bounds", "emitted_bounds_sites_safe",
