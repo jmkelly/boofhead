@@ -22,30 +22,24 @@ exits 0 only if every check passes and every mutant is rejected. `--record`
 does the same and records the exact compiler/Lean hashes, reflected values and
 results in `gates/LEAN.txt`.
 
-Generated and mutation artifacts live under `build/lean/` (already ignored by
-the repository) and `lean/.lake/` is ignored by `lean/.gitignore`. No compiler
-source, bootstrap C, or central documentation is changed by this gate.
+Generated and mutation artifacts live under `build/lean/` and `lean/.lake/`
+(both ignored); no compiler source, bootstrap C or central documentation changes.
 
 ## Proof pattern
 
 The gate uses a two-layer proof pattern. The core models are small decidable
-transition systems: each keeps an invariant (`Valid` or `WellFormed`), a
+transition systems, each with an invariant (`Valid` or `WellFormed`), a
 reference step function that rejects failed guards with `none`, preservation
-theorems, path lifting, and concrete bad-trace theorems. The mutation
-discipline copies the Lean model, weakens one guard textually, requires Lean to
-fail, and requires the error to land in the named theorem the mutation
-violates.
+theorems, path lifting and concrete bad-trace theorems. A mutation copies the
+model, weakens one guard textually, requires Lean to fail, and requires the
+error to land in the named theorem the mutation violates.
 
-The emitted-code bridge reflects actual compiler output into Lean definitions,
-keeps the static statements in a committed proof template, and requires the
-reflected definitions to satisfy them. In this project `lean/EmittedProofs.lean.in`
-is that template; `tools/lean_check.py` writes
-`build/lean/generated/GeneratedEmitted.lean` from the actual emitted C, inserts
-the template, and runs Lean. Emitted-code mutations are applied to the emitted
-C text, re-reflected through the same translator, and must fail at the named
-theorem. The split between proving a model of a rule and proving statements
-about emitted code keeps honest limits rather than claiming compiler-wide
-coverage.
+The emitted-code bridge reflects actual compiler output into Lean definitions
+and requires them to satisfy the static statements in the committed template
+`lean/EmittedProofs.lean.in`; `tools/lean_check.py` writes
+`build/lean/generated/GeneratedEmitted.lean` from the emitted C, inserts the
+template and runs Lean. Emitted-code mutations are applied to the emitted C,
+re-reflected through the same translator, and must fail at the named theorem.
 
 ## What is checked
 
@@ -143,47 +137,49 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
 ### `BoofheadLean/Emitted.lean` + generated module — reflected emitted C
 
 `tools/lean_check.py` runs `BOOFHEAD_KEEP_C=1 ./boofhead build <program>` for
-eight checked-in programs, reads the emitted C after the generated-code marker
+nine checked-in programs, reads the emitted C after the generated-code marker
 `typedef struct { uint8_t _pad; } boofhead_unit;`, and reflects a clearly
 specified subset into `BoofheadEmitted.*` definitions in
 `build/lean/generated/GeneratedEmitted.lean`:
 
-1. **Checked arithmetic trap — `corpus/traps/overflow/main.bh`.**
-   The scalar statements of emitted `boofhead_main` are translated into
-   `emittedOverflowFunc : Func` (`decl`/`assign` of scalar literals, copies,
-   length reads, checked `arith` calls and `ret`). Runtime/output calls and
-   stack instrumentation are omitted as opaque no-ops in this scalar slice.
-   `runFunc emptySlices emittedOverflowFunc` is executed by Lean's kernel;
-   `emitted_overflow_traps` proves it reaches `.trapped .overflow`
-   (`runFunc emptySlices emittedOverflowFunc = .trapped .overflow`).
-2. **Explicit bounds checks — `corpus/traps/bounds/main.bh`.**
+1. **Checked arithmetic trap - `corpus/traps/overflow/main.bh`.**
+   Emitted `boofhead_main` scalar statements become `emittedOverflowFunc :
+   Func` (`decl`/`assign` of literals, copies, length reads, checked `arith`
+   and `ret`), with runtime/output calls and stack instrumentation as opaque
+   no-ops. `emitted_overflow_traps` proves its kernel run reaches
+   `.trapped .overflow`.
+2. **Explicit bounds checks - `corpus/traps/bounds/main.bh`.**
    Every emitted `if (idx >= len) { boofhead_bounds(idx, len, ...); }` guard
-   followed by an access is reflected into `emittedBoundsSites`. Each site
-   records the comparator and whether the guard/index/length match the access.
-   `bounds_site_sound` proves the general semantic fact: a safe `>=` site that
-   continues execution has `index < len`. Generated theorems
-   `emitted_bounds_sites_nonempty`, `emitted_bounds_sites_safe` and
-   `emitted_bounds_sites_sound` prove the actual emitted sites are safe.
-3. **Elided bounds and checked loop — `examples/sum.bh` (`F_sum_sum`).**
-   The full scalar loop is reflected into `emittedSumFunc : Func`, including
-   the slice length, loop condition, bounds-elided slice load, checked i64
-   accumulator add, checked u64 index increment and return, and into
-   `emittedSumMachine : SumMachine`. `validateSumTranslation` proves exact
-   AST equality between the reflected function and the machine's extracted
-   variable ids, expressions, types and operators
-   (`emitted_sum_translation_valid`). `emitted_sum_valid` checks
-   `cond = lt`, `acc = add/i64`, `idx = add/u64`, `idxStep = 1`, initial
-   values zero. `sumMachine_sound` (from `BoofheadLean.Emitted`) proves: for
-   every list `xs` with length below `2^64` whose every prefix sum fits in
-   `i64`, `runSumMachine emittedSumMachine xs` returns exactly
-   `sumInt xs`; the bounds-elided load is checked and no bounds or overflow
-   trap occurs. `emitted_sum_sound` instantiates that theorem for the actual
-   emitted machine.
+   followed by an access becomes a `BoundsSite` recording the comparator and
+   whether guard/index/length match the access. `bounds_site_sound` proves a
+   safe `>=` site that continues has `index < len`; `emitted_bounds_sites_*`
+   prove the actual sites are nonempty and safe.
+3. **Elided bounds and checked loop - `examples/sum.bh` (`F_sum_sum`).**
+   The scalar loop reflects into `emittedSumFunc : Func` (slice length, loop
+   condition, bounds-elided load, checked i64 accumulator add, checked u64
+   index increment, return) and `emittedSumMachine : SumMachine`.
+   `emitted_sum_translation_valid` proves exact AST equality with the
+   machine's extracted ids, expressions, types and operators;
+   `emitted_sum_valid` checks `cond = lt`, `acc = add/i64`, `idx = add/u64`,
+   `idxStep = 1` and zero initial values. `sumMachine_sound` proves that for
+   every list below `2^64` length whose prefix sums fit `i64`,
+   `runSumMachine` returns exactly `sumInt`, with no bounds or overflow trap;
+   `emitted_sum_sound` instantiates it.
 4. **Straight-line trap programs.** `corpus/traps/divzero`, `shift`,
    `math_abs`, `explicit` and `bounds_str` reflect checked division, shift
-   guards, `math.abs`, `boofhead_os_trap_at` and a string load; the first
-   four reach `.divzero`, `.shift`, `.overflow`, `.explicit` and the last
-   (`emittedBoundsStrFunc`) traps `.bounds` for any length-3 string contents.
+   guards, `math.abs`, `boofhead_os_trap_at` and a string load, reaching
+   `.divzero`, `.shift`, `.overflow`, `.explicit` and `.bounds`.
+5. **Task stack overflow - `corpus/traps/task_stack/main.bh`.**
+   `F_main_down` reflects to `emittedTaskStackDown : RecTask` (spawned
+   argument, per-call increment, and whether the body enters a guarded frame
+   and recurses), `boofhead_main` to `emittedTaskStackMain : TaskSpawn`
+   (spawn of the entry, then join), and the runtime's
+   `BOOFHEAD_TASK_STACK_LIMIT`/`BOOFHEAD_TASK_STACK_BYTES` to
+   `emittedTaskStackLimit`. `recTask_traps` proves the call-depth guard
+   (`call_depth >= stack_limit`) fires after exactly `calls` entered frames,
+   before the checked u64 argument add can overflow; `taskSpawn_traps` carries
+   that through spawn/join, and `emitted_task_stack_traps` proves the actual
+   program reaches `.trappedStack 64 64`.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -227,6 +223,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `sum-idx-type-u32` | `emitted_sum_valid` |
 | `sum-step-two` | `emitted_sum_valid` |
 | `sum-load-wrong-index` | `emitted_sum_translation_valid` |
+| `task-stack-step-zero` | `emitted_task_stack_traps` |
+| `task-stack-not-recursive` | `emitted_task_stack_traps` |
 
 ## Assumptions and honest limits
 
@@ -241,26 +239,28 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   `boofhead_os_trap_at` and the simple `F_sum_sum` loop shape. Opaque runtime
   calls and stack instrumentation are omitted from the scalar model; they are
   assumed not to change reflected scalar bindings or trap. Unsupported
-  constructs raise a translation error rather than being silently accepted.
-  Traps raised inside runtime helpers (float casts, recursion/stack, tasks,
-  vec operations) are not yet reflected.
+  constructs raise a translation error rather than being silently accepted;
+  traps inside other runtime helpers (float casts, vec operations) are not yet
+  reflected.
 - Bounds-site reflection checks the syntactic guard/access pairing and
-  comparator in the selected printed pattern; it is not a general dataflow
-  analysis of arbitrary emitted C. The general soundness theorem covers the
-  reflected `>=` guard semantics; the concrete corpus case is simple.
+  comparator in the selected pattern, not general dataflow; the general
+  soundness theorem covers the reflected `>=` guard semantics.
 - The sum model interprets u64 indices as `Nat`, requires slice length below
   `2^64`, and assumes every prefix sum fits `i64` for the exact-sum theorem.
   Checked-arithmetic failure is represented by the `evalArith` overflow trap
   in the semantics; a proof that every overflowing input reports the trap is a
   direct unfolding away but not stated as a separate theorem.
-- The affine model is a single per-edge slot ledger: it does not model struct
-  fields, `mem.swap`, control-flow joins, drop ordering or branch-sensitive
-  move states at full compiler scale. The region model uses symbolic depths
-  and does not model resource close order or container heap runs. The view
-  model tracks roots and statement summaries, not nested place evaluation
-  order beyond root exclusivity. The concurrency models abstract the actual
-  thread/coroutine scheduler, memory ordering, par chunk result writes and
-  nested task implicit-region details.
+- The affine, region and view models are per-edge ledgers: they do not model
+  struct fields, `mem.swap`, control-flow joins, drop ordering,
+  branch-sensitive move states, resource close order or container heap runs at
+  full compiler scale. The concurrency models abstract the actual scheduler,
+  memory ordering, par chunk result writes and nested task implicit-region
+  details.
+- The task-stack model is a local, minimal call-depth model: it counts
+  entered frames against the runtime's 64-call task limit and models the
+  checked u64 argument add, but not the 16 KiB byte guard, the scheduler or
+  the stack pointer. A parallel branch is adding a general call-depth model;
+  this proof neither imports nor depends on it.
 - Only Lean core is used. `decide`/`rfl` discharge the finite generated facts
   in the kernel; the gate rejects any `sorry`, `admit` or `axiom` in the
   project sources and checks every module with warnings as errors.

@@ -58,6 +58,7 @@ PROGRAMS = {
     "math_abs": "corpus/traps/math_abs/main.bh",
     "explicit": "corpus/traps/explicit/main.bh",
     "bounds_str": "corpus/traps/bounds_str/main.bh",
+    "task_stack": "corpus/traps/task_stack/main.bh",
 }
 
 # Straight-line reflected functions: program key -> (Lean definition name,
@@ -673,6 +674,23 @@ def lean_sum_machine(m: dict, indent: int = 0) -> str:
     return f"{pad}{{\n{body}\n{pad}}}"
 
 
+def lean_task_stack(a: dict, indent: int = 0) -> str:
+    pad = " " * indent
+    lim, down, spawn = a["limit"], a["down"], a["spawn"]
+    b = lambda v: "true" if v else "false"
+    return (
+        f"{pad}def emittedTaskStackLimit : TaskStackLimit :=\n"
+        f"{pad}  {{ calls := {lim['calls']}, bytes := {lim['bytes']} }}\n\n"
+        f"{pad}def emittedTaskStackDown : RecTask :=\n"
+        f"{pad}  {{ argInit := {lean_int(down['argInit'])}, "
+        f"step := {lean_int(down['step'])}, enters := {b(down['enters'])}, "
+        f"recurses := {b(down['recurses'])} }}\n\n"
+        f"{pad}def emittedTaskStackMain : TaskSpawn :=\n"
+        f"{pad}  {{ spawnsEntry := {b(spawn['spawnsEntry'])}, "
+        f"joinAfter := {b(spawn['joinAfter'])} }}"
+    )
+
+
 def lean_bounds_sites(sites: list[dict], indent: int = 0) -> str:
     pad = " " * indent
     if not sites:
@@ -704,7 +722,56 @@ def translate_program(key: str, c_text: str) -> dict:
         return translate_bounds(c_text)
     if key == "sum":
         return translate_sum(c_text)
+    if key == "task_stack":
+        return translate_task_stack(c_text)
     raise TranslationError(f"no translator for program {key}")
+
+
+def runtime_define(text: str, name: str) -> int:
+    """The integer value of a runtime `#define NAME value` in emitted C."""
+    m = re.search(rf"#define\s+{re.escape(name)}\s+(\d+)", text)
+    if not m:
+        raise TranslationError(f"runtime define {name} not found in emitted C")
+    return int(m.group(1))
+
+
+def translate_task_stack(c_text: str) -> dict:
+    """Reflect the spawn/join in `boofhead_main`, the recursive entry
+    `F_main_down`, and the runtime's per-task stack limits."""
+    _, suffix = split_emitted(c_text)
+    calls = runtime_define(c_text, "BOOFHEAD_TASK_STACK_LIMIT")
+    stack_bytes = runtime_define(c_text, "BOOFHEAD_TASK_STACK_BYTES")
+    _, down = extract_function(suffix, "F_main_down")
+    down_text = "\n".join(down)
+    body = down_text.split("{", 1)[-1]
+    enters = "boofhead_enter(" in body
+    recurses = bool(re.search(r"\bF_main_down\s*\(", body))
+    steps = re.findall(r"u64\s+\w+\s*=\s*\(\(u64\)(\d+)ULL\);", body)
+    if len(steps) != 1:
+        raise TranslationError(
+            f"F_main_down must declare exactly one u64 step literal, found {steps}")
+    step = int(steps[0])
+    _, main = extract_function(suffix, "boofhead_main")
+    main_text = "\n".join(main)
+    spawn = re.search(
+        r"boofhead_task_spawn\(\s*(\w+),\s*&\((\w+)\),\s*sizeof\([^)]*\),\s*"
+        r"&\((\w+)\),", main_text)
+    if not spawn:
+        raise TranslationError("boofhead_main has no recognizable task spawn")
+    _, fn_var, arg_var = spawn.groups()
+    spawns_entry = bool(re.search(
+        rf"\bT_fn_\w+\s+{re.escape(fn_var)}\s*=\s*F_main_down\s*;", main_text))
+    arg = re.search(rf"u64\s+{re.escape(arg_var)}\s*=\s*\(\(u64\)(\d+)ULL\);",
+                    main_text)
+    if not arg:
+        raise TranslationError(f"spawn argument {arg_var} has no u64 literal")
+    return {
+        "limit": {"calls": calls, "bytes": stack_bytes},
+        "down": {"argInit": int(arg.group(1)), "step": step,
+                 "enters": enters, "recurses": recurses},
+        "spawn": {"spawnsEntry": spawns_entry,
+                  "joinAfter": "boofhead_task_join(" in main_text},
+    }
 
 
 def translate_bounds(c_text: str) -> dict:
@@ -758,6 +825,12 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
             parts.append("def emittedSumMachine : SumMachine :=")
             parts.append(lean_sum_machine(a["machine"], 2))
             parts.append(f"-- reflected scalar variables: {a['vars']}")
+        elif key == "task_stack":
+            a = artifacts[key]
+            parts.append(lean_task_stack(a, 2))
+            parts.append(f"-- reflected task stack: calls {a['limit']['calls']}, "
+                         f"step {a['down']['step']}, enters {a['down']['enters']}, "
+                         f"recurses {a['down']['recurses']}")
         parts.append("")
     parts.append(template.rstrip())
     parts.append("")
@@ -887,6 +960,7 @@ CORE_THEOREMS = [
     "root_task_survives_child_exit_accepted",
     "double_join_trace_rejected", "exit_root_region_rejected",
     "bounds_site_sound", "all_bounds_sites_sound", "sumMachine_sound",
+    "recTask_traps", "taskSpawn_traps",
 ]
 
 # The only axioms a theorem in this gate may depend on. Anything else
@@ -903,6 +977,7 @@ GENERATED_THEOREMS = [
     "emitted_bounds_sites_nonempty",
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
+    "emitted_task_stack_spawn_join", "emitted_task_stack_traps",
 ]
 
 
@@ -948,6 +1023,10 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          suffix_replace("u64 t6 = ((u64)1ULL);", "u64 t6 = ((u64)2ULL);")),
         ("sum-load-wrong-index", "sum", "emitted_sum_translation_valid",
          suffix_replace("((i64 *)((v1).data))[t3]", "((i64 *)((v1).data))[t2]")),
+        ("task-stack-step-zero", "task_stack", "emitted_task_stack_traps",
+         suffix_replace("u64 t1 = ((u64)1ULL);", "u64 t1 = ((u64)0ULL);")),
+        ("task-stack-not-recursive", "task_stack", "emitted_task_stack_traps",
+         suffix_replace("i64 t3 = F_main_down(t2);", "i64 t3 = ((i64)0);")),
     ]
 
 
@@ -1196,6 +1275,14 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
                          f"cond={artifacts['sum']['machine']['condCmp']} "
                          f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
                          f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
+        elif key == "task_stack":
+            a = artifacts["task_stack"]
+            lines.append(f"emitted task_stack: {PROGRAMS['task_stack']} "
+                         f"sha256 {emitted['task_stack'][1][:16]} "
+                         f"calls {a['limit']['calls']} bytes {a['limit']['bytes']} "
+                         f"step {a['down']['step']} enters {a['down']['enters']} "
+                         f"recurses {a['down']['recurses']} "
+                         f"spawn {a['spawn']['spawnsEntry']} join {a['spawn']['joinAfter']}")
     lines.append("generated Lean check: ok")
     # Compiled axiom audit of the generated theorems, in a copy of the
     # generated module with #print axioms appended after its final `end`.
