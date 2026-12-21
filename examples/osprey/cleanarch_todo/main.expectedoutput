@@ -1,0 +1,105 @@
+ok 1 - create answers the id and GetTodos shows the list
+ok 2 - every supported colour round-trips; unsupported colours are typed faults
+ok 3 - create collects every title and colour problem
+ok 4 - update renames, keeps colour and enforces uniqueness
+ok 5 - missing lists answer the typed NotFound fault
+ok 6 - delete cascades the list's items away
+ok 7 - GetTodos orders by title and nests items
+ok 8 - purge clears everything and answers the count
+ok 9 - create item answers the id and validates the title
+ok 10 - completion publishes the domain event exactly once per flip
+ok 11 - update detail moves lists and sets priority and note
+ok 12 - missing items answer the typed NotFound fault
+ok 13 - delete item removes the row
+ok 14 - pagination covers first, middle, last, past-end, oversize and empty
+ok 15 - pagination reports only the asked list's items
+ok 16 - the sign-in rule rejects anonymous and admits users
+ok 17 - purge demands the Administrator role and the CanPurge policy
+ok 18 - the policy rule is separate from the role rule
+ok 19 - logging writes one structured line per request
+ok 20 - the rescue arm passes expected faults through quietly
+ok 21 - the 500ms warning fires only when the clock says so
+ok 22 - domain events publish once, after the request settles
+ok 23 - POST /api/TodoLists answers 201 with location
+ok 24 - GET /api/TodoLists answers the view or 401
+ok 25 - invalid POST answers 400 problem details
+ok 26 - PUT and DELETE /api/TodoLists/{id} match the C# statuses
+ok 27 - the item routes match the C# statuses
+ok 28 - one request runs as three principals and the purge is undone
+ok 29 - authorization branches share one store state and publish nothing
+ok 30 - each candidate fix re-runs validation and collects every failure
+ok 31 - one query runs with four page shapes
+ok 32 - a lost commit re-runs the request and the write lands once
+ok 33 - three lost commits give up with the third attempt's conflict
+ok 34 - a retried completion publishes its event once
+ok 35 - who may create a list: three branches, one new id, nothing kept
+ok 36 - who may update a list: every branch renames and none persists
+ok 37 - who may delete a list: the cascade is undone after every branch
+ok 38 - who may read the todos: only the anonymous branch is refused
+ok 39 - who may create an item: three branches share one item id
+ok 40 - who may complete an item: no branch's completion event survives
+ok 41 - who may update item detail: every priority, no write kept
+ok 42 - who may delete an item: the row is back after every branch
+ok 43 - who may paginate: three branches answer the same page
+ok 44 - who may paginate the edges: past-end, oversize and empty pages
+ok 45 - who may purge: the administrator's count follows the seeds
+ok 46 - who may purge: the first broken rule answers each branch
+ok 47 - unguarded requests answer alike for all three principals
+ok 48 - only GetTodos and purge distinguish the principals
+ok 49 - the starting principal never changes a what-if answer
+ok 50 - each candidate fix answers every title length edge
+ok 51 - padded, tabbed and blank titles: which fix repairs which
+ok 52 - a trimmed duplicate title is still a duplicate, except its own
+ok 53 - a missing list is missing in every fix branch
+ok 54 - every supported colour passes every fix branch
+ok 55 - only the colour reset repairs an unsupported colour
+ok 56 - blank and whitespace colours mean grey in every branch
+ok 57 - item titles follow the two title rules in every branch
+ok 58 - item updates take the title fixes and ignore the colour reset
+ok 59 - every fix branch collects all of its problems in rule order
+ok 60 - the fixes answer alike for every principal
+ok 61 - every fix branch creates the same id, set by the seed count
+ok 62 - validation runs once per candidate fix
+ok 63 - an abandoned fix branch publishes no completion event
+ok 64 - the cut fix keeps the first 200 characters, so its collisions are uniqueness faults
+ok 65 - the page plan answers its four shapes in order
+ok 66 - an empty list plans four empty pages
+ok 67 - a list with no rows plans four empty pages
+ok 68 - one row plans onto page one of every size
+ok 69 - four rows plan in title order
+ok 70 - exactly five rows fill page one and leave page two empty
+ok 71 - nine rows split five and four
+ok 72 - exactly ten rows fill the ten-row page with no next
+ok 73 - eleven rows leave a next page behind every small shape
+ok 74 - the plan sorts digits, upper case and lower case by title
+ok 75 - the plan pages only the asked list's rows
+ok 76 - the anonymous party plans the same pages
+ok 77 - 49 rows fit the longest page with no next page
+ok 78 - exactly 50 rows fill the longest page with no next page
+ok 79 - 51 rows leave the widest row on a next page
+ok 80 - zero to five rivals: the request lands after each lost commit
+ok 81 - duplicate rival titles each win exactly one commit
+ok 82 - validation re-runs against every retried snapshot
+ok 83 - a retried list update re-lands once
+ok 84 - a retried list delete restores the cascade until it commits
+ok 85 - a retried purge counts the rivals that landed
+ok 86 - a retried completion publishes once and never when all attempts lose
+ok 87 - retried updates that do not flip publish nothing
+ok 88 - a retried item create keeps the seed-count id
+ok 89 - a retried item detail re-lands once
+ok 90 - a retried item delete removes the row once
+ok 91 - a retried GetTodos reads the rivals that landed
+ok 92 - seed sizes shift every id a retry hands out
+ok 93 - every request kind gives up with the same attempt-3 conflict
+ok 94 - a retried page query answers the same page
+ok 95 - matrix: every retried request is an independent run after its rivals
+ok 96 - matrix: an exhausted retry keeps only the rivals
+ok 97 - matrix: each authorization branch equals an independent run
+ok 98 - matrix: what-if answers ignore the starting principal
+ok 99 - matrix: the guarded requests answer by principal over every store
+ok 100 - matrix: each list fix branch equals an independent run
+ok 101 - matrix: each item fix branch equals an independent run
+ok 102 - matrix: a request no fix rewrites answers alike in every branch
+ok 103 - matrix: each plan branch equals an independent query
+ok 104 - matrix: plan flags follow every page shape
+# tests=104 passed=104 failed=0 skipped=0
