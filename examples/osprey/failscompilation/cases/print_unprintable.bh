@@ -1,0 +1,11 @@
+use io;
+
+struct Point {
+  x: i64
+}
+
+fn main() -> i32 {
+  let p: Point = Point { x: 1 };
+  call io.print(p);
+  ret 0;
+}

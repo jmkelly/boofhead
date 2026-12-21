@@ -1,0 +1,12 @@
+use vec;
+
+struct Pair {
+  a: Vec[i64],
+  b: Vec[i64]
+}
+
+fn main() -> i32 {
+  let x: Vec[i64] = vec.with_cap(1);
+  let p: Pair = Pair { a: x, b: x };
+  ret 0;
+}

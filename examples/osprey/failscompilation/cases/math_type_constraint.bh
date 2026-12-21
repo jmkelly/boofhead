@@ -1,0 +1,6 @@
+use math;
+
+fn main() -> i32 {
+  let a: f64 = math.sqrt("x");
+  ret 0;
+}

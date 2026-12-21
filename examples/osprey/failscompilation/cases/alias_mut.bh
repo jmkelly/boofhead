@@ -1,0 +1,12 @@
+use mem;
+
+struct P {
+  a: i64,
+  b: i64
+}
+
+fn main() -> i32 {
+  let p: P = P { a: 1, b: 2 };
+  call mem.swap(mut p.a, mut p.b);
+  ret 0;
+}

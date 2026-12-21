@@ -1,0 +1,6 @@
+use math;
+
+fn main() -> i32 {
+  let a: i64 = math.min(1);
+  ret 0;
+}

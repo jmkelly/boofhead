@@ -1,0 +1,11 @@
+enum E { A, B }
+enum F { C, D }
+
+fn take(e: E) -> i64 {
+  ret 0;
+}
+
+fn main() -> i32 {
+  let f: F = C;
+  ret take(f) as i32;
+}

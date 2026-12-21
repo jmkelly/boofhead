@@ -1,0 +1,8 @@
+use mem;
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[Vec[i64]] = vec.with_cap(1);
+  let f: Frozen[Vec[Vec[i64]]] = mem.freeze(v);
+  ret 0;
+}

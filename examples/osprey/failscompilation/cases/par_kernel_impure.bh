@@ -1,0 +1,13 @@
+use par;
+use vec;
+
+fn bump(ctx: i64, i: u64, x: i64) -> i64 {
+  ret x + ctx + i as i64;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 1);
+  let out: Vec[i64] = par.map(0, v, 2, bump);
+  ret out.len as i32;
+}

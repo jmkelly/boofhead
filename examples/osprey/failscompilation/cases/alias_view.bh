@@ -1,0 +1,11 @@
+use vec;
+
+fn walk(_a: mut Vec[i64], _b: []i64) -> unit {
+  ret ();
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1);
+  call walk(mut v, v);
+  ret 0;
+}

@@ -1,0 +1,6 @@
+fn main() -> i32 {
+  let x: i64 = 1;
+  let y: i64 = 1;
+  call x(y);
+  ret 0;
+}

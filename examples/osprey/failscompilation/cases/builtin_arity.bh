@@ -1,0 +1,7 @@
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(1);
+  call vec.push(mut v);
+  ret 0;
+}

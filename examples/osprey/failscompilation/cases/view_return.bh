@@ -1,0 +1,7 @@
+fn sub(v: []i64) -> []i64 {
+  ret v;
+}
+
+fn main() -> i32 {
+  ret 0;
+}

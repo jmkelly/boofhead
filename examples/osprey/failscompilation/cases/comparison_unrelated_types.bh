@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  let b: bool = true < 1;
+  ret 0;
+}

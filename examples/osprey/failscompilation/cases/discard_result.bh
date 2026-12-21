@@ -1,0 +1,6 @@
+use str;
+
+fn main() -> i32 {
+  call str.parse_i64("x");
+  ret 0;
+}

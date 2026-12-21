@@ -1,0 +1,9 @@
+struct Point {
+  x: i64
+}
+
+fn main() -> i32 {
+  let a: Point = Point { x: 1 };
+  let b: bool = a == a;
+  ret 0;
+}

@@ -1,0 +1,11 @@
+enum E { A, B }
+
+fn main() -> i32 {
+  let e: E = A;
+  match e {
+    A => { },
+    C => { },
+    _ => { }
+  }
+  ret 0;
+}

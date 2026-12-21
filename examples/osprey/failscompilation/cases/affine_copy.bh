@@ -1,0 +1,7 @@
+use vec;
+
+fn main() -> i32 {
+  let v: Vec[Vec[i64]] = vec.with_cap(1);
+  let w: Vec[i64] = v[0];
+  ret 0;
+}

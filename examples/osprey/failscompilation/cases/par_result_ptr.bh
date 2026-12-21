@@ -1,0 +1,12 @@
+use par;
+use vec;
+
+fn label(ctx: i64, i: u64, x: i64) -> str pure {
+  ret "big";
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(4);
+  let names: Vec[str] = par.map(0, v, 2, label);
+  ret names.len as i32;
+}

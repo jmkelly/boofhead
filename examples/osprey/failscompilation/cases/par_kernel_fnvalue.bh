@@ -1,0 +1,14 @@
+use par;
+use vec;
+
+fn scale(ctx: i64, i: u64, x: i64) -> i64 pure {
+  ret x * ctx + i as i64;
+}
+
+fn main() -> i32 {
+  let k: fn(i64, u64, i64) -> i64 = scale;
+  let v: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut v, 1);
+  let out: Vec[i64] = par.map(0, v, 2, k);
+  ret out.len as i32;
+}
