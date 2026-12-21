@@ -10,7 +10,10 @@ theorems about that generated code.
 
 It also runs negative mutation tests: both the Lean models (weakened guards)
 and the emitted C artifacts are deliberately broken, and Lean must reject each
-mutant at the named theorem.
+mutant at the named theorem. After the kernel checks, every registered core
+theorem (and every other public core theorem) and every generated theorem is
+audited with `#print axioms`; any dependency beyond Lean's standard axioms
+(`propext`, `Classical.choice`, `Quot.sound`) fails the gate.
 
 Run from the repository root:
 
@@ -811,6 +814,19 @@ CORE_THEOREMS = [
     "bounds_site_sound", "all_bounds_sites_sound", "sumMachine_sound",
 ]
 
+# The only axioms a theorem in this gate may depend on. Anything else
+# (sorryAx, a project axiom, ...) fails the compiled axiom audit below.
+STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
+
+# Theorems stated by lean/EmittedProofs.lean.in, in record order. Keep in
+# sync with that template; the audit fails if a name here is absent from
+# the generated module.
+GENERATED_THEOREMS = [
+    "emitted_overflow_traps", "emitted_bounds_sites_nonempty",
+    "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
+    "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
+]
+
 
 def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[str, str, str, object]]:
     """(name, program key, expected theorem, mutator(c_text)->c_text)."""
@@ -876,6 +892,108 @@ def check_failure_at(log: subprocess.CompletedProcess, file: Path, theorem: str)
     return True, f"error at line {hit[0][0]} in theorem {theorem}"
 
 
+def parse_print_axioms(output: str) -> dict[str, list[str]]:
+    """Parse `#print axioms` reports into {theorem: [axiom, ...]}.
+
+    Lean prints either `'NAME' depends on axioms: [a, b]` or
+    `'NAME' does not depend on any axioms`.
+    """
+    found: dict[str, list[str]] = {}
+    # Names are single-line and quote-free; keep both captures on one line
+    # so a report cannot span across a neighbouring theorem's report. The
+    # axiom list itself may wrap, hence DOTALL only there.
+    for m in re.finditer(r"'([^'\n]+)' depends on axioms:\s*\[(.*?)\]", output, re.DOTALL):
+        axioms = [a.strip() for a in m.group(2).split(",") if a.strip()]
+        found[m.group(1).strip()] = axioms
+    for m in re.finditer(r"'([^'\n]+)' does not depend on any axioms", output):
+        found[m.group(1).strip()] = []
+    return found
+
+
+def axiom_audit_failures(output: str, expected: list[str], context: str) -> list[str]:
+    """Failure lines for a `#print axioms` audit of `expected` theorems."""
+    parsed = parse_print_axioms(output)
+    failures: list[str] = []
+    for name in expected:
+        if name not in parsed:
+            failures.append(f"axiom audit {context}: no #print axioms output for {name}")
+            continue
+        bad = [a for a in parsed[name] if a not in STANDARD_AXIOMS]
+        if bad:
+            failures.append(
+                f"axiom audit {context}: {name} depends on non-standard axioms: "
+                f"{', '.join(bad)}")
+    return failures
+
+
+def run_axiom_audit(file: Path, expected: list[str], context: str,
+                    lines: list[str]) -> bool:
+    """Run Lean on a file carrying `#print axioms` commands and check its output."""
+    res = lean_run(file)
+    output = res.stdout + "\n" + res.stderr
+    failures = axiom_audit_failures(output, expected, context)
+    if res.returncode != 0 and not failures:
+        failures.append(
+            f"axiom audit {context}: Lean exited {res.returncode} without an axiom report")
+    if failures:
+        lines.append(f"axiom audit {context}: FAILED")
+        lines.extend(failures)
+        if res.returncode != 0:
+            lines.append(output.strip())
+        return False
+    lines.append(f"axiom audit {context}: ok ({len(expected)} theorems, standard axioms only)")
+    return True
+
+
+def core_qualified_theorems(sources: list[Path]) -> list[str]:
+    """Fully-qualified names of every non-private theorem in the core sources."""
+    names: list[str] = []
+    for path in sources:
+        namespaces: list[str] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            ns = re.match(r"^namespace\s+([\w.]+)", line)
+            if ns:
+                namespaces.append(ns.group(1))
+                continue
+            end = re.match(r"^end\s+([\w.]+)\b", line)
+            if end:
+                # A bare `end` closes a section, not a namespace; only a
+                # named end pops the namespace stack.
+                wanted = end.group(1)
+                while namespaces:
+                    top = namespaces.pop()
+                    if top == wanted or ".".join(namespaces + [top]) == wanted:
+                        break
+                continue
+            m = re.match(
+                r"^(?:@\[[^\]]*\]\s+)?(public\s+|private\s+)?theorem\s+([A-Za-z0-9_'.]+)",
+                line)
+            if m and not (m.group(1) and m.group(1).startswith("private")):
+                prefix = ".".join(namespaces)
+                name = f"{prefix}.{m.group(2)}" if prefix else m.group(2)
+                if name not in names:
+                    names.append(name)
+    return names
+
+
+def registered_core_theorems(qualified: list[str]) -> tuple[list[str], list[str]]:
+    """Map bare CORE_THEOREMS entries to qualified names.
+
+    Returns (matched qualified names, registered names with no match).
+    """
+    registered: list[str] = []
+    missing: list[str] = []
+    for bare in CORE_THEOREMS:
+        matches = [name for name in qualified
+                   if name == bare or name.endswith(f".{bare}")]
+        if not matches and bare not in missing:
+            missing.append(bare)
+        for name in matches:
+            if name not in registered:
+                registered.append(name)
+    return registered, missing
+
+
 def check_core(tool: dict[str, str], lines: list[str]) -> tuple[bool, list[str]]:
     lines.append(f"toolchain: {tool['lean']}; {tool['lake']}; python {tool['python']}")
     lines.append(f"compiler stage0 sha256: {tool['compiler']}")
@@ -916,6 +1034,31 @@ def check_core(tool: dict[str, str], lines: list[str]) -> tuple[bool, list[str]]
             lines.append((res.stdout + res.stderr).strip())
             return False, []
     lines.append("core kernel check: ok (warningAsError)")
+    # Compiled axiom audit: the textual sorry/admit/axiom scan above is only
+    # a cheap precheck. Audit every registered core theorem, plus any other
+    # public theorem found in the sources, via #print axioms on the built
+    # library. A public theorem reports the axioms of the private helpers
+    # it transitively proves through, so private theorems need no entry.
+    qualified = core_qualified_theorems(sources)
+    registered, missing = registered_core_theorems(qualified)
+    if missing:
+        lines.append("axiom audit core: FAILED")
+        for bare in missing:
+            lines.append(
+                f"axiom audit core: registered theorem {bare} not found in core sources")
+        return False, []
+    audit_names = list(qualified)
+    for name in registered:
+        if name not in audit_names:
+            audit_names.append(name)
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    audit_file = TMP_DIR / "CoreAxiomAudit.lean"
+    audit_file.write_text(
+        "import BoofheadLean\n"
+        + "".join(f"#print axioms {name}\n" for name in audit_names),
+        encoding="utf-8")
+    if not run_axiom_audit(audit_file, audit_names, "core", lines):
+        return False, []
     for mod, names in public_names:
         lines.append(f"core theorems {mod}: " + ", ".join(names))
     return True, [n for _, names in public_names for n in names]
@@ -953,6 +1096,16 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
                  f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
                  f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
     lines.append("generated Lean check: ok")
+    # Compiled axiom audit of the generated theorems, in a copy of the
+    # generated module with #print axioms appended after its final `end`.
+    qualified_gen = [f"BoofheadEmitted.{name}" for name in GENERATED_THEOREMS]
+    audit_file = GEN_DIR / "GeneratedEmittedAxiomAudit.lean"
+    audit_file.write_text(
+        gen_text.rstrip() + "\n"
+        + "".join(f"#print axioms {name}\n" for name in qualified_gen),
+        encoding="utf-8")
+    if not run_axiom_audit(audit_file, qualified_gen, "generated", lines):
+        return False, artifacts, {}, gen_text
     return True, artifacts, {k: (text, digest) for k, (text, digest) in emitted.items()}, gen_text
 
 
@@ -1038,10 +1191,7 @@ def main() -> int:
         if not gen_ok:
             print("\n".join(lines))
             return 1
-        lines.append(f"generated theorems: emitted_overflow_traps, "
-                     f"emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, "
-                     f"emitted_bounds_sites_sound, emitted_sum_translation_valid, "
-                     f"emitted_sum_valid, emitted_sum_sound")
+        lines.append("generated theorems: " + ", ".join(GENERATED_THEOREMS))
         core_mut_ok = run_core_mutations(lines)
         emitted_mut_ok, emitted_count = run_emitted_mutations(lines, emitted)
         total_mut = len(CORE_MUTATIONS) + emitted_count
