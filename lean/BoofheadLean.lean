@@ -4,3 +4,4 @@ import BoofheadLean.Views
 import BoofheadLean.Concurrency
 import BoofheadLean.Emitted
 import BoofheadLean.FloatCast
+import BoofheadLean.Optimizer
