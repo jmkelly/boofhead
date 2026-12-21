@@ -1,0 +1,21 @@
+// Port of handlers/returns.src and returns.ml.
+// The source language transforms the normal completion with a return clause and can stop a
+// control operation. Boofhead has no effects or continuation resumption, so
+// the three outcomes are computed directly with the same prefix and values.
+use io;
+
+fn value_work() -> i64 {
+  ret 41 + 1;
+}
+
+fn control_work() -> i64 {
+  ret 41 + 1;
+}
+
+fn main() -> i32 {
+  let prefix: str = "done=";
+  call io.print(prefix, value_work(), "\n");
+  call io.print(prefix, control_work(), "!\n");
+  call io.print("stopped\n");
+  ret 0;
+}

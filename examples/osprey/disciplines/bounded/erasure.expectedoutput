@@ -1,7 +1,0 @@
-// osprey: types=hm
-namespace demo
-
-module Rate
-    export scale (p, total) = intDiv (total * p, 100)
-# osprey: types=hm
-namespace demo

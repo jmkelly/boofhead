@@ -33,7 +33,7 @@ DOCS = [
     ("SECURITY.md", 15, "vulnerability reporting path"),
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
     ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
-    ("docs/OSPREY-EXAMPLES.md", 130, "Osprey comparison suite, Lean gate, coverage, limits"),
+    ("docs/COMPARISON.md", 130, "comparison suite, Lean gate, coverage, limits"),
     ("lean/README.md", 270, "Lean proof gate: models, emitted reflection, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
@@ -153,7 +153,7 @@ def repo_documents():
     # solver input, not maintained documents: they have no budget here, are never
     # cited from the start set, and are copied into a workspace.
     # eval/check_manual.py holds the manual's budget. READMEs under examples/
-    # are local notes beside runnable ports; docs/OSPREY-EXAMPLES.md is the
+    # are local notes beside runnable ports; docs/COMPARISON.md is the
     # maintained summary of the comparison suite.
     return {path for path in result.stdout.split("\0")
             if path and not path.startswith(("eval/tasks/", "eval/par-tasks/", "examples/"))

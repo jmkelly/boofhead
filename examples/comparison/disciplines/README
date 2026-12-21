@@ -1,0 +1,68 @@
+# Discipline examples in Boofhead
+
+Ports and per-file classifications for the source discipline examples
+(`examples/comparison/manifests/disciplines.json`, all 43 `.ml` files).
+
+Paths in the manifest are relative to the source examples root for `source` and
+relative to this `examples/comparison/` directory for `boofhead` and
+`expected_output`.
+
+## Runnable roundtrip ports
+
+These reproduce the source `expectedoutput` byte for byte; each output file is
+copied from the corresponding source roundtrip directory:
+
+| Source example | Boofhead root | Expected output |
+| --- | --- | --- |
+| `disciplines/roundtrip` | `disciplines/roundtrip/main.bh` | `disciplines/roundtrip/roundtrip.expectedoutput` |
+| `disciplines/bounded_roundtrip` | `disciplines/bounded_roundtrip/main.bh` | `disciplines/bounded_roundtrip/bounded_roundtrip.expectedoutput` |
+| `disciplines/bounded_effects_roundtrip` | `disciplines/bounded_effects_roundtrip/main.bh` | `disciplines/bounded_effects_roundtrip/bounded_effects_roundtrip.expectedoutput` |
+| `disciplines/dependent_roundtrip` | `disciplines/dependent_roundtrip/main.bh` | `disciplines/dependent_roundtrip/dependent_roundtrip.expectedoutput` |
+| `disciplines/lean_roundtrip` | `disciplines/lean_roundtrip/main.bh` | `disciplines/lean_roundtrip/lean_roundtrip.expectedoutput` |
+
+Boofhead has no source `types=bounded`, `types=dependent`, `types=leanexport`
+checker, effect contracts, handlers, closures, or `try`. These ports keep the
+same observable results with explicit runtime range checks for bounded values,
+explicit handler-answer parameters for effects, direct role logic for dependent
+examples, and direct addition for Lean's erased numeric computation. Source
+module imports and string interpolation are flattened to single-file Boofhead
+programs using `Buf` for string construction.
+
+## Portable helper modules
+
+Pure helper modules from `bounded/src` (and the `rate` test fixture) are ported
+as runnable equivalents with a small driver `main` because Boofhead only runs
+programs with `main`:
+
+- `disciplines/bounded/bounds.bh` (interval arithmetic; checked operations)
+- `disciplines/bounded/chars.bh` (character/line scanning)
+- `disciplines/bounded/erasure.bh` (marker rewrite and annotation-line drop)
+- `disciplines/bounded/rate.bh` (runtime-checked `scale`/`half`)
+
+The source files have no `expectedoutput` goldens; their
+`*.expectedoutput` files record the verified stdout of the Boofhead driver.
+
+All other source files under `bounded/src`, `bounded/tests`, `dependent/src`,
+`lean/src`, and `passthrough/` are classified `not-applicable` in the manifest.
+They implement the source discipline checker protocol with JSON APIs, compiler
+AST/request decoding, effect/handler analysis, proof-kernel calls, import stub
+signatures, subprocess capture, or the source TAP test harness, none of which
+Boofhead programs can express. Each manifest note names the exact gap and the
+Boofhead construct used for any observable behavior.
+
+## Verification
+
+From the repository root:
+
+```sh
+for d in roundtrip bounded_roundtrip bounded_effects_roundtrip \
+         dependent_roundtrip lean_roundtrip; do
+  ./boofhead run "examples/comparison/disciplines/$d/main.bh" |
+    diff -u "examples/comparison/disciplines/$d/$d.expectedoutput" -
+done
+
+for b in bounds chars erasure rate; do
+  ./boofhead run "examples/comparison/disciplines/bounded/$b.bh" |
+    diff -u "examples/comparison/disciplines/bounded/$b.expectedoutput" -
+done
+```

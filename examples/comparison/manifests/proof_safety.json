@@ -1,0 +1,58 @@
+[
+  {
+    "source": "proof/safety/bounds_and_phi.src",
+    "boofhead": "proof/safety/bounds_and_phi.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/bounds_and_phi.expectedoutput",
+    "notes": "safeGet returns Res with an explicit bounds check; safeIf copies and conditionally appends in a Vec loop. Output 10 preserved. The IR bounds/phi proof obligation is replaced by runtime checks, not checked statically."
+  },
+  {
+    "source": "proof/safety/checked_arith.src",
+    "boofhead": "proof/safety/checked_arith.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/checked_arith.expectedoutput",
+    "notes": "No try or checkedAdd/Sub/Mul builtins: checkedAdd/Sub/Mul/Div/Rem return Res using wrapping ops and range tests; float % uses math.fmod; Quote record variants become tuple-payload enum. Original chain yields 3; extra lines exercise overflow/div-zero/quote fault paths."
+  },
+  {
+    "source": "proof/safety/deadline_poll.src",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Uses spawn(deadline: budget) with await and an expiring task timeout. Boofhead task.spawn/join has no deadline or cancellation, and io.read_deadline applies only to I/O; replacing it with a flag would fake deadline semantics. Replace with explicit budget checks/cooperative polling or Res/Opt results."
+  },
+  {
+    "source": "proof/safety/list_fusion.src",
+    "boofhead": "proof/safety/list_fusion.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/list_fusion.expectedoutput",
+    "notes": "Boofhead has no closures for map/filter/fold and no IR list-fusion proof, so the same computations run in explicit Vec loops with no intermediate list; result 55 and Tally semantics match. Zero-intermediate-allocation/fusion proof itself is not applicable."
+  },
+  {
+    "source": "proof/safety/loop_records.src",
+    "boofhead": "proof/safety/loop_records.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/loop_records.expectedoutput",
+    "notes": "State struct and recursive step/bump are direct; foldList closure becomes an index loop rebuilding State explicitly because Boofhead has no closure or record-update syntax. Output 10 matches. Loop-record-split IR proof is not expressible."
+  },
+  {
+    "source": "proof/safety/short_circuit.src",
+    "boofhead": "proof/safety/short_circuit.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/short_circuit.expectedoutput",
+    "notes": "or/and short-circuit in Boofhead; recursive scans preserved. structuralEquals on records is replaced by short-circuiting field comparisons in sameTriple. Output 7 matches. No-self-recursion/short-circuit IR proof is not checked."
+  },
+  {
+    "source": "proof/safety/tco_and_inline.src",
+    "boofhead": "proof/safety/tco_and_inline.bh",
+    "status": "equivalent",
+    "expected_output": "proof/safety/tco_and_inline.expectedoutput",
+    "notes": "Boofhead lacks closures, fold/range, listGet Result helper, and listAppend-on-closure, so folds/lambdas become explicit loops and helper functions with the same order and results (107). Tail recursion is preserved; TCO/inline IR proof obligations are not expressible."
+  },
+  {
+    "source": "proof/safety/try_finally.src",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Uses try/finally, exceptions, and static effect handlers/control to guarantee cleanup on every exit. Boofhead has no try, exceptions, or algebraic effects; cleanup is replaced by explicit Res/Opt returns with cleanup before ret, or region scope which frees resources in reverse order. Happy-path numbers 501 612 are not ported because doing so would fake finally-on-error semantics."
+  }
+]

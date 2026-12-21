@@ -1,0 +1,127 @@
+use buf;
+use io;
+use str;
+use vec;
+
+// Boofhead equivalent of the source disciplines/bounded/src/erasure.ml:
+// rewrite a discipline marker to hm and drop the marked annotation lines.
+// Boofhead has no list line/join helpers, so line scanning and
+// joining are written with Vec/str.lines and Buf. A small driver exercises
+// the rewrite with a dropped annotation line.
+
+fn startsWith(text: str, prefix: str) -> bool {
+  if text.len < prefix.len {
+    ret false;
+  }
+  ret str.eq(str.sub(text, 0, prefix.len), prefix);
+}
+
+fn commentMarker(text: str) -> str {
+  if startsWith(text, "//") {
+    ret "//";
+  }
+  if startsWith(text, "#") {
+    ret "#";
+  }
+  ret "";
+}
+
+fn uncommented(text: str) -> str {
+  let marker: str = commentMarker(text);
+  if marker.len == 0 or text.len < marker.len {
+    ret text;
+  }
+  ret str.sub(text, marker.len, text.len);
+}
+
+fn indentOf(text: str) -> u64 {
+  let i: u64 = 0;
+  while i < text.len {
+    let b: u8 = text[i];
+    if b != 32 and b != 9 {
+      ret i;
+    }
+    set i = i + 1;
+  }
+  ret i;
+}
+
+fn spaces(count: u64) -> str {
+  let b: Buf = buf.init();
+  let i: u64 = 0;
+  while i < count {
+    call buf.push(mut b, 32 as u8);
+    set i = i + 1;
+  }
+  ret buf.str(b);
+}
+
+fn marked(number: u64, marks: []u64) -> bool {
+  let i: u64 = 0;
+  while i < marks.len {
+    if marks[i] == number {
+      ret true;
+    }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+fn markerPrefix() -> str {
+  ret " source: types=";
+}
+
+fn hmMarker() -> str {
+  ret " source: types=hm";
+}
+
+fn rewritten(text: str) -> str {
+  let trimmed: str = str.trim(text);
+  let body: str = uncommented(trimmed);
+  if startsWith(body, markerPrefix()) {
+    let b: Buf = buf.init();
+    call buf.push_str(mut b, spaces(indentOf(text)));
+    let marker: str = commentMarker(trimmed);
+    if marker.len == 0 {
+      ret text;
+    }
+    call buf.push_str(mut b, marker);
+    call buf.push_str(mut b, hmMarker());
+    ret buf.str(b);
+  }
+  ret text;
+}
+
+fn eraseOf(source: str, marks: Vec[u64]) -> str {
+  let rows: Vec[str] = str.lines(source);
+  let out: Buf = buf.init();
+  let number: u64 = 1;
+  let first: bool = true;
+  let i: u64 = 0;
+  while i < rows.len {
+    let text: str = rows[i];
+    if not marked(number, marks) {
+      if not first {
+        call buf.push_str(mut out, "\n");
+      }
+      call buf.push_str(mut out, rewritten(text));
+      set first = false;
+    }
+    set number = number + 1;
+    set i = i + 1;
+  }
+  call buf.push_str(mut out, "\n");
+  ret buf.str(out);
+}
+
+fn main() -> i32 {
+  let source: str = "// source: types=bounded\nnamespace demo\n\n// @bound p in 0..100\nmodule Rate\n    export scale (p, total) = intDiv (total * p, 100)\n";
+  let marks: Vec[u64] = vec.with_cap(1);
+  call vec.push(mut marks, 4);
+  let erased: str = eraseOf(source, marks);
+  call io.print(erased);
+  let py: str = "# source: types=bounded\nnamespace demo\n";
+  let none: Vec[u64] = vec.with_cap(0);
+  call io.print(eraseOf(py, none));
+  ret 0;
+}

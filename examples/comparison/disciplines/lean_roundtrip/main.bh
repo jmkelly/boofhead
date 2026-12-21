@@ -1,0 +1,15 @@
+use io;
+
+// Boofhead equivalent of the source disciplines/lean_roundtrip.
+// The source's `types=leanexport` checker re-checks Lean's Nat.add_comm proof
+// certificate and erases the certificate; Boofhead has no certificate checker,
+// so only the numeric merge computation and its commutativity are represented.
+
+fn merge(north: i64, south: i64) -> i64 {
+  ret north + south;
+}
+
+fn main() -> i32 {
+  call io.print("north then south = ", merge(1200, 845), ", south then north = ", merge(845, 1200), "\n");
+  ret 0;
+}

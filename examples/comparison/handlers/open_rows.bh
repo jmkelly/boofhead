@@ -1,0 +1,21 @@
+// Port of handlers/open-rows.src and open-rows.ml.
+// The same work job is interpreted by two Log handlers in the source language. Boofhead has
+// no open effect rows or higher-order handler values, so the two direct
+// implementations below produce the same observed lines.
+use io;
+
+fn live_work() -> unit {
+  call io.print("live:job\n");
+  ret ();
+}
+
+fn test_work() -> unit {
+  call io.print("test:job\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  call live_work();
+  call test_work();
+  ret 0;
+}

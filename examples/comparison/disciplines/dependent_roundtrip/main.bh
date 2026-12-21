@@ -1,0 +1,38 @@
+use buf;
+use io;
+use str;
+
+// Boofhead equivalent of the source disciplines/dependent_roundtrip.
+// The source's `types=dependent` module carries kernel-checked theorems that are
+// erased before the HM run. Boofhead has no dependent types or proof kernel,
+// so the policy is represented directly as role checks and the `grantVia`
+// shape is spelled with concrete helpers. Boofhead has no closures, so the
+// two lambda arguments of the source's `grantVia` are the top-level promote/read
+// functions.
+
+fn canRead(role: str) -> bool {
+  ret str.eq(role, "admin") or str.eq(role, "editor") or str.eq(role, "viewer");
+}
+
+fn promote(who: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, who);
+  call buf.push_str(mut b, " as editor");
+  ret buf.str(b);
+}
+
+fn read(role: str) -> str {
+  let b: Buf = buf.init();
+  call buf.push_str(mut b, role);
+  call buf.push_str(mut b, " reads");
+  ret buf.str(b);
+}
+
+fn grantVia(who: str) -> str {
+  ret read(promote(who));
+}
+
+fn main() -> i32 {
+  call io.print("admin ", canRead("admin"), ", guest ", canRead("guest"), ", via editor ", grantVia("ada"), "\n");
+  ret 0;
+}

@@ -38,8 +38,8 @@ jobs:
           python3 tools/priming.py
           python3 docs/check_guide.py
           python3 eval/check_manual.py
-      - name: Osprey comparison suite
-        run: python3 tools/osprey_examples.py --check --skip-lean
+      - name: Comparison suite
+        run: python3 tools/comparison.py --check --skip-lean
       - name: Site builds
         run: python3 tools/build_site.py
       - name: Strict build

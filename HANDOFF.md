@@ -25,7 +25,7 @@ python3 eval/check_manual.py                              # the manual's snippet
 python3 docs/check_guide.py                               # the guide's snippets check
 python3 tools/bootstrap.py --check
 python3 tools/speclint.py && python3 tools/priming.py
-python3 tools/osprey_examples.py --check                     # Osprey ports, negatives, docs, Lean
+python3 tools/comparison.py --check                          # comparison ports, negatives, docs, Lean
 python3 tools/lean_check.py --check                          # Lean models + emitted-C reflection
 ```
 
@@ -108,4 +108,4 @@ exist in both backends, and the worker count never changes output.
   `toolbench.txt`, plus `G1.txt`, `DWARF.txt`, `par.txt`, `G9-A1.txt`, `G9-PILOT.txt`,
   `G9-PRIMED.txt`, and the `g9-results*.json` and `g20-results.json` data files.
   G2, G4, and coverage needed the host. A1 ran on 2026-12-15; see `STDLIB.md`.
-- Comparison: 61 Osprey example ports, 62 negative cases, and the Lean gate (78 core theorems, 19 rejected mutants) record `gates/OSPREY-EXAMPLES.txt` and `gates/LEAN.txt`.
+- Comparison: 61 example ports, 62 negative cases, and the Lean gate (78 core theorems, 19 rejected mutants) record `gates/COMPARISON.txt` and `gates/LEAN.txt`.

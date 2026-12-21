@@ -1,0 +1,96 @@
+use io;
+use vec;
+
+// Boofhead equivalent of the source proof/safety/list_fusion.src.
+// Boofhead has no closures to pass to mapList/filterList/foldList and no IR
+// list-fusion proof. The computations are written as explicit index loops over
+// a Vec; no intermediate list is built, and the numeric results match the
+// source program. The zero-allocation/fusion obligation itself is not checked.
+
+struct Tally {
+  hits: i64,
+  sum: i64
+}
+
+fn wrapAdd(a: i64, b: i64) -> i64 {
+  ret a +% b;
+}
+
+fn wrapMul(a: i64, b: i64) -> i64 {
+  ret a *% b;
+}
+
+fn sumFiltered(xs: []i64, lo: i64) -> i64 {
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < xs.len {
+    if xs[i] > lo {
+      set acc = wrapAdd(acc, xs[i]);
+    }
+    set i = i + 1;
+  }
+  ret acc;
+}
+
+fn sumMapped(xs: []i64) -> i64 {
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < xs.len {
+    let y: i64 = wrapAdd(wrapMul(xs[i], 3), 1);
+    set acc = wrapAdd(acc, y);
+    set i = i + 1;
+  }
+  ret acc;
+}
+
+fn sumChain(xs: []i64, lo: i64) -> i64 {
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < xs.len {
+    if xs[i] > lo {
+      let y: i64 = wrapMul(xs[i], 2);
+      set acc = wrapAdd(acc, y);
+    }
+    set i = i + 1;
+  }
+  ret acc;
+}
+
+fn countFiltered(xs: []i64, lo: i64) -> i64 {
+  let count: i64 = 0;
+  let i: u64 = 0;
+  while i < xs.len {
+    if xs[i] > lo {
+      set count = count + 1;
+    }
+    set i = i + 1;
+  }
+  ret count;
+}
+
+fn tallyMapped(xs: []i64) -> Tally {
+  let t: Tally = Tally { hits: 0, sum: 0 };
+  let i: u64 = 0;
+  while i < xs.len {
+    let y: i64 = wrapMul(xs[i], 2);
+    set t = Tally { hits: wrapAdd(t.hits, 1), sum: wrapAdd(t.sum, y) };
+    set i = i + 1;
+  }
+  ret t;
+}
+
+fn main() -> i32 {
+  let xs: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut xs, 2);
+  call vec.push(mut xs, 5);
+  let a: i64 = sumFiltered(xs, 3);
+  let b: i64 = sumMapped(xs);
+  let c: i64 = sumChain(xs, 3);
+  let d: i64 = countFiltered(xs, 3);
+  let t: Tally = tallyMapped(xs);
+  let answer: i64 = wrapAdd(
+    wrapAdd(wrapAdd(a, b), wrapAdd(c, d)),
+    wrapAdd(t.hits, t.sum));
+  call io.print(answer, "\n");
+  ret 0;
+}

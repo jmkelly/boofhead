@@ -1,0 +1,138 @@
+[
+  {
+    "source": "handlers/handlers.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/handlers.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/handlers.expectedoutput",
+    "notes": "Default twin. Source algebraic effects and handler values are replaced by direct functions returning the same values and printing the same lines. Boofhead has no effects, closures, or handler isolation/test-double swapping. Expected output copied from handlers.expectedoutput."
+  },
+  {
+    "source": "handlers/handlers.ml",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/handlers.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/handlers.expectedoutput",
+    "notes": "ML twin collapsed onto the canonical handlers.bh port. Same effect, closure, and handler-isolation gaps as handlers.src. Expected output copied from handlers.expectedoutput."
+  },
+  {
+    "source": "handlers/open-rows.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/open_rows.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/open_rows.expectedoutput",
+    "notes": "Default twin. Open effect rows, callback-forwarded effects, and higher-order handler values are absent; direct live_work and test_work functions print the same lines. Port filename uses an underscore because Boofhead emits the file stem in C identifiers. Expected output copied from open-rows.expectedoutput."
+  },
+  {
+    "source": "handlers/open-rows.ml",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/open_rows.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/open_rows.expectedoutput",
+    "notes": "ML twin collapsed onto open_rows.bh. Same open-row and handler-value gaps as open-rows.src. Expected output copied from open-rows.expectedoutput."
+  },
+  {
+    "source": "handlers/returns.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/returns.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/returns.expectedoutput",
+    "notes": "Default twin. Return-clause completion transformation and control-operation resumption/abandonment are absent; direct functions compute 42 and print done=42, done=42!, and stopped. Expected output copied from returns.expectedoutput."
+  },
+  {
+    "source": "handlers/returns.ml",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/returns.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/returns.expectedoutput",
+    "notes": "ML twin collapsed onto returns.bh. Same return-clause and control-resumption gaps as returns.src. Expected output copied from returns.expectedoutput."
+  },
+  {
+    "source": "handlers/semantics.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/semantics.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/semantics.expectedoutput",
+    "notes": "Default twin. Control operations, explicit resume, and the unreachable-resume semantic check are absent; direct functions compute replace=42, resume=142, no-resume=0, and dead-resume=0. Expected output copied from semantics.expectedoutput."
+  },
+  {
+    "source": "handlers/semantics.ml",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/semantics.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/semantics.expectedoutput",
+    "notes": "ML twin collapsed onto semantics.bh. Same continuation semantics gaps as semantics.src. Expected output copied from semantics.expectedoutput."
+  },
+  {
+    "source": "handlers/staged-rows.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/staged_rows.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/staged_rows.expectedoutput",
+    "notes": "Default twin. Static handlers, open callback rows, reactive signal snapshots/dependencies, and saturating multiply are absent; Frame and Cart structs model the values, revisions, and change-flag refresh rules. Ordinary i64 multiplication matches the in-range test values. Port filename uses an underscore because Boofhead emits the file stem in C identifiers. Expected output copied from staged-rows.expectedoutput."
+  },
+  {
+    "source": "handlers/staged-rows.ml",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/staged_rows.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/staged_rows.expectedoutput",
+    "notes": "ML twin collapsed onto staged_rows.bh. Same staging and reactive-signal gaps as staged-rows.src. Expected output copied from staged-rows.expectedoutput."
+  },
+  {
+    "source": "handlers/staging-scope.src",
+    "directory": "handlers",
+    "boofhead": "examples/comparison/handlers/staging_scope.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/handlers/staging_scope.expectedoutput",
+    "notes": "No .expectedoutput exists in source handlers directory. Boofhead has no static/dynamic handlers; passing the captured outer binding directly models both arms and matches source staged_hygiene expectation static=1 dynamic=1. Port filename uses an underscore because Boofhead emits the file stem in C identifiers. Expected output captured from the verified Boofhead run."
+  },
+  {
+    "source": "testing/src/checkout.src",
+    "directory": "testing",
+    "boofhead": "examples/comparison/testing/checkout_test.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/testing/checkout_test.expectedoutput",
+    "notes": "Library dependency, not a standalone runnable program; its checkout logic is folded into the standalone checkout_test.bh port. Payments effect handler becomes direct charge Result stubs, using Boofhead Res[str, str]. Port filename uses an underscore because Boofhead emits the file stem in C identifiers. Expected output belongs to the combined test program."
+  },
+  {
+    "source": "testing/tests/checkout.test.src",
+    "directory": "testing",
+    "boofhead": "examples/comparison/testing/checkout_test.bh",
+    "status": "ported",
+    "expected_output": "examples/comparison/testing/checkout_test.expectedoutput",
+    "notes": "Test suite ported with direct approved, declined, and spy stubs replacing Payments handlers. Prints the source's TAP lines and uses Boofhead test.eq_str/test.eq_i64 assertions; a failure traps with exit 101 instead of the source's soft TAP failure lines. Expected output captured from the verified Boofhead run; matches the source runtime TAP output without the directory runner's extra '# suites' line. Port filename uses an underscore because Boofhead emits the file stem in C identifiers."
+  },
+  {
+    "source": "wasm/hello.src",
+    "directory": "wasm",
+    "boofhead": "examples/comparison/wasm/hello.bh",
+    "status": "ported",
+    "expected_output": "examples/comparison/wasm/hello.expectedoutput",
+    "notes": "Ordinary Boofhead port printing the exact WebAssembly tour text. Console/Ledger handlers become direct real_world and dry_run functions; the functional range/filter/map/fold pipeline becomes a direct loop; persistent List becomes Vec and persistent Map uses Boofhead Map. String interpolation becomes multi-argument io.print. Expected output copied from hello.expectedoutput."
+  },
+  {
+    "source": "wasm/studio.src",
+    "directory": "wasm",
+    "boofhead": "examples/comparison/wasm/studio.bh",
+    "status": "ported",
+    "expected_output": "examples/comparison/wasm/studio.expectedoutput",
+    "notes": "Default twin. Db effect handler becomes a direct record function updating a seed Buf and Totals struct; Region/Grade enums, Sale record, and manifest text are preserved. Struct field region is renamed region_text because region is a Boofhead keyword. Expected output copied from studio.expectedoutput."
+  },
+  {
+    "source": "wasm/studio.ml",
+    "directory": "wasm",
+    "boofhead": "examples/comparison/wasm/studio.bh",
+    "status": "ported",
+    "expected_output": "examples/comparison/wasm/studio.expectedoutput",
+    "notes": "ML twin collapsed onto studio.bh; the two source flavors emit the same manifest. Same direct-ledger substitution and region keyword rename as studio.src. Expected output copied from studio.expectedoutput."
+  },
+  {
+    "source": "python/interop.src",
+    "directory": "python",
+    "boofhead": "examples/comparison/python/interop.bh",
+    "status": "equivalent",
+    "expected_output": "examples/comparison/python/interop.expectedoutput",
+    "notes": "Boofhead has no CPython FFI, extern JSON bridge, or handler test doubles. The live math.sqrt(81.0) call is computed with Boofhead math.sqrt and formatted like Python float text as 9.0, and the mock path directly returns test answer, producing live: 9.0; mock: test answer. Expected output captured from the verified Boofhead run and matches the documented the source output."
+  }
+]

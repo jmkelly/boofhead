@@ -1,0 +1,132 @@
+use io;
+use vec;
+
+// Boofhead equivalent of the source proof/safety/tco_and_inline.src.
+// Boofhead has no closures, fold/range builtins, or listGet Result helper, so
+// the higher-order folds/lambdas become explicit loops and checked accesses.
+// Tail recursion is preserved where the source uses it; the TCO/inline IR
+// obligations are not expressible as Boofhead language checks.
+
+fn wrapAdd(a: i64, b: i64) -> i64 {
+  ret a +% b;
+}
+
+fn wrapSub(a: i64, b: i64) -> i64 {
+  ret a -% b;
+}
+
+fn checkPos(v: i64) -> Res[i64, str] {
+  if v < 0 {
+    ret Err("neg");
+  }
+  ret Ok(v);
+}
+
+// `carried` answers Outcome::Success with the step result and Error with 0;
+// the step closure in the source is inlined into tailCarried below.
+fn tailCarried(xs: []i64, i: u64, acc: i64) -> i64 {
+  if i >= xs.len {
+    ret acc;
+  }
+  match checkPos(xs[i]) {
+    Ok(value) => { ret tailCarried(xs, i + 1, wrapAdd(acc, value)); },
+    Err(_) => { ret 0; }
+  }
+  ret 0;
+}
+
+fn tailSumList(xs: []i64, i: u64, acc: i64) -> i64 {
+  if i >= xs.len {
+    ret acc;
+  }
+  ret tailSumList(xs, i + 1, wrapAdd(acc, xs[i]));
+}
+
+fn tailGrowList(initial: Vec[i64], n: i64) -> Vec[i64] {
+  let out: Vec[i64] = initial;
+  let step: i64 = n;
+  while step > 0 {
+    call vec.push(mut out, step);
+    set step = step - 1;
+  }
+  ret out;
+}
+
+fn earlier(xs: []i64, dist: i64) -> i64 {
+  let at: i64 = (xs.len as i64) - dist;
+  if at >= 0 and (at as u64) < xs.len {
+    ret xs[at as u64];
+  }
+  ret 0;
+}
+
+fn predictRow(seed: Vec[i64], n: i64) -> Vec[i64] {
+  let out: Vec[i64] = seed;
+  let x: i64 = 0;
+  while x < n {
+    let prev: i64 = earlier(out, 1);
+    call vec.push(mut out, wrapAdd(x, prev));
+    set x = x + 1;
+  }
+  ret out;
+}
+
+fn aliasFold(n: i64) -> Vec[i64] {
+  let acc: Vec[i64] = vec.with_cap(8);
+  let x: i64 = 0;
+  while x < n {
+    // Pinning snap's length before appending models `let snap = acc` while
+    // keeping Boofhead's affine Vec unaliased.
+    let snapLen: i64 = acc.len as i64;
+    call vec.push(mut acc, x);
+    call vec.push(mut acc, snapLen);
+    set x = x + 1;
+  }
+  ret acc;
+}
+
+fn codedGuard(i: i64, limit: i64, initial: Vec[i64]) -> Vec[i64] {
+  let out: Vec[i64] = initial;
+  let at: i64 = i;
+  while at >= 0 and (out.len as i64) <= limit and at < 2 {
+    call vec.push(mut out, at);
+    set at = at + 1;
+  }
+  ret out;
+}
+
+fn atHelper(xs: []i64, i: u64) -> i64 {
+  if i < xs.len {
+    ret xs[i];
+  }
+  ret 0;
+}
+
+fn scanViaHelper(xs: []i64, n: u64) -> i64 {
+  let acc: i64 = 0;
+  let i: u64 = 0;
+  while i < n {
+    set acc = wrapAdd(acc, atHelper(xs, i));
+    set i = i + 1;
+  }
+  ret acc;
+}
+
+fn main() -> i32 {
+  let seed: Vec[i64] = vec.with_cap(4);
+  call vec.push(mut seed, 10);
+  call vec.push(mut seed, 20);
+  let ys: Vec[i64] = tailGrowList(seed, 2);
+  let s: i64 = tailSumList(ys, 0, 0);
+  let c: i64 = tailCarried(ys, 0, 0);
+  let h: i64 = scanViaHelper(ys, 2);
+  let a: Vec[i64] = aliasFold(2);
+  let empty: Vec[i64] = vec.with_cap(0);
+  let g: Vec[i64] = codedGuard(0, 10, empty);
+  let p: Vec[i64] = predictRow(ys, 1);
+  let answer: i64 = wrapAdd(
+    wrapAdd(wrapAdd(s, c), wrapAdd(h, a.len as i64)),
+    wrapAdd(g.len as i64, p.len as i64));
+  call io.print(answer, "\n");
+  ret 0;
+}

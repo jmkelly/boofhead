@@ -26,28 +26,26 @@ Generated and mutation artifacts live under `build/lean/` (already ignored by
 the repository) and `lean/.lake/` is ignored by `lean/.gitignore`. No compiler
 source, bootstrap C, or central documentation is changed by this gate.
 
-## How Osprey's proof work influenced this
+## Proof pattern
 
-Osprey's `OwnershipLedger.lean` was the model for a small decidable transition
-system of slot states and token loans, with an invariant (`Valid`), a reference
-step function that rejects failed guards with `none`, a preservation theorem
-(`step_preserves`), path lifting (`from_empty`), and concrete bad-trace
-theorems. Osprey's `ownership-ledger.sh` also showed the mutation discipline:
-copy the Lean model, weaken one guard textually, require Lean to fail, and
-require the error to land in the named theorem the mutation violates.
+The gate uses a two-layer proof pattern. The core models are small decidable
+transition systems: each keeps an invariant (`Valid` or `WellFormed`), a
+reference step function that rejects failed guards with `none`, preservation
+theorems, path lifting, and concrete bad-trace theorems. The mutation
+discipline copies the Lean model, weakens one guard textually, requires Lean to
+fail, and requires the error to land in the named theorem the mutation
+violates.
 
-Osprey's `OwnershipLowering.lean.in` and `ownership-lowering.sh` showed the
-bridge shape: emit/reflect actual compiler output into Lean definitions, keep
-the static statements in a committed proof template, and require the reflected
-definitions to satisfy them. In this project `lean/EmittedProofs.lean.in` is
-that template; `tools/lean_check.py` writes
+The emitted-code bridge reflects actual compiler output into Lean definitions,
+keeps the static statements in a committed proof template, and requires the
+reflected definitions to satisfy them. In this project `lean/EmittedProofs.lean.in`
+is that template; `tools/lean_check.py` writes
 `build/lean/generated/GeneratedEmitted.lean` from the actual emitted C, inserts
 the template, and runs Lean. Emitted-code mutations are applied to the emitted
 C text, re-reflected through the same translator, and must fail at the named
-theorem. This follows Osprey's split between proving a model of a rule
-(Osprey's `IrToLean` specification / `OwnershipLedger.lean`) and proving statements about emitted
-code (`EmittedOwnership.lean`, `OwnershipLowering.lean.in`), while keeping
-honest limits rather than claiming compiler-wide coverage.
+theorem. The split between proving a model of a rule and proving statements
+about emitted code keeps honest limits rather than claiming compiler-wide
+coverage.
 
 ## What is checked
 
