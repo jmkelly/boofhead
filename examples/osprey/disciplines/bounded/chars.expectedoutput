@@ -1,0 +1,11 @@
+at abc 1 = b
+identifier a = true identifier ! = false
+blank tab = true blank x = false
+indent = 3
+marker ml = // py = # none = []
+uncommented ml =  hi py =  py
+opening count = 2
+line 2 indent 4 text // @bound p in 0..100
+line 3 indent 2 text // @bound q in 0..9
+problem check 2:5 bad bound
+ok

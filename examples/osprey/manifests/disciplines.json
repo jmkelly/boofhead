@@ -1,0 +1,303 @@
+[
+  {
+    "source": "disciplines/bounded_effects_roundtrip/src/main.ospml",
+    "boofhead": "disciplines/bounded_effects_roundtrip/main.bh",
+    "status": "ported",
+    "expected_output": "disciplines/bounded_effects_roundtrip/bounded_effects_roundtrip.expectedoutput",
+    "notes": "Runnable Boofhead port; stdout matches the Osprey expectedoutput byte for byte. Osprey try/arithmetic-fault wrapper is not needed on the valid path; Boofhead traps on invalid arithmetic."
+  },
+  {
+    "source": "disciplines/bounded_effects_roundtrip/src/vault.ospml",
+    "boofhead": "disciplines/bounded_effects_roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded_effects_roundtrip/bounded_effects_roundtrip.expectedoutput",
+    "notes": "Logic inlined into main.bh. Boofhead lacks effects, perform, and handle, so handler answers are explicit arguments (25, 100, 10, 999) and @requires/@ensures bounds are runtime requireIn checks. Gate.refuse remains a control abort whose 999 answer is outside the operation result bound."
+  },
+  {
+    "source": "disciplines/bounded_roundtrip/src/main.ospml",
+    "boofhead": "disciplines/bounded_roundtrip/main.bh",
+    "status": "ported",
+    "expected_output": "disciplines/bounded_roundtrip/bounded_roundtrip.expectedoutput",
+    "notes": "Runnable Boofhead port; stdout matches the Osprey expectedoutput. Osprey try/arithmetic-fault wrapper maps to Boofhead arithmetic traps outside the valid path."
+  },
+  {
+    "source": "disciplines/bounded_roundtrip/src/percent.ospml",
+    "boofhead": "disciplines/bounded_roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded_roundtrip/bounded_roundtrip.expectedoutput",
+    "notes": "scale/half/quarter inlined into main.bh. Boofhead has no types=bounded checker or annotation erasure, so @bound p in 0..100 and @bound total in 0..100000 become explicit runtime range checks."
+  },
+  {
+    "source": "disciplines/bounded/src/annotations.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Reads Osprey canonical AST nodes and comments from a checker request and uses foldList/mapList closures; Boofhead has no compiler AST/JSON comment access, no first-class lambdas, and no discipline checker seam."
+  },
+  {
+    "source": "disciplines/bounded/src/bounds.ospml",
+    "boofhead": "disciplines/bounded/bounds.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded/bounds.expectedoutput",
+    "notes": "Pure interval arithmetic ported: Bound/Interval enums and Res-returning checkedAdd/Sub/Mul replace Words::Known/Unknown and Osprey checked builtins; closure folds replaced by loops. Osprey module has no main/golden, so bounds.bh adds a driver and expectedoutput records the verified Boofhead stdout."
+  },
+  {
+    "source": "disciplines/bounded/src/calls.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Call-site bound checker over Osprey AST call nodes, Words protocol types, and fold/map closures. Boofhead provides no compiler AST to user programs and has no discipline diagnostics; runtime bound checks appear in bounded_roundtrip/main.bh."
+  },
+  {
+    "source": "disciplines/bounded/src/chars.ospml",
+    "boofhead": "disciplines/bounded/chars.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded/chars.expectedoutput",
+    "notes": "Character and line scanning helpers ported using str.sub, str.lines, and Vec. Boofhead lacks Osprey substring/drop/startsWith helpers, so small local helpers replace them. No Osprey golden exists; chars.bh adds a driver and expectedoutput records verified Boofhead stdout."
+  },
+  {
+    "source": "disciplines/bounded/src/checker.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Implements the Osprey discipline protocol: reads one JSON request line, decodes JsonValue, runs the checker, and prints a JSON reply. Boofhead has no JSON API or discipline checker seam."
+  },
+  {
+    "source": "disciplines/bounded/src/contracts.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Walks Osprey AST Effect/Module nodes to collect @requires/@ensures effect contracts using closures and Words::Contract/Guard. Boofhead has no effects, contracts, or compiler AST; equivalent runtime contract checks are shown in bounded_effects_roundtrip/main.bh."
+  },
+  {
+    "source": "disciplines/bounded/src/effects.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Checks Perform/Handler/Resume nodes against effect contracts and guards with AST folds. Boofhead has no algebraic effects, handlers, or compiler AST; handler answers and interval checks are represented explicitly in bounded_effects_roundtrip/main.bh."
+  },
+  {
+    "source": "disciplines/bounded/src/erasure.ospml",
+    "boofhead": "disciplines/bounded/erasure.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded/erasure.expectedoutput",
+    "notes": "Marker rewrite and annotation-line erasure ported with str.lines, Vec, and Buf. Boofhead has no lines/join list helpers, so those are built explicitly. No Osprey golden exists; erasure.bh adds a driver and expectedoutput records verified Boofhead stdout."
+  },
+  {
+    "source": "disciplines/bounded/src/flaws.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Produces annotation diagnostics from checker comments/AST with closures and Words::Problem/Annotations helpers. Depends on the Osprey checker protocol and AST types unavailable to Boofhead programs."
+  },
+  {
+    "source": "disciplines/bounded/src/intervals.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Infers intervals from canonical AST node kinds (Integer/Identifier/Binary/Unary/Perform/Block) using Tree nodes and closures. Boofhead has no compiler AST or effect Perform nodes; numeric interval arithmetic is ported in bounded/bounds.bh."
+  },
+  {
+    "source": "disciplines/bounded/src/main.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Checker entry point calls Checker::run() for the Osprey discipline protocol; it has no standalone observable behavior that can map to a Boofhead program."
+  },
+  {
+    "source": "disciplines/bounded/src/places.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Locates whole-word source occurrences outside comment ranges to position Osprey AST call diagnostics. Protocol-specific text/AST positioning with no consumer in Boofhead; not faked as a discipline checker."
+  },
+  {
+    "source": "disciplines/bounded/src/replies.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Builds the protocol JSON accept/reject replies with JsonObject/jsonEncode and Words::Problem. Boofhead has no JSON library or discipline response protocol."
+  },
+  {
+    "source": "disciplines/bounded/src/scopes.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Prunes bound names from scope maps by walking OSPREY AST node parts and rebinding nodes. Boofhead has no checker-style scope/AST model or annotation-bound maps; runtime checks in roundtrip ports do not track static annotation scopes."
+  },
+  {
+    "source": "disciplines/bounded/src/shell.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Host quoting and CRLF helpers for spawning the Osprey compiler checker subprocess. Pure quote/lf pieces are technically portable but exist only for the Osprey checker protocol seam, which Boofhead does not have; not ported to avoid faking that seam."
+  },
+  {
+    "source": "disciplines/bounded/src/signature.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Writes an erased module, spawns the Osprey compiler with --signature, and reads captured signature/stderr files. Boofhead has no Osprey discipline-checker/signature protocol to drive."
+  },
+  {
+    "source": "disciplines/bounded/src/sites.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Walks canonical AST nodes to collect calls and identifier mentions with closure folds for the checker. Boofhead cannot inspect compiler AST nodes; no equivalent user-level program semantics."
+  },
+  {
+    "source": "disciplines/bounded/src/tree.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Decodes JSON AST requests into Words::Node/Part/Comment structures using jsonField/jsonText and JSON arrays. Boofhead has no JSON API or compiler AST model."
+  },
+  {
+    "source": "disciplines/bounded/src/words.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Type-only vocabulary for the checker protocol (Osprey record types, type aliases, List/Map, Json/Request/AST shapes) with no executable main. Boofhead lacks type aliases and this protocol model; needed shapes are inlined into bounded helper ports."
+  },
+  {
+    "source": "disciplines/bounded/tests/checks.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Osprey TAP suite assertions over the erased Rate module and checker shell quoting. Boofhead has no Osprey test framework or discipline checker seam; roundtrip outputs are verified directly in the Boofhead ports."
+  },
+  {
+    "source": "disciplines/bounded/tests/effect_cases.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "String fixture data for Osprey effect-contract checker tests; contains effect/annotation syntax to be fed to the checker and has no standalone runtime behavior."
+  },
+  {
+    "source": "disciplines/bounded/tests/main.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Test entry point calls Checks::run() and Protocol::run() using the Osprey test harness; not a portable language program."
+  },
+  {
+    "source": "disciplines/bounded/tests/mistakes.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Fixture strings of malformed @bound/@requires/@ensures annotations and expected diagnostic prose for the Osprey checker tests; no standalone behavior."
+  },
+  {
+    "source": "disciplines/bounded/tests/protocol.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Drives the compiled checker binary over the JSON stdin/stdout discipline protocol across ML/Python/TypeScript flavors with compiler stubs. Boofhead has no JSON API, discipline seam, or multi-flavor source protocol."
+  },
+  {
+    "source": "disciplines/bounded/tests/rate.ospml",
+    "boofhead": "disciplines/bounded/rate.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/bounded/rate.expectedoutput",
+    "notes": "scale/half ported with the same @bound intervals enforced by explicit runtime checks. The source is an Osprey discipline-checker fixture with no main; rate.bh adds a driver and expectedoutput records verified Boofhead stdout. Osprey test harness not ported."
+  },
+  {
+    "source": "disciplines/dependent/src/main.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Osprey dependent-discipline checker entry serves the proof kernel over the checker protocol. Boofhead has no dependent types, proof kernel, or discipline checker seam."
+  },
+  {
+    "source": "disciplines/dependent/src/theorems.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Parses and kernel-checks theorem lines using proof::Surface/Checked/Environment. Boofhead has no dependent type theory or proof kernel; the erased role policy is represented directly in dependent_roundtrip/main.bh."
+  },
+  {
+    "source": "disciplines/dependent_roundtrip/src/access.ospml",
+    "boofhead": "disciplines/dependent_roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/dependent_roundtrip/dependent_roundtrip.expectedoutput",
+    "notes": "Inlined into main.bh. Theorem lines and dependent proofs are not expressible; canRead uses explicit str.eq role tests. Boofhead lacks closures, so Osprey's promote/read lambda arguments become top-level helpers; same output."
+  },
+  {
+    "source": "disciplines/dependent_roundtrip/src/main.ospml",
+    "boofhead": "disciplines/dependent_roundtrip/main.bh",
+    "status": "ported",
+    "expected_output": "disciplines/dependent_roundtrip/dependent_roundtrip.expectedoutput",
+    "notes": "Runnable Boofhead port; stdout matches Osprey expectedoutput. Osprey closure arguments in grantVia are replaced by concrete promote/read helpers."
+  },
+  {
+    "source": "disciplines/lean/src/citations.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Parses uses lean citations and re-checks pinned lean4export certificates with the Osprey proof kernel and file reads. Boofhead has no Lean certificate checker, proof kernel, or closures used by its map/fold helpers."
+  },
+  {
+    "source": "disciplines/lean/src/main.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Osprey leanexport checker entry serves Citations::judge over the checker protocol. Boofhead has no proof-kernel/discipline checker seam."
+  },
+  {
+    "source": "disciplines/lean_roundtrip/src/main.ospml",
+    "boofhead": "disciplines/lean_roundtrip/main.bh",
+    "status": "ported",
+    "expected_output": "disciplines/lean_roundtrip/lean_roundtrip.expectedoutput",
+    "notes": "Runnable Boofhead port; stdout matches Osprey expectedoutput. The Lean certificate check is absent in Boofhead, leaving the numeric merge behavior."
+  },
+  {
+    "source": "disciplines/lean_roundtrip/src/tally.ospml",
+    "boofhead": "disciplines/lean_roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/lean_roundtrip/lean_roundtrip.expectedoutput",
+    "notes": "merge(north, south) = north + south inlined into main.bh. The uses lean Nat.add_comm certificate is Osprey proof-kernel metadata with no Boofhead equivalent; numeric results are identical."
+  },
+  {
+    "source": "disciplines/passthrough/src/checker.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Osprey passthrough checker: marker rewriting, JSON replies, stderr parsing, import extern-stub signature parsing, and compiler subprocess capture using closures/JsonValue. Boofhead has no JSON library, import stub/checker seam, or closures; marker-rewrite concept is ported in bounded/erasure.bh."
+  },
+  {
+    "source": "disciplines/passthrough/src/main.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Reads a discipline request line from input() and prints Checker::answer JSON. Boofhead has no JSON API or discipline request seam."
+  },
+  {
+    "source": "disciplines/passthrough/tests/suite.ospml",
+    "boofhead": null,
+    "status": "not-applicable",
+    "expected_output": null,
+    "notes": "Osprey TAP self-tests for marker rewriting, stderr diagnostics, JSON replies, and extern-stub refusal. Depends on the Osprey test harness and checker protocol absent in Boofhead."
+  },
+  {
+    "source": "disciplines/roundtrip/src/count.ospml",
+    "boofhead": "disciplines/roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/roundtrip/roundtrip.expectedoutput",
+    "notes": "doubled/label/total inlined as functions in main.bh. Boofhead flattens the Osprey namespace/module imports into one file; results and output layout match."
+  },
+  {
+    "source": "disciplines/roundtrip/src/main.ospml",
+    "boofhead": "disciplines/roundtrip/main.bh",
+    "status": "ported",
+    "expected_output": "disciplines/roundtrip/roundtrip.expectedoutput",
+    "notes": "Runnable Boofhead port; stdout matches Osprey expectedoutput. Four Osprey modules are flattened into one Boofhead file."
+  },
+  {
+    "source": "disciplines/roundtrip/src/numbers.ospml",
+    "boofhead": "disciplines/roundtrip/main.bh",
+    "status": "equivalent",
+    "expected_output": "disciplines/roundtrip/roundtrip.expectedoutput",
+    "notes": "twice/describe inlined into main.bh. describe builds n=<int> with Buf because Boofhead has no str concatenation or interpolation; same output."
+  }
+]

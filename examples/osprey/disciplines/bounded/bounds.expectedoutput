@@ -1,0 +1,8 @@
+literal 5 = [5, 5]
+covers [5, 5] in [-10, 10] = true
+add [0, 100] + [50, 150] = [50, 250]
+subtract [0, 100] - [10, 20] = [-20, 90]
+multiply [-2, 3] * [-4, 5] = [-12, 15]
+add overflow = Unknown
+mul overflow = Unknown
+startsWith helper = true true
