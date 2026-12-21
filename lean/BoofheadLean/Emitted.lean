@@ -69,6 +69,7 @@ inductive Trap where
   | divzero
   | shift
   | unbound
+  | explicit
   | stuck
   deriving DecidableEq, Repr
 
@@ -155,6 +156,14 @@ def evalArith (op : ArithOp) (ty : Ty) (a b : Int) : EvalResult Int :=
   | .shl => evalShiftLeft ty a b
   | .shr => evalShiftRight ty a b
 
+/-- `math.abs` for a signed type: the magnitude is checked against the type
+    range, so the minimum value (`-2^(width-1)`, whose negation is not
+    representable) traps T0002 instead of wrapping. Unsigned values are
+    nonnegative and unchanged. -/
+def evalAbs (ty : Ty) (v : Int) : EvalResult Int :=
+  let a := if v < 0 then -v else v
+  if inRange ty a then .ok a else .trapped .overflow
+
 /- Expressions and statements of the supported emitted-C subset -/
 
 inductive Cmp where
@@ -194,6 +203,7 @@ inductive Expr where
   | len (slice : Nat)
   | load (slice : Nat) (idx : Expr) (ty : Ty)
   | arith (op : ArithOp) (ty : Ty) (a b : Expr)
+  | abs (ty : Ty) (e : Expr)
   | cmp (c : Cmp) (a b : Expr)
   deriving DecidableEq, Repr
 
@@ -263,6 +273,10 @@ def evalExpr (env : Env) (slices : Slices) : Expr → EvalResult Int
       match evalExpr env slices b with
       | .trapped t => .trapped t
       | .ok y => evalArith op ty x y
+  | .abs ty e =>
+    match evalExpr env slices e with
+    | .trapped t => .trapped t
+    | .ok v => evalAbs ty v
   | .cmp c a b =>
     match evalExpr env slices a with
     | .trapped t => .trapped t

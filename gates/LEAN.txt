@@ -12,12 +12,17 @@ core theorems FloatCast: truncInt_nan, truncInt_posInf, truncInt_negInf, truncIn
 core theorems Optimizer: pow2Div_nonneg, pow2Div_neg, pow2_div_correct, pow2_div_correct_int_pow, pow2_div_nat_correct, pow2_div_neg_seven, tdiv_neg_seven_two, floor_div_neg_seven_two, pow2_div_neg_seven_ne_floor, pow2_div_neg_one_eight, pow2_div_neg_nine_four, pow2Div_zero, pow2_div_concrete_trace, Interval, Interval, Interval, Interval, Interval, Interval, Interval, Interval, Interval, mem_ofTy_iff_inRange, bounds_elision_guard_quiet, bounds_elision_guard_quiet', bounds_elision_load_ok, evalArith_add_ok_of_interval, evalArith_sub_ok_of_interval, evalArith_mul_ok_of_interval, evalArith_add_ok_of_bounds, evalArith_sub_ok_of_bounds, concrete_bounds_guard_quiet, concrete_load_ok, interval_at_len_guard_fires, escaping_interval_guard_fires, escaping_interval_not_subset, escaping_index_load_traps, concrete_add_overflow_traps, concrete_add_at_ceiling_ok, concrete_mul_overflow_traps, escaping_add_interval_not_subset, concrete_interval_add_elision
 core theorems Regions: initial_wellFormed, step_preserves_wellFormed, store_enforces_cap, escape_rule, no_dangling_after_exit, deep_escape_rejected, equal_depth_escape_accepted, deep_store_rejected, same_depth_store_accepted, exit_drops_deep_binding, exit_keeps_shallow_binding, resource_closeSequence_reverse_open_order, resource_closeSequence_length, resource_closeSequence_mem, resource_closeSequence_reverse_reverse, resource_last_opened_closes_first, resource_open_appends, resource_exit_closes_reverse_open_order, resource_exit_empties_innermost_region, resource_opened_last_closed_first, nested_resources_close_inner_before_outer, resource_single_region_close_trace, resource_nested_inner_closes_first_trace, resource_nested_full_close_trace, le_joinDepth_left, le_joinDepth_right, joinDepth_comm, joinDepth_assoc, joinDepth_idempotent, joinDepth_loop_stable, joinDepth_le_iff, le_joinDepth_iff, joined_dest_rejects_both, branch_value_fits_joined_dest_left, branch_value_fits_joined_dest_right, joined_value_fits_iff, joined_deep_one_branch_rejected, joined_shallow_both_accepted, escape_at_joined_depth_iff, store_at_joined_cap_iff, joined_deep_one_branch_escape_rejected, joined_shallow_both_escape_accepted, joined_dest_store_accepted, joined_dest_deep_store_rejected
 core theorems Views: empty_summary_exclusive, empty_exclusive, step_preserves_exclusive, two_mut_same_root_rejected, mut_after_view_rejected, view_after_mut_rejected, store_view_rejected, return_view_rejected, end_statement_drops_views, two_views_same_root_accepted, disjoint_mut_and_view_accepted, alias_mut_trace_rejected, alias_mut_view_trace_rejected, stored_view_trace_rejected, accessRoot_extend, accessRoot_fieldAccess, accessRoot_indexAccess, accessRoot_append_path, accessRoot_eq_of_same_root, nested_mut_after_view_same_root_rejected, nested_view_after_mut_same_root_rejected, nested_two_mut_same_root_rejected, nested_disjoint_fields_mut_view_rejected, nested_field_mut_index_view_rejected, nested_view_after_view_same_root_accepted, nested_view_after_mut_disjoint_root_accepted, nested_begin_statement_clears_views, nested_end_statement_clears_views, nested_store_view_rejected, nested_return_view_rejected, nested_two_views_same_root_accepted, nested_disjoint_roots_mut_view_accepted, nested_copy_after_mut_same_root_accepted, nested_mut_after_view_trace_rejected, nested_alias_mut_view_trace_rejected, nested_alias_mut_trace_rejected, nested_stored_view_trace_rejected, nested_returned_view_trace_rejected, nested_view_cleared_then_mut_accepted
-emitted overflow: corpus/traps/overflow/main.bh sha256 2a4f57c2f41fd0c3 stmts 8
+emitted overflow: corpus/traps/overflow/main.bh sha256 2a4f57c2f41fd0c3 stmts 8 trap overflow (emitted_overflow_traps)
 emitted bounds: corpus/traps/bounds/main.bh sha256 c4678b58f0201723 sites 1
 emitted sum: examples/sum.bh sha256 46d282286bcfa69f stmts 5 machine cond=lt acc=add/i64 idx=add/u64
+emitted divzero: corpus/traps/divzero/main.bh sha256 f9d6c9697250598b stmts 7 trap divzero (emitted_divzero_traps)
+emitted shift: corpus/traps/shift/main.bh sha256 501ee01a1cfc6584 stmts 8 trap shift (emitted_shift_traps)
+emitted math_abs: corpus/traps/math_abs/main.bh sha256 0f6449a685058a0d stmts 5 trap overflow (emitted_math_abs_traps)
+emitted explicit: corpus/traps/explicit/main.bh sha256 78184ddae388107f stmts 3 trap explicit (emitted_explicit_traps)
+emitted bounds_str: corpus/traps/bounds_str/main.bh sha256 4898cc3f35e79452 stmts 6 trap bounds (emitted_bounds_str_traps)
 generated Lean check: ok
-axiom audit generated: ok (7 theorems, standard axioms only)
-generated theorems: emitted_overflow_traps, emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, emitted_bounds_sites_sound, emitted_sum_translation_valid, emitted_sum_valid, emitted_sum_sound
+axiom audit generated: ok (12 theorems, standard axioms only)
+generated theorems: emitted_overflow_traps, emitted_divzero_traps, emitted_shift_traps, emitted_math_abs_traps, emitted_explicit_traps, emitted_bounds_str_traps, emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, emitted_bounds_sites_sound, emitted_sum_translation_valid, emitted_sum_valid, emitted_sum_sound
 REJECT core affine-use-after-move-allowed: error at line 265 in theorem moved_slot_rejects
 REJECT core affine-release-released-allowed: error at line 272 in theorem released_slot_rejects
 REJECT core regions-store-ignores-cap: error at line 283 in theorem store_enforces_cap
@@ -29,13 +34,18 @@ REJECT core concurrency-join-accepts-joined: error at line 465 in theorem join_c
 REJECT core concurrency-exit-skips-join: error at line 445 in theorem taskStep_preserves_wellFormed
 REJECT emitted overflow-constant-254: error at line 28 in theorem emitted_overflow_traps
 REJECT emitted overflow-add-to-sub: error at line 28 in theorem emitted_overflow_traps
-REJECT emitted bounds-comparator-gt: error at line 27 in theorem emitted_bounds_sites_safe
-REJECT emitted bounds-missing-guard: error at line 27 in theorem emitted_bounds_sites_safe
-REJECT emitted bounds-wrong-index: error at line 27 in theorem emitted_bounds_sites_safe
-REJECT emitted sum-condition-le: error at line 74 in theorem emitted_sum_valid
-REJECT emitted sum-acc-add-to-sub: error at line 74 in theorem emitted_sum_valid
-REJECT emitted sum-idx-type-u32: error at line 74 in theorem emitted_sum_valid
-REJECT emitted sum-step-two: error at line 74 in theorem emitted_sum_valid
-REJECT emitted sum-load-wrong-index: error at line 71 in theorem emitted_sum_translation_valid
-negative mutations: 19 cases, all rejected
+REJECT emitted divzero-divisor-one: error at line 30 in theorem emitted_divzero_traps
+REJECT emitted shift-amount-seven: error at line 34 in theorem emitted_shift_traps
+REJECT emitted math-abs-constant-127: error at line 34 in theorem emitted_math_abs_traps
+REJECT emitted explicit-no-trap: error at line 34 in theorem emitted_explicit_traps
+REJECT emitted bounds-str-index-two: error at line 41 in theorem emitted_bounds_str_traps
+REJECT emitted bounds-comparator-gt: error at line 44 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-missing-guard: error at line 44 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-wrong-index: error at line 44 in theorem emitted_bounds_sites_safe
+REJECT emitted sum-condition-le: error at line 91 in theorem emitted_sum_valid
+REJECT emitted sum-acc-add-to-sub: error at line 91 in theorem emitted_sum_valid
+REJECT emitted sum-idx-type-u32: error at line 91 in theorem emitted_sum_valid
+REJECT emitted sum-step-two: error at line 91 in theorem emitted_sum_valid
+REJECT emitted sum-load-wrong-index: error at line 88 in theorem emitted_sum_translation_valid
+negative mutations: 24 cases, all rejected
 result: PASS

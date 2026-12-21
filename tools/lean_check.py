@@ -53,6 +53,22 @@ PROGRAMS = {
     "overflow": "corpus/traps/overflow/main.bh",
     "bounds": "corpus/traps/bounds/main.bh",
     "sum": "examples/sum.bh",
+    "divzero": "corpus/traps/divzero/main.bh",
+    "shift": "corpus/traps/shift/main.bh",
+    "math_abs": "corpus/traps/math_abs/main.bh",
+    "explicit": "corpus/traps/explicit/main.bh",
+    "bounds_str": "corpus/traps/bounds_str/main.bh",
+}
+
+# Straight-line reflected functions: program key -> (Lean definition name,
+# generated theorem name, expected trap constructor).
+STRAIGHT_PROGRAMS = {
+    "overflow": ("emittedOverflowFunc", "emitted_overflow_traps", "overflow"),
+    "divzero": ("emittedDivzeroFunc", "emitted_divzero_traps", "divzero"),
+    "shift": ("emittedShiftFunc", "emitted_shift_traps", "shift"),
+    "math_abs": ("emittedMathAbsFunc", "emitted_math_abs_traps", "overflow"),
+    "explicit": ("emittedExplicitFunc", "emitted_explicit_traps", "explicit"),
+    "bounds_str": ("emittedBoundsStrFunc", "emitted_bounds_str_traps", "bounds"),
 }
 
 SCALAR_TYPES = {
@@ -217,9 +233,11 @@ def split_top_level(text: str) -> list[str]:
 
 
 class Parser:
-    def __init__(self, slices: dict[str, int] | None = None):
+    def __init__(self, slices: dict[str, int] | None = None,
+                 lazy_slices: bool = False):
         self.vars: dict[str, int] = {}
         self.slices: dict[str, int] = slices or {}
+        self.lazy_slices = lazy_slices
 
     def var_id(self, name: str) -> int:
         if name not in self.vars:
@@ -228,46 +246,70 @@ class Parser:
 
     def slice_id(self, name: str) -> int:
         if name not in self.slices:
-            raise TranslationError(f"unknown slice parameter {name}")
+            if self.lazy_slices:
+                self.slices[name] = len(self.slices)
+            else:
+                raise TranslationError(f"unknown slice parameter {name}")
         return self.slices[name]
 
     def expr(self, text: str):
         s = text.strip().rstrip(";").strip()
         # checked integer call
-        m = re.match(r"^boofhead_(add|sub|mul)_([iu]\d+)\s*\((.*)\)$", s)
+        m = re.match(r"^boofhead_(add|sub|mul|div|rem)_([iu]\d+)\s*\((.*)\)$", s)
         if m:
             args = split_top_level(m.group(3))
             if len(args) < 2:
                 raise TranslationError(f"arithmetic call has too few arguments: {s}")
             return ("arith", m.group(1), m.group(2),
                     self.expr(args[0]), self.expr(args[1]))
-        # scalar literal, with optional cast wrapper
-        m = re.match(r"^\(\((\w+)\)\s*\(?(-?\d+)ULL\)?\)$", s)
+        # math.abs call
+        m = re.match(r"^boofhead_math_abs_([iu]\d+)\s*\((.*)\)$", s)
+        if m:
+            args = split_top_level(m.group(2))
+            if not args:
+                raise TranslationError(f"math.abs call has no argument: {s}")
+            return ("abs", m.group(1), self.expr(args[0]))
+        # scalar literal, with optional cast wrapper and C suffix
+        lit = r"(-?\d+)(?:ULL|ull|UL|ul|LL|ll|U|u|L|l)?"
+        m = re.match(rf"^\(\((\w+)\)\s*\(?{lit}\)?\)$", s)
         if m:
             return ("lit", int(m.group(2)))
-        m = re.match(r"^(-?\d+)ULL$", s)
+        m = re.match(rf"^{lit}$", s)
         if m:
             return ("lit", int(m.group(1)))
         # slice length
         m = re.match(r"^(?:\((\w+)\)|(\w+))\.len$", s)
         if m:
             name = m.group(1) or m.group(2)
-            if name in self.slices:
+            if name in self.slices or self.lazy_slices:
                 return ("len", self.slice_id(name))
         # slice/array load
         m = re.match(r"^\(\((?:const\s+)?(\w+)\s*\*\)\(\((\w+)\)\.data\)\)\[(.+)\]$", s)
         if m:
             ty = SCALAR_TYPES.get(m.group(1), m.group(1))
             return ("load", self.slice_id(m.group(2)), self.expr(m.group(3)), ty)
+        # direct slice load without a cast: ((s).data)[i]
+        m = re.match(r"^\(\((\w+)\)\.data\)\[(.+)\]$", s)
+        if m:
+            return ("load", self.slice_id(m.group(1)), self.expr(m.group(2)), "u8")
+        # shift with optional cast operands: (u8)x << y
+        m = re.match(r"^(?:\((\w+)\)\s*)?(\w+)\s*(<<|>>)\s*(?:\((\w+)\)\s*)?(\w+)$", s)
+        if m:
+            lty, lhs, op, rty, rhs = m.groups()
+            ty = lty or rty or "u64"
+            return ("arith", "shl" if op == "<<" else "shr", ty,
+                    self.expr(lhs), self.expr(rhs))
         # plain variable
         m = re.match(r"^([A-Za-z_]\w*)$", s)
         if m:
             return ("var", self.var_id(m.group(1)))
-        # cast around a variable or literal: ((u8)(v1))
+        # cast around a variable, literal or shift: ((u8)(v1))
         m = re.match(r"^\(\((\w+)\)\s*\((.+)\)\)$", s)
         if m:
             inner = self.expr(m.group(2))
             if inner[0] in ("lit", "var"):
+                return inner
+            if inner[0] == "arith" and inner[1] in ("shl", "shr"):
                 return inner
             raise TranslationError(f"unsupported runtime cast in expression: {s}")
         raise TranslationError(f"unsupported emitted C expression: {s}")
@@ -282,6 +324,25 @@ class Parser:
             return None
         if t.startswith("return "):
             return ("ret", self.expr(t[len("return "):]))
+        # single-line trap guard: if (cond) { boofhead_shift(...); }
+        m = re.match(r"^if\s*\((.*)\)\s*\{\s*boofhead_(\w+)\(.*\);\s*\}$", t)
+        if m:
+            cond_text, helper = m.group(1), m.group(2)
+            trap_map = {"shift": "shift", "bounds": "bounds"}
+            if helper not in trap_map:
+                raise TranslationError(f"unsupported emitted guard helper {helper}: {s}")
+            cm = re.match(r"^(\w+)\s*(>=|>|<=|<|==|!=)\s*(.+)$", cond_text.strip())
+            if not cm:
+                raise TranslationError(f"cannot parse emitted guard condition: {s}")
+            cmp_map = {">=": "ge", ">": "gt", "<=": "le", "<": "lt",
+                       "==": "eq", "!=": "ne"}
+            return ("guardTrap",
+                    ("cmp", cmp_map[cm.group(2)],
+                     self.expr(cm.group(1)), self.expr(cm.group(3))),
+                    trap_map[helper])
+        # unconditional explicit trap
+        if re.match(r"^boofhead_os_trap_at\s*\(", t):
+            return ("guardTrap", ("lit", 1), "explicit")
         if t.startswith("if "):
             raise TranslationError(f"unexpected if in straight-line parser: {s}")
         if t.startswith("for "):
@@ -310,7 +371,7 @@ class Parser:
 
 
 def parse_straight_function(sig: str, body: list[str]) -> tuple[list, Parser]:
-    parser = Parser({})
+    parser = Parser({}, lazy_slices=True)
     stmts: list = []
     for raw in body[1:]:
         line = raw.strip()
@@ -541,6 +602,8 @@ def lean_expr(e) -> str:
         return f"(.load {e[1]} {lean_expr(e[2])} .{e[3]})"
     if k == "arith":
         return f"(.arith .{e[1]} .{e[2]} {lean_expr(e[3])} {lean_expr(e[4])})"
+    if k == "abs":
+        return f"(.abs .{e[1]} {lean_expr(e[2])})"
     if k == "cmp":
         return f"(.cmp .{e[1]} {lean_expr(e[2])} {lean_expr(e[3])})"
     raise TranslationError(f"unknown AST expr {e!r}")
@@ -624,13 +687,24 @@ def lean_bounds_sites(sites: list[dict], indent: int = 0) -> str:
     return "[\n" + ",\n".join(items) + f"\n{pad}]"
 
 
-def translate_overflow(c_text: str) -> dict:
+def translate_straight(c_text: str) -> dict:
+    """Reflect the scalar subset of `boofhead_main` as a straight-line Func."""
     _, suffix = split_emitted(c_text)
     sig, body = extract_function(suffix, "boofhead_main")
     stmts, parser = parse_straight_function(sig, body)
     if not stmts:
-        raise TranslationError("overflow function translated to no statements")
+        raise TranslationError("straight-line function translated to no statements")
     return {"func": stmts, "vars": len(parser.vars)}
+
+
+def translate_program(key: str, c_text: str) -> dict:
+    if key in STRAIGHT_PROGRAMS:
+        return translate_straight(c_text)
+    if key == "bounds":
+        return translate_bounds(c_text)
+    if key == "sum":
+        return translate_sum(c_text)
+    raise TranslationError(f"no translator for program {key}")
 
 
 def translate_bounds(c_text: str) -> dict:
@@ -659,15 +733,16 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
         "open BoofheadLean.Emitted",
         "",
     ]
-    for key in ("overflow", "bounds", "sum"):
+    for key in PROGRAMS:
         if key not in artifacts:
             continue
         program, digest = sources[key]
         parts.append(f"-- source: {program}")
         parts.append(f"-- emitted_c_sha256: {digest}")
-        if key == "overflow":
+        if key in STRAIGHT_PROGRAMS:
             a = artifacts[key]
-            parts.append("def emittedOverflowFunc : Func :=")
+            name, _, _ = STRAIGHT_PROGRAMS[key]
+            parts.append(f"def {name} : Func :=")
             parts.append(lean_func(a["func"], 2))
             parts.append(f"-- reflected scalar variables: {a['vars']}")
         elif key == "bounds":
@@ -822,7 +897,10 @@ STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 # sync with that template; the audit fails if a name here is absent from
 # the generated module.
 GENERATED_THEOREMS = [
-    "emitted_overflow_traps", "emitted_bounds_sites_nonempty",
+    "emitted_overflow_traps", "emitted_divzero_traps", "emitted_shift_traps",
+    "emitted_math_abs_traps", "emitted_explicit_traps",
+    "emitted_bounds_str_traps",
+    "emitted_bounds_sites_nonempty",
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
 ]
@@ -844,6 +922,16 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          suffix_replace("u8 v1 = ((u8)255ULL);", "u8 v1 = ((u8)254ULL);")),
         ("overflow-add-to-sub", "overflow", "emitted_overflow_traps",
          suffix_replace("boofhead_add_u8(t3, t4,", "boofhead_sub_u8(t3, t4,")),
+        ("divzero-divisor-one", "divzero", "emitted_divzero_traps",
+         suffix_replace("i64 v1 = ((i64)0ULL);", "i64 v1 = ((i64)1ULL);")),
+        ("shift-amount-seven", "shift", "emitted_shift_traps",
+         suffix_replace("u8 v2 = ((u8)8ULL);", "u8 v2 = ((u8)7ULL);")),
+        ("math-abs-constant-127", "math_abs", "emitted_math_abs_traps",
+         suffix_replace("i8 v1 = ((i8)(-128ULL));", "i8 v1 = ((i8)(-127ULL));")),
+        ("explicit-no-trap", "explicit", "emitted_explicit_traps",
+         lambda text: _remove_unique_line(text, "boofhead_os_trap_at")),
+        ("bounds-str-index-two", "bounds_str", "emitted_bounds_str_traps",
+         suffix_replace("uint64_t t4 = ((u64)3ULL);", "uint64_t t4 = ((u64)2ULL);")),
         ("bounds-comparator-gt", "bounds", "emitted_bounds_sites_safe",
          suffix_replace("if (t6 >= (v1).len)", "if (t6 > (v1).len)")),
         ("bounds-missing-guard", "bounds", "emitted_bounds_sites_safe",
@@ -863,19 +951,18 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
     ]
 
 
-def _remove_bounds_guard(text: str) -> str:
+def _remove_unique_line(text: str, needle: str) -> str:
     prefix, suffix = split_emitted(text)
     lines = suffix.splitlines(keepends=True)
-    changed = 0
-    out = []
-    for line in lines:
-        if "boofhead_bounds" in line:
-            changed += 1
-            continue
-        out.append(line)
+    out = [line for line in lines if needle not in line]
+    changed = len(lines) - len(out)
     if changed != 1:
-        raise Failure(f"expected one bounds guard line to remove, found {changed}")
+        raise Failure(f"expected one line containing {needle!r}, found {changed}")
     return prefix + "".join(out)
+
+
+def _remove_bounds_guard(text: str) -> str:
+    return _remove_unique_line(text, "boofhead_bounds")
 
 
 def check_failure_at(log: subprocess.CompletedProcess, file: Path, theorem: str) -> tuple[bool, str]:
@@ -1083,12 +1170,7 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
     for key, program in PROGRAMS.items():
         c_text, digest, _ = compile_emitted(program)
         emitted[key] = (c_text, digest)
-        if key == "overflow":
-            artifacts[key] = translate_overflow(c_text)
-        elif key == "bounds":
-            artifacts[key] = translate_bounds(c_text)
-        elif key == "sum":
-            artifacts[key] = translate_sum(c_text)
+        artifacts[key] = translate_program(key, c_text)
     template = TEMPLATE.read_text(encoding="utf-8")
     sources = {key: (PROGRAMS[key], emitted[key][1]) for key in PROGRAMS}
     gen_text = generate_lean(artifacts, sources, template)
@@ -1099,15 +1181,21 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
         lines.append("generated Lean check: FAILED")
         lines.append((res.stdout + res.stderr).strip())
         return False, artifacts, {}, gen_text
-    lines.append(f"emitted overflow: {PROGRAMS['overflow']} sha256 {emitted['overflow'][1][:16]} "
-                 f"stmts {len(artifacts['overflow']['func'])}")
-    lines.append(f"emitted bounds: {PROGRAMS['bounds']} sha256 {emitted['bounds'][1][:16]} "
-                 f"sites {len(artifacts['bounds']['sites'])}")
-    lines.append(f"emitted sum: {PROGRAMS['sum']} sha256 {emitted['sum'][1][:16]} "
-                 f"stmts {len(artifacts['sum']['func'])} machine "
-                 f"cond={artifacts['sum']['machine']['condCmp']} "
-                 f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
-                 f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
+    for key in PROGRAMS:
+        digest = emitted[key][1]
+        if key in STRAIGHT_PROGRAMS:
+            _, theorem, trap = STRAIGHT_PROGRAMS[key]
+            lines.append(f"emitted {key}: {PROGRAMS[key]} sha256 {digest[:16]} "
+                         f"stmts {len(artifacts[key]['func'])} trap {trap} ({theorem})")
+        elif key == "bounds":
+            lines.append(f"emitted bounds: {PROGRAMS['bounds']} sha256 {emitted['bounds'][1][:16]} "
+                         f"sites {len(artifacts['bounds']['sites'])}")
+        elif key == "sum":
+            lines.append(f"emitted sum: {PROGRAMS['sum']} sha256 {emitted['sum'][1][:16]} "
+                         f"stmts {len(artifacts['sum']['func'])} machine "
+                         f"cond={artifacts['sum']['machine']['condCmp']} "
+                         f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
+                         f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
     lines.append("generated Lean check: ok")
     # Compiled axiom audit of the generated theorems, in a copy of the
     # generated module with #print axioms appended after its final `end`.
@@ -1160,12 +1248,7 @@ def run_emitted_mutations(lines: list[str], emitted: dict[str, tuple[str, str]])
             c_text, _ = emitted[key]
             mutated_c = mutator(c_text)
             (muts_dir / f"{name}.c").write_text(mutated_c, encoding="utf-8")
-            if key == "overflow":
-                artifacts = {"overflow": translate_overflow(mutated_c)}
-            elif key == "bounds":
-                artifacts = {"bounds": translate_bounds(mutated_c)}
-            else:
-                artifacts = {"sum": translate_sum(mutated_c)}
+            artifacts = {key: translate_program(key, mutated_c)}
             sources = {key: (PROGRAMS[key], sha256_text(mutated_c))}
             gen = generate_lean(artifacts, sources, template)
             out = muts_dir / f"{name}.lean"

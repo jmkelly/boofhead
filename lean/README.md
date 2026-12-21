@@ -143,7 +143,7 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
 ### `BoofheadLean/Emitted.lean` + generated module — reflected emitted C
 
 `tools/lean_check.py` runs `BOOFHEAD_KEEP_C=1 ./boofhead build <program>` for
-three checked-in programs, reads the emitted C after the generated-code marker
+eight checked-in programs, reads the emitted C after the generated-code marker
 `typedef struct { uint8_t _pad; } boofhead_unit;`, and reflects a clearly
 specified subset into `BoofheadEmitted.*` definitions in
 `build/lean/generated/GeneratedEmitted.lean`:
@@ -179,6 +179,11 @@ specified subset into `BoofheadEmitted.*` definitions in
    `sumInt xs`; the bounds-elided load is checked and no bounds or overflow
    trap occurs. `emitted_sum_sound` instantiates that theorem for the actual
    emitted machine.
+4. **Straight-line trap programs.** `corpus/traps/divzero`, `shift`,
+   `math_abs`, `explicit` and `bounds_str` reflect checked division, shift
+   guards, `math.abs`, `boofhead_os_trap_at` and a string load; the first
+   four reach `.divzero`, `.shift`, `.overflow`, `.explicit` and the last
+   (`emittedBoundsStrFunc`) traps `.bounds` for any length-3 string contents.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -209,6 +214,11 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | --- | --- |
 | `overflow-constant-254` | `emitted_overflow_traps` |
 | `overflow-add-to-sub` | `emitted_overflow_traps` |
+| `divzero-divisor-one` | `emitted_divzero_traps` |
+| `shift-amount-seven` | `emitted_shift_traps` |
+| `math-abs-constant-127` | `emitted_math_abs_traps` |
+| `explicit-no-trap` | `emitted_explicit_traps` |
+| `bounds-str-index-two` | `emitted_bounds_str_traps` |
 | `bounds-comparator-gt` | `emitted_bounds_sites_safe` |
 | `bounds-missing-guard` | `emitted_bounds_sites_safe` |
 | `bounds-wrong-index` | `emitted_bounds_sites_safe` |
@@ -226,12 +236,14 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   translation-validation slice of emitted C, not a C compiler correctness
   proof.
 - The emitted-C translator deliberately handles only a specified subset:
-  scalar locals, copies, `(slice).len`, slice loads, checked `add/sub/mul`
-  calls, explicit `boofhead_bounds` guards and the simple `F_sum_sum` loop
-  shape. Opaque runtime/output calls and stack instrumentation are omitted
-  from the scalar model; they are assumed not to change reflected scalar
-  bindings or trap. Unsupported constructs raise a translation error rather
-  than being silently accepted.
+  scalar locals, copies, `(slice).len`, slice loads, checked `add/sub/mul/div/rem`
+  calls, shift guards, `math.abs`, explicit `boofhead_bounds` guards,
+  `boofhead_os_trap_at` and the simple `F_sum_sum` loop shape. Opaque runtime
+  calls and stack instrumentation are omitted from the scalar model; they are
+  assumed not to change reflected scalar bindings or trap. Unsupported
+  constructs raise a translation error rather than being silently accepted.
+  Traps raised inside runtime helpers (float casts, recursion/stack, tasks,
+  vec operations) are not yet reflected.
 - Bounds-site reflection checks the syntactic guard/access pairing and
   comparator in the selected printed pattern; it is not a general dataflow
   analysis of arbitrary emitted C. The general soundness theorem covers the

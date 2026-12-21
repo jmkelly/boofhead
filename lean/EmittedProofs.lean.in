@@ -6,6 +6,23 @@
 theorem emitted_overflow_traps :
     runFunc emptySlices emittedOverflowFunc = .trapped .overflow := by decide
 
+theorem emitted_divzero_traps :
+    runFunc emptySlices emittedDivzeroFunc = .trapped .divzero := by decide
+
+theorem emitted_shift_traps :
+    runFunc emptySlices emittedShiftFunc = .trapped .shift := by decide
+
+theorem emitted_math_abs_traps :
+    runFunc emptySlices emittedMathAbsFunc = .trapped .overflow := by decide
+
+theorem emitted_explicit_traps :
+    runFunc emptySlices emittedExplicitFunc = .trapped .explicit := by decide
+
+theorem emitted_bounds_str_traps (xs : List Int) (hlen : xs.length = 3) :
+    runFunc (fun _ => xs) emittedBoundsStrFunc = .trapped .bounds := by
+  simp [runFunc, execStmts, evalExpr, emittedBoundsStrFunc, hlen, setVar,
+    Cmp.holds]
+
 theorem emitted_bounds_sites_nonempty :
     0 < emittedBoundsSites.length := by decide
 
