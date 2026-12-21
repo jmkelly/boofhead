@@ -1,11 +1,8 @@
 # Boofhead Lean 4 proof gate
 
 This directory is a self-contained Lean 4 Lake project pinned to
-`leanprover/lean4:v4.25.0` with no Mathlib, no external packages and no network
-access at check time. It formalizes core Boofhead safety/reasoning invariants
-and reflects a clearly specified subset of the C emitted by the checked-in
-`./boofhead` compiler into Lean, so the bridge proves properties of compiler
-output rather than hand-written copies alone.
+`leanprover/lean4:v4.25.0` with no Mathlib, no external packages and no network access at check time.
+It formalizes core Boofhead safety/reasoning invariants and reflects a clearly specified subset of the C emitted by the checked-in `./boofhead` compiler into Lean, so the bridge proves properties of compiler output rather than hand-written copies alone.
 
 The gate entry point is `tools/lean_check.py`:
 
@@ -17,14 +14,12 @@ python3 tools/lean_check.py --record    # also writes gates/LEAN.txt
 
 `--check` builds the Lean library, checks every core module with
 `-DwarningAsError=true`, compiles the selected Boofhead programs, generates the
-reflected Lean module, checks it, and runs all negative mutation tests. It
-exits 0 only if every check passes and every mutant is rejected. `--record`
-does the same and records the exact compiler/Lean hashes, reflected values and
-results in `gates/LEAN.txt`.
+reflected Lean module, checks it, and runs all negative mutation tests. It exits 0 only if every check passes and every mutant is rejected.
+`--record` does the same and records the exact compiler/Lean hashes, reflected
+values and results in `gates/LEAN.txt`.
 
-Generated and mutation artifacts live under `build/lean/` (already ignored by
-the repository) and `lean/.lake/` is ignored by `lean/.gitignore`. No compiler
-source, bootstrap C, or central documentation is changed by this gate.
+Generated and mutation artifacts live under `build/lean/` (already ignored by the repository) and `lean/.lake/` is ignored by `lean/.gitignore`.
+No compiler source, bootstrap C, or central documentation is changed by this gate.
 
 ## Proof pattern
 
@@ -172,16 +167,14 @@ specified subset into `BoofheadEmitted.*` definitions in
    `sumInt xs`; the bounds-elided load is checked and no bounds or overflow
    trap occurs. `emitted_sum_sound` instantiates that theorem for the actual
    emitted machine.
-4. **Straight-line trap programs.** `corpus/traps/divzero`, `shift`, `math_abs`,
-   `explicit` and `bounds_str` reflect checked division, shift guards, `math.abs`,
-   `boofhead_os_trap_at` and a string load, reaching `.divzero`, `.shift`,
-   `.overflow`, `.explicit` and (the last) `.bounds` for any length-3 contents.
-5. **Runtime string scan bounds — `corpus/traps/str_scan_bounds/main.bh`.**
-   Each emitted `boofhead_str_scan` call is reflected with its resolved string
-   length, `start`, `end` and stop byte. `str_scan_end_gt_len_traps` proves the
-   helper model traps `.bounds` before scanning when `end > len`, and
-   `emitted_str_scan_bounds_traps` proves the reflected calls with `end > len`
-   trap. This models the runtime helper, not the C implementation.
+4. **Trap programs.** `divzero`, `shift`, `math_abs`, `explicit`, `bounds_str`,
+   `str_scan_bounds` and `container_after_release` reflect checked arithmetic,
+   shift guards, `math.abs`, an explicit trap, string loads, the runtime
+   `str_scan` guard and a vec shape machine; the generated theorems reach
+   `.divzero`, `.shift`, `.overflow`, `.explicit` and `.bounds` (the last from
+   the length-3 string load, the reflected `end > len` scan calls, and the
+   index-2 vec access). Both the scan helper and the vec runtime are modelled,
+   not proved from their C implementations.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -218,6 +211,7 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `explicit-no-trap` | `emitted_explicit_traps` |
 | `bounds-str-index-two` | `emitted_bounds_str_traps` |
 | `str-scan-end-nine` | `emitted_str_scan_bounds_traps` |
+| `container-index-zero` | `emitted_container_traps` |
 | `bounds-comparator-gt` | `emitted_bounds_sites_safe` |
 | `bounds-missing-guard` | `emitted_bounds_sites_safe` |
 | `bounds-wrong-index` | `emitted_bounds_sites_safe` |
@@ -241,8 +235,13 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   calls and stack instrumentation are omitted from the scalar model; they are
   assumed not to change reflected scalar bindings or trap. Unsupported
   constructs raise a translation error rather than being silently accepted.
-  Traps raised inside runtime helpers (float casts, recursion/stack, tasks,
-  vec operations) are not yet reflected.
+  Traps raised inside runtime helpers (float casts, recursion/stack, tasks)
+  are not yet reflected.
+- The vec bridge is an abstract shape machine: `with_cap`, `push` and
+  `release` update length/capacity/liveness, not element values. The container
+  theorem proves the emitted `index >= len` guard against that model; it does
+  not prove the C runtime's `boofhead_vec_push`, `_with_cap` or `_release`
+  implementations, allocation, or the data they store.
 - Bounds-site reflection checks the syntactic guard/access pairing and
   comparator in the selected printed pattern; it is not a general dataflow
   analysis of arbitrary emitted C. The general soundness theorem covers the
