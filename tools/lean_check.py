@@ -1,0 +1,1065 @@
+#!/usr/bin/env python3
+"""Lean 4 proof gate for Boofhead.
+
+Checks the machine-checked Lean models in `lean/BoofheadLean/` (affine moves
+and consuming release, region depth/escape, statement-scoped views and
+exclusivity, Frozen sharing/pure kernels and task/region join), then compiles
+selected Boofhead programs with the checked-in `./boofhead` compiler, reflects
+a clearly specified subset of the emitted C into Lean, and checks the static
+theorems about that generated code.
+
+It also runs negative mutation tests: both the Lean models (weakened guards)
+and the emitted C artifacts are deliberately broken, and Lean must reject each
+mutant at the named theorem.
+
+Run from the repository root:
+
+  python3 tools/lean_check.py --check
+  python3 tools/lean_check.py --record    # also writes gates/LEAN.txt
+
+Exit codes: 0 every check passed, 1 a check or mutation failed, 3 tooling or
+translation error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+from concurrent.futures import ThreadPoolExecutor
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LEAN_DIR = ROOT / "lean"
+BOOFHEAD = ROOT / "boofhead"
+GATE = ROOT / "gates" / "LEAN.txt"
+TEMPLATE = LEAN_DIR / "EmittedProofs.lean.in"
+BUILD = ROOT / "build" / "lean"
+GEN_DIR = BUILD / "generated"
+MUT_DIR = BUILD / "mutants"
+CACHE_DIR = BUILD / "cache"
+TMP_DIR = BUILD / "tmp"
+OBJ_DIR = BUILD / "obj"
+TIMEOUT = 180
+
+PROGRAMS = {
+    "overflow": "corpus/traps/overflow/main.bh",
+    "bounds": "corpus/traps/bounds/main.bh",
+    "sum": "examples/sum.bh",
+}
+
+SCALAR_TYPES = {
+    "u8": "u8", "u16": "u16", "u32": "u32", "u64": "u64",
+    "i8": "i8", "i16": "i16", "i32": "i32", "i64": "i64",
+    "uint8_t": "u8", "uint16_t": "u16", "uint32_t": "u32", "uint64_t": "u64",
+    "int8_t": "i8", "int16_t": "i16", "int32_t": "i32", "int64_t": "i64",
+}
+
+MARKER = "typedef struct { uint8_t _pad; } boofhead_unit;"
+
+
+class Failure(Exception):
+    """A required step failed."""
+
+
+class TranslationError(Failure):
+    """The emitted C did not match the clearly specified reflected subset."""
+
+
+def lean_env() -> dict[str, str]:
+    env = dict(os.environ)
+    elan = Path.home() / ".elan" / "bin"
+    if elan.is_dir():
+        env["PATH"] = f"{elan}:{env.get('PATH', '')}"
+    return env
+
+
+def run(argv: list[str], cwd: Path = ROOT, env: dict[str, str] | None = None,
+        timeout: int = TIMEOUT) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            [str(a) for a in argv], cwd=str(cwd), env=env or lean_env(),
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failure(f"cannot run {' '.join(map(str, argv))}: {exc}")
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def tool_version() -> dict[str, str]:
+    lean = shutil.which("lean", path=lean_env().get("PATH", ""))
+    lake = shutil.which("lake", path=lean_env().get("PATH", ""))
+    if not lean or not lake:
+        raise Failure("lean/lake not found; install the elan toolchain leanprover/lean4:v4.25.0")
+    lv = run([lean, "--version"])
+    kv = run([lake, "--version"])
+    if lv.returncode != 0 or kv.returncode != 0:
+        raise Failure("cannot query lean/lake version")
+    return {
+        "lean": lv.stdout.strip().splitlines()[0],
+        "lake": kv.stdout.strip().splitlines()[0],
+        "python": sys.version.split()[0],
+        "compiler": sha256_file(ROOT / "bootstrap" / "boofhead-c.c"),
+    }
+
+
+def lean_run(file: Path, warning_error: bool = True) -> subprocess.CompletedProcess:
+    argv = ["lake", "env", "lean"]
+    if warning_error:
+        argv.append("-DwarningAsError=true")
+    argv.append(str(file))
+    return run(argv, cwd=LEAN_DIR)
+
+
+def compile_emitted(program: str) -> tuple[str, str, Path]:
+    """Build one Boofhead program with BOOFHEAD_KEEP_C=1 and return its emitted C."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    for d in (GEN_DIR, MUT_DIR, CACHE_DIR, TMP_DIR, OBJ_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+    rel = Path(program)
+    stem = rel.parent.name + "_" + rel.parent.parent.name + "_" + rel.stem
+    out = OBJ_DIR / stem
+    env = lean_env()
+    env.update({
+        "BOOFHEAD_KEEP_C": "1",
+        "BOOFHEAD_TMPDIR": str(TMP_DIR),
+        "BOOFHEAD_CACHE": str(CACHE_DIR),
+    })
+    done = run([BOOFHEAD, "build", str(rel), "-o", str(out)], cwd=ROOT, env=env)
+    if done.returncode != 0:
+        raise Failure(f"compiling {program} failed: {done.stderr.strip() or done.stdout.strip()}")
+    lines = [ln.strip() for ln in done.stdout.splitlines() if ln.strip()]
+    if not lines:
+        raise Failure(f"compiling {program} printed no emitted C path")
+    cpath = Path(lines[-1])
+    if not cpath.is_file():
+        raise Failure(f"emitted C for {program} not found at {cpath}")
+    text = cpath.read_text(encoding="utf-8", errors="replace")
+    return text, sha256_text(text), cpath
+
+
+def split_emitted(text: str) -> tuple[str, str]:
+    idx = text.find(MARKER)
+    if idx < 0:
+        raise TranslationError("emitted C has no generated-code marker")
+    return text[:idx], text[idx:]
+
+
+def extract_function(suffix: str, name: str) -> tuple[str, list[str]]:
+    lines = suffix.splitlines()
+    start = None
+    sig = ""
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if re.search(rf"\b{re.escape(name)}\s*\([^;]*\)\s*\{{", stripped) and not stripped.startswith("//"):
+            start = i
+            sig = stripped
+            break
+    if start is None:
+        raise TranslationError(f"function {name} not found in emitted C")
+    depth = 0
+    body: list[str] = []
+    for line in lines[start:]:
+        cleaned = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+        for ch in cleaned:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+        body.append(line)
+        if depth == 0 and len(body) > 1:
+            break
+    if depth != 0:
+        raise TranslationError(f"unbalanced braces while extracting {name}")
+    return sig, body
+
+
+def split_top_level(text: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    in_str = False
+    escaped = False
+    for i, ch in enumerate(text):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    parts.append(text[start:].strip())
+    return parts
+
+
+class Parser:
+    def __init__(self, slices: dict[str, int] | None = None):
+        self.vars: dict[str, int] = {}
+        self.slices: dict[str, int] = slices or {}
+
+    def var_id(self, name: str) -> int:
+        if name not in self.vars:
+            self.vars[name] = len(self.vars)
+        return self.vars[name]
+
+    def slice_id(self, name: str) -> int:
+        if name not in self.slices:
+            raise TranslationError(f"unknown slice parameter {name}")
+        return self.slices[name]
+
+    def expr(self, text: str):
+        s = text.strip().rstrip(";").strip()
+        # checked integer call
+        m = re.match(r"^boofhead_(add|sub|mul)_([iu]\d+)\s*\((.*)\)$", s)
+        if m:
+            args = split_top_level(m.group(3))
+            if len(args) < 2:
+                raise TranslationError(f"arithmetic call has too few arguments: {s}")
+            return ("arith", m.group(1), m.group(2),
+                    self.expr(args[0]), self.expr(args[1]))
+        # scalar literal, with optional cast wrapper
+        m = re.match(r"^\(\((\w+)\)\s*\(?(-?\d+)ULL\)?\)$", s)
+        if m:
+            return ("lit", int(m.group(2)))
+        m = re.match(r"^(-?\d+)ULL$", s)
+        if m:
+            return ("lit", int(m.group(1)))
+        # slice length
+        m = re.match(r"^(?:\((\w+)\)|(\w+))\.len$", s)
+        if m:
+            name = m.group(1) or m.group(2)
+            if name in self.slices:
+                return ("len", self.slice_id(name))
+        # slice/array load
+        m = re.match(r"^\(\((?:const\s+)?(\w+)\s*\*\)\(\((\w+)\)\.data\)\)\[(.+)\]$", s)
+        if m:
+            ty = SCALAR_TYPES.get(m.group(1), m.group(1))
+            return ("load", self.slice_id(m.group(2)), self.expr(m.group(3)), ty)
+        # plain variable
+        m = re.match(r"^([A-Za-z_]\w*)$", s)
+        if m:
+            return ("var", self.var_id(m.group(1)))
+        # cast around a variable or literal: ((u8)(v1))
+        m = re.match(r"^\(\((\w+)\)\s*\((.+)\)\)$", s)
+        if m:
+            inner = self.expr(m.group(2))
+            if inner[0] in ("lit", "var"):
+                return inner
+            raise TranslationError(f"unsupported runtime cast in expression: {s}")
+        raise TranslationError(f"unsupported emitted C expression: {s}")
+
+    def stmt(self, line: str):
+        s = line.strip()
+        if not s:
+            return None
+        t = s.rstrip(";").strip()
+        if t.startswith("(void)") or t.startswith("boofhead_enter(") or \
+           t.startswith("boofhead_leave(") or t.startswith("memset("):
+            return None
+        if t.startswith("return "):
+            return ("ret", self.expr(t[len("return "):]))
+        if t.startswith("if "):
+            raise TranslationError(f"unexpected if in straight-line parser: {s}")
+        if t.startswith("for "):
+            raise TranslationError(f"unexpected loop in straight-line parser: {s}")
+        # scalar declaration
+        m = re.match(r"^([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*=\s*(.*);$", s)
+        if m:
+            ctype, name, rhs = m.group(1), m.group(2), m.group(3)
+            if ctype not in SCALAR_TYPES:
+                return None  # opaque runtime/struct temporary: output, vec, str, ...
+            e = self.expr(rhs)
+            self.var_id(name)  # ensure id exists before use in later lines
+            return ("decl", self.vars[name], e)
+        # assignment to an existing scalar
+        m = re.match(r"^([A-Za-z_]\w*)\s*=\s*(.*);$", s)
+        if m:
+            name, rhs = m.group(1), m.group(2)
+            if name not in self.vars:
+                raise TranslationError(f"assignment to unknown scalar {name}: {s}")
+            return ("assign", self.vars[name], self.expr(rhs))
+        # opaque call or ignored runtime line
+        if re.match(r"^boofhead_[A-Za-z0-9_]+\s*\(", s) or \
+           re.match(r"^\(void\)", s) or s in ("{", "}"):
+            return None
+        raise TranslationError(f"unsupported emitted C statement: {s}")
+
+
+def parse_straight_function(sig: str, body: list[str]) -> tuple[list, Parser]:
+    parser = Parser({})
+    stmts: list = []
+    for raw in body[1:]:
+        line = raw.strip()
+        if line == "}" or not line:
+            continue
+        if line.startswith("return "):
+            stmt = parser.stmt(line)
+            stmts.append(stmt)
+            break
+        stmt = parser.stmt(line)
+        if stmt is not None:
+            stmts.append(stmt)
+    return stmts, parser
+
+
+def parse_sum_function(sig: str, body: list[str]) -> tuple[list, Parser]:
+    m = re.search(r"boofhead_slice\s+(\w+)", sig)
+    if not m:
+        raise TranslationError("F_sum_sum signature has no slice parameter")
+    slice_name = m.group(1)
+    parser = Parser({slice_name: 0})
+    top: list = []
+    loop_node = None
+    after: list = []
+    lines = [raw.strip() for raw in body[1:]]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if not line or line == "}":
+            i += 1
+            continue
+        if line.startswith("for (;;)"):
+            if loop_node is not None:
+                raise TranslationError("more than one loop in F_sum_sum")
+            depth = 0
+            loop_lines: list[str] = []
+            j = i
+            while j < len(lines):
+                cleaned = re.sub(r'"(?:\\.|[^"\\])*"', '""', lines[j])
+                depth += cleaned.count("{") - cleaned.count("}")
+                loop_lines.append(lines[j])
+                if depth == 0 and j > i:
+                    break
+                j += 1
+            if depth != 0:
+                raise TranslationError("unbalanced loop braces in F_sum_sum")
+            pre: list = []
+            cond = None
+            loop_body: list = []
+            for ll in loop_lines[1:-1]:
+                if not ll:
+                    continue
+                if "break;" in ll:
+                    if cond is not None:
+                        raise TranslationError("more than one break guard in F_sum_sum")
+                    cm = re.search(r"\((\w+)\s*(<=|>=|<|>|==|!=)\s*(\w+)\)", ll)
+                    if not cm or not ll.strip().startswith("if"):
+                        raise TranslationError(f"cannot parse loop break condition: {ll}")
+                    op_map = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge",
+                              "==": "eq", "!=": "ne"}
+                    cond = ("cmp", op_map[cm.group(2)],
+                            ("var", parser.var_id(cm.group(1))),
+                            ("var", parser.var_id(cm.group(3))))
+                    continue
+                stmt = parser.stmt(ll)
+                if stmt is None:
+                    continue
+                if cond is None:
+                    pre.append(stmt)
+                else:
+                    loop_body.append(stmt)
+            if cond is None:
+                raise TranslationError("F_sum_sum loop has no break guard")
+            loop_node = ("whileLoop", pre, cond, loop_body)
+            i = j + 1
+            continue
+        if line.startswith("return "):
+            after.append(("ret", parser.expr(line[len("return "):].rstrip(";"))))
+            break
+        stmt = parser.stmt(line)
+        if stmt is not None:
+            if loop_node is None:
+                top.append(stmt)
+            else:
+                after.append(stmt)
+        i += 1
+    if loop_node is None:
+        raise TranslationError("F_sum_sum has no loop")
+    return top + [loop_node] + after, parser
+
+
+def extract_sum_machine(body: list, parser: Parser) -> dict:
+    sentinel = 1000000
+    m = {
+        "slice": 0, "accVar": sentinel, "idxVar": sentinel,
+        "condIdxVar": sentinel, "condLenVar": sentinel, "condCmp": "lt",
+        "accLeftVar": sentinel, "loadIdxVar": sentinel, "loadElemVar": sentinel,
+        "loadTy": "i64", "accRightVar": sentinel, "accOp": "add", "accTy": "i64",
+        "idxLeftVar": sentinel, "idxRightVar": sentinel, "idxOp": "add",
+        "idxTy": "u64", "idxStep": sentinel, "retCopyVar": sentinel,
+        "accInit": sentinel, "idxInit": sentinel,
+    }
+    try:
+        if len(body) < 5:
+            return m
+        s0, s1, sw, s3, s4 = body[0], body[1], body[2], body[3], body[4]
+        if not (s0[0] == "decl" and s1[0] == "decl" and sw[0] == "whileLoop"
+                and s3[0] == "decl" and s4[0] == "ret"):
+            return m
+        acc_var, acc_expr = s0[1], s0[2]
+        idx_var, idx_expr = s1[1], s1[2]
+        if acc_expr[0] != "lit" or idx_expr[0] != "lit":
+            return m
+        ret_copy, ret_expr = s3[1], s3[2]
+        if ret_expr[0] != "var" or s4[1][0] != "var":
+            return m
+        m.update(accVar=acc_var, idxVar=idx_var, accInit=acc_expr[1],
+                 idxInit=idx_expr[1], retCopyVar=ret_copy)
+        pre, cond, loop_body = sw[1], sw[2], sw[3]
+        if len(pre) == 2 and pre[0][0] == "decl" and pre[1][0] == "decl":
+            if pre[0][2][0] == "var" and pre[1][2][0] == "len":
+                m.update(condIdxVar=pre[0][1], condLenVar=pre[1][1],
+                         slice=pre[1][2][1])
+        if cond[0] == "cmp":
+            m["condCmp"] = cond[1]
+        if len(loop_body) == 7:
+            (d_acc, d_lidx, d_lel, a_acc, d_il, d_ir, a_idx) = loop_body
+            if (d_acc[0] == "decl" and d_acc[2][0] == "var"
+                    and d_lidx[0] == "decl" and d_lidx[2][0] == "var"
+                    and d_lel[0] == "decl" and d_lel[2][0] == "load"
+                    and a_acc[0] == "assign" and a_acc[2][0] == "arith"
+                    and d_il[0] == "decl" and d_il[2][0] == "var"
+                    and d_ir[0] == "decl" and d_ir[2][0] == "lit"
+                    and a_idx[0] == "assign" and a_idx[2][0] == "arith"):
+                load = d_lel[2]
+                a_ar = a_acc[2]
+                i_ar = a_idx[2]
+                m.update(
+                    accLeftVar=d_acc[1], loadIdxVar=d_lidx[1],
+                    loadElemVar=d_lel[1], loadTy=load[3],
+                    accRightVar=a_ar[4][1] if a_ar[4][0] == "var" else sentinel,
+                    accOp=a_ar[1], accTy=a_ar[2],
+                    idxLeftVar=d_il[1], idxRightVar=d_ir[1],
+                    idxOp=i_ar[1], idxTy=i_ar[2], idxStep=d_ir[2][1],
+                    slice=load[1],
+                )
+    except Exception:
+        return m
+    return m
+
+
+def parse_bounds_sites(suffix: str) -> list[dict]:
+    lines = suffix.splitlines()
+    sites: list[dict] = []
+    pending = None
+    cmp_map = {">=": "ge", ">": "gt", "<=": "le", "<": "lt", "==": "eq", "!=": "ne"}
+    guard_re = re.compile(
+        r"^if\s*\((.*)\)\s*\{\s*boofhead_bounds\((.*)\);\s*\}\s*$")
+    access_res = [
+        re.compile(r"\(\((?:const\s+)?\w+\s*\*\)\(\((\w+)\)\.data\)\)\[(\w+)\]"),
+        re.compile(r"\b\w+\.e\[(\w+)\]"),
+    ]
+    for raw in lines:
+        line = raw.strip()
+        gm = guard_re.match(line)
+        if gm:
+            cond = gm.group(1).strip()
+            cm = re.match(r"^(\w+)\s*(>=|>|<=|<|==|!=)\s*(.+)$", cond)
+            if not cm:
+                raise TranslationError(f"cannot parse emitted bounds guard: {line}")
+            pending = {
+                "index": cm.group(1).strip(),
+                "cmp": cmp_map[cm.group(2)],
+                "len": cm.group(3).strip(),
+            }
+            continue
+        if "boofhead_bounds" in line:
+            continue
+        access = None
+        for rx in access_res:
+            am = rx.search(line)
+            if am:
+                access = am
+                break
+        if not access:
+            continue
+        # slice access has root in group 1 and index in group 2; array .e has index in group 1
+        if access.re is access_res[0]:
+            root, index = access.group(1), access.group(2)
+        else:
+            root, index = None, access.group(1)
+        guarded = pending is not None
+        same_index = bool(pending and pending["index"] == index)
+        same_len = True
+        if pending:
+            lm = re.match(r"^\((\w+)\)\.len$", pending["len"])
+            if lm and root is not None:
+                same_len = (lm.group(1) == root)
+            elif lm and root is None:
+                same_len = False
+            else:
+                same_len = (pending["len"] == str(4) or pending["len"].isdigit())
+        sites.append({
+            "cmp": pending["cmp"] if pending else "ge",
+            "guarded": guarded,
+            "sameIndex": same_index,
+            "sameLen": same_len,
+        })
+        pending = None
+    return sites
+
+
+# ---- Lean text emission ----
+
+def lean_int(n: int) -> str:
+    return f"({n})" if n < 0 else str(n)
+
+
+def lean_expr(e) -> str:
+    k = e[0]
+    if k == "lit":
+        return f"(.lit {lean_int(e[1])})"
+    if k == "var":
+        return f"(.var {e[1]})"
+    if k == "len":
+        return f"(.len {e[1]})"
+    if k == "load":
+        return f"(.load {e[1]} {lean_expr(e[2])} .{e[3]})"
+    if k == "arith":
+        return f"(.arith .{e[1]} .{e[2]} {lean_expr(e[3])} {lean_expr(e[4])})"
+    if k == "cmp":
+        return f"(.cmp .{e[1]} {lean_expr(e[2])} {lean_expr(e[3])})"
+    raise TranslationError(f"unknown AST expr {e!r}")
+
+
+def lean_stmt(s, indent: int) -> str:
+    pad = " " * indent
+    k = s[0]
+    if k in ("decl", "assign"):
+        return f"{pad}(.{k} {s[1]} {lean_expr(s[2])})"
+    if k == "ret":
+        return f"{pad}(.ret {lean_expr(s[1])})"
+    if k == "guardTrap":
+        return f"{pad}(.guardTrap {lean_expr(s[1])} .{s[2]})"
+    if k == "whileLoop":
+        pre, cond, body = s[1], s[2], s[3]
+        if not pre:
+            pre_lean = "[]"
+        else:
+            pre_lean = "[" + ", ".join(_lean_stmt_inline(x) for x in pre) + "]"
+        if not body:
+            body_lean = "[]"
+        else:
+            body_lean = "[\n" + ",\n".join(lean_stmt(x, indent + 2) for x in body) + f"\n{pad}]"
+        return f"{pad}(.whileLoop {pre_lean} {lean_expr(cond)} {body_lean})"
+    raise TranslationError(f"unknown AST stmt {s!r}")
+
+
+def _lean_stmt_inline(s) -> str:
+    return lean_stmt(s, 0).strip()
+
+
+def lean_func(body: list, indent: int = 0) -> str:
+    pad = " " * indent
+    if not body:
+        return f"{pad}{{ body := [] }}"
+    inner = ",\n".join(lean_stmt(s, indent + 2) for s in body)
+    return f"{pad}{{ body := [\n{inner}\n{pad}] }}"
+
+
+def lean_sum_machine(m: dict, indent: int = 0) -> str:
+    pad = " " * indent
+    fields = [
+        ("slice", str(m["slice"])),
+        ("accVar", str(m["accVar"])),
+        ("idxVar", str(m["idxVar"])),
+        ("condIdxVar", str(m["condIdxVar"])),
+        ("condLenVar", str(m["condLenVar"])),
+        ("condCmp", f".{m['condCmp']}"),
+        ("accLeftVar", str(m["accLeftVar"])),
+        ("loadIdxVar", str(m["loadIdxVar"])),
+        ("loadElemVar", str(m["loadElemVar"])),
+        ("loadTy", f".{m['loadTy']}"),
+        ("accRightVar", str(m["accRightVar"])),
+        ("accOp", f".{m['accOp']}"),
+        ("accTy", f".{m['accTy']}"),
+        ("idxLeftVar", str(m["idxLeftVar"])),
+        ("idxRightVar", str(m["idxRightVar"])),
+        ("idxOp", f".{m['idxOp']}"),
+        ("idxTy", f".{m['idxTy']}"),
+        ("idxStep", lean_int(m["idxStep"])),
+        ("retCopyVar", str(m["retCopyVar"])),
+        ("accInit", lean_int(m["accInit"])),
+        ("idxInit", lean_int(m["idxInit"])),
+    ]
+    body = "\n".join(f"{pad}  {k} := {v}" for k, v in fields)
+    return f"{pad}{{\n{body}\n{pad}}}"
+
+
+def lean_bounds_sites(sites: list[dict], indent: int = 0) -> str:
+    pad = " " * indent
+    if not sites:
+        return "[]"
+    items = []
+    for s in sites:
+        items.append(
+            f"{pad}  {{ cmp := .{s['cmp']}, guarded := {str(s['guarded']).lower()}, "
+            f"sameIndex := {str(s['sameIndex']).lower()}, "
+            f"sameLen := {str(s['sameLen']).lower()} }}"
+        )
+    return "[\n" + ",\n".join(items) + f"\n{pad}]"
+
+
+def translate_overflow(c_text: str) -> dict:
+    _, suffix = split_emitted(c_text)
+    sig, body = extract_function(suffix, "boofhead_main")
+    stmts, parser = parse_straight_function(sig, body)
+    if not stmts:
+        raise TranslationError("overflow function translated to no statements")
+    return {"func": stmts, "vars": len(parser.vars)}
+
+
+def translate_bounds(c_text: str) -> dict:
+    _, suffix = split_emitted(c_text)
+    # Ensure the program function actually exists in the emitted code.
+    extract_function(suffix, "boofhead_main")
+    sites = parse_bounds_sites(suffix)
+    return {"sites": sites}
+
+
+def translate_sum(c_text: str) -> dict:
+    _, suffix = split_emitted(c_text)
+    sig, body = extract_function(suffix, "F_sum_sum")
+    stmts, parser = parse_sum_function(sig, body)
+    machine = extract_sum_machine(stmts, parser)
+    return {"func": stmts, "machine": machine, "vars": len(parser.vars)}
+
+
+def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]],
+                  template: str) -> str:
+    parts = [
+        "/- GENERATED by tools/lean_check.py from emitted Boofhead C. Do not edit. -/",
+        "import BoofheadLean.Emitted",
+        "",
+        "namespace BoofheadEmitted",
+        "open BoofheadLean.Emitted",
+        "",
+    ]
+    for key in ("overflow", "bounds", "sum"):
+        if key not in artifacts:
+            continue
+        program, digest = sources[key]
+        parts.append(f"-- source: {program}")
+        parts.append(f"-- emitted_c_sha256: {digest}")
+        if key == "overflow":
+            a = artifacts[key]
+            parts.append("def emittedOverflowFunc : Func :=")
+            parts.append(lean_func(a["func"], 2))
+            parts.append(f"-- reflected scalar variables: {a['vars']}")
+        elif key == "bounds":
+            a = artifacts[key]
+            parts.append("def emittedBoundsSites : List BoundsSite :=")
+            parts.append(lean_bounds_sites(a["sites"], 2))
+            parts.append(f"-- reflected bounds sites: {len(a['sites'])}")
+        elif key == "sum":
+            a = artifacts[key]
+            parts.append("def emittedSumFunc : Func :=")
+            parts.append(lean_func(a["func"], 2))
+            parts.append("")
+            parts.append("def emittedSumMachine : SumMachine :=")
+            parts.append(lean_sum_machine(a["machine"], 2))
+            parts.append(f"-- reflected scalar variables: {a['vars']}")
+        parts.append("")
+    parts.append(template.rstrip())
+    parts.append("")
+    parts.append("end BoofheadEmitted")
+    parts.append("")
+    return "\n".join(parts)
+
+
+def parse_lean_errors(text: str) -> list[tuple[int, str]]:
+    errors: list[tuple[int, str]] = []
+    for line in text.splitlines():
+        m = re.search(r":(\d+):(\d+): error:", line)
+        if m:
+            errors.append((int(m.group(1)), line.strip()))
+    return errors
+
+
+def theorem_span(lines: list[str], name: str) -> tuple[int, int]:
+    start = None
+    pat = re.compile(rf"^(?:public\s+|private\s+)?theorem\s+{re.escape(name)}\b")
+    for i, line in enumerate(lines, 1):
+        if pat.search(line):
+            start = i
+            break
+    if start is None:
+        raise Failure(f"theorem {name} not found in source")
+    for i in range(start + 1, len(lines) + 1):
+        if re.match(r"^(public\s+|private\s+)?(theorem|def|inductive|structure|namespace|end|abbrev)\b",
+                    lines[i - 1]):
+            return start, i - 1
+    return start, len(lines)
+
+
+# Core model mutations: (name, file, old, new, expected theorem)
+CORE_MUTATIONS = [
+    (
+        "affine-use-after-move-allowed",
+        "BoofheadLean/Affine.lean",
+        "    | .owned _ => some h\n    | _ => none",
+        "    | .empty => none\n    | _ => some h",
+        "moved_slot_rejects",
+    ),
+    (
+        "affine-release-released-allowed",
+        "BoofheadLean/Affine.lean",
+        "    | .owned tok => some (h.setCell slot (.released tok))\n    | _ => none",
+        "    | .owned tok | .released tok => some (h.setCell slot (.released tok))\n    | _ => none",
+        "released_slot_rejects",
+    ),
+    (
+        "regions-store-ignores-cap",
+        "BoofheadLean/Regions.lean",
+        "      if k ≤ b.cap then",
+        "      if k ≤ b.cap + 1 then",
+        "store_enforces_cap",
+    ),
+    (
+        "regions-escape-allows-deep",
+        "BoofheadLean/Regions.lean",
+        "    | some k => if k ≤ j then some s else none",
+        "    | some k => if k ≤ j + 1 then some s else none",
+        "deep_escape_rejected",
+    ),
+    (
+        "views-mut-view-alias-allowed",
+        "BoofheadLean/Views.lean",
+        "    if s.hasMut || s.hasView then none",
+        "    if s.hasMut then none",
+        "mut_after_view_rejected",
+    ),
+    (
+        "views-end-statement-keeps-active",
+        "BoofheadLean/Views.lean",
+        "  | .endStmt => some (clearActive s (s.stmtId + 1))",
+        "  | .endStmt => some { s with stmtId := s.stmtId + 1 }",
+        "end_statement_drops_views",
+    ),
+    (
+        "concurrency-frozen-allows-write",
+        "BoofheadLean/Concurrency.lean",
+        "    if l.frozen = false ∧ l.writer = none ∧ l.readers = [] then\n      some (s.setLoc root { l with writer := some worker })",
+        "    if l.writer = none ∧ l.readers = [] then\n      some (s.setLoc root { l with writer := some worker })",
+        "step_preserves_raceFree",
+    ),
+    (
+        "concurrency-join-accepts-joined",
+        "BoofheadLean/Concurrency.lean",
+        "      if task.status = .pending ∧ task.region ∈ s.regionStack then",
+        "      if task.region ∈ s.regionStack then",
+        "join_consumes_once",
+    ),
+    (
+        "concurrency-exit-skips-join",
+        "BoofheadLean/Concurrency.lean",
+        "    | r :: rest => some (s.closeRegion r rest)",
+        "    | r :: rest => some { s with regionStack := rest }",
+        "taskStep_preserves_wellFormed",
+    ),
+]
+
+
+CORE_THEOREMS = [
+    "step_preserves_wellFormed", "moved_slot_rejects", "released_slot_rejects",
+    "use_after_move_rejected", "double_release_rejected",
+    "use_after_release_rejected", "move_after_release_rejected",
+    "moved_twice_rejected", "move_into_occupied_rejected",
+    "duplicate_token_bind_rejected", "accepted_use_owned",
+    "step_preserves_wellFormed", "store_enforces_cap", "escape_rule",
+    "no_dangling_after_exit", "deep_escape_rejected",
+    "equal_depth_escape_accepted", "deep_store_rejected",
+    "same_depth_store_accepted", "exit_drops_deep_binding",
+    "exit_keeps_shallow_binding",
+    "step_preserves_exclusive", "two_mut_same_root_rejected",
+    "mut_after_view_rejected", "view_after_mut_rejected",
+    "store_view_rejected", "return_view_rejected",
+    "end_statement_drops_views", "two_views_same_root_accepted",
+    "disjoint_mut_and_view_accepted", "alias_mut_trace_rejected",
+    "alias_mut_view_trace_rejected", "stored_view_trace_rejected",
+    "step_preserves_raceFree", "frozen_never_written",
+    "kernel_read_requires_frozen", "write_requires_mutable",
+    "second_write_rejected", "write_after_freeze_rejected",
+    "frozen_shared_reads_accepted", "kernel_read_mutable_rejected",
+    "read_while_writing_rejected", "write_end_then_freeze_accepted",
+    "taskStep_preserves_wellFormed", "join_consumes_once",
+    "joined_task_rejected", "exit_joins_region_tasks",
+    "exit_joins_child_then_second_join_rejected",
+    "root_task_survives_child_exit_accepted",
+    "double_join_trace_rejected", "exit_root_region_rejected",
+    "bounds_site_sound", "all_bounds_sites_sound", "sumMachine_sound",
+]
+
+
+def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[str, str, str, object]]:
+    """(name, program key, expected theorem, mutator(c_text)->c_text)."""
+
+    def suffix_replace(old: str, new: str):
+        def f(text: str) -> str:
+            prefix, suffix = split_emitted(text)
+            if suffix.count(old) != 1:
+                raise Failure(f"mutation pattern appears {suffix.count(old)}x in emitted suffix: {old!r}")
+            return prefix + suffix.replace(old, new, 1)
+        return f
+
+    return [
+        ("overflow-constant-254", "overflow", "emitted_overflow_traps",
+         suffix_replace("u8 v1 = ((u8)255ULL);", "u8 v1 = ((u8)254ULL);")),
+        ("overflow-add-to-sub", "overflow", "emitted_overflow_traps",
+         suffix_replace("boofhead_add_u8(t3, t4,", "boofhead_sub_u8(t3, t4,")),
+        ("bounds-comparator-gt", "bounds", "emitted_bounds_sites_safe",
+         suffix_replace("if (t6 >= (v1).len)", "if (t6 > (v1).len)")),
+        ("bounds-missing-guard", "bounds", "emitted_bounds_sites_safe",
+         lambda text: _remove_bounds_guard(text)),
+        ("bounds-wrong-index", "bounds", "emitted_bounds_sites_safe",
+         suffix_replace("((i64 *)((v1).data))[t6]", "((i64 *)((v1).data))[t5]")),
+        ("sum-condition-le", "sum", "emitted_sum_valid",
+         suffix_replace("(t0 < t1)", "(t0 <= t1)")),
+        ("sum-acc-add-to-sub", "sum", "emitted_sum_valid",
+         suffix_replace("boofhead_add_i64(t2, t4,", "boofhead_sub_i64(t2, t4,")),
+        ("sum-idx-type-u32", "sum", "emitted_sum_valid",
+         suffix_replace("boofhead_add_u64(t5, t6,", "boofhead_add_u32(t5, t6,")),
+        ("sum-step-two", "sum", "emitted_sum_valid",
+         suffix_replace("u64 t6 = ((u64)1ULL);", "u64 t6 = ((u64)2ULL);")),
+        ("sum-load-wrong-index", "sum", "emitted_sum_translation_valid",
+         suffix_replace("((i64 *)((v1).data))[t3]", "((i64 *)((v1).data))[t2]")),
+    ]
+
+
+def _remove_bounds_guard(text: str) -> str:
+    prefix, suffix = split_emitted(text)
+    lines = suffix.splitlines(keepends=True)
+    changed = 0
+    out = []
+    for line in lines:
+        if "boofhead_bounds" in line:
+            changed += 1
+            continue
+        out.append(line)
+    if changed != 1:
+        raise Failure(f"expected one bounds guard line to remove, found {changed}")
+    return prefix + "".join(out)
+
+
+def check_failure_at(log: subprocess.CompletedProcess, file: Path, theorem: str) -> tuple[bool, str]:
+    if log.returncode == 0:
+        return False, f"Lean accepted mutant (expected failure at {theorem})"
+    lines = file.read_text(encoding="utf-8").splitlines()
+    start, end = theorem_span(lines, theorem)
+    errors = parse_lean_errors(log.stdout + "\n" + log.stderr)
+    hit = [e for e in errors if start <= e[0] <= end]
+    if not hit:
+        first = errors[0][1] if errors else (log.stderr.strip() or log.stdout.strip())[:300]
+        return False, (f"Lean rejected mutant, but not at theorem {theorem} "
+                       f"(lines {start}-{end}): {first}")
+    return True, f"error at line {hit[0][0]} in theorem {theorem}"
+
+
+def check_core(tool: dict[str, str], lines: list[str]) -> tuple[bool, list[str]]:
+    lines.append(f"toolchain: {tool['lean']}; {tool['lake']}; python {tool['python']}")
+    lines.append(f"compiler stage0 sha256: {tool['compiler']}")
+    done = run(["lake", "build", "BoofheadLean"], cwd=LEAN_DIR, env=lean_env())
+    if done.returncode != 0:
+        lines.append("core build: FAILED")
+        lines.append(done.stdout.strip())
+        lines.append(done.stderr.strip())
+        return False, []
+    sources = sorted((LEAN_DIR / "BoofheadLean").glob("*.lean"))
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\b(sorry|admit|axiom)\b", text):
+            lines.append(f"core source {path.name}: contains sorry/admit/axiom")
+            return False, []
+    count = 0
+    public_names: list[tuple[str, list[str]]] = []
+    for path in sources:
+        mod_names: list[str] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^(public\s+|private\s+)?theorem\s+([A-Za-z0-9_']+)", line)
+            if m:
+                count += 1
+                if not m.group(1) or not m.group(1).startswith("private"):
+                    if m.group(1):
+                        mod_names.append(m.group(2))
+                    else:
+                        mod_names.append(m.group(2))
+        public_names.append((path.stem, mod_names))
+    lines.append(f"core build: ok ({len(sources)} modules, {count} theorems incl. helpers)")
+    lines.append("core modules: " + ", ".join(p.stem for p in sources))
+    # Run each core module through Lean's kernel with warning-as-error.
+    with ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(lambda p: (p, lean_run(p)), sources))
+    for path, res in results:
+        if res.returncode != 0:
+            lines.append(f"core lean check {path.name}: FAILED")
+            lines.append((res.stdout + res.stderr).strip())
+            return False, []
+    lines.append("core kernel check: ok (warningAsError)")
+    for mod, names in public_names:
+        lines.append(f"core theorems {mod}: " + ", ".join(names))
+    return True, [n for _, names in public_names for n in names]
+
+
+def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict, dict[str, tuple[str, str]], str]:
+    emitted: dict[str, tuple[str, str]] = {}
+    artifacts: dict[str, dict] = {}
+    for key, program in PROGRAMS.items():
+        c_text, digest, _ = compile_emitted(program)
+        emitted[key] = (c_text, digest)
+        if key == "overflow":
+            artifacts[key] = translate_overflow(c_text)
+        elif key == "bounds":
+            artifacts[key] = translate_bounds(c_text)
+        elif key == "sum":
+            artifacts[key] = translate_sum(c_text)
+    template = TEMPLATE.read_text(encoding="utf-8")
+    sources = {key: (PROGRAMS[key], emitted[key][1]) for key in PROGRAMS}
+    gen_text = generate_lean(artifacts, sources, template)
+    gen_file = GEN_DIR / "GeneratedEmitted.lean"
+    gen_file.write_text(gen_text, encoding="utf-8")
+    res = lean_run(gen_file)
+    if res.returncode != 0:
+        lines.append("generated Lean check: FAILED")
+        lines.append((res.stdout + res.stderr).strip())
+        return False, artifacts, {}, gen_text
+    lines.append(f"emitted overflow: {PROGRAMS['overflow']} sha256 {emitted['overflow'][1][:16]} "
+                 f"stmts {len(artifacts['overflow']['func'])}")
+    lines.append(f"emitted bounds: {PROGRAMS['bounds']} sha256 {emitted['bounds'][1][:16]} "
+                 f"sites {len(artifacts['bounds']['sites'])}")
+    lines.append(f"emitted sum: {PROGRAMS['sum']} sha256 {emitted['sum'][1][:16]} "
+                 f"stmts {len(artifacts['sum']['func'])} machine "
+                 f"cond={artifacts['sum']['machine']['condCmp']} "
+                 f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
+                 f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
+    lines.append("generated Lean check: ok")
+    return True, artifacts, {k: (text, digest) for k, (text, digest) in emitted.items()}, gen_text
+
+
+def run_core_mutations(lines: list[str]) -> bool:
+    muts_dir = MUT_DIR / "core"
+    muts_dir.mkdir(parents=True, exist_ok=True)
+
+    def one(spec):
+        name, rel, old, new, theorem = spec
+        src = LEAN_DIR / rel
+        text = src.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            return name, False, f"FAILED (pattern count {text.count(old)})"
+        mutated = text.replace(old, new, 1)
+        out = muts_dir / f"{name}.lean"
+        out.write_text(mutated, encoding="utf-8")
+        log = lean_run(out)
+        passed, detail = check_failure_at(log, out, theorem)
+        return name, passed, detail
+
+    with ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(one, CORE_MUTATIONS))
+    ok = True
+    for name, passed, detail in results:
+        lines.append(f"{'REJECT' if passed else 'ACCEPT'} core {name}: {detail}")
+        ok = ok and passed
+    return ok
+
+
+def run_emitted_mutations(lines: list[str], emitted: dict[str, tuple[str, str]]) -> tuple[bool, int]:
+    muts_dir = MUT_DIR / "emitted"
+    muts_dir.mkdir(parents=True, exist_ok=True)
+    template = TEMPLATE.read_text(encoding="utf-8")
+    specs = emitted_mutation_specs(emitted)
+
+    def one(spec):
+        name, key, theorem, mutator = spec
+        try:
+            c_text, _ = emitted[key]
+            mutated_c = mutator(c_text)
+            (muts_dir / f"{name}.c").write_text(mutated_c, encoding="utf-8")
+            if key == "overflow":
+                artifacts = {"overflow": translate_overflow(mutated_c)}
+            elif key == "bounds":
+                artifacts = {"bounds": translate_bounds(mutated_c)}
+            else:
+                artifacts = {"sum": translate_sum(mutated_c)}
+            sources = {key: (PROGRAMS[key], sha256_text(mutated_c))}
+            gen = generate_lean(artifacts, sources, template)
+            out = muts_dir / f"{name}.lean"
+            out.write_text(gen, encoding="utf-8")
+            log = lean_run(out)
+            passed, detail = check_failure_at(log, out, theorem)
+        except Failure as exc:
+            passed = False
+            detail = f"translation error: {exc}"
+        return name, passed, detail
+
+    with ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(one, specs))
+    ok = True
+    for name, passed, detail in results:
+        lines.append(f"{'REJECT' if passed else 'ACCEPT'} emitted {name}: {detail}")
+        ok = ok and passed
+    return ok, len(specs)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="run full gate")
+    mode.add_argument("--record", action="store_true", help="run and write gates/LEAN.txt")
+    args = ap.parse_args()
+    do_record = args.record
+    lines: list[str] = ["Lean verification gate"]
+    try:
+        tool = tool_version()
+        core_ok, _ = check_core(tool, lines)
+        if not core_ok:
+            print("\n".join(lines))
+            return 1
+        gen_ok, artifacts, emitted, _ = check_generated(tool, lines)
+        if not gen_ok:
+            print("\n".join(lines))
+            return 1
+        lines.append(f"generated theorems: emitted_overflow_traps, "
+                     f"emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, "
+                     f"emitted_bounds_sites_sound, emitted_sum_translation_valid, "
+                     f"emitted_sum_valid, emitted_sum_sound")
+        core_mut_ok = run_core_mutations(lines)
+        emitted_mut_ok, emitted_count = run_emitted_mutations(lines, emitted)
+        total_mut = len(CORE_MUTATIONS) + emitted_count
+        ok = core_mut_ok and emitted_mut_ok
+        lines.append(f"negative mutations: {total_mut} cases, "
+                     f"{'all rejected' if ok else 'some accepted'}")
+        lines.append(f"result: {'PASS' if ok else 'FAIL'}")
+        text = "\n".join(lines) + "\n"
+        print(text, end="")
+        if do_record and ok:
+            GATE.write_text(text, encoding="utf-8")
+            print(f"recorded: {GATE.relative_to(ROOT)}")
+        return 0 if ok else 1
+    except Failure as exc:
+        lines.append(f"FAILED: {exc}")
+        print("\n".join(lines))
+        return 3 if isinstance(exc, TranslationError) or "cannot run" in str(exc) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

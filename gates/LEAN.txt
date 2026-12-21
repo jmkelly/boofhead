@@ -1,0 +1,37 @@
+Lean verification gate
+toolchain: Lean (version 4.25.0, x86_64-unknown-linux-gnu, commit cdd38ac5115bdeec5f609e9126cce00f51ae88b3, Release); Lake version 5.0.0-src+cdd38ac (Lean version 4.25.0); python 3.14.10
+compiler stage0 sha256: cdedc23e47e2ee4968983a5ace8662822c9af05fc7ff84e9d9130eb454bbc024
+core build: ok (5 modules, 78 theorems incl. helpers)
+core modules: Affine, Concurrency, Emitted, Regions, Views
+core kernel check: ok (warningAsError)
+core theorems Affine: step_preserves_wellFormed, use_requires_owned, release_requires_owned, move_requires_owned_empty, moved_slot_rejects, released_slot_rejects, use_after_move_rejected, use_after_move_old_slot_rejected, move_transfers_owner, moved_owner_usable, double_release_rejected, use_after_release_rejected, move_after_release_rejected, moved_twice_rejected, move_into_occupied_rejected, duplicate_token_bind_rejected, accepted_use_owned
+core theorems Concurrency: initial_raceFree, step_preserves_raceFree, frozen_never_written, kernel_read_requires_frozen, write_requires_mutable, second_write_rejected, write_after_freeze_rejected, frozen_shared_reads_accepted, kernel_read_mutable_rejected, read_while_writing_rejected, write_end_then_freeze_accepted, initial_taskWellFormed, taskStep_preserves_wellFormed, join_consumes_once, joined_task_rejected, exit_joins_region_tasks, exit_joins_child_then_second_join_rejected, root_task_survives_child_exit_accepted, double_join_trace_rejected, exit_root_region_rejected
+core theorems Emitted: bounds_site_sound, all_bounds_sites_sound, sumMachine_sound
+core theorems Regions: initial_wellFormed, step_preserves_wellFormed, store_enforces_cap, escape_rule, no_dangling_after_exit, deep_escape_rejected, equal_depth_escape_accepted, deep_store_rejected, same_depth_store_accepted, exit_drops_deep_binding, exit_keeps_shallow_binding
+core theorems Views: empty_summary_exclusive, empty_exclusive, step_preserves_exclusive, two_mut_same_root_rejected, mut_after_view_rejected, view_after_mut_rejected, store_view_rejected, return_view_rejected, end_statement_drops_views, two_views_same_root_accepted, disjoint_mut_and_view_accepted, alias_mut_trace_rejected, alias_mut_view_trace_rejected, stored_view_trace_rejected
+emitted overflow: corpus/traps/overflow/main.bh sha256 2a4f57c2f41fd0c3 stmts 8
+emitted bounds: corpus/traps/bounds/main.bh sha256 c4678b58f0201723 sites 1
+emitted sum: examples/sum.bh sha256 46d282286bcfa69f stmts 5 machine cond=lt acc=add/i64 idx=add/u64
+generated Lean check: ok
+generated theorems: emitted_overflow_traps, emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, emitted_bounds_sites_sound, emitted_sum_translation_valid, emitted_sum_valid, emitted_sum_sound
+REJECT core affine-use-after-move-allowed: error at line 265 in theorem moved_slot_rejects
+REJECT core affine-release-released-allowed: error at line 272 in theorem released_slot_rejects
+REJECT core regions-store-ignores-cap: error at line 283 in theorem store_enforces_cap
+REJECT core regions-escape-allows-deep: error at line 321 in theorem deep_escape_rejected
+REJECT core views-mut-view-alias-allowed: error at line 203 in theorem mut_after_view_rejected
+REJECT core views-end-statement-keeps-active: error at line 237 in theorem end_statement_drops_views
+REJECT core concurrency-frozen-allows-write: error at line 166 in theorem step_preserves_raceFree
+REJECT core concurrency-join-accepts-joined: error at line 465 in theorem join_consumes_once
+REJECT core concurrency-exit-skips-join: error at line 445 in theorem taskStep_preserves_wellFormed
+REJECT emitted overflow-constant-254: error at line 28 in theorem emitted_overflow_traps
+REJECT emitted overflow-add-to-sub: error at line 28 in theorem emitted_overflow_traps
+REJECT emitted bounds-comparator-gt: error at line 27 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-missing-guard: error at line 27 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-wrong-index: error at line 27 in theorem emitted_bounds_sites_safe
+REJECT emitted sum-condition-le: error at line 74 in theorem emitted_sum_valid
+REJECT emitted sum-acc-add-to-sub: error at line 74 in theorem emitted_sum_valid
+REJECT emitted sum-idx-type-u32: error at line 74 in theorem emitted_sum_valid
+REJECT emitted sum-step-two: error at line 74 in theorem emitted_sum_valid
+REJECT emitted sum-load-wrong-index: error at line 71 in theorem emitted_sum_translation_valid
+negative mutations: 19 cases, all rejected
+result: PASS
