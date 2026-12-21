@@ -5,6 +5,14 @@ keep their behaviour inside a major version, rejected programs stay rejected,
 and the major version is what `boofhead --version` prints. Adding a diagnostic
 code needs a minor version bump; removing or reusing one never happens.
 
+## Unreleased
+
+### Added
+
+- `lean/`: Lean 4 gate for ownership, region, view and concurrency models, reflected emitted C for three programs, and 19 rejected mutants.
+- `examples/osprey/`: 61 positive ports of Osprey examples and docs, 62 negative cases covering 331 fixtures, manifests, and `tools/osprey_examples.py`.
+- CI runs the Osprey comparison suite and a dedicated Lean job.
+
 ## v0.1.0 - 2026-12-15
 
 ### Added

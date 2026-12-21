@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("CHANGELOG.md", 89, "version history and release record"),
-    ("HANDOFF.md", 108, "current state, commands, loop traps"),
+    ("CHANGELOG.md", 100, "version history and release record"),
+    ("HANDOFF.md", 112, "current state, commands, loop traps"),
     ("README.md", 141, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
@@ -33,14 +33,16 @@ DOCS = [
     ("SECURITY.md", 15, "vulnerability reporting path"),
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
     ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
+    ("docs/OSPREY-EXAMPLES.md", 130, "Osprey comparison suite, Lean gate, coverage, limits"),
+    ("lean/README.md", 270, "Lean proof gate: models, emitted reflection, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
     ("selfhost/PORT.md", 222, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 306
-TOTAL_BUDGET = 4760
+START_BUDGET = 320
+TOTAL_BUDGET = 5200
 SHINGLE = 10
 
 failures = []
@@ -150,9 +152,11 @@ def repo_documents():
     # eval/tasks/*/task.md, eval/par-tasks/*/task.md, and eval/manual.md are
     # solver input, not maintained documents: they have no budget here, are never
     # cited from the start set, and are copied into a workspace.
-    # eval/check_manual.py holds the manual's budget.
+    # eval/check_manual.py holds the manual's budget. READMEs under examples/
+    # are local notes beside runnable ports; docs/OSPREY-EXAMPLES.md is the
+    # maintained summary of the comparison suite.
     return {path for path in result.stdout.split("\0")
-            if path and not path.startswith(("eval/tasks/", "eval/par-tasks/"))
+            if path and not path.startswith(("eval/tasks/", "eval/par-tasks/", "examples/"))
             and path != "eval/manual.md"}
 
 

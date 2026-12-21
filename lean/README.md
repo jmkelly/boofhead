@@ -45,7 +45,7 @@ that template; `tools/lean_check.py` writes
 the template, and runs Lean. Emitted-code mutations are applied to the emitted
 C text, re-reflected through the same translator, and must fail at the named
 theorem. This follows Osprey's split between proving a model of a rule
-(`IrToLean.md` / `OwnershipLedger.lean`) and proving statements about emitted
+(Osprey's `IrToLean` specification / `OwnershipLedger.lean`) and proving statements about emitted
 code (`EmittedOwnership.lean`, `OwnershipLowering.lean.in`), while keeping
 honest limits rather than claiming compiler-wide coverage.
 

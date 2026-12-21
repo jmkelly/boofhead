@@ -38,11 +38,33 @@ jobs:
           python3 tools/priming.py
           python3 docs/check_guide.py
           python3 eval/check_manual.py
+      - name: Osprey comparison suite
+        run: python3 tools/osprey_examples.py --check --skip-lean
       - name: Site builds
         run: python3 tools/build_site.py
       - name: Strict build
         if: runner.os == 'Linux'
         run: python3 tools/strict.py --cc cc
+
+  lean:
+    name: lean checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
+          sh /tmp/elan-init.sh -y --default-toolchain none
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean/lean-toolchain)"
+          "$HOME/.elan/bin/elan" default "$(cat lean/lean-toolchain)"
+      - name: Lean gate
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          python3 tools/lean_check.py --check
 
   windows:
     name: windows (MSVC via cc_win)

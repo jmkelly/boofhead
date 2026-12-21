@@ -25,6 +25,8 @@ This file governs agents working in this checkout, and nowhere else.
 - `selfhost/PORT.md` is the Boofhead-written compiler contract.
 - `docs/OPTIMIZATION-RULES.md` is the shared contract for toolbench optimization runs.
 - `BENCHMARKING.md` owns benchmark methods, the fast suite, and when a result needs a recorded gate.
+- `docs/OSPREY-EXAMPLES.md` is the Osprey comparison suite: ports, manifests, commands, and limits.
+- `lean/README.md` is the Lean 4 proof gate: core models, emitted-C reflection, and mutation tests.
 
 `HANDOFF.md` does not list tasks; `ROADMAP.md` owns milestone intent and gate definitions.
 

@@ -1,0 +1,9 @@
+Osprey comparison suite
+source counts: runtime 17 (13 equivalent, 4 ported), cleanarch 29 (8 equivalent, 1 not-applicable, 20 ported), disciplines 43 (10 equivalent, 28 not-applicable, 5 ported), proof safety 8 (6 equivalent, 2 not-applicable), docs blocks 141 (63 equivalent, 21 fragment, 50 not-applicable, 7 ported), failscompilation 331 (242 not-applicable, 89 rejected-by-boofhead)
+positive Boofhead ports: 61 (runtime 10, disciplines 9, proof safety 6, cleanarch_todo 1, docs 35)
+cleanarch TAP tests: 104 ported, 104 passed, 10938 matrix assertions
+PASS positive ports: 61/61 matched expected outputs
+PASS failscompilation: OK
+PASS docs coverage: osprey-docs-examples: 141 extracted blocks, manifest covers all
+PASS lean gate: result: PASS
+verdict: PASS

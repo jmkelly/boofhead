@@ -120,7 +120,9 @@ for f in examples/osprey/docs/*.bh; do
 done
 
 # Verify the manifest covers every extracted block and referenced file exists
-python3 tools/osprey_docs_examples.py --check
+python3 tools/osprey_docs_examples.py --check --osprey-root /path/to/osprey
+# Without an Osprey checkout, validate the committed manifest and ports:
+python3 tools/osprey_docs_examples.py --offline
 ```
 
 The first `./boofhead run` in a fresh checkout builds stage 0 and can take about a

@@ -12,7 +12,8 @@ Usage:
   python3 tools/osprey_docs_examples.py --json
 
 The Osprey checkout defaults to /tmp/opencode/osprey and can be replaced with
---osprey-root.
+--osprey-root. --offline validates the committed manifest and its port files
+without requiring the Osprey checkout.
 """
 
 from __future__ import annotations
@@ -23,9 +24,10 @@ import re
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OSP = Path("/tmp/opencode/osprey")
 DEFAULT_WEBSITE = Path("src/toolchain/website/src")
-DEFAULT_MANIFEST = Path("examples/osprey/manifests/docs.json")
+DEFAULT_MANIFEST = ROOT / "examples/osprey/manifests/docs.json"
 
 FLAVOUR_TAGS = {"osprey", "osprey-ml", "ospml", "python", "typescript", "ts", "dart"}
 FENCE_RE = re.compile(r"^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})\s*(?P<info>[^\s`~]*)(?P<rest>.*)$")
@@ -274,6 +276,57 @@ def extract_all(osprey_root: Path) -> list[dict]:
     return docs + extra
 
 
+def check_manifest_offline(manifest_path: Path) -> int:
+    """Check the committed manifest's internal consistency and port files."""
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"osprey-docs-examples: cannot read manifest: {exc}", file=sys.stderr)
+        return 1
+    blocks = manifest.get("blocks", [])
+    ids = [b.get("id") for b in blocks]
+    failures: list[str] = []
+    if len(set(ids)) != len(ids):
+        failures.append("duplicate manifest ids")
+    for entry in blocks:
+        for field in ("boofhead", "expected_output"):
+            value = entry.get(field)
+            if value is not None:
+                path = Path(value)
+                if not path.is_absolute():
+                    path = ROOT / path
+                if not path.exists():
+                    failures.append(f"{entry.get('id')}: missing {field} {value}")
+        if entry.get("boofhead") is None and entry.get("expected_output") is not None:
+            failures.append(f"{entry.get('id')}: expected_output without boofhead")
+    ports = manifest.get("ports", [])
+    for name in ports:
+        if not (ROOT / "examples/osprey/docs" / name).exists():
+            failures.append(f"listed port missing: {name}")
+    summary = manifest.get("summary", {})
+    by_status: dict[str, int] = {}
+    for entry in blocks:
+        status = str(entry.get("classification", "unknown"))
+        by_status[status] = by_status.get(status, 0) + 1
+    if summary.get("total_blocks") != len(blocks):
+        failures.append(
+            f"summary total_blocks {summary.get('total_blocks')} != {len(blocks)}"
+        )
+    if summary.get("by_status") != by_status:
+        failures.append("summary by_status does not match blocks")
+    if summary.get("ports") != len(ports):
+        failures.append(f"summary ports {summary.get('ports')} != {len(ports)}")
+    if failures:
+        for failure in failures:
+            print(f"osprey-docs-examples: {failure}", file=sys.stderr)
+        return 1
+    print(
+        f"osprey-docs-examples: {len(blocks)} manifest blocks, "
+        f"{len(ports)} ports, offline check covers all"
+    )
+    return 0
+
+
 def check_manifest(osprey_root: Path, manifest_path: Path) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     extracted = extract_all(osprey_root)
@@ -293,8 +346,12 @@ def check_manifest(osprey_root: Path, manifest_path: Path) -> int:
     for entry in manifest.get("blocks", []):
         for field in ("boofhead", "expected_output"):
             value = entry.get(field)
-            if value is not None and not Path(value).exists():
-                failures.append(f"{entry['id']}: missing {field} {value}")
+            if value is not None:
+                path = Path(value)
+                if not path.is_absolute():
+                    path = ROOT / path
+                if not path.exists():
+                    failures.append(f"{entry['id']}: missing {field} {value}")
     if failures:
         for failure in failures:
             print(f"osprey-docs-examples: {failure}", file=sys.stderr)
@@ -322,9 +379,12 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="verify manifest coverage (default)")
+    group.add_argument("--offline", action="store_true", help="check committed manifest and ports without Osprey checkout")
     group.add_argument("--list", action="store_true", help="print extracted blocks and manifest status")
     group.add_argument("--json", action="store_true", help="print extracted blocks as JSON")
     args = parser.parse_args()
+    if args.offline:
+        return check_manifest_offline(args.manifest)
     if not (args.osprey_root / DEFAULT_WEBSITE).exists():
         print(f"osprey-docs-examples: missing {args.osprey_root / DEFAULT_WEBSITE}", file=sys.stderr)
         return 2

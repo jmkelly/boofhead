@@ -1,0 +1,95 @@
+# Osprey comparison suite and Lean checks
+
+This repository carries a Boofhead port of Osprey's examples plus a Lean 4 gate
+for Boofhead's core safety invariants and a slice of emitted C. Both were built
+for a direct comparison against Osprey main at `fd30ba89` (v0.49.0), checked on
+21 December 2026. `SPEC.md` remains normative for Boofhead; this document is
+the overview and evidence map for the comparison.
+
+## What is here
+
+| Area | Osprey inputs | Boofhead result | Manifest |
+| --- | ---: | --- | --- |
+| Runtime: handlers, testing, wasm, python | 17 source files | 10 programs; 4 ported, 13 equivalent source mappings | `examples/osprey/manifests/runtime.json` |
+| Clean Architecture todo | 29 source files, 104 tests | 1 program, 104/104 TAP tests passing including 10,938 matrix assertions; 20 ported, 8 equivalent, 1 not applicable | `examples/osprey/manifests/cleanarch.json` |
+| Disciplines | 43 source files | 9 programs; 5 ported, 10 equivalent, 28 not applicable | `examples/osprey/manifests/disciplines.json` |
+| Proof safety | 8 source files | 6 programs; 6 equivalent, 2 not applicable | `examples/osprey/manifests/proof_safety.json` |
+| Website docs | 141 flavour-tagged blocks | 35 programs; 7 ported, 63 equivalent, 21 fragments, 50 not applicable | `examples/osprey/manifests/docs.json` |
+| Failscompilation | 331 negative fixtures | 62 Boofhead cases (41 referenced by 89 fixtures, 21 supplemental); 242 fixtures not applicable | `examples/osprey/manifests/failscompilation.json` |
+
+The positive suite holds **61 standalone Boofhead programs** under
+`examples/osprey/`, each with an exact expected output. Equivalent ports
+reproduce observable stdout with Boofhead constructs; they do not pretend that
+effects, handlers, closures, generics, modules, FFI or other absent features
+exist. The manifests record each mapping and the precise gap. Failscompilation
+cases live under `examples/osprey/failscompilation/cases/` and are expected to
+be rejected by `boofhead check`.
+
+Osprey's runnable handler, testing, wasm, python, cleanarch, discipline and
+proof-safety folders were covered, together with flavour-tagged blocks from the
+website docs, status page, homepage data, checkout include and README. The
+split showcase repositories and blog posts were outside this pass.
+
+## Lean gate
+
+The `lean/` directory is a standalone Lean 4 Lake project using only Lean core,
+pinned to `leanprover/lean4:v4.25.0` without Mathlib. It follows Osprey's proof
+pattern in two layers:
+
+- `lean/BoofheadLean/*.lean` formalizes affine ownership, region depth and
+  escape, statement-scoped views and root exclusivity, `Frozen`/pure-kernel
+  isolation, and task/region join. It has **5 modules and 78 theorems**
+  including helpers, checked with warnings as errors and no `sorry`, `admit`
+  or `axiom`.
+- `tools/lean_check.py` compiles three checked-in Boofhead programs with the
+  real `./boofhead` compiler, reflects a defined subset of the emitted C into
+  `build/lean/generated/GeneratedEmitted.lean`, and checks generated theorems
+  through `lean/EmittedProofs.lean.in`. The three cases cover an overflow trap
+  in `corpus/traps/overflow/main.bh`, an explicit bounds guard in
+  `corpus/traps/bounds/main.bh`, and the loop in `examples/sum.bh`. The sum
+  theorem proves exact summation when inputs fit `i64` and the slice length is
+  below `2^64`.
+
+The gate also applies **19 negative mutations** (9 weakened kernel guards or
+traces and 10 mutated emitted-C artifacts). Lean must reject every mutant at
+the named theorem. See `lean/README.md` for theorem names, the reflected C
+slice, assumptions and limits. The recorded run is `gates/LEAN.txt`.
+
+## Commands
+
+```sh
+python3 tools/osprey_examples.py --check              # ports + negatives + docs + Lean
+python3 tools/osprey_examples.py --check --skip-lean  # ports + negatives + docs
+python3 tools/osprey_examples.py --record             # writes gates/OSPREY-EXAMPLES.txt
+python3 tools/lean_check.py --check                   # Lean models + emitted reflection
+python3 tools/lean_check.py --record                  # writes gates/LEAN.txt
+python3 tools/osprey_negatives.py --check             # 62 Boofhead negative cases
+python3 tools/osprey_docs_examples.py --check --osprey-root "$OSPREY_REPO"
+python3 tools/osprey_docs_examples.py --offline       # no Osprey checkout needed
+```
+
+`python3 tools/osprey_examples.py --check` runs the 61 positive programs in
+parallel against their expected outputs, checks manifest coverage and disk
+consistency, invokes the negative and docs checkers, and runs the Lean gate by
+default. Lean 4 is needed only for `tools/lean_check.py`; install it with elan
+as described in `lean/README.md`. Without an Osprey checkout the docs checker
+falls back to `--offline`; set `OSPREY_REPO` to the read-only Osprey tree for
+the full extraction comparison.
+
+## Evidence and limits
+
+- The recorded aggregate result is `gates/OSPREY-EXAMPLES.txt`; the Lean record
+  is `gates/LEAN.txt`. Both are regenerated by the commands above.
+- The 104-case Clean Architecture port is one 6,144-line `main.bh` because
+  Boofhead has no effect handlers, closures or test framework. It verifies
+  domain, dispatch, validation, authorization, retries, pagination, what-if
+  probes, and route/JSON behavior as functions; no HTTP socket server runs.
+- The Lean proofs are about their reference models and the reflected emitted-C
+  subset. They do not prove `selfhost/*.bh` implements the models, nor the
+  whole C backend or runtime. Unsupported emitted constructs are refused by the
+  reflector rather than accepted silently.
+- Not-applicable counts are feature-gap evidence: effects and handlers (97
+  negative fixtures alone), generics, closures, modules, FFI, GPU/staging,
+  flavors, static/control resumptions, and Osprey's proof/bounded disciplines
+  account for nearly all exclusions. These are the areas where Osprey offers
+  functionality Boofhead deliberately does not.
