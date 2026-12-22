@@ -1,0 +1,244 @@
+# Emitted-C coverage baseline for the Lean bridge (tools/lean_check.py).
+#
+# Checked by:  python3 tools/lean_check.py --coverage
+# Rewritten by: python3 tools/lean_check.py --record-coverage
+#
+# SCOPE. The translation boundary is the generated-code portion of each
+# selected program's emitted C: everything from
+# `typedef struct { uint8_t _pad; } boofhead_unit;` onward (lean_check.py
+# split_emitted, ~line 190). The runtime prefix above that marker is not
+# translated by the bridge; generated code reaches it through calls, which this
+# baseline classifies as runtime-* rows. --coverage also runs every existing
+# translator (translate_program) over every selected program before
+# classifying, so a translator regression fails the mode as well.
+#
+# UPDATE RULE. Deliberate only:
+#   1. run `python3 tools/lean_check.py --record-coverage`;
+#   2. review the diff of this file: a new construct is recorded UNSUPPORTED;
+#   3. classify a new row REFLECTED only if an existing translator parses that
+#      shape (cite it), or OPAQUE with a one-line justification of what the
+#      omission assumes and why it cannot change a reflected scalar binding or
+#      the trap a theorem states;
+#   4. never edit a classification in place without the gate change that makes
+#      it true; --coverage enforces the rows against the current corpus.
+# Rows below the marker are the machine-checked baseline. Counts are not
+# recorded: the classification is the property, occurrence counts drift with
+# every emitted-C change.
+#
+# ---------------------------------------------------------------------------
+# TRANSLATOR AUDIT (tools/lean_check.py). Every shape the emitted-C translator
+# handles, ignores, or rejects, with its line span.
+#
+# Parser.expr (285-353) REFLECTED:
+#   288-294  checked arith call boofhead_(add|sub|mul|div|rem)_<ty>(a, b, loc)
+#   296-301  math.abs call boofhead_math_abs_<ty>(a, loc)
+#   303-309  integer literal, optionally cast-wrapped with a C suffix
+#   311-317  (slice-or-vec).len
+#   319-325  cast load ((T *)((s).data))[i]
+#   327-332  uncast load ((s).data)[i]
+#   334-339  shift with optional cast operands: (u8)x << y
+#   341-343  plain variable
+#   345-352  cast around a literal, variable, or shift: ((u8)(v1))
+# Parser.expr REJECTED (TranslationError):
+#   292      arithmetic call with fewer than two operands
+#   300      math.abs with no operand
+#   352      cast of anything but lit/var/shift
+#   353      every other expression, including boofhead_neg_*, the
+#            comparison value ((uint8_t)(a < b)), logical not, raw C
+#            arithmetic ((T)((W)a op (W)b)), float literals/division in the
+#            scalar parser, field/member access, struct literals, array .e[i]
+#            loads, str.scan (only translate_str_scan reads it), and direct
+#            calls (only translate_calls/parse_call_function read those)
+#
+# Parser.stmt (355-425) REFLECTED:
+#   380-381  return <expr>;
+#   382-397  single-line trap guard if (cond) { boofhead_shift|bounds(...); }
+#   399-400  unconditional boofhead_os_trap_at(...)
+#   406-413  scalar declaration TYPE name = expr; (TYPE in SCALAR_TYPES)
+#   415-420  assignment to a previously declared scalar
+# Parser.stmt OPAQUE / no-op (returns None):
+#   357-358  blank line
+#   360-362  (void)..., boofhead_enter/leave, memset(...)
+#   410      declaration whose TYPE is not scalar (out/vec/str/struct/task/...)
+#   422-424  any boofhead_* call statement, (void) call, or { }
+# Parser.stmt REJECTED:
+#   388      guard helper other than shift/bounds
+#   391      unparseable guard condition
+#   401-402  a general `if`
+#   403-404  a `for`
+#   419      assignment to an unknown scalar
+#   425      every other statement
+#
+# parse_straight_function (428-442): stops at the first return; lines after it
+# are never inspected (the emitted fallback epilogue).
+# parse_sum_function (445-518): exactly one `for (;;)` with exactly one
+# `if (...) { break; }`; rejects a second loop (463), unbalanced braces (475),
+# a second break guard (484), an unparseable break condition (487), no break
+# guard (502), and no loop (517).
+# parse_call_function (535-588): REFLECTED scalar parameter (549-553), direct
+# call `T x = F_main_y(arg);` (561-570), discarded call
+# `(void)(F_main_y(arg));` (572-582), then Parser.stmt; rejects a non-scalar
+# parameter (550), more than one scalar parameter (552), and an unknown callee
+# (568, 578); enter/leave are skipped (559-560).
+# translate_task_stack (1115-1151): shape regex only. Requires the two runtime
+# defines (1119-1120), exactly one u64 step literal in F_main_down (1126-1130),
+# a task spawn of the recursive entry (1133-1140), a u64 spawn argument
+# (1141-1144), and a join after it (1150); each is rejected when absent.
+# parse_bounds_sites (669-727): reflects `if (cond) { boofhead_bounds(...); }`
+# followed by an access, for the cast slice/vec load (677) and array .e[i]
+# (678) shapes; an unparseable guard condition is rejected (687); other lines
+# are ignored.
+# translate_str_scan (1170-1244): reflects str literal lengths (1209-1214),
+# string aliases (1215-1218), u64/u8 literals (1219-1230), .len (1223-1226),
+# and str.scan calls (1231-1241); rejects an unresolvable argument (1204), too
+# few call arguments (1235), and no call at all (1242-1243).
+#
+# FloatParser (979-1060) REFLECTED:
+#   992-998   boofhead_f<N>_to_<int>(x, loc)
+#   1000-1004 parenthesised float division (a / b)
+#   1005-1008 ((f64)<literal>)
+#   1009-1016 integer literal, optionally cast-wrapped
+#   1017-1020 variable
+#   1031-1032 return
+#   1033-1039 f64 declaration
+#   1040-1048 scalar declaration
+#   1049-1055 assignment to a known register
+# FloatParser OPAQUE / no-op:
+#   1028-1029 (void), enter, leave, memset
+#   1045      non-scalar declaration
+#   1056-1059 boofhead_* call statement, { }
+# FloatParser REJECTED:
+#   997       float cast call with no argument
+#   1021      every other float expression (other arithmetic, comparisons)
+#   1054      assignment to an unknown register
+#   1060      every other statement
+#
+# ---------------------------------------------------------------------------
+# BACKEND CONSTRUCT INVENTORY (selfhost/codegen.bh, selfhost/runtime_text.bh).
+# What the C backend can emit, grouped by the task's categories, with the
+# classification it receives when it reaches the generated suffix:
+#
+# scalar statements
+#   let/decl + (void) discard  3384-3395   decl REFLECTED if the RHS is a
+#                                         reflected expression, else
+#                                         scalar-raw-expr UNSUPPORTED;
+#                                         discard OPAQUE
+#   assign                    3417-3434   scalar-expr REFLECTED, aggregate
+#                                         OPAQUE, unknown-assign UNSUPPORTED
+#   temp + memset             910-922     temp-decl/memset OPAQUE
+#   cast literal              962-968     REFLECTED
+#   checked arith             1600-1622   REFLECTED
+#   checked neg               1369-1377   UNSUPPORTED (no Parser.expr shape)
+#   wrapping/bit arithmetic   1584-1598   UNSUPPORTED (raw C expression)
+#   comparison value          1506-1517   UNSUPPORTED as a value; guards are
+#                                         REFLECTED separately
+#   bool/int cast             1643-1651   UNSUPPORTED (((uint8_t)(x != 0)))
+#   plain cast                1666        REFLECTED only for lit/var/shift
+#   int/float literal         1040-1045, 1063-1110  REFLECTED (float in FLOAT_PROGRAMS)
+#   string literal value      306-318     OPAQUE (str-temp)
+#   bool/byte/unit literal    970-975, 1001-1008  REFLECTED (unit OPAQUE)
+#
+# control flow
+#   if / else                 3436-3457   REFLECTED only as a single-line trap
+#                                         guard or bounds site; otherwise
+#                                         if-stmt UNSUPPORTED
+#   while (`for (;;)`)        3460-3488   REFLECTED only as the F_sum_sum
+#                                         SumMachine shape; otherwise
+#                                         for-loop-forever UNSUPPORTED
+#   for range/container       3491-3591   for-loop UNSUPPORTED
+#   match                     3615-3668   UNSUPPORTED (if/else chains)
+#   break / continue          3322-3330   loop-break REFLECTED in the sum
+#                                         shape, otherwise UNSUPPORTED
+#   region block              3337-3347, 3360-3371  region-enter/exit OPAQUE
+#   ret                       3599-3612   ret REFLECTED (first return)
+#   prologue/epilogue         3775-3814   enter/leave OPAQUE, fallback return
+#                                         unreachable-epilogue OPAQUE
+#
+# calls
+#   direct call               1807-1818   direct-call REFLECTED in
+#                                         CALL_PROGRAMS, direct-call-unmodelled
+#                                         OPAQUE elsewhere
+#   indirect call             1819-1826   UNSUPPORTED
+#   builtin call              1828-1829, 1930-3288  runtime-* OPAQUE except
+#                                         the reflected shapes below
+#   call statement            3332-3335   call-discarded REFLECTED for emitted
+#                                         functions, discard-expr OPAQUE
+#
+# slices / containers
+#   .len read                 1175-1178   REFLECTED
+#   bounds guard              1257-1273   bounds-guard REFLECTED
+#   slice/vec load            1284-1295   REFLECTED
+#   buf/frozen load          1296-1316   UNSUPPORTED by Parser.expr
+#   array .e[i] load         1274-1278   UNSUPPORTED by Parser.expr (bounds
+#                                        site parser reads it)
+#   vec with_cap/push/release b_vec 2001-2133  vec-* REFLECTED as the shape machine
+#   other vec/map/buf builtins 2001-2355   runtime-* OPAQUE
+#
+# floats
+#   f64 literal/copy/div     1063-1110, 1519-1530  float-expr REFLECTED in
+#                                        FLOAT_PROGRAMS; other float arithmetic
+#                                        UNSUPPORTED
+#   float-to-int cast        1653-1664   float-expr REFLECTED
+#
+# tasks / par
+#   task spawn/join          3046-3122   task-spawn/task-join OPAQUE; the
+#                                        task-stack bridge reads their shape
+#   spawn thunk              2946-2960   task-thunk OPAQUE
+#   par chunk/thunk          2961-3045   runtime-par OPAQUE
+#   region/task helpers      runtime_text.bh 602-607  runtime-region/task OPAQUE
+#
+# string helpers
+#   str.scan call            2356-2526 (runtime_text.bh emit_str_scan_fn 311-316)
+#                                        str-scan-call REFLECTED (arguments and
+#                                        the guard model); other str helpers
+#                                        runtime-str OPAQUE
+#
+# traps
+#   bounds guard             1257-1273   bounds-guard REFLECTED
+#   shift guard              1532-1582   shift-guard REFLECTED
+#   checked arith helpers    1600-1622   REFLECTED (overflow/divzero)
+#   explicit trap (b_os)     2708-2846   explicit-trap REFLECTED
+#   stack guard              runtime_text.bh 136-152  enter OPAQUE (call depth
+#                                        modelled by runProgram/task bridge)
+#   traps inside runtime helpers          OPAQUE: runtime-* rows are not modelled
+#
+# Known UNSUPPORTED constructs not exercised by the selected corpus (so they
+# are absent from the rows below, and appear as a new row if a program emits
+# them): checked neg, raw wrapping arithmetic, comparison values, general
+# if/for/match, indirect calls, buf/frozen/array loads, float arithmetic other
+# than division, and struct/variant/array aggregate values.
+#
+# ---- baseline rows (regenerated by --record-coverage) ----
+bounds-guard REFLECTED explicit bounds site: guard/access pairing checked by parse_bounds_sites
+call-discarded REFLECTED discarded direct call, reflected as a call in CALL_PROGRAMS
+direct-call REFLECTED direct call to an emitted function, reflected by translate_calls
+direct-call-unmodelled OPAQUE boofhead_main of sum is outside the reflected function set; the callee F_sum_sum is validated on its own
+discard OPAQUE dead (void)vN value discard emitted after every let; no state change
+enter OPAQUE stack-depth bookkeeping; call depth is modelled by runProgram, not this line
+explicit-trap REFLECTED boofhead_os_trap_at is an explicit trap statement
+float-expr REFLECTED f64 literal/copy/division and float-to-int casts in FLOAT_PROGRAMS
+fn-pointer-temp OPAQUE function pointer handed to a task spawn; the scheduler is not modelled
+function-prototype OPAQUE declaration only
+leave OPAQUE stack-depth bookkeeping
+loop-break REFLECTED break guard of the F_sum_sum loop, extracted as the SumMachine condition
+memset OPAQUE zero-initialises a temporary before a runtime call fills it
+out-temp OPAQUE output buffer temporary; no scalar binding or trap
+ret REFLECTED reflected return statement; the first return ends the translated body
+runtime-out OPAQUE output/print plumbing; no scalar binding or trap
+scalar-expr REFLECTED scalar declaration or assignment whose expression Parser.expr reflects
+shift-guard REFLECTED shift-amount guard reflected as a trap guard
+str-scan-call REFLECTED str.scan call arguments are reflected and modelled by translate_str_scan
+str-temp OPAQUE string value temporary; string contents are not modelled
+string-table OPAQUE static string bytes; lengths are read from their uses, not this table
+task-handle OPAQUE task handle temporary; the scheduler is not modelled
+task-join OPAQUE task join; the task-stack bridge reads only its presence
+task-spawn OPAQUE task spawn; the task-stack bridge reads only the entry and argument shape
+task-thunk OPAQUE spawn thunk adapter; the scheduler and argument copy are not modelled
+temp-decl OPAQUE uninitialised temporary, zeroed by memset and filled by a runtime call
+type-declaration OPAQUE type declaration only
+unit-sentinel OPAQUE unit-typed expression statement
+unreachable-epilogue OPAQUE compiler fallback after a return; never reached
+vec-push REFLECTED vec shape machine: one more element (VecEntry.push)
+vec-release REFLECTED vec shape machine: handle released (VecEntry.release)
+vec-with-cap REFLECTED vec shape machine: fresh vector with capacity (vecDecl)
+while-loop REFLECTED the F_sum_sum while shape, validated as a SumMachine
