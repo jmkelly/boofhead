@@ -99,3 +99,164 @@ theorem emitted_deep_traps :
     proven (see lean/README.md). -/
 theorem emitted_stack_bounded_guard :
     runProgram 3 emptySlices emittedStackProgram = .trapped .stack := by decide
+
+/-! ## Real Vec runtime
+
+`emittedVecProgram` is parsed from the emitted C text of the Vec runtime
+itself (`tools/lean_check.py`), so these theorems are about the actual C
+bodies of `boofhead_grow_cap`, `boofhead_bytes_for`,
+`boofhead_vec_reserve_inline`, `boofhead_vec_with_cap_inline`,
+`boofhead_vec_push_inline` and `boofhead_vec_release`, not a hand-written
+model. The semantics is in `BoofheadLean.VecRuntime`. -/
+
+open BoofheadLean.VecRuntime
+
+set_option linter.unusedSimpArgs false
+
+/-- A state holding vector `v` at reflected id 0 and heap `h`. -/
+def vecState (v : Vec) (h : Heap) : VState :=
+  { scal := fun _ => none, vecs := fun x => if x = 0 then some v else none, heap := h }
+
+def runGrowCapAt (fuel cap : Nat) : Res :=
+  (emittedVecProgram.growCap).run emittedVecProgram fuel [.num cap] VState.empty
+
+def runGrowCap (cap : Nat) : Res := runGrowCapAt 8 cap
+
+def runBytesForAt (fuel count esize : Nat) : Res :=
+  (emittedVecProgram.bytesFor).run emittedVecProgram fuel [.num count, .num esize]
+    VState.empty
+
+def runBytesFor (count esize : Nat) : Res := runBytesForAt 8 count esize
+
+def runRelease (v : Vec) (h : Heap) : Res :=
+  emittedVecProgram.run .release (vecState v h) [.vecRef 0 v]
+
+/-- Reduce a run of the reflected Vec program to the C-level state machine.
+    Kept as one macro so every theorem below uses exactly the same semantics. -/
+macro "vec_red" : tactic =>
+  `(tactic| simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run,
+      bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum,
+      VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc,
+      Heap.free, Heap.empty, VState.empty, Res.num, Res.toVal, Res.vec, Res.vecAt,
+        Res.heapOf])
+
+/-- `boofhead_grow_cap` doubles without wrapping: a returned capacity is
+    strictly larger than the argument and stays in `u64`. The fuel is
+    symbolic (`fuel + 1`) because the function is call-free and therefore
+    behaves identically at every positive fuel. -/
+theorem emitted_grow_cap_at_no_wrap (fuel cap r : Nat)
+    (h : (runGrowCapAt (fuel + 1) cap).num = some r) : cap < r ∧ r ≤ U64Max := by
+  unfold runGrowCapAt at h
+  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
+  have hmax : U64Max = 18446744073709551615 := rfl
+  by_cases h0 : cap = 0
+  · simp [h0] at h ⊢
+    omega
+  · by_cases hle : cap ≤ 9223372036854775807
+    · simp [h0, hle] at h ⊢
+      constructor <;> omega
+    · simp [h0, hle] at h
+
+theorem emitted_grow_cap_no_wrap (cap r : Nat)
+    (h : (runGrowCap cap).num = some r) : cap < r ∧ r ≤ U64Max :=
+  emitted_grow_cap_at_no_wrap 7 cap r h
+
+/-- A capacity above `UINT64_MAX / 2` takes the runtime's OOM exit instead
+    of overflowing the doubling. -/
+theorem emitted_grow_cap_oom (cap : Nat) (h : cap > U64Max / 2) :
+    runGrowCap cap = .oom := by
+  unfold runGrowCap runGrowCapAt
+  vec_red
+  have hmax : U64Max = 18446744073709551615 := rfl
+  have h0 : cap ≠ 0 := by omega
+  have hle : ¬ cap ≤ 9223372036854775807 := by omega
+  simp [h0, hle]
+
+theorem emitted_grow_cap_zero : (runGrowCap 0).num = some 8 := by
+  unfold runGrowCap runGrowCapAt
+  vec_red
+
+/-- `boofhead_bytes_for` never returns a value above `u64`: the OOM guard
+    runs before the multiplication. -/
+theorem emitted_bytes_for_at_no_overflow (fuel count esize b : Nat)
+    (h : (runBytesForAt (fuel + 1) count esize).num = some b) : b ≤ U64Max := by
+  unfold runBytesForAt at h
+  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
+  have hmax : U64Max = 18446744073709551615 := rfl
+  by_cases hc : count = 0
+  · simp [hc] at h
+    omega
+  · by_cases he : esize = 0
+    · simp [hc, he] at h
+      omega
+    · by_cases hgt : count > U64Max / esize
+      · simp [hc, he, hgt] at h
+      · simp [hc, he, hgt] at h ⊢
+        have hle : count ≤ 18446744073709551615 / esize := by
+          rw [← hmax]; omega
+        calc b = count * esize := h.symm
+          _ ≤ (18446744073709551615 / esize) * esize := Nat.mul_le_mul_right _ hle
+          _ ≤ 18446744073709551615 := Nat.div_mul_le_self _ _
+          _ = U64Max := hmax.symm
+
+theorem emitted_bytes_for_no_overflow (count esize b : Nat)
+    (h : (runBytesFor count esize).num = some b) : b ≤ U64Max :=
+  emitted_bytes_for_at_no_overflow 7 count esize b h
+
+/-- An element count whose product would overflow takes the OOM exit. -/
+theorem emitted_bytes_for_oom (count esize : Nat) (hc : count ≠ 0) (he : esize ≠ 0)
+    (h : count > U64Max / esize) : runBytesFor count esize = .oom := by
+  unfold runBytesFor runBytesForAt
+  vec_red
+  simp [hc, he, h]
+
+/-- When both factors are nonzero the returned byte count is exactly their
+    product (no truncation or rounding). -/
+theorem emitted_bytes_for_mul (count esize b : Nat) (hc : count ≠ 0)
+    (he : esize ≠ 0) (h : (runBytesFor count esize).num = some b) :
+    b = count * esize := by
+  unfold runBytesFor runBytesForAt at h
+  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
+  by_cases hgt : count > U64Max / esize
+  · simp [hc, he, hgt] at h
+  · simp [hc, he, hgt] at h
+    exact h.symm
+
+/-- `boofhead_vec_release` clears the handle and frees its heap run exactly
+    once: afterwards the allocation is not live, and a second release frees
+    `NULL` (`Heap.free_zero`) instead of the same pointer again. -/
+theorem emitted_release_clears (v : Vec) (h : Heap) (hnd : h.live.Nodup) (st : VState)
+    (hres : runRelease v h = .ret st (.num 0)) :
+    st.vecs 0 = some { data := 0, len := 0, cap := 0 } ∧
+      st.heap = h.free v.data ∧ st.heap.liveAt v.data = false := by
+  unfold runRelease at hres
+  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at hres
+  subst hres
+  refine ⟨rfl, rfl, ?_⟩
+  by_cases hp : v.data = 0
+  · simp [hp, Heap.liveAt]
+  · have := Heap.liveAt_free_self h hnd hp
+    simpa [Heap.free, hp] using this
+
+def runPush (v : Vec) (h : Heap) (esize : Nat) : Res :=
+  emittedVecProgram.run .push (vecState v h) [.vecRef 0 v, .num 1, .num esize]
+
+def runWithCap (cap esize : Nat) : Res :=
+  emittedVecProgram.run .withCap VState.empty [.num cap, .num esize]
+
+/-- Concrete end-to-end execution of `boofhead_vec_push_inline` on an empty
+    vector: the reserve path grows to 8, allocates the run and stores one
+    element, so the result is `len = 1, cap = 8`. This exercises the real
+    `grow_cap`, `bytes_for` and `reserve` bodies inside push. -/
+theorem emitted_push_one :
+    (runPush { data := 0, len := 0, cap := 0 } Heap.empty 8).vecAt 0 =
+      some { data := 1, len := 1, cap := 8 } := by
+  unfold runPush
+  vec_red
+
+/-- Concrete end-to-end execution of `boofhead_vec_with_cap_inline 4 8`: the
+    returned vector is empty with the requested capacity and a live run. -/
+theorem emitted_with_cap_four :
+    (runWithCap 4 8).vec = some { data := 1, len := 0, cap := 4 } := by
+  unfold runWithCap
+  vec_red

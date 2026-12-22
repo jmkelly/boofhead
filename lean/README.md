@@ -186,6 +186,23 @@ The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
 template statements are rechecked by Lean, not by textual comparison.
 
+### `BoofheadLean/VecRuntime.lean` + generated module - the real Vec C runtime
+
+`tools/lean_check.py` extracts the actual C bodies of `boofhead_grow_cap`,
+`boofhead_bytes_for`, `boofhead_vec_reserve_inline`,
+`boofhead_vec_with_cap_inline`, `boofhead_vec_push_inline` and
+`boofhead_vec_release` from the runtime text pasted into the emitted program,
+parses that C subset into the `VecProgram` of `BoofheadLean/VecRuntime.lean`,
+and generates `emittedVecProgram`. Codegen's `_inline` macros are checked to
+name the reflected bodies, the runtime text must be byte-identical in every
+emitted program, and any construct outside the subset is a translation error.
+The semantics is the C semantics of the subset over a vector/heap state
+(`uint64_t` arithmetic, branches, returns, nested calls with copy-in/copy-out
+vector pointers, alloc/free, and `boofhead_oom` as `.oom`). Proved: `grow_cap`
+never wraps (`emitted_grow_cap_at_no_wrap`, `_oom`, `_zero`), `bytes_for` never
+overflows (`emitted_bytes_for_at_no_overflow`, `_oom`, `_mul`), `release`
+clears and frees once (`emitted_release_clears`), and concrete `push` and `with_cap` runs (`emitted_push_one`, `emitted_with_cap_four`).
+
 ## Negative mutation tests
 
 Every mutation must make Lean exit non-zero, and the gate also checks that the
@@ -231,6 +248,21 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `task-stack-not-recursive` | `emitted_task_stack_traps` |
 | `float-nan-divisor-one` | `emitted_float_nan_traps` |
 | `float-range-constant-one` | `emitted_float_range_traps` |
+| `vec-grow-cap-weak-overflow-guard` | `emitted_grow_cap_at_no_wrap` |
+| `vec-grow-cap-no-double` | `emitted_grow_cap_at_no_wrap` |
+| `vec-grow-cap-zero-seven` | `emitted_grow_cap_zero` |
+| `vec-bytes-for-weak-overflow-guard` | `emitted_bytes_for_at_no_overflow` |
+| `vec-bytes-for-mul-to-add` | `emitted_bytes_for_mul` |
+| `vec-release-keeps-data` | `emitted_release_clears` |
+| `vec-release-keeps-len` | `emitted_release_clears` |
+| `vec-push-no-grow` | `emitted_push_one` |
+| `vec-push-len-increment-two` | `emitted_push_one` |
+| `vec-with-cap-keeps-len` | `emitted_with_cap_four` |
+| `vec-reserve-keeps-cap` | `emitted_with_cap_four` |
+
+The `vec-*` mutations edit the emitted Vec runtime text itself (inside the
+named C function), so the mutated runtime is re-parsed and re-reflected before
+Lean checks it.
 
 ## Assumptions and honest limits
 
@@ -248,11 +280,23 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   constructs raise a translation error rather than being silently accepted.
   Traps raised inside runtime helpers (recursion/stack, tasks, vec operations)
   are not yet reflected; float casts are, through `EmittedFloat`.
-- The vec bridge is an abstract shape machine: `with_cap`, `push` and
-  `release` update length/capacity/liveness, not element values. The container
-  theorem proves the emitted `index >= len` guard against that model; it does
-  not prove the C runtime's `boofhead_vec_push`, `_with_cap` or `_release`
-  implementations, allocation, or the data they store.
+- Two separate vec bridges exist. The `Emitted.lean` one is still an abstract
+  shape machine: `with_cap`, `push` and `release` update length/capacity/
+  liveness, not element values; the container theorem proves the emitted
+  `index >= len` guard against that model. The `VecRuntime.lean` one is the
+  real C runtime: its six function bodies are parsed from the emitted C and
+  the theorems are about runs of those bodies. Limits of the real-runtime
+  bridge: element data and pointer contents are not modelled, `memcpy`/
+  `boofhead_copy_elem` are opaque and assumed not to change the vector shape,
+  allocation is assumed to succeed (a failing `malloc` exits through
+  `boofhead_oom`, which is modelled as `.oom`, so "if the run returns then P"
+  is unaffected), vector pointer parameters are copy-in/copy-out (valid
+  because these functions never retain the pointer), and the heap is a set of
+  live allocation ids without sizes or aliasing. Universal postconditions are
+  proved for `grow_cap`, `bytes_for` and `release`; `reserve`, `with_cap` and
+  `push` are reflected and mutation-checked but only `push` and `with_cap`
+  have concrete end-to-end theorems, so a universal `push` preserves
+  `len <= cap` theorem is not yet proved.
 - The task-stack proof models the runtime's 64-call depth guard and the checked
   u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
 - Call-depth proofs are bounded: `stack` is checked at limit 3, not the

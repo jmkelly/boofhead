@@ -729,6 +729,420 @@ def parse_bounds_sites(suffix: str) -> list[dict]:
     return sites
 
 
+# ---- Real Vec runtime C reflection ----
+
+# The runtime functions the bridge proves, by the emitted C definition name.
+# Codegen reaches reserve/with_cap/push through the `_inline` macros; release
+# has a single definition. The macro routing is checked in
+# `translate_vec_runtime`.
+VEC_RUNTIME_FUNCS = {
+    "growCap": "boofhead_grow_cap",
+    "bytesFor": "boofhead_bytes_for",
+    "reserve": "boofhead_vec_reserve_inline",
+    "withCap": "boofhead_vec_with_cap_inline",
+    "push": "boofhead_vec_push_inline",
+    "release": "boofhead_vec_release",
+}
+
+VEC_RUNTIME_MACROS = {
+    "boofhead_vec_with_cap": "boofhead_vec_with_cap_inline",
+    "boofhead_vec_push": "boofhead_vec_push_inline",
+    "boofhead_vec_reserve": "boofhead_vec_reserve_inline",
+}
+
+C_TYPE_WORDS = {
+    "void", "char", "int", "unsigned", "signed", "long", "short", "const",
+    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "int8_t", "int16_t",
+    "int32_t", "int64_t", "size_t", "uintptr_t", "boofhead_vec",
+    "boofhead_str", "boofhead_owned", "boofhead_unit", "boofhead_buf",
+    "boofhead_out",
+}
+
+C_CONSTANTS = {
+    "UINT64_MAX": 18446744073709551615,
+    "SIZE_MAX": 18446744073709551615,
+    "NULL": 0,
+}
+
+_C_TOKEN_RE = re.compile(r"""
+    \s+
+  | //[^\n]*
+  | /\*.*?\*/
+  | "(?:\\.|[^"\\])*"
+  | \d+(?:ULL|ull|UL|ul|LL|ll|U|u|L|l)?
+  | [A-Za-z_]\w*
+  | ->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\|
+  | .
+""", re.S | re.X)
+
+
+def c_tokens(text: str) -> list[str]:
+    toks: list[str] = []
+    for m in _C_TOKEN_RE.finditer(text):
+        tok = m.group(0)
+        if tok.isspace() or tok.startswith("//") or tok.startswith("/*"):
+            continue
+        if tok.startswith('"'):
+            continue
+        toks.append(tok)
+    return toks
+
+
+class VecCParser:
+    """Recursive-descent parser for the C subset of the Vec runtime.
+
+    It emits the Lean `VecProgram` AST (see BoofheadLean/VecRuntime.lean).
+    Anything outside the subset raises TranslationError instead of being
+    approximated.
+    """
+
+    LEVELS = [("||",), ("&&",), ("==", "!="), ("<", "<=", ">", ">="),
+              ("+", "-"), ("*", "/", "%")]
+    BINOPS = {
+        "+": "add", "*": "mul", "/": "div", "==": "eq", "!=": "ne",
+        "<": "lt", "<=": "le", ">": "gt", ">=": "ge", "&&": "and", "||": "or",
+    }
+
+    def __init__(self, toks: list[str], params: list[tuple[str, str]]):
+        self.toks = toks
+        self.i = 0
+        self.ids: dict[str, int] = {}
+        self.kinds: dict[str, str] = {}
+        self.param_names = [name for name, _ in params]
+        for name, kind in params:
+            self.fresh(name, "vec" if kind == "vecRef" else "scalar")
+
+    def fresh(self, name: str, kind: str) -> int:
+        if name in self.ids:
+            raise TranslationError(f"redeclared C variable {name}")
+        self.ids[name] = len(self.ids)
+        self.kinds[name] = kind
+        return self.ids[name]
+
+    def peek(self) -> str | None:
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def next(self) -> str:
+        if self.i >= len(self.toks):
+            raise TranslationError("unexpected end of C tokens")
+        tok = self.toks[self.i]
+        self.i += 1
+        return tok
+
+    def expect(self, want: str) -> None:
+        got = self.next()
+        if got != want:
+            raise TranslationError(f"expected {want!r} in C, got {got!r}")
+
+    # -- expressions --
+
+    def expr(self):
+        return self.ternary()
+
+    def ternary(self):
+        cond = self.binary(0)
+        if self.peek() == "?":
+            self.next()
+            a = self.expr()
+            self.expect(":")
+            b = self.ternary()
+            return ("ternary", cond, a, b)
+        return cond
+
+    def binary(self, level: int):
+        if level == len(self.LEVELS):
+            return self.unary()
+        left = self.binary(level + 1)
+        while self.peek() in self.LEVELS[level]:
+            op = self.next()
+            right = self.binary(level + 1)
+            if op not in self.BINOPS:
+                raise TranslationError(f"unsupported C operator {op!r}")
+            left = (self.BINOPS[op], left, right)
+        return left
+
+    def operand_name(self) -> str:
+        if self.peek() == "(":
+            self.next()
+            name = self.next()
+            self.expect(")")
+            return name
+        return self.next()
+
+    def unary(self):
+        tok = self.peek()
+        if tok == "!":
+            self.next()
+            return ("not", self.unary())
+        if tok == "-":
+            self.next()
+            return ("sub", ("lit", 0), self.unary())
+        if tok == "&":
+            self.next()
+            name = self.operand_name()
+            if name not in self.kinds or self.kinds[name] != "vec":
+                raise TranslationError(f"address-of non-vector {name} is not reflected")
+            return ("addr", self.ids[name])
+        return self.postfix()
+
+    def postfix(self):
+        e = self.primary()
+        while True:
+            tok = self.peek()
+            if tok in ("->", "."):
+                self.next()
+                field = self.next()
+                if e[0] != "vecVar":
+                    raise TranslationError(f"field access on non-vector expression {e!r}")
+                if field not in ("data", "len", "cap"):
+                    raise TranslationError(f"unsupported vector field {field}")
+                e = ("field", e[1], field)
+            else:
+                return e
+
+    def try_cast(self) -> bool:
+        save = self.i
+        while self.peek() in C_TYPE_WORDS or self.peek() == "*":
+            self.next()
+        if self.i > save and self.peek() == ")":
+            self.next()
+            return True
+        self.i = save
+        return False
+
+    def primary(self):
+        tok = self.next()
+        if tok and tok[0].isdigit():
+            m = re.match(r"\d+", tok)
+            return ("lit", int(m.group(0)))
+        if tok in C_CONSTANTS:
+            return ("lit", C_CONSTANTS[tok])
+        if tok == "(":
+            if self.try_cast():
+                return self.unary()
+            e = self.expr()
+            self.expect(")")
+            return e
+        if re.match(r"^[A-Za-z_]\w*$", tok):
+            if self.peek() == "(":
+                self.next()
+                args = []
+                if self.peek() != ")":
+                    args.append(self.expr())
+                    while self.peek() == ",":
+                        self.next()
+                        args.append(self.expr())
+                self.expect(")")
+                return self.call(tok, args)
+            if tok not in self.kinds:
+                raise TranslationError(f"unknown C identifier {tok}")
+            if self.kinds[tok] == "vec":
+                return ("vecVar", self.ids[tok])
+            return ("var", self.ids[tok])
+        raise TranslationError(f"unsupported token in C expression: {tok!r}")
+
+    def call(self, name: str, args: list):
+        if name == "boofhead_bytes_for":
+            return ("call", "bytesFor", args)
+        if name == "boofhead_grow_cap":
+            return ("call", "growCap", args)
+        if name == "boofhead_heap_alloc":
+            if len(args) != 1:
+                raise TranslationError("boofhead_heap_alloc arity")
+            return ("heapAlloc", args[0])
+        if name == "boofhead_heap_free":
+            if len(args) != 1:
+                raise TranslationError("boofhead_heap_free arity")
+            return ("heapFree", args[0])
+        if name == "boofhead_oom":
+            return ("oom",)
+        if name in ("memcpy", "memmove"):
+            return ("memcpy", args)
+        if name == "boofhead_copy_elem":
+            return ("copyElem", args)
+        if name in ("boofhead_vec_reserve", "boofhead_vec_reserve_inline"):
+            return ("callVoid", "reserve", args)
+        if name in ("boofhead_vec_push", "boofhead_vec_push_inline"):
+            return ("callVoid", "push", args)
+        if name == "boofhead_vec_release":
+            return ("callVoid", "release", args)
+        raise TranslationError(f"unsupported C call {name} in the Vec runtime subset")
+
+    # -- statements --
+
+    def looks_like_decl(self) -> bool:
+        tok = self.peek()
+        if tok not in C_TYPE_WORDS:
+            return False
+        # A cast is parenthesised and starts with '('; declarations start with
+        # a type word directly.
+        j = self.i
+        while j < len(self.toks) and (self.toks[j] in C_TYPE_WORDS or self.toks[j] == "*"):
+            j += 1
+        return j < len(self.toks) and re.match(r"^[A-Za-z_]\w*$", self.toks[j]) is not None
+
+    def decl(self) -> list:
+        typ = None
+        while self.peek() in C_TYPE_WORDS or self.peek() == "*":
+            tok = self.next()
+            if tok != "*":
+                typ = tok
+        name = self.next()
+        if self.peek() == "=":
+            self.next()
+            e = self.expr()
+            self.expect(";")
+            if typ == "boofhead_vec":
+                raise TranslationError("initialised vector declaration is not reflected")
+            return [("declScalar", self.fresh(name, "scalar"), e)]
+        self.expect(";")
+        if typ == "boofhead_vec":
+            return [("declVec", self.fresh(name, "vec"))]
+        return [("declScalar", self.fresh(name, "scalar"), None)]
+
+    def assign(self, lhs, rhs) -> list:
+        if lhs[0] == "field":
+            return [("setField", lhs[1], lhs[2], rhs)]
+        if lhs[0] == "var":
+            if rhs[0] == "heapAlloc":
+                return [("alloc", lhs[1], rhs[1])]
+            return [("setScalar", lhs[1], rhs)]
+        raise TranslationError(f"unsupported C assignment target {lhs!r}")
+
+    def simple(self, e) -> list:
+        if e[0] == "callVoid":
+            return [("callVoid", e[1], e[2])]
+        if e[0] == "heapFree":
+            return [("free", e[1])]
+        if e[0] == "oom":
+            return [("oom",)]
+        if e[0] == "memcpy":
+            args = e[1]
+            if len(args) != 3:
+                raise TranslationError("memcpy with a non-three-argument shape")
+            return [("memcpy", args[0], args[1], args[2])]
+        if e[0] == "copyElem":
+            args = e[1]
+            if len(args) != 3:
+                raise TranslationError("boofhead_copy_elem arity")
+            return [("memcpy", args[0], args[1], args[2])]
+        raise TranslationError(f"unsupported C expression statement {e!r}")
+
+    def stmt(self) -> list:
+        tok = self.peek()
+        if tok == "{":
+            self.next()
+            out: list = []
+            while self.peek() != "}":
+                if self.peek() is None:
+                    raise TranslationError("unbalanced C block")
+                out.extend(self.stmt())
+            self.expect("}")
+            return out
+        if tok == "if":
+            self.next()
+            self.expect("(")
+            cond = self.expr()
+            self.expect(")")
+            then = self.stmt()
+            els: list = []
+            if self.peek() == "else":
+                self.next()
+                els = self.stmt()
+            return [("ite", cond, then, els)]
+        if tok == "return":
+            self.next()
+            if self.peek() == ";":
+                self.next()
+                return [("ret", None)]
+            e = self.expr()
+            self.expect(";")
+            return [("ret", e)]
+        if self.looks_like_decl():
+            return self.decl()
+        e = self.expr()
+        if self.peek() == "=":
+            self.next()
+            rhs = self.expr()
+            self.expect(";")
+            return self.assign(e, rhs)
+        if self.peek() == "++":
+            self.next()
+            self.expect(";")
+            return self.assign(e, ("add", e, ("lit", 1)))
+        self.expect(";")
+        return self.simple(e)
+
+    def parse_all(self) -> list:
+        out: list = []
+        while self.peek() is not None:
+            out.extend(self.stmt())
+        return out
+
+
+def parse_vec_c_function(sig: str, body: list[str]) -> dict:
+    m = re.search(r"\b(\w+)\s*\(([^)]*)\)\s*\{", sig)
+    if not m:
+        raise TranslationError(f"cannot parse Vec runtime signature: {sig}")
+    params: list[tuple[str, str]] = []
+    for raw in split_top_level(m.group(2)):
+        prm = raw.strip()
+        if not prm or prm == "void":
+            continue
+        words = re.findall(r"[A-Za-z_]\w*", prm)
+        if not words:
+            raise TranslationError(f"cannot parse parameter {prm!r}")
+        name = words[-1]
+        is_vec = "boofhead_vec" in prm and "*" in prm
+        params.append((name, "vecRef" if is_vec else "scalar"))
+    toks = c_tokens("\n".join(body))
+    try:
+        start = toks.index("{")
+    except ValueError:
+        raise TranslationError(f"no body for Vec runtime function {m.group(1)}")
+    depth = 0
+    end = None
+    for j in range(start, len(toks)):
+        if toks[j] == "{":
+            depth += 1
+        elif toks[j] == "}":
+            depth -= 1
+            if depth == 0:
+                end = j
+                break
+    if end is None:
+        raise TranslationError(f"unbalanced body for Vec runtime function {m.group(1)}")
+    parser = VecCParser(toks[start + 1:end], params)
+    stmts = parser.parse_all()
+    if not stmts:
+        raise TranslationError(f"Vec runtime function {m.group(1)} has an empty body")
+    return {
+        "name": m.group(1),
+        "params": [{"id": parser.ids[name], "kind": kind} for name, kind in params],
+        "body": stmts,
+    }
+
+
+def translate_vec_runtime(c_text: str) -> dict:
+    """Reflect the real emitted C bodies of the Vec runtime functions.
+
+    The runtime text is pasted into every emitted program, before the
+    generated-code marker, so the functions are extracted from the whole
+    emitted C rather than the post-marker suffix.
+    """
+    for public, target in VEC_RUNTIME_MACROS.items():
+        macro = re.search(
+            rf"#define\s+{re.escape(public)}\([^)]*\)\s+{re.escape(target)}\(", c_text)
+        if not macro:
+            raise TranslationError(
+                f"emitted C does not route {public} to {target}")
+    program: dict[str, dict] = {}
+    for key, cname in VEC_RUNTIME_FUNCS.items():
+        sig, body = extract_function(c_text, cname)
+        program[key] = parse_vec_c_function(sig, body)
+    return {"program": program}
+
+
 # ---- Lean text emission ----
 
 def lean_int(n: int) -> str:
@@ -924,6 +1338,96 @@ def lean_str_scan_calls(calls: list[dict], indent: int = 0) -> str:
     return "[\n" + ",\n".join(items) + f"\n{pad}]"
 
 
+def lean_vexpr(e) -> str:
+    k = e[0]
+    if k == "lit":
+        return f"(.lit {e[1]})"
+    if k == "var":
+        return f"(.var {e[1]})"
+    if k == "vecVar":
+        return f"(.vecVar {e[1]})"
+    if k == "addr":
+        return f"(.addr {e[1]})"
+    if k == "field":
+        return f"(.field {e[1]} .{e[2]})"
+    if k in ("add", "mul", "div", "eq", "ne", "lt", "le", "gt", "ge", "and", "or"):
+        return f"(.{k} {lean_vexpr(e[1])} {lean_vexpr(e[2])})"
+    if k == "not":
+        return f"(.not {lean_vexpr(e[1])})"
+    if k == "ternary":
+        return f"(.ternary {lean_vexpr(e[1])} {lean_vexpr(e[2])} {lean_vexpr(e[3])})"
+    if k == "call":
+        args = e[2]
+        if len(args) == 1:
+            return f"(.call1 .{e[1]} {lean_vexpr(args[0])})"
+        if len(args) == 2:
+            return f"(.call2 .{e[1]} {lean_vexpr(args[0])} {lean_vexpr(args[1])})"
+        raise TranslationError(f"reflected call to {e[1]} with {len(args)} arguments")
+    raise TranslationError(f"unknown Vec AST expr {e!r}")
+
+
+def lean_vstmts(stmts: list, indent: int) -> str:
+    pad = " " * indent
+    if not stmts:
+        return "[]"
+    inner = ",\n".join(lean_vstmt(s, indent + 2) for s in stmts)
+    return f"[\n{inner}\n{pad}]"
+
+
+def lean_vstmt(s, indent: int) -> str:
+    pad = " " * indent
+    k = s[0]
+    if k == "declScalar":
+        e = "none" if s[2] is None else f"(some {lean_vexpr(s[2])})"
+        return f"{pad}(.declScalar {s[1]} {e})"
+    if k == "declVec":
+        return f"{pad}(.declVec {s[1]})"
+    if k == "setScalar":
+        return f"{pad}(.setScalar {s[1]} {lean_vexpr(s[2])})"
+    if k == "setField":
+        return f"{pad}(.setField {s[1]} .{s[2]} {lean_vexpr(s[3])})"
+    if k == "ite":
+        return (f"{pad}(.ite {lean_vexpr(s[1])}\n"
+                f"{pad}  {lean_vstmts(s[2], indent + 2)}\n"
+                f"{pad}  {lean_vstmts(s[3], indent + 2)})")
+    if k == "callScalar":
+        args = ", ".join(lean_vexpr(a) for a in s[3])
+        return f"{pad}(.callScalar {s[1]} .{s[2]} [{args}])"
+    if k == "callVoid":
+        args = ", ".join(lean_vexpr(a) for a in s[2])
+        return f"{pad}(.callVoid .{s[1]} [{args}])"
+    if k == "alloc":
+        return f"{pad}(.alloc {s[1]} {lean_vexpr(s[2])})"
+    if k == "free":
+        return f"{pad}(.free {lean_vexpr(s[1])})"
+    if k == "memcpy":
+        return (f"{pad}(.memcpy {lean_vexpr(s[1])} {lean_vexpr(s[2])} "
+                f"{lean_vexpr(s[3])})")
+    if k == "oom":
+        return f"{pad}.oom"
+    if k == "ret":
+        e = "none" if s[1] is None else f"(some {lean_vexpr(s[1])})"
+        return f"{pad}(.ret {e})"
+    raise TranslationError(f"unknown Vec AST stmt {s!r}")
+
+
+def lean_vfunc(f: dict, indent: int) -> str:
+    pad = " " * indent
+    params = ", ".join(
+        f"{{ id := {p['id']}, kind := .{p['kind']} }}" for p in f["params"])
+    return (f"{pad}{{ params := [{params}],\n"
+            f"{pad}  body := {lean_vstmts(f['body'], indent + 2)} }}")
+
+
+def lean_vec_program(prog: dict, indent: int) -> str:
+    pad = " " * indent
+    order = ["growCap", "bytesFor", "reserve", "withCap", "push", "release"]
+    fields = []
+    for key in order:
+        fields.append(f"{pad}  {key} :=\n{lean_vfunc(prog[key], indent + 4)}")
+    return "{\n" + ",\n".join(fields) + f"\n{pad}}}"
+
+
 def translate_straight(c_text: str) -> dict:
     """Reflect the scalar subset of `boofhead_main` as a straight-line Func."""
     _, suffix = split_emitted(c_text)
@@ -1090,7 +1594,10 @@ def translate_float(c_text: str) -> dict:
 
 def translate_program(key: str, c_text: str) -> dict:
     if key in STRAIGHT_PROGRAMS:
-        return translate_straight(c_text)
+        art = translate_straight(c_text)
+        if key == "container":
+            art["vecRuntime"] = translate_vec_runtime(c_text)["program"]
+        return art
     if key in FLOAT_PROGRAMS:
         return translate_float(c_text)
     if key == "bounds":
@@ -1251,10 +1758,12 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
     parts = [
         "/- GENERATED by tools/lean_check.py from emitted Boofhead C. Do not edit. -/",
         "import BoofheadLean.EmittedFloat",
+        "import BoofheadLean.VecRuntime",
         "",
         "namespace BoofheadEmitted",
         "open BoofheadLean.Emitted",
         "open BoofheadLean.EmittedFloat",
+        "open BoofheadLean.VecRuntime",
         "",
     ]
     for key in PROGRAMS:
@@ -1269,6 +1778,12 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
             parts.append(f"def {name} : Func :=")
             parts.append(lean_func(a["func"], 2))
             parts.append(f"-- reflected scalar variables: {a['vars']}")
+            if "vecRuntime" in a:
+                parts.append("")
+                parts.append("/-- The real C bodies of the Vec runtime functions, parsed")
+                parts.append("    from the runtime text pasted into the emitted C. -/")
+                parts.append("def emittedVecProgram : VecProgram :=")
+                parts.append(lean_vec_program(a["vecRuntime"], 2))
         elif key == "bounds":
             a = artifacts[key]
             parts.append("def emittedBoundsSites : List BoundsSite :=")
@@ -1473,6 +1988,11 @@ GENERATED_THEOREMS = [
     "emitted_task_stack_spawn_join", "emitted_task_stack_traps",
     "emitted_float_nan_traps", "emitted_float_range_traps",
     "emitted_nested_traps", "emitted_deep_traps", "emitted_stack_bounded_guard",
+    "emitted_grow_cap_at_no_wrap", "emitted_grow_cap_no_wrap",
+    "emitted_grow_cap_oom", "emitted_grow_cap_zero",
+    "emitted_bytes_for_at_no_overflow", "emitted_bytes_for_no_overflow",
+    "emitted_bytes_for_oom", "emitted_bytes_for_mul",
+    "emitted_release_clears", "emitted_push_one", "emitted_with_cap_four",
 ]
 
 
@@ -1485,6 +2005,18 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
             if suffix.count(old) != 1:
                 raise Failure(f"mutation pattern appears {suffix.count(old)}x in emitted suffix: {old!r}")
             return prefix + suffix.replace(old, new, 1)
+        return f
+
+    def runtime_replace(cname: str, old: str, new: str):
+        """Replace once inside the real emitted C body of one runtime function."""
+        def f(text: str) -> str:
+            _, body = extract_function(text, cname)
+            fn_text = "\n".join(body)
+            if fn_text.count(old) != 1:
+                raise Failure(f"mutation pattern appears {fn_text.count(old)}x in {cname}: {old!r}")
+            if text.count(fn_text) != 1:
+                raise Failure(f"body of {cname} is not unique in the emitted C")
+            return text.replace(fn_text, fn_text.replace(old, new, 1), 1)
         return f
 
     return [
@@ -1538,6 +2070,43 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          suffix_replace("i64 t0 = F_main_f1();", "i64 t0 = ((i64)5ULL);")),
         ("stack-call-constant", "stack", "emitted_stack_bounded_guard",
          suffix_replace("i64 t3 = F_main_down(t2);", "i64 t3 = ((i64)0ULL);")),
+        # Real Vec runtime C bodies (see VEC_RUNTIME_FUNCS). Each mutation edits
+        # the emitted runtime text of the `container` program.
+        ("vec-grow-cap-weak-overflow-guard", "container",
+         "emitted_grow_cap_at_no_wrap",
+         runtime_replace("boofhead_grow_cap",
+                         "if (cap > UINT64_MAX / 2) boofhead_oom();",
+                         "if (cap > UINT64_MAX) boofhead_oom();")),
+        ("vec-grow-cap-no-double", "container", "emitted_grow_cap_at_no_wrap",
+         runtime_replace("boofhead_grow_cap", "return cap * 2;", "return cap;")),
+        ("vec-grow-cap-zero-seven", "container", "emitted_grow_cap_zero",
+         runtime_replace("boofhead_grow_cap",
+                         "if (cap == 0) return 8;", "if (cap == 0) return 7;")),
+        ("vec-bytes-for-weak-overflow-guard", "container",
+         "emitted_bytes_for_at_no_overflow",
+         runtime_replace("boofhead_bytes_for",
+                         "if (count > UINT64_MAX / esize) boofhead_oom();",
+                         "if (count > UINT64_MAX) boofhead_oom();")),
+        ("vec-bytes-for-mul-to-add", "container", "emitted_bytes_for_mul",
+         runtime_replace("boofhead_bytes_for",
+                         "return count * esize;", "return count + esize;")),
+        ("vec-release-keeps-data", "container", "emitted_release_clears",
+         runtime_replace("boofhead_vec_release",
+                         "v->data = NULL;", "v->data = v->data;")),
+        ("vec-release-keeps-len", "container", "emitted_release_clears",
+         runtime_replace("boofhead_vec_release", "v->len = 0;", "v->len = 1;")),
+        ("vec-push-no-grow", "container", "emitted_push_one",
+         runtime_replace("boofhead_vec_push_inline",
+                         "if (v->len == v->cap)", "if (v->len < v->cap)")),
+        ("vec-push-len-increment-two", "container", "emitted_push_one",
+         runtime_replace("boofhead_vec_push_inline",
+                         "v->len++;", "v->len = v->len + 2;")),
+        ("vec-with-cap-keeps-len", "container", "emitted_with_cap_four",
+         runtime_replace("boofhead_vec_with_cap_inline",
+                         "v.len = 0;", "v.len = 1;")),
+        ("vec-reserve-keeps-cap", "container", "emitted_with_cap_four",
+         runtime_replace("boofhead_vec_reserve_inline",
+                         "v->cap = cap;", "v->cap = v->cap;")),
     ]
 
 
@@ -1761,6 +2330,19 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
         c_text, digest, _ = compile_emitted(program)
         emitted[key] = (c_text, digest)
         artifacts[key] = translate_program(key, c_text)
+    # The Vec runtime is pasted into every emitted program; every copy must
+    # agree, and the reflected program comes from the `container` artifact.
+    runtime_texts = {
+        key: "\n".join("\n".join(extract_function(text, cname)[1])
+                       for cname in VEC_RUNTIME_FUNCS.values())
+        for key, (text, _) in emitted.items()
+    }
+    first_key = next(iter(runtime_texts))
+    for key, text in runtime_texts.items():
+        if text != runtime_texts[first_key]:
+            raise Failure(f"Vec runtime text differs between {first_key} and {key}")
+    lines.append(f"runtime: Vec function text identical in {len(runtime_texts)} "
+                 f"emitted programs")
     template = TEMPLATE.read_text(encoding="utf-8")
     sources = {key: (PROGRAMS[key], emitted[key][1]) for key in PROGRAMS}
     gen_text = generate_lean(artifacts, sources, template)

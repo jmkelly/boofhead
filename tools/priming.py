@@ -34,7 +34,7 @@ DOCS = [
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
     ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
     ("docs/COMPARISON.md", 130, "comparison suite, Lean gate, coverage, limits"),
-    ("lean/README.md", 300, "Lean proof gate: models, semantics, emitted reflection, limits"),
+    ("lean/README.md", 335, "Lean proof gate: models, semantics, runtime, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
     ("selfhost/PORT.md", 222, "boofhead-c interfaces and data model"),

@@ -5,6 +5,7 @@ import BoofheadLean.Concurrency
 import BoofheadLean.Emitted
 import BoofheadLean.FloatCast
 import BoofheadLean.EmittedFloat
+import BoofheadLean.VecRuntime
 import BoofheadLean.Optimizer
 import BoofheadLean.Semantics
 import BoofheadLean.Interpreter

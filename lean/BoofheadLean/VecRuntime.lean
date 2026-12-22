@@ -1,0 +1,562 @@
+/- Reflection target for the real C Vec runtime.
+
+   `tools/lean_check.py` extracts the actual emitted C bodies of the Vec
+   runtime functions from the runtime text pasted into every program's emitted
+   C (`boofhead_grow_cap`, `boofhead_bytes_for`,
+   `boofhead_vec_reserve_inline`, `boofhead_vec_with_cap_inline`,
+   `boofhead_vec_push_inline`, `boofhead_vec_release`), parses them into the
+   `VecProgram` below, and generates `emittedVecProgram` from that text.
+
+   This module defines the parsed C subset, an executable semantics over a
+   vector/heap state, and the safety theorems that the generated module
+   instantiates. The semantics is the C semantics of the subset: unsigned
+   `uint64_t` arithmetic, branches, returns, calls, heap allocation/free and
+   the runtime's OOM exit as a defined trap. No element data is modelled and
+   `memcpy`/`boofhead_copy_elem` are opaque (they do not change the vector
+   shape); the shape, capacity and liveness properties below are therefore
+   exactly what the emitted C text supports on its own.
+
+   Honest limits, stated once here and repeated in `lean/README.md`:
+   `boofhead_oom` is the runtime's defined allocation-failure exit, modelled
+   as `.oom`; a failing `malloc` reaches the same exit, so a theorem of the
+   form "if the run returns, then P" is unaffected by allocator failure.
+   Pointer contents and element values are not modelled; `memcpy` is opaque.
+   A `boofhead_vec *` parameter is copy-in/copy-out (valid because these
+   functions never retain the pointer). -/
+namespace BoofheadLean.VecRuntime
+
+/-- `UINT64_MAX` as written in the emitted C. -/
+abbrev U64Max : Nat := 18446744073709551615
+
+/- Vector and heap state -/
+
+inductive Field where
+  | data
+  | len
+  | cap
+  deriving DecidableEq, Repr
+
+/-- A `boofhead_vec` value: `data` is a heap allocation id (`0` is `NULL`). -/
+structure Vec where
+  data : Nat
+  len : Nat
+  cap : Nat
+  deriving DecidableEq, Repr
+
+def Vec.zero : Vec := { data := 0, len := 0, cap := 0 }
+
+def Vec.get : Vec → Field → Nat
+  | v, .data => v.data
+  | v, .len => v.len
+  | v, .cap => v.cap
+
+def Vec.set : Vec → Field → Nat → Vec
+  | v, .data, n => { v with data := n }
+  | v, .len, n => { v with len := n }
+  | v, .cap, n => { v with cap := n }
+
+/-- Heap as the live allocation ids plus the next fresh id. Sizes are not
+    needed for the shape/liveness properties; `alloc` is always successful in
+    the model (a real `malloc` failure exits through `boofhead_oom`). -/
+structure Heap where
+  live : List Nat
+  next : Nat
+  deriving DecidableEq, Repr
+
+def Heap.empty : Heap := { live := [], next := 1 }
+
+def Heap.alloc (h : Heap) : Nat × Heap :=
+  (h.next, { live := h.next :: h.live, next := h.next + 1 })
+
+def Heap.free (h : Heap) (p : Nat) : Heap :=
+  if p = 0 then h else { h with live := h.live.erase p }
+
+/-- A live allocation id; `NULL` (0) is never live. -/
+def Heap.liveAt (h : Heap) (p : Nat) : Bool :=
+  if p = 0 then false else decide (p ∈ h.live)
+
+theorem Heap.liveAt_zero (h : Heap) : h.liveAt 0 = false := rfl
+
+theorem Heap.free_zero (h : Heap) : h.free 0 = h := by simp [Heap.free]
+
+theorem Heap.liveAt_free_self (h : Heap) (hnd : h.live.Nodup) {p : Nat}
+    (hp : p ≠ 0) : (h.free p).liveAt p = false := by
+  simp [Heap.free, Heap.liveAt, hp, hnd.not_mem_erase]
+
+/-- Scalar locals and vector variables (by reflected id) plus the heap. -/
+structure VState where
+  scal : Nat → Option Nat
+  vecs : Nat → Option Vec
+  heap : Heap
+
+def VState.empty : VState :=
+  { scal := fun _ => none, vecs := fun _ => none, heap := Heap.empty }
+
+def VState.setScal (st : VState) (id : Nat) (v : Nat) : VState :=
+  { st with scal := fun x => if x = id then some v else st.scal x }
+
+def VState.setVec (st : VState) (id : Nat) (v : Vec) : VState :=
+  { st with vecs := fun x => if x = id then some v else st.vecs x }
+
+@[simp] theorem setScal_same (st : VState) (id v) :
+    (st.setScal id v).scal id = some v := by simp [VState.setScal]
+
+@[simp] theorem setScal_ne (st : VState) (id v) {w} (h : w ≠ id) :
+    (st.setScal id v).scal w = st.scal w := by simp [VState.setScal, h]
+
+@[simp] theorem setVec_same (st : VState) (id v) :
+    (st.setVec id v).vecs id = some v := by simp [VState.setVec]
+
+@[simp] theorem setVec_ne (st : VState) (id v) {w} (h : w ≠ id) :
+    (st.setVec id v).vecs w = st.vecs w := by simp [VState.setVec, h]
+
+/- Values, expressions and statements -/
+
+/-- A reflected value: a scalar, a vector value, or a vector reference (the
+    `&v` argument of a copy-in/copy-out vector parameter). -/
+inductive VVal where
+  | num (n : Nat)
+  | vec (v : Vec)
+  | vecRef (id : Nat) (v : Vec)
+
+def VVal.asNum : VVal → Option Nat
+  | .num n => some n
+  | .vec _ => none
+  | .vecRef _ _ => none
+
+/-- C truthiness: a scalar is nonzero, a non-null vector pointer is true, and
+    a vector *value* (a struct) is not a valid condition. -/
+def VVal.truthy : VVal → Option Bool
+  | .num n => some (n ≠ 0)
+  | .vecRef _ _ => some true
+  | .vec _ => none
+
+/-- The Vec runtime functions reflected by the gate. -/
+inductive FnName where
+  | growCap
+  | bytesFor
+  | reserve
+  | withCap
+  | push
+  | release
+  deriving DecidableEq, Repr
+
+inductive ParamKind where
+  | scalar
+  | vecRef
+  deriving DecidableEq, Repr
+
+structure Param where
+  id : Nat
+  kind : ParamKind
+  deriving DecidableEq, Repr
+
+inductive VExpr where
+  | lit (n : Nat)
+  | var (id : Nat)
+  | vecVar (id : Nat)
+  | addr (id : Nat)
+  | field (id : Nat) (f : Field)
+  | add (a b : VExpr)
+  | mul (a b : VExpr)
+  | div (a b : VExpr)
+  | eq (a b : VExpr)
+  | ne (a b : VExpr)
+  | lt (a b : VExpr)
+  | le (a b : VExpr)
+  | gt (a b : VExpr)
+  | ge (a b : VExpr)
+  | and (a b : VExpr)
+  | or (a b : VExpr)
+  | not (a : VExpr)
+  | call1 (fn : FnName) (a : VExpr)
+  | call2 (fn : FnName) (a b : VExpr)
+  | ternary (c a b : VExpr)
+
+inductive VStmt where
+  | declScalar (id : Nat) (e : Option VExpr)
+  | declVec (id : Nat)
+  | setScalar (id : Nat) (e : VExpr)
+  | setField (id : Nat) (f : Field) (e : VExpr)
+  | ite (c : VExpr) (t e : List VStmt)
+  | callScalar (id : Nat) (fn : FnName) (args : List VExpr)
+  | callVoid (fn : FnName) (args : List VExpr)
+  | alloc (id : Nat) (size : VExpr)
+  | free (p : VExpr)
+  | memcpy (dst src n : VExpr)
+  | oom
+  | ret (e : Option VExpr)
+
+structure VFunc where
+  params : List Param
+  body : List VStmt
+
+structure VecProgram where
+  growCap : VFunc
+  bytesFor : VFunc
+  reserve : VFunc
+  withCap : VFunc
+  push : VFunc
+  release : VFunc
+
+def VecProgram.get : VecProgram → FnName → VFunc
+  | p, .growCap => p.growCap
+  | p, .bytesFor => p.bytesFor
+  | p, .reserve => p.reserve
+  | p, .withCap => p.withCap
+  | p, .push => p.push
+  | p, .release => p.release
+
+/- Semantics -/
+
+/-- Evaluation result: a value, the runtime's OOM exit, or a stuck state
+    (unbound variable, wrong value kind, division by zero). A stuck state is
+    never produced by a well-formed reflected function; it makes a bad
+    reflection fail loudly instead of guessing. -/
+inductive R (α : Type) where
+  | ok (v : α)
+  | oom
+  | stuck
+
+/-- Outcome of running a function or statement list. -/
+inductive Res where
+  | normal (st : VState)
+  | ret (st : VState) (v : VVal)
+  | oom
+  | stuck
+
+/-- Project a function outcome onto the value of a nested call. -/
+def Res.toVal : Res → R VVal
+  | .ret _ v => .ok v
+  | .oom => .oom
+  | .normal _ => .ok (.num 0)
+  | .stuck => .stuck
+
+/-- The returned scalar of a function outcome, if it returned one. -/
+def Res.num : Res → Option Nat
+  | .ret _ (.num n) => some n
+  | _ => none
+
+/-- The returned vector of a function outcome, if it returned one. -/
+def Res.vec : Res → Option Vec
+  | .ret _ (.vec v) => some v
+  | _ => none
+
+/-- The vector stored at `id` when the run returned. -/
+def Res.vecAt (id : Nat) : Res → Option Vec
+  | .ret st _ => st.vecs id
+  | _ => none
+
+/-- The heap when the run returned. -/
+def Res.heapOf : Res → Option Heap
+  | .ret st _ => some st.heap
+  | _ => none
+
+def vEvalField (st : VState) (id : Nat) (f : Field) : R VVal :=
+  match st.vecs id with
+  | some v => .ok (.num (v.get f))
+  | none => .stuck
+
+/-- Compare two already-evaluated operands as unsigned integers. -/
+def cmpVal : R VVal → R VVal → (Nat → Nat → Bool) → R VVal
+  | .ok x, .ok y, p =>
+    match x.asNum, y.asNum with
+    | some m, some n => .ok (.num (if p m n then 1 else 0))
+    | _, _ => .stuck
+  | .oom, _, _ => .oom
+  | _, .oom, _ => .oom
+  | _, _, _ => .stuck
+
+def vEval (onCall : FnName → List VVal → VState → Res) (st : VState) : VExpr → R VVal
+  | .lit n => .ok (.num n)
+  | .var id =>
+    match st.scal id with
+    | some n => .ok (.num n)
+    | none => .stuck
+  | .vecVar id =>
+    match st.vecs id with
+    | some v => .ok (.vecRef id v)
+    | none => .stuck
+  | .addr id =>
+    match st.vecs id with
+    | some v => .ok (.vecRef id v)
+    | none => .stuck
+  | .field id f => vEvalField st id f
+  | .add a b =>
+    match vEval onCall st a, vEval onCall st b with
+    | .ok x, .ok y =>
+      match x.asNum, y.asNum with
+      | some m, some n => .ok (.num (m + n))
+      | _, _ => .stuck
+    | .oom, _ => .oom
+    | _, .oom => .oom
+    | _, _ => .stuck
+  | .mul a b =>
+    match vEval onCall st a, vEval onCall st b with
+    | .ok x, .ok y =>
+      match x.asNum, y.asNum with
+      | some m, some n => .ok (.num (m * n))
+      | _, _ => .stuck
+    | .oom, _ => .oom
+    | _, .oom => .oom
+    | _, _ => .stuck
+  | .div a b =>
+    match vEval onCall st a, vEval onCall st b with
+    | .ok x, .ok y =>
+      match x.asNum, y.asNum with
+      | some m, some n => if n = 0 then .stuck else .ok (.num (m / n))
+      | _, _ => .stuck
+    | .oom, _ => .oom
+    | _, .oom => .oom
+    | _, _ => .stuck
+  | .eq a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· = ·)
+  | .ne a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· ≠ ·)
+  | .lt a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· < ·)
+  | .le a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· ≤ ·)
+  | .gt a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· > ·)
+  | .ge a b => cmpVal (vEval onCall st a) (vEval onCall st b) (· ≥ ·)
+  | .and a b =>
+    match vEval onCall st a with
+    | .ok x =>
+      match x.truthy with
+      | some m => if m then
+          match vEval onCall st b with
+          | .ok y => match y.truthy with
+            | some n => .ok (.num (if n then 1 else 0))
+            | none => .stuck
+          | .oom => .oom
+          | .stuck => .stuck
+        else .ok (.num 0)
+      | none => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .or a b =>
+    match vEval onCall st a with
+    | .ok x =>
+      match x.truthy with
+      | some m => if m then .ok (.num 1)
+        else match vEval onCall st b with
+          | .ok y => match y.truthy with
+            | some n => .ok (.num (if n then 1 else 0))
+            | none => .stuck
+          | .oom => .oom
+          | .stuck => .stuck
+      | none => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .not a =>
+    match vEval onCall st a with
+    | .ok x =>
+      match x.truthy with
+      | some m => .ok (.num (if m then 0 else 1))
+      | none => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .call1 fn a =>
+    match vEval onCall st a with
+    | .ok v =>
+      match (onCall fn [v] st).toVal with
+      | .ok r => .ok r
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .call2 fn a b =>
+    match vEval onCall st a, vEval onCall st b with
+    | .ok x, .ok y =>
+      match (onCall fn [x, y] st).toVal with
+      | .ok r => .ok r
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom, _ => .oom
+    | _, .oom => .oom
+    | _, _ => .stuck
+  | .ternary c a b =>
+    match vEval onCall st c with
+    | .ok x =>
+      match x.asNum with
+      | some n => if n = 0 then vEval onCall st b else vEval onCall st a
+      | none => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+
+/-- Evaluate a call argument list left to right. -/
+def vEvalArgs (onCall : FnName → List VVal → VState → Res) (st : VState) :
+    List VExpr → R (List VVal)
+  | [] => .ok []
+  | e :: rest =>
+    match vEval onCall st e with
+    | .ok v =>
+      match vEvalArgs onCall st rest with
+      | .ok vs => .ok (v :: vs)
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+
+/-- Bind call arguments to callee parameters. A vector parameter is copied in;
+    `copyBack` copies it out on return. -/
+def bindParams : List Param → List VVal → VState → R VState
+  | [], [], st => .ok st
+  | p :: ps, a :: args, st =>
+    match p.kind, a with
+    | .scalar, .num n =>
+      match bindParams ps args st with
+      | .ok st' => .ok (st'.setScal p.id n)
+      | .oom => .oom
+      | .stuck => .stuck
+    | .vecRef, VVal.vecRef _ v =>
+      match bindParams ps args st with
+      | .ok st' => .ok ((st'.setVec p.id v).setScal p.id 1)
+      | .oom => .oom
+      | .stuck => .stuck
+    | _, _ => .stuck
+  | _, _, _ => .stuck
+
+/-- Copy the callee's vector parameter values back into the caller's
+    variables (the pointer parameter's pointee) and keep the callee's heap.
+    Scalar locals of the callee are discarded with its frame. -/
+def copyBack : List Param → List VVal → VState → VState → R VState
+  | [], [], caller, callee => .ok { caller with heap := callee.heap }
+  | p :: ps, a :: args, caller, callee =>
+    match p.kind, a with
+    | .vecRef, VVal.vecRef callerId _ =>
+      match callee.vecs p.id with
+      | some v =>
+        match copyBack ps args (caller.setVec callerId v) callee with
+        | .ok st' => .ok st'
+        | .oom => .oom
+        | .stuck => .stuck
+      | none => .stuck
+    | _, _ =>
+      match copyBack ps args caller callee with
+      | .ok st' => .ok st'
+      | .oom => .oom
+      | .stuck => .stuck
+  | _, _, _, _ => .stuck
+
+/-- Execute a statement list with a continuation for the statements after a
+    block. `onCall` runs a callee; both are parameters, so `vExec` recurses
+    only on the statement list and `VFunc.run` only on fuel (the same shape as
+    `execCallStmts`/`enterFunc` in `Emitted.lean`). A `ret` discards the
+    continuation. -/
+def vExec (onCall : FnName → List VVal → VState → Res)
+    (st : VState) (k : VState → Res) : List VStmt → Res
+  | [] => k st
+  | .declScalar id e :: rest =>
+    match e with
+    | none => vExec onCall (st.setScal id 0) k rest
+    | some e =>
+      match vEval onCall st e with
+      | .ok (.num n) => vExec onCall (st.setScal id n) k rest
+      | .ok _ => .stuck
+      | .oom => .oom
+      | .stuck => .stuck
+  | .declVec id :: rest => vExec onCall (st.setVec id Vec.zero) k rest
+  | .setScalar id e :: rest =>
+    match vEval onCall st e with
+    | .ok (.num n) => vExec onCall (st.setScal id n) k rest
+    | .ok _ => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .setField id f e :: rest =>
+    match st.vecs id, vEval onCall st e with
+    | some v, .ok (.num n) =>
+      vExec onCall (st.setVec id (v.set f n)) k rest
+    | some _, .ok _ => .stuck
+    | none, _ => .stuck
+    | _, .oom => .oom
+    | _, .stuck => .stuck
+  | .ite c t e :: rest =>
+    match vEval onCall st c with
+    | .ok (.num n) =>
+      if n = 0 then
+        vExec onCall st (fun st' => vExec onCall st' k rest) e
+      else
+        vExec onCall st (fun st' => vExec onCall st' k rest) t
+    | .ok _ => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .callScalar id fn args :: rest =>
+    match vEvalArgs onCall st args with
+    | .ok vs =>
+      match onCall fn vs st with
+      | .ret st' v =>
+        match v with
+        | .num n => vExec onCall (st'.setScal id n) k rest
+        | .vec v => vExec onCall (st'.setVec id v) k rest
+        | .vecRef _ _ => .stuck
+      | .normal st' => vExec onCall st' k rest
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .callVoid fn args :: rest =>
+    match vEvalArgs onCall st args with
+    | .ok vs =>
+      match onCall fn vs st with
+      | .ret st' _ => vExec onCall st' k rest
+      | .normal st' => vExec onCall st' k rest
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .alloc id size :: rest =>
+    match vEval onCall st size with
+    | .ok (.num n) =>
+      if n = 0 then vExec onCall (st.setScal id 0) k rest
+      else
+        let (p, h) := st.heap.alloc
+        vExec onCall { (st.setScal id p) with heap := h } k rest
+    | .ok _ => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .free p :: rest =>
+    match vEval onCall st p with
+    | .ok (.num n) => vExec onCall { st with heap := st.heap.free n } k rest
+    | .ok _ => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+  | .memcpy _ _ _ :: rest => vExec onCall st k rest
+  | .oom :: _ => .oom
+  | .ret e :: _ =>
+    match e with
+    | none => .ret st (.num 0)
+    | some e =>
+      match vEval onCall st e with
+      | .ok (.vecRef _ v) => .ret st (.vec v)
+      | .ok v => .ret st v
+      | .oom => .oom
+      | .stuck => .stuck
+
+/-- Run one reflected function on arguments. Fuel bounds calls; the Vec
+    runtime functions are not recursive, so a small fuel suffices and the
+    generated module proves each run reaches its return. -/
+def VFunc.run (prog : VecProgram) (f : VFunc) : Nat → List VVal → VState → Res
+  | 0, _, _ => .stuck
+  | fuel + 1, args, st =>
+    match bindParams f.params args
+        { scal := fun _ => none, vecs := fun _ => none, heap := st.heap } with
+    | .ok frame =>
+      match vExec (fun fn vs fs => (prog.get fn).run prog fuel vs fs)
+          frame (fun fs => .normal fs) f.body with
+      | .ret callee v =>
+        match copyBack f.params args st callee with
+        | .ok st3 => .ret st3 v
+        | .oom => .oom
+        | .stuck => .stuck
+      | .normal callee =>
+        match copyBack f.params args st callee with
+        | .ok st3 => .ret st3 (.num 0)
+        | .oom => .oom
+        | .stuck => .stuck
+      | .oom => .oom
+      | .stuck => .stuck
+    | .oom => .oom
+    | .stuck => .stuck
+
+def VecProgram.run (prog : VecProgram) (fn : FnName) (st : VState)
+    (args : List VVal) (fuel : Nat := 8) : Res :=
+  (prog.get fn).run prog fuel args st
+
+end BoofheadLean.VecRuntime
