@@ -54,3 +54,25 @@ theorem emitted_sum_sound (xs : List Int)
     (hlen : xs.length < 18446744073709551616) (hfit : PrefixesFit xs) :
     runSumMachine emittedSumMachine xs = .returned (sumInt xs) :=
   sumMachine_sound emittedSumMachine emitted_sum_valid xs hlen hfit
+
+theorem emitted_task_stack_spawn_join :
+    emittedTaskStackMain.spawnsEntry = true ∧
+      emittedTaskStackMain.joinAfter = true := by decide
+
+theorem emitted_task_stack_traps :
+    runTaskSpawn emittedTaskStackMain emittedTaskStackLimit emittedTaskStackDown =
+      .trappedStack 64 64 := by
+  have h : runTaskSpawn emittedTaskStackMain emittedTaskStackLimit
+      emittedTaskStackDown =
+      .trappedStack emittedTaskStackLimit.calls
+        (emittedTaskStackDown.argInit +
+          (emittedTaskStackLimit.calls : Int) * emittedTaskStackDown.step) :=
+    taskSpawn_traps _ _ _ (by decide) (by decide)
+      (recTask_traps _ _ (by decide) (by decide) (by decide) (by
+        intro f hf
+        have hf' : f ≤ 64 := by simpa [emittedTaskStackLimit] using hf
+        simp only [emittedTaskStackDown, inRange, Ty.lo, Ty.hi,
+          decide_eq_true_eq]
+        constructor <;> omega))
+  simpa [emittedTaskStackMain, emittedTaskStackLimit, emittedTaskStackDown]
+    using h

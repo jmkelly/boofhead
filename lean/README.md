@@ -136,15 +136,13 @@ the checked-in programs, reads the emitted C after the generated-code marker
 specified subset into `BoofheadEmitted.*` definitions in
 `build/lean/generated/GeneratedEmitted.lean`:
 
-1. **Checked arithmetic trap — `corpus/traps/overflow/main.bh`.**
-   The scalar statements of emitted `boofhead_main` are translated into
-   `emittedOverflowFunc : Func` (`decl`/`assign` of scalar literals, copies,
-   length reads, checked `arith` calls and `ret`). Runtime/output calls and
-   stack instrumentation are omitted as opaque no-ops in this scalar slice.
-   `runFunc emptySlices emittedOverflowFunc` is executed by Lean's kernel;
-   `emitted_overflow_traps` proves it reaches `.trapped .overflow`
-   (`runFunc emptySlices emittedOverflowFunc = .trapped .overflow`).
-2. **Explicit bounds checks — `corpus/traps/bounds/main.bh`.**
+1. **Checked arithmetic trap - `corpus/traps/overflow/main.bh`.**
+   Emitted `boofhead_main` scalar statements become `emittedOverflowFunc :
+   Func` (`decl`/`assign` of literals, copies, length reads, checked `arith`
+   and `ret`), with runtime/output calls and stack instrumentation as opaque
+   no-ops. `emitted_overflow_traps` proves its kernel run reaches
+   `.trapped .overflow`.
+2. **Explicit bounds checks - `corpus/traps/bounds/main.bh`.**
    Every emitted `if (idx >= len) { boofhead_bounds(idx, len, ...); }` guard
    followed by an access is reflected into `emittedBoundsSites`. Each site
    records the comparator and whether the guard/index/length match the access.
@@ -152,21 +150,14 @@ specified subset into `BoofheadEmitted.*` definitions in
    continues execution has `index < len`. Generated theorems
    `emitted_bounds_sites_nonempty`, `emitted_bounds_sites_safe` and
    `emitted_bounds_sites_sound` prove the actual emitted sites are safe.
-3. **Elided bounds and checked loop — `examples/sum.bh` (`F_sum_sum`).**
-   The full scalar loop is reflected into `emittedSumFunc : Func`, including
-   the slice length, loop condition, bounds-elided slice load, checked i64
-   accumulator add, checked u64 index increment and return, and into
-   `emittedSumMachine : SumMachine`. `validateSumTranslation` proves exact
-   AST equality between the reflected function and the machine's extracted
-   variable ids, expressions, types and operators
-   (`emitted_sum_translation_valid`). `emitted_sum_valid` checks
-   `cond = lt`, `acc = add/i64`, `idx = add/u64`, `idxStep = 1`, initial
-   values zero. `sumMachine_sound` (from `BoofheadLean.Emitted`) proves: for
-   every list `xs` with length below `2^64` whose every prefix sum fits in
-   `i64`, `runSumMachine emittedSumMachine xs` returns exactly
-   `sumInt xs`; the bounds-elided load is checked and no bounds or overflow
-   trap occurs. `emitted_sum_sound` instantiates that theorem for the actual
-   emitted machine.
+3. **Elided bounds and checked loop - `examples/sum.bh` (`F_sum_sum`).**
+   The full scalar loop reflects into `emittedSumFunc : Func` and
+   `emittedSumMachine : SumMachine`; `validateSumTranslation` proves exact AST
+   equality (`emitted_sum_translation_valid`), `emitted_sum_valid` checks
+   `cond = lt`, `acc = add/i64`, `idx = add/u64`, `idxStep = 1` and zero
+   initial values, and `sumMachine_sound` proves that for every list below
+   `2^64` length whose prefix sums fit `i64`, `runSumMachine` returns exactly
+   `sumInt` with no bounds or overflow trap; `emitted_sum_sound` instantiates it.
 4. **Trap programs.** `divzero`, `shift`, `math_abs`, `explicit`, `bounds_str`,
    `str_scan_bounds` and `container_after_release` reflect checked arithmetic,
    shift guards, `math.abs`, an explicit trap, string loads, the runtime
@@ -175,6 +166,12 @@ specified subset into `BoofheadEmitted.*` definitions in
    the length-3 string load, the reflected `end > len` scan calls, and the
    index-2 vec access). Both the scan helper and the vec runtime are modelled,
    not proved from their C implementations.
+5. **Task stack overflow - `corpus/traps/task_stack/main.bh`.** The recursive
+   entry, spawn/join and runtime limits reflect to `emittedTaskStack*`;
+   `recTask_traps` proves the call-depth guard fires after exactly `calls`
+   frames before the u64 add overflows, and `emitted_task_stack_traps`
+   proves `.trappedStack 64 64` through spawn/join (byte guard and
+   scheduler not modelled).
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -220,6 +217,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `sum-idx-type-u32` | `emitted_sum_valid` |
 | `sum-step-two` | `emitted_sum_valid` |
 | `sum-load-wrong-index` | `emitted_sum_translation_valid` |
+| `task-stack-step-zero` | `emitted_task_stack_traps` |
+| `task-stack-not-recursive` | `emitted_task_stack_traps` |
 
 ## Assumptions and honest limits
 
@@ -242,10 +241,11 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   theorem proves the emitted `index >= len` guard against that model; it does
   not prove the C runtime's `boofhead_vec_push`, `_with_cap` or `_release`
   implementations, allocation, or the data they store.
+- The task-stack proof models the runtime's 64-call depth guard and the checked
+  u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
 - Bounds-site reflection checks the syntactic guard/access pairing and
-  comparator in the selected printed pattern; it is not a general dataflow
-  analysis of arbitrary emitted C. The general soundness theorem covers the
-  reflected `>=` guard semantics; the concrete corpus case is simple.
+  comparator in the selected pattern, not general dataflow; the general
+  soundness theorem covers the reflected `>=` guard semantics.
 - The sum model interprets u64 indices as `Nat`, requires slice length below
   `2^64`, and assumes every prefix sum fits `i64` for the exact-sum theorem.
   Checked-arithmetic failure is the `evalArith` overflow trap; a proof that

@@ -888,5 +888,138 @@ theorem emitted_shift_in_range_returns :
         .decl 2 (.arith .shl .u8 (.var 0) (.var 1)),
         .ret (.var 2)]⟩ = .returned 128 := by decide
 
+/- Task stack: spawn/join reflection and the guarded recursive entry -/
+
+/-- The per-task stack limits the runtime installs when it creates a task
+    (`selfhost/runtime_text.bh`): `BOOFHEAD_TASK_STACK_LIMIT` entered calls and
+    `BOOFHEAD_TASK_STACK_BYTES` bytes below the stack top. This model proves
+    the call-depth guard; the byte guard is a second runtime condition and is
+    not modelled. -/
+structure TaskStackLimit where
+  calls : Nat
+  bytes : Nat
+  deriving DecidableEq, Repr
+
+/-- Reflected shape of a spawned recursive entry: the argument it is spawned
+    with, the amount each recursive call adds, and whether the emitted body
+    enters a guarded frame and calls itself. -/
+structure RecTask where
+  argInit : Int
+  step : Int
+  enters : Bool
+  recurses : Bool
+  deriving DecidableEq, Repr
+
+/-- Reflected spawn/join shape of `boofhead_main`: it spawns the recursive
+    entry and joins the handle. -/
+structure TaskSpawn where
+  spawnsEntry : Bool
+  joinAfter : Bool
+  deriving DecidableEq, Repr
+
+/-- Outcome of the task-stack model. A stack trap records the entered frames
+    and the argument at the trap, so a change to either is observable. -/
+inductive StackOutcome where
+  | trappedStack (frames : Nat) (arg : Int)
+  | trappedOverflow (frames : Nat) (arg : Int)
+  | returned (frames : Nat) (arg : Int)
+  | stuck
+  deriving DecidableEq, Repr
+
+/-- One guarded recursive descent. `boofhead_enter` checks
+    `call_depth >= stack_limit` before incrementing the depth (the byte guard
+    is the runtime's second condition); the argument is stepped by a checked
+    u64 add. `fuel` keeps the model a total function. -/
+def descend (lim : TaskStackLimit) (t : RecTask) : Nat → Nat → Int → StackOutcome
+  | 0, _, _ => .stuck
+  | fuel + 1, frames, arg =>
+    if t.enters = true then
+      if frames >= lim.calls then
+        .trappedStack frames arg
+      else
+        match evalArith .add .u64 arg t.step with
+        | .trapped _ => .trappedOverflow frames arg
+        | .ok arg' =>
+          if t.recurses = true then descend lim t fuel (frames + 1) arg'
+          else .returned (frames + 1) arg'
+    else .returned frames arg
+
+/-- The spawned entry starts at depth 0 with one extra unit of fuel beyond the
+    call limit, so the guard is always reached. -/
+def runRec (lim : TaskStackLimit) (t : RecTask) : StackOutcome :=
+  descend lim t (lim.calls + 1) 0 t.argInit
+
+/-- A join observes the spawned task's outcome; without both a spawn of the
+    entry and a following join there is nothing to observe. -/
+def runTaskSpawn (m : TaskSpawn) (lim : TaskStackLimit) (t : RecTask) : StackOutcome :=
+  if m.spawnsEntry = true ∧ m.joinAfter = true then runRec lim t else .stuck
+
+theorem evalArith_add_u64_ok {a b : Int}
+    (h : inRange .u64 (a + b) = true) : evalArith .add .u64 a b = .ok (a + b) := by
+  simp [evalArith, h]
+
+private theorem descend_traps (lim : TaskStackLimit) (t : RecTask)
+    (henters : t.enters = true) (hrec : t.recurses = true)
+    (hrange : ∀ f, f ≤ lim.calls →
+      inRange .u64 (t.argInit + (f : Int) * t.step) = true) :
+    ∀ (fuel frames : Nat) (arg : Int),
+      frames ≤ lim.calls →
+      arg = t.argInit + (frames : Int) * t.step →
+      lim.calls - frames < fuel →
+      descend lim t fuel frames arg =
+        .trappedStack lim.calls (t.argInit + (lim.calls : Int) * t.step) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro frames arg _ _ hfuel
+    omega
+  | succ f ih =>
+    intro frames arg hframes harg hfuel
+    by_cases hge : frames ≥ lim.calls
+    · have hfeq : frames = lim.calls := by omega
+      have harg' : arg = t.argInit + (lim.calls : Int) * t.step := by
+        rw [harg, hfeq]
+      simp only [descend, henters, if_true, hge, hfeq, harg']
+      simp
+    · have hlt : frames < lim.calls := by omega
+      have hnext : inRange .u64 (arg + t.step) = true := by
+        have h := hrange (frames + 1) (by omega)
+        have hsucc : ((frames + 1 : Nat) : Int) = (frames : Int) + 1 := by simp
+        rw [hsucc, Int.add_mul, Int.one_mul] at h
+        rw [harg, Int.add_assoc]
+        exact h
+      have harith : evalArith .add .u64 arg t.step = .ok (arg + t.step) :=
+        evalArith_add_u64_ok hnext
+      simp only [descend, henters, if_true, hge, if_false, harith, hrec]
+      apply ih (frames + 1) (arg + t.step)
+      · omega
+      · rw [harg]
+        have hsucc : ((frames + 1 : Nat) : Int) = (frames : Int) + 1 := by simp
+        rw [hsucc, Int.add_mul, Int.one_mul, Int.add_assoc]
+      · omega
+
+/-- The recursive task reaches the runtime's call-depth guard: starting at
+    depth 0 with values that stay in u64 range, the `(calls+1)`-th enter traps
+    T0005 after exactly `calls` entered frames, with argument
+    `argInit + calls * step`. The guard fires on depth, not on the checked add. -/
+theorem recTask_traps (lim : TaskStackLimit) (t : RecTask)
+    (hlimit : 0 < lim.calls) (henters : t.enters = true) (hrec : t.recurses = true)
+    (hrange : ∀ f, f ≤ lim.calls →
+      inRange .u64 (t.argInit + (f : Int) * t.step) = true) :
+    runRec lim t =
+      .trappedStack lim.calls (t.argInit + (lim.calls : Int) * t.step) := by
+  unfold runRec
+  exact descend_traps lim t henters hrec hrange (lim.calls + 1) 0 t.argInit
+    (by omega) (by simp) (by omega)
+
+/-- The spawn/join wrapper observes the same trap: a joined task reports the
+    stack trap raised in its own region. -/
+theorem taskSpawn_traps (m : TaskSpawn) (lim : TaskStackLimit) (t : RecTask)
+    (hspawn : m.spawnsEntry = true) (hjoin : m.joinAfter = true)
+    (htrap : runRec lim t =
+      .trappedStack lim.calls (t.argInit + (lim.calls : Int) * t.step)) :
+    runTaskSpawn m lim t =
+      .trappedStack lim.calls (t.argInit + (lim.calls : Int) * t.step) := by
+  simp [runTaskSpawn, hspawn, hjoin, htrap]
 
 end BoofheadLean.Emitted
