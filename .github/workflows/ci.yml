@@ -65,6 +65,7 @@ jobs:
         run: |
           export PATH="$HOME/.elan/bin:$PATH"
           python3 tools/lean_check.py --check
+          python3 tools/lean_check.py --coverage
 
   windows:
     name: windows (MSVC via cc_win)

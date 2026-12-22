@@ -12,11 +12,12 @@ python3 tools/lean_check.py --check
 python3 tools/lean_check.py --record    # also writes gates/LEAN.txt
 ```
 
-`--check` builds the Lean library, checks every core module with
-`-DwarningAsError=true`, compiles the selected Boofhead programs, generates the
-reflected Lean module, checks it, and runs all negative mutation tests. It exits 0 only if every check passes and every mutant is rejected.
-`--record` does the same and records the exact compiler/Lean hashes, reflected
-values and results in `gates/LEAN.txt`.
+`--check` builds the Lean library with warnings as errors, checks the core modules,
+compiles the selected programs, checks the reflected module, and runs every negative
+mutation (exit 0 only if all pass and every mutant is rejected). `--record` also writes
+hashes and results to `gates/LEAN.txt`. `--coverage` classifies the selected programs'
+emitted C against `lean/coverage.txt` (audit and update rule there), failing on an
+unclassified, `UNSUPPORTED`, or stale row; `--record-coverage` rewrites it deliberately.
 
 Generated and mutation artifacts live under `build/lean/` (already ignored by the repository) and `lean/.lake/` is ignored by `lean/.gitignore`.
 No compiler source, bootstrap C, or central documentation is changed by this gate.
