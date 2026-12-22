@@ -70,8 +70,7 @@ bindings declared inside. `WellFormed` includes scope, capacity and liveness.
 
 Proved:
 
-- `initial_wellFormed`, `step_preserves_wellFormed`: every accepted action
-  preserves scope/capacity/liveness.
+- `initial_wellFormed`, `step_preserves_wellFormed`: every accepted action preserves scope/capacity/liveness.
 - `store_enforces_cap`, `escape_rule`: accepted store/escape implies `k <= j`.
 - `no_dangling_after_exit`: after a region exit every surviving binding's
   value refers to a live allocation at depth at most the enclosing depth.
@@ -152,13 +151,12 @@ specified subset into `BoofheadEmitted.*` definitions in
    `2^64` length whose prefix sums fit `i64`, `runSumMachine` returns exactly
    `sumInt` with no bounds or overflow trap; `emitted_sum_sound` instantiates it.
 4. **Trap programs.** `divzero`, `shift`, `math_abs`, `explicit`, `bounds_str`,
-   `str_scan_bounds` and `container_after_release` reflect checked arithmetic,
-   shift guards, `math.abs`, an explicit trap, string loads, the runtime
-   `str_scan` guard and a vec shape machine; the generated theorems reach
-   `.divzero`, `.shift`, `.overflow`, `.explicit` and `.bounds` (the last from
-   the length-3 string load, the reflected `end > len` scan calls, and the
-   index-2 vec access). Both the scan helper and the vec runtime are modelled,
-   not proved from their C implementations.
+   `str_scan_bounds`, `container_after_release`, `nested`, `deep` and `stack`
+   reflect checked arithmetic, shift guards, `math.abs`, an explicit trap,
+   string loads, the runtime `str_scan` guard, a vec shape machine and direct
+   calls with the `boofhead_enter` depth guard; the theorems reach `.divzero`,
+   `.shift`, `.overflow`, `.explicit`, `.bounds` and `.stack` (bounded). The
+   scan, vec and call semantics are models, not the C runtime implementations.
 5. **Task stack overflow - `corpus/traps/task_stack/main.bh`.** The recursive
    entry, spawn/join and runtime limits reflect to `emittedTaskStack*`;
    `recTask_traps` proves the call-depth guard fires after exactly `calls`
@@ -240,6 +238,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   implementations, allocation, or the data they store.
 - The task-stack proof models the runtime's 64-call depth guard and the checked
   u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
+- Call-depth proofs are bounded: `stack` is checked at limit 3, not the
+  runtime's 4000.
 - The float bridge reads a literal as its exact decimal value and accepts only
   values representable as `mant * 2^exp` (C rounds to the nearest double), and
   models division exactly only for a NaN, zero or infinity operand or an

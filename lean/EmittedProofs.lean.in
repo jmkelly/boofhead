@@ -83,3 +83,19 @@ theorem emitted_float_nan_traps :
 set_option exponentiation.threshold 1024 in
 theorem emitted_float_range_traps :
     runFFunc emittedFloatRangeFunc = .trapped (.cast .outOfRange) := by decide
+
+/- Direct-call programs: the vec shape machine derives the post-push length
+   from the reflected `vecDecl`/`vecPush`, so no slice hypothesis is needed. -/
+theorem emitted_nested_traps :
+    runProgram emittedNestedLimit emptySlices emittedNestedProgram = .trapped .bounds := by
+  decide
+
+theorem emitted_deep_traps :
+    runProgram emittedDeepLimit emptySlices emittedDeepProgram = .trapped .bounds := by
+  decide
+
+/-- Bounded instance of the stack guard: at limit 3 the recursive `down`
+    reaches `enterFunc`'s T0005 trap. The full BOOFHEAD_STACK_LIMIT run is not
+    proven (see lean/README.md). -/
+theorem emitted_stack_bounded_guard :
+    runProgram 3 emptySlices emittedStackProgram = .trapped .stack := by decide
