@@ -1,13 +1,14 @@
 Lean verification gate
 toolchain: Lean (version 4.25.0, x86_64-unknown-linux-gnu, commit cdd38ac5115bdeec5f609e9126cce00f51ae88b3, Release); Lake version 5.0.0-src+cdd38ac (Lean version 4.25.0); python 3.14.10
 compiler stage0 sha256: cdedc23e47e2ee4968983a5ace8662822c9af05fc7ff84e9d9130eb454bbc024
-core build: ok (7 modules, 312 theorems incl. helpers)
-core modules: Affine, Concurrency, Emitted, FloatCast, Optimizer, Regions, Views
+core build: ok (8 modules, 328 theorems incl. helpers)
+core modules: Affine, Concurrency, Emitted, EmittedFloat, FloatCast, Optimizer, Regions, Views
 core kernel check: ok (warningAsError)
-axiom audit core: ok (306 theorems, standard axioms only)
+axiom audit core: ok (321 theorems, standard axioms only)
 core theorems Affine: step_preserves_wellFormed, use_requires_owned, release_requires_owned, move_requires_owned_empty, moved_slot_rejects, released_slot_rejects, use_after_move_rejected, use_after_move_old_slot_rejected, move_transfers_owner, moved_owner_usable, double_release_rejected, use_after_release_rejected, move_after_release_rejected, moved_twice_rejected, move_into_occupied_rejected, duplicate_token_bind_rejected, accepted_use_owned, move_in_left_branch_use_after_join_rejected, move_in_right_branch_use_after_join_rejected, release_in_one_branch_use_after_join_rejected, use_in_both_branches_accepted_after_join, joinSlot_idempotent, joinSlot_comm, joinSlot_eq_owned_iff, joinSlot_eq_empty_iff, joinSlot_token_mem, join_cell_comm, join_cell_idempotent, join_issued_mem, join_preserves_wellFormed, use_rejected_of_not_owned, release_rejected_of_not_owned, move_rejected_of_not_owned, join_rejects_unless_both_owned, join_dead_branch_rejects, join_owned_both_usable, join_owned_both_releasable, join_move_accepted_of_both_owned_empty
 core theorems Concurrency: initial_raceFree, step_preserves_raceFree, frozen_never_written, kernel_read_requires_frozen, write_requires_mutable, second_write_rejected, write_after_freeze_rejected, frozen_shared_reads_accepted, kernel_read_mutable_rejected, read_while_writing_rejected, write_end_then_freeze_accepted, initial_taskWellFormed, taskStep_preserves_wellFormed, join_consumes_once, joined_task_rejected, exit_joins_region_tasks, exit_joins_child_then_second_join_rejected, root_task_survives_child_exit_accepted, double_join_trace_rejected, exit_root_region_rejected, nat_mul_add_one, parChunkCount_of_ne_zero, parChunkCount_grain_zero, parChunkBounds_grain_zero, parChunkRange_grain_zero, parChunkBounds_some, parChunkBounds_none_of_ge, parChunkRange_eq_nil_of_ge, parChunkCountVal_eq_zero_of_hi_le, parChunkRange_eq_nil_of_hi_le, mem_range'_sub_interval, mem_parChunkRange_iff, parChunkRange_subset_interval, parChunkRanges_disjoint, parChunkCountVal_mul_ge, parChunkIndex_lt_count, parChunkRange_nonempty_of_lt, parChunk_coverage, parChunks_partition, parChunks_partition_range', parChunkRange_example_first, parChunkRange_example_clamped_last, parChunkRange_example_out_of_range, parChunkRange_example_offset, parChunkRange_example_empty_span, parChunkCount_example_grain_zero, parChunkBounds_example_clamped_last, slotUpdate_self, slotUpdate_other, slotUpdate_comm, writeChunkRange_of_mem, writeChunkRange_of_not_mem, writeChunkRange_comm_of_disjoint, writeChunkRange_comm, chunkRange_write_readback, chunkSlot_write_readback, runSlotWrites_of_ne, runSlotWrites_two_comm, slotLedgerStep_requires_unwritten, slot_second_write_rejected, double_slot_write_trace_rejected, distinct_slot_writes_accepted, parent_join_while_implicit_open_rejected, ordered_join_requires_closed_region, implicit_region_reenter_rejected, nested_region_exit_joins_children, no_nested_task_pending_after_parent_join, nested_exit_then_parent_join_accepted, parent_join_before_nested_exit_rejected, nested_child_second_join_rejected
-core theorems Emitted: bounds_site_sound, all_bounds_sites_sound, sumMachine_sound, div_rem_zero_trap, divModTrap_eq_false, div_rem_min_neg_one_trap, i64_min_div_neg_one_trap, min_div_neg_one_out_of_range, i64_min_div_neg_one_needs_trap, u64_zero_div_neg_one_ok, tdiv_tmod_identity, div_identity_under_guard, div_ok_value, rem_ok_value, tmod_sign, wrapToTy_inRange, shl_amount_ge_trap, shl_amount_neg_trap, shr_amount_ge_trap, shr_amount_neg_trap, shl_ok_value, shr_ok_value, shr_eq_shiftRight, shr_neg_rounds_floor, shl_u8_width_trap, shr_i64_width_trap, shl_i64_wrap_example, shl_u8_wrap_example, shl_i8_wrap_example, emitted_divzero_func_traps, emitted_shift_func_traps, emitted_shift_in_range_returns
+core theorems Emitted: withCap_len, push_len_of_not_released, push_fresh_len, release_marks, ge_guard_fires, bounds_site_sound, all_bounds_sites_sound, str_scan_inBounds_iff, str_scan_end_gt_len_traps, str_scan_from_gt_end_traps, sumMachine_sound, div_rem_zero_trap, divModTrap_eq_false, div_rem_min_neg_one_trap, i64_min_div_neg_one_trap, min_div_neg_one_out_of_range, i64_min_div_neg_one_needs_trap, u64_zero_div_neg_one_ok, tdiv_tmod_identity, div_identity_under_guard, div_ok_value, rem_ok_value, tmod_sign, wrapToTy_inRange, shl_amount_ge_trap, shl_amount_neg_trap, shr_amount_ge_trap, shr_amount_neg_trap, shl_ok_value, shr_ok_value, shr_eq_shiftRight, shr_neg_rounds_floor, shl_u8_width_trap, shr_i64_width_trap, shl_i64_wrap_example, shl_u8_wrap_example, shl_i8_wrap_example, emitted_divzero_func_traps, emitted_shift_func_traps, emitted_shift_in_range_returns, evalArith_add_u64_ok, recTask_traps, taskSpawn_traps
+core theorems EmittedFloat: floatDiv_zero_zero, floatDiv_one_one, cast_nan_traps, cast_high_traps
 core theorems FloatCast: truncInt_nan, truncInt_posInf, truncInt_negInf, truncInt_none_iff, trunc_positive_fraction, trunc_negative_toward_zero, trunc_negative_not_floor, trunc_negative_half_to_zero, trunc_negative_scaled, nan_cast_traps, posInf_cast_traps, negInf_cast_traps, finite_cast_ok_iff, cast_ok_of_trunc_inRange, finite_outOfRange_high_traps, finite_outOfRange_low_traps, i8_hi_cast_ok, i8_lo_cast_ok, i8_above_hi_cast_traps, i8_below_lo_cast_traps, negative_fraction_cast_ok, corpus_float_nan_cast_traps, corpus_float_range_cast_traps, nan_not_eq_self, nan_unequal_all, neg_zero_eq_pos_zero, posInf_eq_self, one_eq_scaled_one
 core theorems Optimizer: pow2Div_nonneg, pow2Div_neg, pow2_div_correct, pow2_div_correct_int_pow, pow2_div_nat_correct, pow2_div_neg_seven, tdiv_neg_seven_two, floor_div_neg_seven_two, pow2_div_neg_seven_ne_floor, pow2_div_neg_one_eight, pow2_div_neg_nine_four, pow2Div_zero, pow2_div_concrete_trace, Interval, Interval, Interval, Interval, Interval, Interval, Interval, Interval, Interval, mem_ofTy_iff_inRange, bounds_elision_guard_quiet, bounds_elision_guard_quiet', bounds_elision_load_ok, evalArith_add_ok_of_interval, evalArith_sub_ok_of_interval, evalArith_mul_ok_of_interval, evalArith_add_ok_of_bounds, evalArith_sub_ok_of_bounds, concrete_bounds_guard_quiet, concrete_load_ok, interval_at_len_guard_fires, escaping_interval_guard_fires, escaping_interval_not_subset, escaping_index_load_traps, concrete_add_overflow_traps, concrete_add_at_ceiling_ok, concrete_mul_overflow_traps, escaping_add_interval_not_subset, concrete_interval_add_elision
 core theorems Regions: initial_wellFormed, step_preserves_wellFormed, store_enforces_cap, escape_rule, no_dangling_after_exit, deep_escape_rejected, equal_depth_escape_accepted, deep_store_rejected, same_depth_store_accepted, exit_drops_deep_binding, exit_keeps_shallow_binding, resource_closeSequence_reverse_open_order, resource_closeSequence_length, resource_closeSequence_mem, resource_closeSequence_reverse_reverse, resource_last_opened_closes_first, resource_open_appends, resource_exit_closes_reverse_open_order, resource_exit_empties_innermost_region, resource_opened_last_closed_first, nested_resources_close_inner_before_outer, resource_single_region_close_trace, resource_nested_inner_closes_first_trace, resource_nested_full_close_trace, le_joinDepth_left, le_joinDepth_right, joinDepth_comm, joinDepth_assoc, joinDepth_idempotent, joinDepth_loop_stable, joinDepth_le_iff, le_joinDepth_iff, joined_dest_rejects_both, branch_value_fits_joined_dest_left, branch_value_fits_joined_dest_right, joined_value_fits_iff, joined_deep_one_branch_rejected, joined_shallow_both_accepted, escape_at_joined_depth_iff, store_at_joined_cap_iff, joined_deep_one_branch_escape_rejected, joined_shallow_both_escape_accepted, joined_dest_store_accepted, joined_dest_deep_store_rejected
@@ -20,9 +21,14 @@ emitted shift: corpus/traps/shift/main.bh sha256 501ee01a1cfc6584 stmts 8 trap s
 emitted math_abs: corpus/traps/math_abs/main.bh sha256 0f6449a685058a0d stmts 5 trap overflow (emitted_math_abs_traps)
 emitted explicit: corpus/traps/explicit/main.bh sha256 78184ddae388107f stmts 3 trap explicit (emitted_explicit_traps)
 emitted bounds_str: corpus/traps/bounds_str/main.bh sha256 4898cc3f35e79452 stmts 6 trap bounds (emitted_bounds_str_traps)
+emitted str_scan: corpus/traps/str_scan_bounds/main.bh sha256 a60e2ea4bba26880 calls 2: (len 10, start 0, end 10), (len 10, start 0, end 11)
+emitted container: corpus/traps/container_after_release/main.bh sha256 335f1429558678fe stmts 10 trap bounds (emitted_container_traps)
+emitted task_stack: corpus/traps/task_stack/main.bh sha256 b37188e267f8802f calls 64 bytes 16384 step 1 enters True recurses True spawn True join True
+emitted float_nan: corpus/traps/float_nan/main.bh sha256 d0b434dceebc33b4 stmts 8 (emitted_float_nan_traps)
+emitted float_range: corpus/traps/float_range/main.bh sha256 e0831e0194251e1b stmts 5 (emitted_float_range_traps)
 generated Lean check: ok
-axiom audit generated: ok (12 theorems, standard axioms only)
-generated theorems: emitted_overflow_traps, emitted_divzero_traps, emitted_shift_traps, emitted_math_abs_traps, emitted_explicit_traps, emitted_bounds_str_traps, emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, emitted_bounds_sites_sound, emitted_sum_translation_valid, emitted_sum_valid, emitted_sum_sound
+axiom audit generated: ok (18 theorems, standard axioms only)
+generated theorems: emitted_overflow_traps, emitted_divzero_traps, emitted_shift_traps, emitted_math_abs_traps, emitted_explicit_traps, emitted_bounds_str_traps, emitted_str_scan_bounds_traps, emitted_container_traps, emitted_bounds_sites_nonempty, emitted_bounds_sites_safe, emitted_bounds_sites_sound, emitted_sum_translation_valid, emitted_sum_valid, emitted_sum_sound, emitted_task_stack_spawn_join, emitted_task_stack_traps, emitted_float_nan_traps, emitted_float_range_traps
 REJECT core affine-use-after-move-allowed: error at line 265 in theorem moved_slot_rejects
 REJECT core affine-release-released-allowed: error at line 272 in theorem released_slot_rejects
 REJECT core regions-store-ignores-cap: error at line 283 in theorem store_enforces_cap
@@ -32,20 +38,26 @@ REJECT core views-end-statement-keeps-active: error at line 237 in theorem end_s
 REJECT core concurrency-frozen-allows-write: error at line 166 in theorem step_preserves_raceFree
 REJECT core concurrency-join-accepts-joined: error at line 465 in theorem join_consumes_once
 REJECT core concurrency-exit-skips-join: error at line 445 in theorem taskStep_preserves_wellFormed
-REJECT emitted overflow-constant-254: error at line 28 in theorem emitted_overflow_traps
-REJECT emitted overflow-add-to-sub: error at line 28 in theorem emitted_overflow_traps
-REJECT emitted divzero-divisor-one: error at line 30 in theorem emitted_divzero_traps
-REJECT emitted shift-amount-seven: error at line 34 in theorem emitted_shift_traps
-REJECT emitted math-abs-constant-127: error at line 34 in theorem emitted_math_abs_traps
-REJECT emitted explicit-no-trap: error at line 34 in theorem emitted_explicit_traps
-REJECT emitted bounds-str-index-two: error at line 41 in theorem emitted_bounds_str_traps
-REJECT emitted bounds-comparator-gt: error at line 44 in theorem emitted_bounds_sites_safe
-REJECT emitted bounds-missing-guard: error at line 44 in theorem emitted_bounds_sites_safe
-REJECT emitted bounds-wrong-index: error at line 44 in theorem emitted_bounds_sites_safe
-REJECT emitted sum-condition-le: error at line 91 in theorem emitted_sum_valid
-REJECT emitted sum-acc-add-to-sub: error at line 91 in theorem emitted_sum_valid
-REJECT emitted sum-idx-type-u32: error at line 91 in theorem emitted_sum_valid
-REJECT emitted sum-step-two: error at line 91 in theorem emitted_sum_valid
-REJECT emitted sum-load-wrong-index: error at line 88 in theorem emitted_sum_translation_valid
-negative mutations: 24 cases, all rejected
+REJECT emitted overflow-constant-254: error at line 29 in theorem emitted_overflow_traps
+REJECT emitted overflow-add-to-sub: error at line 29 in theorem emitted_overflow_traps
+REJECT emitted divzero-divisor-one: error at line 31 in theorem emitted_divzero_traps
+REJECT emitted shift-amount-seven: error at line 35 in theorem emitted_shift_traps
+REJECT emitted math-abs-constant-127: error at line 35 in theorem emitted_math_abs_traps
+REJECT emitted explicit-no-trap: error at line 35 in theorem emitted_explicit_traps
+REJECT emitted bounds-str-index-two: error at line 42 in theorem emitted_bounds_str_traps
+REJECT emitted str-scan-end-nine: error at line 51 in theorem emitted_str_scan_bounds_traps
+REJECT emitted container-index-zero: error at line 51 in theorem emitted_container_traps
+REJECT emitted bounds-comparator-gt: error at line 56 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-missing-guard: error at line 56 in theorem emitted_bounds_sites_safe
+REJECT emitted bounds-wrong-index: error at line 56 in theorem emitted_bounds_sites_safe
+REJECT emitted sum-condition-le: error at line 103 in theorem emitted_sum_valid
+REJECT emitted sum-acc-add-to-sub: error at line 103 in theorem emitted_sum_valid
+REJECT emitted sum-idx-type-u32: error at line 103 in theorem emitted_sum_valid
+REJECT emitted sum-step-two: error at line 103 in theorem emitted_sum_valid
+REJECT emitted sum-load-wrong-index: error at line 100 in theorem emitted_sum_translation_valid
+REJECT emitted task-stack-step-zero: error at line 96 in theorem emitted_task_stack_traps
+REJECT emitted task-stack-not-recursive: error at line 90 in theorem emitted_task_stack_traps
+REJECT emitted float-nan-divisor-one: error at line 103 in theorem emitted_float_nan_traps
+REJECT emitted float-range-constant-one: error at line 104 in theorem emitted_float_range_traps
+negative mutations: 30 cases, all rejected
 result: PASS
