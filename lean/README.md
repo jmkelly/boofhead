@@ -2,7 +2,7 @@
 
 This directory is a self-contained Lean 4 Lake project pinned to
 `leanprover/lean4:v4.25.0` with no Mathlib, no external packages and no network access at check time.
-It formalizes core Boofhead safety/reasoning invariants and reflects a clearly specified subset of the C emitted by the checked-in `./boofhead` compiler into Lean, so the bridge proves properties of compiler output rather than hand-written copies alone.
+It formalizes core Boofhead safety/reasoning invariants, a small-step operational semantics of Boofhead-0, and reflects a clearly specified subset of the C emitted by the checked-in `./boofhead` compiler into Lean, so the bridge proves properties of compiler output rather than hand-written copies alone.
 
 The gate entry point is `tools/lean_check.py`:
 
@@ -29,6 +29,8 @@ transition systems: an invariant (`Valid`/`WellFormed`), a reference step that
 rejects failed guards with `none`, preservation theorems, path lifting, and
 concrete bad-trace theorems. A mutation copies a model, weakens one guard
 textually, and must fail Lean at the named theorem it violates.
+The operational semantics is the same shape at language scale: an executable
+step function, a store invariant, and a progress theorem for a typed subset.
 
 The emitted-code bridge reflects actual compiler output into Lean definitions,
 keeps the static statements in a committed proof template, and requires the
@@ -121,6 +123,19 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
    `root_task_survives_child_exit_accepted`, `double_join_trace_rejected`,
    `exit_root_region_rejected`.
 
+### `BoofheadLean/Semantics.lean` + `Interpreter.lean` - Boofhead-0 operational semantics
+
+A CEK-style small-step machine for a core of Boofhead-0: integers at their
+declared widths, `bool`, `unit`, arrays; checked arithmetic with the fixed trap
+results; `let`/`set`/`if`/`while`/`ret`/`call`/`region`/`match`; call frames with
+region depth and block-scoped binding drops.
+Proved: `step_deterministic`, `step_preserves_storeWellFormed`, `progress` for
+the call-free typed subset (limits in the module header), the named trap lemmas
+(`div_zero_traps`, `min_div_neg_one_traps`, `shift_width_traps`,
+`index_out_of_bounds_traps`, `call_depth_traps`) and region-exit lifetime
+lemmas. `Interpreter.lean` runs encoded Boofhead-0 programs by `rfl` to their
+values or T0001/T0002/T0003/T0005/T0006 traps.
+
 ### `BoofheadLean/Emitted.lean` + generated module — reflected emitted C
 
 `tools/lean_check.py` runs `BOOFHEAD_KEEP_C=1 ./boofhead build <program>` for
@@ -189,6 +204,7 @@ Core model mutations (weakened guards / changed traces):
 | `concurrency-frozen-allows-write` | `step_preserves_raceFree` |
 | `concurrency-join-accepts-joined` | `join_consumes_once` |
 | `concurrency-exit-skips-join` | `taskStep_preserves_wellFormed` |
+| `semantics-div-skips-min-guard` | `min_div_neg_one_traps` |
 
 Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 
@@ -262,6 +278,11 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   order beyond root exclusivity. The concurrency models abstract the actual
   thread/coroutine scheduler, memory ordering, par chunk result writes and
   nested task implicit-region details.
+- The Boofhead-0 semantics is an executable model of a core, not a proved
+  refinement of `selfhost/*.bh`: it covers scalars, arrays and the statements
+  listed in its module header; calls and `match` are in the machine but outside
+  the typed-progress subset; affine moves, views, containers, floats and
+  concurrency are other modules or later milestones.
 - Only Lean core is used. `decide`/`rfl` discharge the finite generated facts
   in the kernel; the gate rejects any `sorry`, `admit` or `axiom` in the
   project sources and checks every module with warnings as errors.

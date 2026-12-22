@@ -1413,6 +1413,13 @@ CORE_MUTATIONS = [
         "    | r :: rest => some { s with regionStack := rest }",
         "taskStep_preserves_wellFormed",
     ),
+    (
+        "semantics-div-skips-min-guard",
+        "BoofheadLean/Semantics.lean",
+        "  | .div =>\n    if b = 0 ∨ (ty.signed = true ∧ a = ty.lo ∧ b = -1) then .trapped .divzero",
+        "  | .div =>\n    if b = 0 then .trapped .divzero",
+        "min_div_neg_one_traps",
+    ),
 ]
 
 
