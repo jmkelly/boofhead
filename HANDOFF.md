@@ -108,4 +108,4 @@ exist in both backends, and the worker count never changes output.
   `toolbench.txt`, plus `G1.txt`, `DWARF.txt`, `par.txt`, `G9-A1.txt`, `G9-PILOT.txt`,
   `G9-PRIMED.txt`, and the `g9-results*.json` and `g20-results.json` data files.
   G2, G4, and coverage needed the host. A1 ran on 2026-12-15; see `STDLIB.md`.
-- Comparison: 61 example ports, 62 negative cases, and the Lean gate (78 core theorems, 33 rejected mutants) record `gates/COMPARISON.txt` and `gates/LEAN.txt`.
+- Comparison: 61 example ports, 62 negative cases, and the Lean gate (396 core theorems, 45 rejected mutants) record `gates/COMPARISON.txt` and `gates/LEAN.txt`.
