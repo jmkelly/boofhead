@@ -43,3 +43,26 @@ theorem emitted_sum_sound (xs : List Int)
     (hlen : xs.length < 18446744073709551616) (hfit : PrefixesFit xs) :
     runSumMachine emittedSumMachine xs = .returned (sumInt xs) :=
   sumMachine_sound emittedSumMachine emitted_sum_valid xs hlen hfit
+
+/- Direct-call programs. `slices 0` is `b`'s vector: the emitted C shows only
+   `boofhead_vec_push`, so the post-push length 1 is an explicit hypothesis. -/
+theorem emitted_nested_traps (slices : Slices) (hlen : (slices 0).length = 1) :
+    runProgram emittedNestedLimit slices emittedNestedProgram = .trapped .bounds := by
+  simp [runProgram, enterFunc, execCallStmts, emittedNestedProgram, emittedNestedMain,
+    emittedNestedA, emittedNestedB, evalExpr, Cmp.holds, setVar, hlen,
+    emittedNestedLimit]
+
+theorem emitted_deep_traps :
+    runProgram emittedDeepLimit emptySlices emittedDeepProgram = .trapped .bounds := by
+  simp [runProgram, enterFunc, execCallStmts, evalExpr, Cmp.holds, setVar,
+    emptySlices, emittedDeepProgram, emittedDeepF0, emittedDeepF1, emittedDeepF2,
+    emittedDeepF3, emittedDeepF4, emittedDeepF5, emittedDeepF6, emittedDeepF7,
+    emittedDeepF8, emittedDeepF9, emittedDeepF10, emittedDeepF11, emittedDeepF12,
+    emittedDeepF13, emittedDeepF14, emittedDeepF15, emittedDeepF16, emittedDeepF17,
+    emittedDeepMain, emittedDeepLimit]
+
+/-- Bounded instance of the stack guard: at limit 3 the recursive `down`
+    reaches `enterFunc`'s T0005 trap. The full BOOFHEAD_STACK_LIMIT run is not
+    proven (see lean/README.md). -/
+theorem emitted_stack_bounded_guard :
+    runProgram 3 emptySlices emittedStackProgram = .trapped .stack := by decide

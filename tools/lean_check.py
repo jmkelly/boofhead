@@ -58,7 +58,13 @@ PROGRAMS = {
     "math_abs": "corpus/traps/math_abs/main.bh",
     "explicit": "corpus/traps/explicit/main.bh",
     "bounds_str": "corpus/traps/bounds_str/main.bh",
+    "nested": "corpus/traps/nested/main.bh",
+    "deep": "corpus/traps/deep/main.bh",
+    "stack": "corpus/traps/stack/main.bh",
 }
+
+# Programs reflected as a small table of emitted `F_main_*` functions.
+CALL_PROGRAMS = {"nested", "deep", "stack"}
 
 # Straight-line reflected functions: program key -> (Lean definition name,
 # generated theorem name, expected trap constructor).
@@ -463,6 +469,94 @@ def parse_sum_function(sig: str, body: list[str]) -> tuple[list, Parser]:
     return top + [loop_node] + after, parser
 
 
+def call_function_names(suffix: str) -> list[str]:
+    """Emitted program functions in definition order: `F_main_*` and the entry."""
+    names: list[str] = []
+    for line in suffix.splitlines():
+        m = re.match(
+            r"^\s*(?:static\s+)?[A-Za-z_][\w\s\*]*?\b(F_main_\w+|boofhead_main)\s*"
+            r"\([^;{}]*\)\s*\{", line)
+        if m and m.group(1) not in names:
+            names.append(m.group(1))
+    if not names:
+        raise TranslationError("no emitted program functions found")
+    return names
+
+
+def parse_call_function(name: str, sig: str, body: list[str],
+                        fn_indices: dict[str, int]) -> dict:
+    """Reflect one emitted function into a `Func`-shaped dict with calls."""
+    m = re.search(r"\b(\w+)\s*\(([^)]*)\)\s*\{", sig)
+    if not m:
+        raise TranslationError(f"cannot parse signature of {name}: {sig}")
+    parser = Parser({}, lazy_slices=True)
+    param_id = None
+    for raw in split_top_level(m.group(2)):
+        prm = raw.strip()
+        if prm in ("", "void"):
+            continue
+        toks = prm.split()
+        ptype, pname = toks[0], toks[-1]
+        if ptype not in SCALAR_TYPES:
+            raise TranslationError(f"unsupported parameter type in {name}: {prm}")
+        if param_id is not None:
+            raise TranslationError(f"more than one scalar parameter in {name}")
+        param_id = parser.var_id(pname)
+    stmts: list = []
+    for raw in body[1:]:
+        line = raw.strip()
+        if not line or line == "}":
+            continue
+        if line.startswith("boofhead_enter(") or line.startswith("boofhead_leave("):
+            continue
+        # `i64 t0 = F_main_b();` or `i64 t3 = F_main_down(t2);`
+        cm = re.match(
+            r"^(?:[A-Za-z_]\w*\s+)?([A-Za-z_]\w*)\s*=\s*"
+            r"(F_main_\w+|boofhead_main)\s*\((.*)\);$", line)
+        if cm:
+            result, callee, argtext = cm.group(1), cm.group(2), cm.group(3)
+            if callee not in fn_indices:
+                raise TranslationError(f"call to unknown function {callee}")
+            arg = parser.expr(argtext) if argtext.strip() else ("lit", 0)
+            stmts.append(("call", fn_indices[callee], arg, parser.var_id(result)))
+            continue
+        # `(void)(F_main_a());`
+        vm = re.match(
+            r"^\(void\)\((F_main_\w+|boofhead_main)\((.*)\)\);$", line)
+        if vm:
+            callee = vm.group(1)
+            if callee not in fn_indices:
+                raise TranslationError(f"call to unknown function {callee}")
+            arg = parser.expr(vm.group(2)) if vm.group(2).strip() else ("lit", 0)
+            discard = parser.var_id(f"__discard_{len(stmts)}")
+            stmts.append(("call", fn_indices[callee], arg, discard))
+            continue
+        stmt = parser.stmt(line)
+        if stmt is not None:
+            stmts.append(stmt)
+            if stmt[0] == "ret":
+                break
+    return {"param": param_id, "stmts": stmts, "vars": len(parser.vars)}
+
+
+def translate_calls(c_text: str) -> dict:
+    """Reflect a program as a function table with direct calls and a stack limit."""
+    prefix, suffix = split_emitted(c_text)
+    lm = re.search(r"#define\s+BOOFHEAD_STACK_LIMIT\s+(\d+)", prefix + suffix)
+    if not lm:
+        raise TranslationError("emitted C has no BOOFHEAD_STACK_LIMIT")
+    names = call_function_names(suffix)
+    indices = {name: i for i, name in enumerate(names)}
+    if "boofhead_main" not in indices:
+        raise TranslationError("emitted C has no boofhead_main")
+    funcs = []
+    for name in names:
+        sig, body = extract_function(suffix, name)
+        funcs.append(parse_call_function(name, sig, body, indices))
+    return {"funcs": funcs, "names": names,
+            "main": indices["boofhead_main"], "limit": int(lm.group(1))}
+
+
 def extract_sum_machine(body: list, parser: Parser) -> dict:
     sentinel = 1000000
     m = {
@@ -616,6 +710,8 @@ def lean_stmt(s, indent: int) -> str:
         return f"{pad}(.{k} {s[1]} {lean_expr(s[2])})"
     if k == "ret":
         return f"{pad}(.ret {lean_expr(s[1])})"
+    if k == "call":
+        return f"{pad}(.call {s[1]} {lean_expr(s[2])} {s[3]})"
     if k == "guardTrap":
         return f"{pad}(.guardTrap {lean_expr(s[1])} .{s[2]})"
     if k == "whileLoop":
@@ -639,9 +735,28 @@ def _lean_stmt_inline(s) -> str:
 def lean_func(body: list, indent: int = 0) -> str:
     pad = " " * indent
     if not body:
-        return f"{pad}{{ body := [] }}"
+        return f"{pad}{{ param := none, body := [] }}"
     inner = ",\n".join(lean_stmt(s, indent + 2) for s in body)
-    return f"{pad}{{ body := [\n{inner}\n{pad}] }}"
+    return f"{pad}{{ param := none, body := [\n{inner}\n{pad}] }}"
+
+
+def lean_call_func(param, body: list, indent: int = 0) -> str:
+    pad = " " * indent
+    param_text = "none" if param is None else f"some {param}"
+    if not body:
+        return f"{pad}{{ param := {param_text}, body := [] }}"
+    inner = ",\n".join(lean_stmt(s, indent + 2) for s in body)
+    return f"{pad}{{ param := {param_text}, body := [\n{inner}\n{pad}] }}"
+
+
+def lean_call_func_name(key: str, cname: str) -> str:
+    prefix = key[0].upper() + key[1:]
+    if cname == "boofhead_main":
+        return f"emitted{prefix}Main"
+    if cname.startswith("F_main_"):
+        rest = cname[len("F_main_"):]
+        return f"emitted{prefix}{rest[0].upper()}{rest[1:]}"
+    raise TranslationError(f"unexpected emitted function {cname}")
 
 
 def lean_sum_machine(m: dict, indent: int = 0) -> str:
@@ -704,6 +819,8 @@ def translate_program(key: str, c_text: str) -> dict:
         return translate_bounds(c_text)
     if key == "sum":
         return translate_sum(c_text)
+    if key in CALL_PROGRAMS:
+        return translate_calls(c_text)
     raise TranslationError(f"no translator for program {key}")
 
 
@@ -758,6 +875,22 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
             parts.append("def emittedSumMachine : SumMachine :=")
             parts.append(lean_sum_machine(a["machine"], 2))
             parts.append(f"-- reflected scalar variables: {a['vars']}")
+        elif key in CALL_PROGRAMS:
+            a = artifacts[key]
+            prefix = key[0].upper() + key[1:]
+            parts.append(f"/-- `BOOFHEAD_STACK_LIMIT` read from the emitted runtime. -/")
+            parts.append(f"def emitted{prefix}Limit : Nat := {a['limit']}")
+            parts.append("")
+            for i, fn in enumerate(a["funcs"]):
+                fname = lean_call_func_name(key, a["names"][i])
+                parts.append(f"def {fname} : Func :=")
+                parts.append(lean_call_func(fn["param"], fn["stmts"], 2))
+                parts.append(f"-- reflected scalar variables: {fn['vars']}")
+                parts.append("")
+            table = ", ".join(
+                lean_call_func_name(key, n) for n in a["names"])
+            parts.append(f"def emitted{prefix}Program : Program :=")
+            parts.append(f"  {{ funcs := [{table}], main := {a['main']} }}")
         parts.append("")
     parts.append(template.rstrip())
     parts.append("")
@@ -903,6 +1036,7 @@ GENERATED_THEOREMS = [
     "emitted_bounds_sites_nonempty",
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
+    "emitted_nested_traps", "emitted_deep_traps", "emitted_stack_bounded_guard",
 ]
 
 
@@ -948,6 +1082,12 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          suffix_replace("u64 t6 = ((u64)1ULL);", "u64 t6 = ((u64)2ULL);")),
         ("sum-load-wrong-index", "sum", "emitted_sum_translation_valid",
          suffix_replace("((i64 *)((v1).data))[t3]", "((i64 *)((v1).data))[t2]")),
+        ("nested-index-zero", "nested", "emitted_nested_traps",
+         suffix_replace("uint64_t t1 = ((u64)1ULL);", "uint64_t t1 = ((u64)0ULL);")),
+        ("deep-call-constant", "deep", "emitted_deep_traps",
+         suffix_replace("i64 t0 = F_main_f1();", "i64 t0 = ((i64)5ULL);")),
+        ("stack-call-constant", "stack", "emitted_stack_bounded_guard",
+         suffix_replace("i64 t3 = F_main_down(t2);", "i64 t3 = ((i64)0ULL);")),
     ]
 
 
@@ -1196,6 +1336,11 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
                          f"cond={artifacts['sum']['machine']['condCmp']} "
                          f"acc={artifacts['sum']['machine']['accOp']}/{artifacts['sum']['machine']['accTy']} "
                          f"idx={artifacts['sum']['machine']['idxOp']}/{artifacts['sum']['machine']['idxTy']}")
+        elif key in CALL_PROGRAMS:
+            a = artifacts[key]
+            lines.append(f"emitted {key}: {PROGRAMS[key]} sha256 {digest[:16]} "
+                         f"funcs {len(a['funcs'])} main {a['main']} "
+                         f"stack limit {a['limit']}")
     lines.append("generated Lean check: ok")
     # Compiled axiom audit of the generated theorems, in a copy of the
     # generated module with #print axioms appended after its final `end`.

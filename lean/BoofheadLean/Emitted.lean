@@ -70,6 +70,7 @@ inductive Trap where
   | shift
   | unbound
   | explicit
+  | stack
   | stuck
   deriving DecidableEq, Repr
 
@@ -212,11 +213,22 @@ inductive Stmt where
   | assign (id : Nat) (e : Expr)
   | guardTrap (cond : Expr) (trap : Trap)
   | whileLoop (pre : List Stmt) (cond : Expr) (body : List Stmt)
+  /-- A direct call: invoke function `fn` with `arg`, bind its return value to
+      `result`. `fn` indexes the enclosing `Program`'s function table. -/
+  | call (fn : Nat) (arg : Expr) (result : Nat)
   | ret (e : Expr)
   deriving Repr
 
+/-- One emitted function: its (optional) parameter variable id and body. -/
 structure Func where
+  param : Option Nat
   body : List Stmt
+  deriving Repr
+
+/-- A small table of emitted functions plus the entry function index. -/
+structure Program where
+  funcs : List Func
+  main : Nat
   deriving Repr
 
 def exprEq (a b : Expr) : Bool := decide (a = b)
@@ -228,6 +240,7 @@ mutual
     | .guardTrap c t, .guardTrap d u => exprEq c d && t == u
     | .whileLoop p c b, .whileLoop q d e =>
       stmtListEq p q && exprEq c d && stmtListEq b e
+    | .call f a r, .call g b s => f == g && exprEq a b && r == s
     | .ret e, .ret f => exprEq e f
     | _, _ => false
   def stmtListEq : List Stmt → List Stmt → Bool
@@ -244,6 +257,14 @@ def emptySlices : Slices := fun _ => []
 
 def setVar (env : Env) (id : Nat) (v : Int) : Env :=
   fun x => if x = id then some v else env x
+
+@[simp] theorem setVar_same (env : Env) (id : Nat) (v : Int) :
+    setVar env id v id = some v := by
+  simp [setVar]
+
+@[simp] theorem setVar_ne (env : Env) (id : Nat) (v : Int) {w : Nat} (h : w ≠ id) :
+    setVar env id v w = env w := by
+  simp [setVar, h]
 
 def loadList (xs : List Int) (idx : Int) : EvalResult Int :=
   if h : 0 ≤ idx ∧ idx.toNat < xs.length then
@@ -314,6 +335,7 @@ def execStmts (slices : Slices) (env : Env) : List Stmt → BlockOutcome
     | .ok v => if v ≠ 0 then .trapped trap else execStmts slices env rest
     | .trapped t => .trapped t
   | .whileLoop _ _ _ :: _ => .stuck
+  | .call _ _ _ :: _ => .stuck
   | .ret e :: _ =>
     match evalExpr env slices e with
     | .ok v => .returned v
@@ -325,6 +347,112 @@ def runFunc (slices : Slices) (f : Func) : Outcome :=
   | .trapped t => .trapped t
   | .normal _ => .stuck
   | .stuck => .stuck
+
+/- Small-table call semantics with the runtime's stack guard.
+
+   `enterFunc p limit slices depth arg f` models `boofhead_enter` at the top of
+   `f`: the emitted runtime checks `boofhead_call_depth >= boofhead_stack_limit`
+   (BOOFHEAD_STACK_LIMIT, 4000) and jumps to the T0005 stack-exhausted trap
+   before incrementing the depth. `depth` is the number of active frames, so a
+   body runs at `depth + 1` and a call inside it enters its callee at `depth`.
+   A callee runs in a fresh environment with its parameter bound to `arg`; only
+   its return value flows back, into the caller's `result` variable. -/
+
+def bindParam (env : Env) : Option Nat → Int → Env
+  | some id, v => setVar env id v
+  | none, _ => env
+
+/- Call semantics with the runtime's stack guard.
+
+   `enterFunc p limit slices depth arg f` models `boofhead_enter` at the top of
+   `f`: the emitted runtime checks `boofhead_call_depth >= boofhead_stack_limit`
+   (BOOFHEAD_STACK_LIMIT, 4000) and jumps to the T0005 stack-exhausted trap
+   before incrementing the depth. `depth` is the number of active frames, so a
+   body runs at `depth + 1` and a call inside it enters its callee at `depth`.
+   A callee runs in a fresh environment with its parameter bound to `arg`; only
+   its return value flows back, into the caller's `result` variable.
+
+   Each entered frame costs one unit of fuel, so `runProgram` supplies
+   `limit + 1` and the guard at depth `limit` is reached before fuel runs out.
+
+   `execCallStmts` takes the call handler as a parameter, so it recurses only on
+   the statement list and `enterFunc` recurses only on fuel: both are structural,
+   which keeps the kernel reduction of the reflected proofs small. -/
+def execCallStmts (onCall : Nat → Int → Outcome) (slices : Slices) (env : Env) :
+    List Stmt → BlockOutcome
+  | [] => .normal env
+  | .decl id e :: rest =>
+    match evalExpr env slices e with
+    | .ok v => execCallStmts onCall slices (setVar env id v) rest
+    | .trapped t => .trapped t
+  | .assign id e :: rest =>
+    match evalExpr env slices e with
+    | .ok v => execCallStmts onCall slices (setVar env id v) rest
+    | .trapped t => .trapped t
+  | .guardTrap cond trap :: rest =>
+    match evalExpr env slices cond with
+    | .ok v => if v ≠ 0 then .trapped trap else execCallStmts onCall slices env rest
+    | .trapped t => .trapped t
+  | .whileLoop _ _ _ :: _ => .stuck
+  | .call fn arg result :: rest =>
+    match evalExpr env slices arg with
+    | .trapped t => .trapped t
+    | .ok v =>
+      match onCall fn v with
+      | .returned rv => execCallStmts onCall slices (setVar env result rv) rest
+      | .trapped t => .trapped t
+      | .stuck => .stuck
+  | .ret e :: _ =>
+    match evalExpr env slices e with
+    | .ok v => .returned v
+    | .trapped t => .trapped t
+
+def enterFunc (p : Program) (limit : Nat) (slices : Slices) (depth : Nat)
+    (arg : Int) (f : Func) : Nat → Outcome
+  | 0 => .stuck
+  | fuel + 1 =>
+    if depth ≥ limit then .trapped .stack
+    else
+      match execCallStmts
+          (fun fn v =>
+            match p.funcs[fn]? with
+            | none => .stuck
+            | some callee => enterFunc p limit slices (depth + 1) v callee fuel)
+          slices (bindParam emptyEnv f.param arg) f.body with
+      | .returned v => .returned v
+      | .trapped t => .trapped t
+      | .normal _ => .stuck
+      | .stuck => .stuck
+
+/-- Entry runs the main function at depth 0 with `limit + 1` fuel. -/
+def runProgram (limit : Nat) (slices : Slices) (p : Program) : Outcome :=
+  match p.funcs[p.main]? with
+  | none => .stuck
+  | some f => enterFunc p limit slices 0 0 f (limit + 1)
+
+/-- Generic recursion-to-the-guard induction: if one step keeps the argument
+    within u64 and descends one frame, and the guard traps at the limit, then
+    every start at or below the limit traps. -/
+theorem step_reaches_limit (step : Nat → Nat → Outcome) (limit : Nat)
+    (hstep : ∀ d n, d < limit → n + (limit - d) < 18446744073709551616 →
+      step d n = step (d + 1) (n + 1))
+    (hbase : ∀ n, step limit n = .trapped .stack) :
+    ∀ k d n, limit - d = k → d ≤ limit →
+      n + (limit - d) < 18446744073709551616 → step d n = .trapped .stack := by
+  intro k
+  induction k with
+  | zero =>
+    intro d n hk hd _
+    have : d = limit := by omega
+    subst this
+    exact hbase n
+  | succ k ih =>
+    intro d n hk hd hn
+    have hlt : d < limit := by omega
+    rw [hstep d n hlt hn]
+    have hk' : limit - (d + 1) = k := by omega
+    have hn' : n + 1 + (limit - (d + 1)) < 18446744073709551616 := by omega
+    exact ih (d + 1) (n + 1) hk' (by omega) hn'
 
 /- Explicit bounds-check sites reflected from emitted C -/
 
@@ -689,21 +817,21 @@ theorem shl_i8_wrap_example : evalArith .shl .i8 100 1 = .ok (-56) := by decide
 /-- `corpus/traps/divzero/main.bh` shape: `let z = 0; 10 / z`. -/
 theorem emitted_divzero_func_traps :
     runFunc emptySlices
-      ⟨[.decl 0 (.lit 0),
+      ⟨none, [.decl 0 (.lit 0),
         .decl 1 (.arith .div .i64 (.lit 10) (.var 0)),
         .ret (.var 1)]⟩ = .trapped .divzero := by decide
 
 /-- `corpus/traps/shift/main.bh` shape: `let x: u8 = 1; x << 8`. -/
 theorem emitted_shift_func_traps :
     runFunc emptySlices
-      ⟨[.decl 0 (.lit 1),
+      ⟨none, [.decl 0 (.lit 1),
         .decl 1 (.lit 8),
         .decl 2 (.arith .shl .u8 (.var 0) (.var 1)),
         .ret (.var 2)]⟩ = .trapped .shift := by decide
 
 theorem emitted_shift_in_range_returns :
     runFunc emptySlices
-      ⟨[.decl 0 (.lit 1),
+      ⟨none, [.decl 0 (.lit 1),
         .decl 1 (.lit 7),
         .decl 2 (.arith .shl .u8 (.var 0) (.var 1)),
         .ret (.var 2)]⟩ = .returned 128 := by decide
