@@ -47,14 +47,12 @@ token`), an issued-token list for freshness, and a reference `step` for `bind`,
 
 Proved:
 
-- `step_preserves_wellFormed`: every accepted action preserves token
-  freshness/issuance and unique ownership.
-- `moved_slot_rejects` and `released_slot_rejects`: a moved or released slot
-  rejects `use`, `release` and `move`.
-- `use_requires_owned`, `release_requires_owned`,
-  `move_requires_owned_empty`, `move_transfers_owner`,
-  `moved_owner_usable`, `accepted_use_owned`: consuming a value or releasing it
-  requires ownership, and a move transfers the token leaving the source moved.
+- `step_preserves_wellFormed` (accepted actions keep token freshness and
+  unique ownership); `moved_slot_rejects`/`released_slot_rejects` (a moved or
+  released slot rejects `use`, `release`, `move`).
+- `use_requires_owned`, `release_requires_owned`, `move_requires_owned_empty`,
+  `move_transfers_owner`, `moved_owner_usable`, `accepted_use_owned`: use or
+  release needs ownership; a move transfers the token and leaves the source moved.
 - Concrete traces: `use_after_move_rejected`, `double_release_rejected`,
   `use_after_release_rejected`, `move_after_release_rejected`,
   `moved_twice_rejected`, `move_into_occupied_rejected`,
@@ -78,29 +76,25 @@ Proved:
 - `no_dangling_after_exit`: after a region exit every surviving binding's
   value refers to a live allocation at depth at most the enclosing depth.
 - Concrete/negative traces: `deep_escape_rejected` (depth 1 to 0),
-  `deep_store_rejected`, `equal_depth_escape_accepted`,
-  `same_depth_store_accepted`, `exit_drops_deep_binding`,
-  `exit_keeps_shallow_binding`.
+  `deep_store_rejected`, `equal_depth_escape_accepted`, `same_depth_store_accepted`,
+  `exit_drops_deep_binding`, `exit_keeps_shallow_binding`.
 
 ### `BoofheadLean/Views.lean` — statement-scoped views and exclusivity
 
-Model: per-root `Summary` of access kinds in the current statement
-(`copyArg`, `viewArg`, `mutArg`), updated by `Summary.add`; sessions clear all
-summaries at `beginStmt`/`endStmt`. `AllExclusive` says no summary has both a
-mut and a view. Storing or returning a view is rejected.
+Model: per-root `Summary` of statement access kinds (`copyArg`, `viewArg`,
+`mutArg`), updated by `Summary.add` and cleared at `beginStmt`/`endStmt`;
+`AllExclusive` says no summary has both a mut and a view.
 
 Proved:
 
 - `empty_exclusive`, `step_preserves_exclusive`: accepted transitions preserve
-  exclusivity for every root.
-- `two_mut_same_root_rejected` (E0401), `mut_after_view_rejected` and
-  `view_after_mut_rejected` (E0402).
-- `store_view_rejected`, `return_view_rejected`,
-  `end_statement_drops_views`: views cannot be stored/returned and the next
-  statement starts with no active view.
-- Two views of one root and disjoint mut/view roots are accepted:
-  `two_views_same_root_accepted`, `disjoint_mut_and_view_accepted`.
-- Concrete rejection traces: `alias_mut_trace_rejected`,
+  exclusivity for every root; `two_mut_same_root_rejected` (E0401),
+  `mut_after_view_rejected` and `view_after_mut_rejected` (E0402).
+- `store_view_rejected`, `return_view_rejected`, `end_statement_drops_views`:
+  views cannot be stored or returned and the next statement starts clean.
+- `two_views_same_root_accepted` and `disjoint_mut_and_view_accepted` show two
+  views of one root and disjoint mut/view roots are accepted; concrete
+  rejection traces are `alias_mut_trace_rejected`,
   `alias_mut_view_trace_rejected`, `stored_view_trace_rejected`.
 
 ### `BoofheadLean/Concurrency.lean` — Frozen sharing and task/region join
@@ -118,13 +112,12 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
    `kernel_read_mutable_rejected`, `read_while_writing_rejected`,
    `write_end_then_freeze_accepted`.
 2. **Task join and region join.** A region stack and task table; `spawn` adds
-   a pending task in the current region, `join` consumes a pending handle,
-   `enterRegion` pushes a region, `exitRegion` pops the innermost non-root
-   region and marks every pending task owned by it joined. Proved:
-   `initial_taskWellFormed`, `taskStep_preserves_wellFormed` (every pending
-   task belongs to a live region), `join_consumes_once`, `joined_task_rejected`,
-   `exit_joins_region_tasks` (exiting a region joins every task owned by it),
-   plus concrete traces `exit_joins_child_then_second_join_rejected`,
+   a pending task to the current region, `join` consumes a pending handle,
+   `enterRegion` pushes and `exitRegion` pops the innermost non-root region,
+   joining its pending tasks. Proved:
+   `initial_taskWellFormed`, `taskStep_preserves_wellFormed` (pending tasks
+   belong to a live region), `join_consumes_once`, `joined_task_rejected`,
+   `exit_joins_region_tasks`, and traces `exit_joins_child_then_second_join_rejected`,
    `root_task_survives_child_exit_accepted`, `double_join_trace_rejected`,
    `exit_root_region_rejected`.
 
@@ -172,6 +165,8 @@ specified subset into `BoofheadEmitted.*` definitions in
    frames before the u64 add overflows, and `emitted_task_stack_traps`
    proves `.trappedStack 64 64` through spawn/join (byte guard and
    scheduler not modelled).
+6. **Float casts - `float_nan`, `float_range`.** Reflected `f64` declarations,
+   copies, division and `boofhead_f64_to_i64` reach the NaN and out-of-range T0007 traps.
 
 The generated module's static statements are in `lean/EmittedProofs.lean.in`.
 A change in compiler-emitted C changes the reflected definitions and the
@@ -219,6 +214,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `sum-load-wrong-index` | `emitted_sum_translation_valid` |
 | `task-stack-step-zero` | `emitted_task_stack_traps` |
 | `task-stack-not-recursive` | `emitted_task_stack_traps` |
+| `float-nan-divisor-one` | `emitted_float_nan_traps` |
+| `float-range-constant-one` | `emitted_float_range_traps` |
 
 ## Assumptions and honest limits
 
@@ -234,8 +231,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   calls and stack instrumentation are omitted from the scalar model; they are
   assumed not to change reflected scalar bindings or trap. Unsupported
   constructs raise a translation error rather than being silently accepted.
-  Traps raised inside runtime helpers (float casts, recursion/stack, tasks)
-  are not yet reflected.
+  Traps raised inside runtime helpers (recursion/stack, tasks, vec operations)
+  are not yet reflected; float casts are, through `EmittedFloat`.
 - The vec bridge is an abstract shape machine: `with_cap`, `push` and
   `release` update length/capacity/liveness, not element values. The container
   theorem proves the emitted `index >= len` guard against that model; it does
@@ -243,6 +240,10 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
   implementations, allocation, or the data they store.
 - The task-stack proof models the runtime's 64-call depth guard and the checked
   u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
+- The float bridge reads a literal as its exact decimal value and accepts only
+  values representable as `mant * 2^exp` (C rounds to the nearest double), and
+  models division exactly only for a NaN, zero or infinity operand or an
+  integral mantissa quotient; other quotients are `stuck`, never guessed.
 - Bounds-site reflection checks the syntactic guard/access pairing and
   comparator in the selected pattern, not general dataflow; the general
   soundness theorem covers the reflected `>=` guard semantics.

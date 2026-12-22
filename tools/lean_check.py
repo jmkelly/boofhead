@@ -61,6 +61,8 @@ PROGRAMS = {
     "str_scan_bounds": "corpus/traps/str_scan_bounds/main.bh",
     "container": "corpus/traps/container_after_release/main.bh",
     "task_stack": "corpus/traps/task_stack/main.bh",
+    "float_nan": "corpus/traps/float_nan/main.bh",
+    "float_range": "corpus/traps/float_range/main.bh",
 }
 
 # Straight-line reflected functions: program key -> (Lean definition name,
@@ -73,6 +75,13 @@ STRAIGHT_PROGRAMS = {
     "explicit": ("emittedExplicitFunc", "emitted_explicit_traps", "explicit"),
     "bounds_str": ("emittedBoundsStrFunc", "emitted_bounds_str_traps", "bounds"),
     "container": ("emittedContainerFunc", "emitted_container_traps", "bounds"),
+}
+
+# Reflected float programs: program key -> (Lean definition name, generated
+# theorem name). Their function shape is `FFunc` in BoofheadLean.EmittedFloat.
+FLOAT_PROGRAMS = {
+    "float_nan": ("emittedFloatNanFunc", "emitted_float_nan_traps"),
+    "float_range": ("emittedFloatRangeFunc", "emitted_float_range_traps"),
 }
 
 SCALAR_TYPES = {
@@ -694,6 +703,40 @@ def lean_func(body: list, indent: int = 0) -> str:
     return f"{pad}{{ body := [\n{inner}\n{pad}] }}"
 
 
+def lean_float_expr(e) -> str:
+    k = e[0]
+    if k == "flit":
+        neg, mant, exp = e[1]
+        return f"(.flit (.finite {str(neg).lower()} {mant} ({exp})))"
+    if k == "ilit":
+        return f"(.ilit {lean_int(e[1])})"
+    if k == "var":
+        return f"(.var {e[1]})"
+    if k == "fdiv":
+        return f"(.fdiv {lean_float_expr(e[1])} {lean_float_expr(e[2])})"
+    if k == "cast":
+        return f"(.cast .{e[1]} {lean_float_expr(e[2])})"
+    raise TranslationError(f"unknown float AST expr {e!r}")
+
+
+def lean_float_stmt(s, indent: int) -> str:
+    pad = " " * indent
+    k = s[0]
+    if k in ("decl", "assign"):
+        return f"{pad}(.{k} {s[1]} {lean_float_expr(s[2])})"
+    if k == "ret":
+        return f"{pad}(.ret {lean_float_expr(s[1])})"
+    raise TranslationError(f"unknown float AST stmt {s!r}")
+
+
+def lean_float_func(body: list, indent: int = 0) -> str:
+    pad = " " * indent
+    if not body:
+        return f"{pad}{{ body := [] }}"
+    inner = ",\n".join(lean_float_stmt(s, indent + 2) for s in body)
+    return f"{pad}{{ body := [\n{inner}\n{pad}] }}"
+
+
 def lean_sum_machine(m: dict, indent: int = 0) -> str:
     pad = " " * indent
     fields = [
@@ -774,9 +817,165 @@ def translate_straight(c_text: str) -> dict:
     return {"func": stmts, "vars": len(parser.vars)}
 
 
+def find_top_level(text: str, ch: str) -> int | None:
+    depth = 0
+    for i, c in enumerate(text):
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif c == ch and depth == 0:
+            return i
+    return None
+
+
+def parse_float_literal(text: str) -> tuple[bool, int, int]:
+    """Parse a C float literal as the exact `(negative, mantissa, exponent)`
+    of `mant * 2^exp`, rejecting values that are not exactly binary."""
+    s = text.strip()
+    s = re.sub(r"[fFlL]$", "", s)
+    neg = s.startswith("-")
+    if s.startswith(("-", "+")):
+        s = s[1:]
+    if "e" in s.lower():
+        mant_s, exp_s = re.split(r"[eE]", s)
+        exp10 = int(exp_s)
+    else:
+        mant_s, exp10 = s, 0
+    if "." in mant_s:
+        whole, frac = mant_s.split(".")
+        digits = whole + frac
+        exp10 -= len(frac)
+    else:
+        digits = mant_s
+    d = int(digits)
+    if d == 0:
+        return (neg, 0, 0)
+    if exp10 >= 0:
+        return (neg, d * 5 ** exp10, exp10)
+    k = -exp10
+    denom = 5 ** k
+    if d % denom != 0:
+        raise TranslationError(
+            f"float literal {text!r} is not exactly representable as mant * 2^exp")
+    return (neg, d // denom, -k)
+
+
+class FloatParser:
+    """Parser for the reflected float subset of an emitted `boofhead_main`."""
+
+    def __init__(self) -> None:
+        self.vars: dict[str, int] = {}
+
+    def var_id(self, name: str) -> int:
+        if name not in self.vars:
+            self.vars[name] = len(self.vars)
+        return self.vars[name]
+
+    def expr(self, text: str):
+        s = text.strip().rstrip(";").strip()
+        # float-to-int helper: boofhead_f64_to_i64(v, "file", line, col)
+        m = re.match(r"^boofhead_f(\d+)_to_([iu]\d+)\s*\((.*)\)$", s)
+        if m:
+            args = split_top_level(m.group(3))
+            if not args:
+                raise TranslationError(f"float cast call has no argument: {s}")
+            return ("cast", m.group(2), self.expr(args[0]))
+        # parenthesised float division
+        if s.startswith("(") and s.endswith(")"):
+            inner = s[1:-1].strip()
+            slash = find_top_level(inner, "/")
+            if slash is not None:
+                return ("fdiv", self.expr(inner[:slash]), self.expr(inner[slash + 1:]))
+        # float literal with a C cast wrapper: ((f64)0.0)
+        m = re.match(r"^\(\(f64\)\s*([-+0-9.eE]+)\)$", s)
+        if m:
+            return ("flit", parse_float_literal(m.group(1)))
+        # integer literal, optionally cast-wrapped and with a C suffix
+        lit = r"(-?\d+)(?:ULL|ull|UL|ul|LL|ll|U|u|L|l)?"
+        m = re.match(rf"^\(\((\w+)\)\s*\(?{lit}\)?\)$", s)
+        if m:
+            return ("ilit", int(m.group(2)))
+        m = re.match(rf"^{lit}$", s)
+        if m:
+            return ("ilit", int(m.group(1)))
+        # plain variable
+        m = re.match(r"^([A-Za-z_]\w*)$", s)
+        if m:
+            return ("var", self.var_id(m.group(1)))
+        raise TranslationError(f"unsupported emitted C float expression: {s}")
+
+    def stmt(self, line: str):
+        s = line.strip()
+        if not s:
+            return None
+        t = s.rstrip(";").strip()
+        if t.startswith("(void)") or t.startswith("boofhead_enter(") or \
+           t.startswith("boofhead_leave(") or t.startswith("memset("):
+            return None
+        if t.startswith("return "):
+            return ("ret", self.expr(t[len("return "):]))
+        # f64 declaration
+        m = re.match(r"^f64\s+([A-Za-z_]\w*)\s*=\s*(.*);$", s)
+        if m:
+            name, rhs = m.group(1), m.group(2)
+            e = self.expr(rhs)
+            self.var_id(name)
+            return ("decl", self.vars[name], e)
+        # scalar integer declaration
+        m = re.match(r"^([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*=\s*(.*);$", s)
+        if m:
+            ctype, name, rhs = m.group(1), m.group(2), m.group(3)
+            if ctype not in SCALAR_TYPES:
+                return None  # opaque runtime/struct temporary
+            e = self.expr(rhs)
+            self.var_id(name)
+            return ("decl", self.vars[name], e)
+        # assignment to an existing register
+        m = re.match(r"^([A-Za-z_]\w*)\s*=\s*(.*);$", s)
+        if m:
+            name, rhs = m.group(1), m.group(2)
+            if name not in self.vars:
+                raise TranslationError(f"assignment to unknown scalar {name}: {s}")
+            return ("assign", self.vars[name], self.expr(rhs))
+        # opaque call or ignored runtime line
+        if re.match(r"^boofhead_[A-Za-z0-9_]+\s*\(", s) or \
+           re.match(r"^\(void\)", s) or s in ("{", "}"):
+            return None
+        raise TranslationError(f"unsupported emitted C float statement: {s}")
+
+
+def parse_float_function(sig: str, body: list[str]) -> tuple[list, FloatParser]:
+    parser = FloatParser()
+    stmts: list = []
+    for raw in body[1:]:
+        line = raw.strip()
+        if line == "}" or not line:
+            continue
+        if line.startswith("return "):
+            stmts.append(parser.stmt(line))
+            break
+        stmt = parser.stmt(line)
+        if stmt is not None:
+            stmts.append(stmt)
+    return stmts, parser
+
+
+def translate_float(c_text: str) -> dict:
+    """Reflect the float/int subset of `boofhead_main` as an FFunc."""
+    _, suffix = split_emitted(c_text)
+    sig, body = extract_function(suffix, "boofhead_main")
+    stmts, parser = parse_float_function(sig, body)
+    if not stmts:
+        raise TranslationError("float function translated to no statements")
+    return {"func": stmts, "vars": len(parser.vars)}
+
+
 def translate_program(key: str, c_text: str) -> dict:
     if key in STRAIGHT_PROGRAMS:
         return translate_straight(c_text)
+    if key in FLOAT_PROGRAMS:
+        return translate_float(c_text)
     if key == "bounds":
         return translate_bounds(c_text)
     if key == "sum":
@@ -932,10 +1131,11 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
                   template: str) -> str:
     parts = [
         "/- GENERATED by tools/lean_check.py from emitted Boofhead C. Do not edit. -/",
-        "import BoofheadLean.Emitted",
+        "import BoofheadLean.EmittedFloat",
         "",
         "namespace BoofheadEmitted",
         "open BoofheadLean.Emitted",
+        "open BoofheadLean.EmittedFloat",
         "",
     ]
     for key in PROGRAMS:
@@ -974,6 +1174,12 @@ def generate_lean(artifacts: dict[str, dict], sources: dict[str, tuple[str, str]
             parts.append(f"-- reflected task stack: calls {a['limit']['calls']}, "
                          f"step {a['down']['step']}, enters {a['down']['enters']}, "
                          f"recurses {a['down']['recurses']}")
+        elif key in FLOAT_PROGRAMS:
+            a = artifacts[key]
+            name, _ = FLOAT_PROGRAMS[key]
+            parts.append(f"def {name} : FFunc :=")
+            parts.append(lean_float_func(a["func"], 2))
+            parts.append(f"-- reflected float/int variables: {a['vars']}")
         parts.append("")
     parts.append(template.rstrip())
     parts.append("")
@@ -1104,6 +1310,7 @@ CORE_THEOREMS = [
     "double_join_trace_rejected", "exit_root_region_rejected",
     "bounds_site_sound", "all_bounds_sites_sound", "sumMachine_sound",
     "recTask_traps", "taskSpawn_traps",
+    "floatDiv_zero_zero", "cast_nan_traps",
 ]
 
 # The only axioms a theorem in this gate may depend on. Anything else
@@ -1122,6 +1329,7 @@ GENERATED_THEOREMS = [
     "emitted_bounds_sites_safe", "emitted_bounds_sites_sound",
     "emitted_sum_translation_valid", "emitted_sum_valid", "emitted_sum_sound",
     "emitted_task_stack_spawn_join", "emitted_task_stack_traps",
+    "emitted_float_nan_traps", "emitted_float_range_traps",
 ]
 
 
@@ -1177,6 +1385,10 @@ def emitted_mutation_specs(emitted: dict[str, tuple[str, str]]) -> list[tuple[st
          suffix_replace("u64 t1 = ((u64)1ULL);", "u64 t1 = ((u64)0ULL);")),
         ("task-stack-not-recursive", "task_stack", "emitted_task_stack_traps",
          suffix_replace("i64 t3 = F_main_down(t2);", "i64 t3 = ((i64)0);")),
+        ("float-nan-divisor-one", "float_nan", "emitted_float_nan_traps",
+         suffix_replace("f64 t1 = v1;", "f64 t1 = ((f64)1.0);")),
+        ("float-range-constant-one", "float_range", "emitted_float_range_traps",
+         suffix_replace("f64 v1 = ((f64)1e300);", "f64 v1 = ((f64)1.0);")),
     ]
 
 
@@ -1440,6 +1652,10 @@ def check_generated(tool: dict[str, str], lines: list[str]) -> tuple[bool, dict,
                          f"step {a['down']['step']} enters {a['down']['enters']} "
                          f"recurses {a['down']['recurses']} "
                          f"spawn {a['spawn']['spawnsEntry']} join {a['spawn']['joinAfter']}")
+        elif key in FLOAT_PROGRAMS:
+            _, theorem = FLOAT_PROGRAMS[key]
+            lines.append(f"emitted {key}: {PROGRAMS[key]} sha256 {digest[:16]} "
+                         f"stmts {len(artifacts[key]['func'])} ({theorem})")
     lines.append("generated Lean check: ok")
     # Compiled axiom audit of the generated theorems, in a copy of the
     # generated module with #print axioms appended after its final `end`.

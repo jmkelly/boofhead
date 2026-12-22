@@ -21,7 +21,7 @@ theorem emitted_explicit_traps :
 theorem emitted_bounds_str_traps (xs : List Int) (hlen : xs.length = 3) :
     runFunc (fun _ => xs) emittedBoundsStrFunc = .trapped .bounds := by
   simp [runFunc, execStmts, evalExpr, emittedBoundsStrFunc, hlen, setVar,
-    emptyState, Cmp.holds]
+    BoofheadLean.Emitted.emptyState, Cmp.holds]
 
 theorem emitted_container_traps :
     runFunc emptySlices emittedContainerFunc = .trapped .bounds := by decide
@@ -76,3 +76,10 @@ theorem emitted_task_stack_traps :
         constructor <;> omega))
   simpa [emittedTaskStackMain, emittedTaskStackLimit, emittedTaskStackDown]
     using h
+
+theorem emitted_float_nan_traps :
+    runFFunc emittedFloatNanFunc = .trapped (.cast .nan) := by decide
+
+set_option exponentiation.threshold 1024 in
+theorem emitted_float_range_traps :
+    runFFunc emittedFloatRangeFunc = .trapped (.cast .outOfRange) := by decide
