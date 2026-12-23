@@ -1,0 +1,160 @@
+LINK: the native assemble and link step
+decision: keep the system as/ld; the highest-value fix is splitting the emitted text and
+  assembling the parts in parallel (project). Direct object emission is not worth it.
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical cores, x86_64
+kernel: 7.3.6-11-omarchy
+cc: GCC 16.2.1; clang 23.1.5; GNU as/ld 2.47; gold 1.16; no mold, no lld
+recorded: 2026-12-23
+
+The host is shared with other agents and its clock scales, so every row is a median with
+the observed spread; a single sample can be half or double the median.
+
+## The split
+
+command (fresh artifact cache, runtime object warm):
+  BOOFHEAD_CACHE=<fresh> BOOFHEAD_TMPDIR=<warm> \
+    ./boofhead build selfhost/main.bh --emit=asm -o /tmp/opencode/link-probe
+
+compiler: build/boofhead-c (stage 0), because this worktree has no build/boofhead-c.s3.
+emitted program text: 8,352,975 bytes, 387,687 lines, 1,217 functions, 65 mnemonics,
+21,919 call sites, 17,978 .loc directives.
+
+What the toolchain does (selfhost/main.bh, assemble_text at line 1268):
+  cc -c -pthread -o <program>.o <program>.s        # as does the real work
+  cc -o <exe> <program>.o <runtime>.o -lm -pthread  # ld does the real work
+and once per runtime text, cached in the temp dir rather than the artifact cache:
+  cc -std=gnu11 -O2 -fno-strict-aliasing -c -o <runtime>.o <runtime>.c
+
+stage 0 on this host, medians (5 runs, load 1.5-2.2):
+  front end (boofhead check)                      0.31s   (0.30-0.33)
+  front end and asm emit, no toolchain (CC=true)  0.85s   (0.56-0.91)
+  full build, cold artifact cache                 1.91s   (1.60-2.33)
+  assembler and linker (full minus emit)          1.07s   56 percent of the build
+
+asm emit alone is the emit run minus the front end (0.38-0.54s). as+ld measured alone
+is 1.13-1.22s, which is the same number within the host's spread.
+
+the recorded native split, gates/G6.txt (24-CPU host, boofhead-c.s3):
+  front end 0.20s, with asm emit 0.44s, assembler and linker 0.68s, total 1.12s,
+  61 percent is the native toolchain.
+
+Both agree on the shape: as+ld is about three fifths of the native self-compile, and as
+is about nine tenths of that. The stage 0 compiler is slower at the front end, so the
+toolchain share is slightly understated here.
+
+A truly cold run (fresh BOOFHEAD_TMPDIR as well) took 7.55s: cc -O2 on the 154,483-byte
+runtime C is 5.9s of it. That is a one-time cost per temp dir, not part of a normal build.
+
+## as and ld separately
+
+commands:
+  as -o own.o prog.s
+  gcc -c -pthread -o own.o prog.s
+  clang -c -pthread -o own.o prog.s
+  clang -c -no-integrated-as -pthread -o own.o prog.s
+  gcc -o exe own.o runtime.o -lm -pthread
+  gcc -fuse-ld=gold -o exe own.o runtime.o -lm -pthread
+  clang -o exe own.o runtime.o -lm -pthread
+  clang -fuse-ld=gold -o exe own.o runtime.o -lm -pthread
+  gcc -std=gnu11 -O2 -fno-strict-aliasing -c -o runtime.o runtime.c
+
+  variant                          median      note
+  as                               0.91-1.14   the baseline
+  gcc -c (drives as)               0.89-1.14   no measurable driver cost
+  clang -c (integrated assembler)   1.31-1.65   about 45 percent slower than as
+  clang -c -no-integrated-as        0.95        gnu as behind the clang driver
+  link gcc bfd                     0.081
+  link gcc gold                    0.054       33 percent less link
+  link clang bfd                   0.095
+  link clang gold                  0.074
+  gcc -O2 -c runtime.c             5.91        once per runtime text, cached
+
+(medians of 5 to 10 runs per variant, three sessions; the range is across sessions.)
+
+as is the whole cost. gcc's driver adds nothing measurable over as. clang's integrated
+assembler is about 45 percent slower than GNU as on this 8.35 MiB input, so it is not an
+alternative. The link is 4 to 8 percent of the path.
+
+## Linker alternatives
+
+  linker   present   link median        note
+  ld.bfd   yes       0.081s (gcc)       default
+  gold     yes       0.054s (gcc)       33 percent less link, about 2 percent of the path
+  lld      no        -                  not installed on this host
+  mold     no        -                  not installed on this host
+
+The ceiling for any linker work is the link itself: 0.05-0.10s, or 4-8 percent of the
+native self-compile. Even mold, which is not installed, would only recover about 50-70ms
+on the recorded 1.12s. The assembly is the target, not the link.
+
+## Parallel assembly experiment
+
+method: split the 387,687-line text at F_ function boundaries into K balanced parts,
+duplicate the .rodata and the sort thunk bodies into every part (they are local labels),
+make every F_ symbol global, assemble the K parts concurrently with as, then link all
+K objects plus the runtime object in one gcc call.
+
+  parts   assemble wall   link     total
+  1       1.146           0.090    1.236
+  2       0.602           0.098    0.700
+  4       0.336           0.101    0.437
+  6       0.340           0.101    0.441
+
+(3 rounds each, medians, load 1.7-2.0; as peaks at 27 MiB so 4 parts is about 110 MiB.)
+The 4-part compiler ran examples/hello.bh and checked selfhost/main.bh, so the parts link
+into a working compiler. 4 parts is about 3.4x on the assemble phase; 6 parts gains
+nothing on this 12-thread, shared host. The link is flat because it is already small.
+
+## Direct object emission
+
+What asm.bh does today: it is a text emitter only. Every instruction goes through ins()
+as a string (539 call sites, 65 mnemonics in this program), labels are text, and
+str_label interning writes .asciz lines into a.data. generate() ends with .text, the
+thunks, .data, .section .rodata and .note.GNU-stack (asm.bh:6673-6679). It computes no
+relocations and no section content: as does encoding, branch relaxation, symbol
+resolution and relocation, and ld does the final link.
+
+What a relocatable object would take, roughly:
+  operand parser and x86-64 encoder for the 65 mnemonics   1500-2500 lines
+  labels, fixups, always-near branches                      200-400
+  symbol table, strtab, .rela.text/.rela.data               500-800
+  ELF section headers and writer                           300-500
+  integration into asm.bh, tests, bootstrap                500+
+  total                                                    3000-4500 lines
+
+A static executable instead would also have to carry the C runtime, which is C text built
+by cc, so the C toolchain and ld stay either way. The runtime object link is 176,136
+bytes and costs 0.05-0.10s, not a problem.
+
+payoff: the as time, 0.9-1.1s here and about 0.6s on the recorded host, but not the link.
+That is the same ceiling as 4-way parallel assembly for 6-10 times the code and much more
+correctness risk. TARGETS.md also names cc as the boundary on purpose.
+
+## Effort and payoff
+
+  option                              effort          saved per native self-compile   rank
+  4-way parallel as (+ per-part      300-500 lines   about 0.42s of 1.12s (37%)       1
+    object cache for the edit loop)
+  as directly instead of cc -c       1-5 lines       0.01-0.03s (1-3%)                2
+  -fuse-ld=gold (if present)         1 flag + key    0.02-0.03s (2-3%)                3
+  lld or mold                        install + flag  at most 0.05s (4%)               4
+  direct object emission             3000-4500 lines about 0.6s, keeps ld              5
+
+## Recommendation
+
+Quick win now: none of the cheap ones move more than 3 percent, so only take them if a
+line changes anyway. `as` directly is only honest while the asm backend stays host-only
+(it is: Linux x86-64, no --target), and it bypasses a user's --cc. A linker choice must
+join the cache key or two linkers would share one artifact.
+
+Project later, highest value: parallel assembly. Route emit_out to four buffers by
+function index, duplicate .rodata and the thunks, globalize F_, spawn four as processes
+(one sh -c with background jobs, or a small runtime spawn/wait pair), link the four
+objects, and cache each part object by its text hash. That predicts a native self-compile
+near 0.7s from 1.12s and an edit rebuild near 0.5-0.7s from 1.09s, because an edit
+reassembles only the part it changed.
+
+Not recommended: a direct object emitter. It removes as but keeps ld, lands at the same
+0.6s ceiling, and would be the largest correctness risk in the backend for a dev-loop
+path the C release path does not use. The C path's limiter is cc -O2 (39.76s of 46.34s),
+which no link-step work touches.
