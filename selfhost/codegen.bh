@@ -169,11 +169,11 @@ fn need_cmp(a: Need, b: Need) -> i32 {
 }
 
 fn type_order(g: mut Gen) -> Vec[Need] {
-  let keys: Vec[u64] = map.keys(g.p.expr_types);
+  let keys: Vec[u32] = map.keys(g.p.expr_type_set);
   let out: Vec[Need] = vec.with_cap(keys.len);
   let i: u64 = 0;
   while i < keys.len {
-    let t: u32 = program.expr_type_or(g.p, keys[i], unit_id);
+    let t: u32 = keys[i];
     let text: str = types.display(g.p.types, t);
     call vec.push(mut out, Need { text: text, ty: t });
     set i = i + 1;
@@ -1781,12 +1781,10 @@ fn emit_cast(g: mut Gen, id: u32) -> str {
   let bool_ty: u32 = prim_id(mut g, "bool");
   let known: bool = false;
   let source: u32 = unit_id;
-  match map.get(g.p.expr_types, ast.unparen(g.p.ast, n.a) as u64) {
-    Some(t) => {
-      set known = true;
-      set source = t;
-    },
-    None => {}
+  let mark: u32 = ast.node_d(g.p.ast, ast.unparen(g.p.ast, n.a));
+  if mark != 0 {
+    set known = true;
+    set source = mark - 1;
   }
   let value: str = emit(mut g, n.a);
   if target == bool_ty {

@@ -240,6 +240,14 @@ fn set_c(a: mut Ast, i: u64, v: u32) -> unit {
   ret ();
 }
 
+// `d` is free for every node kind the parser builds, so the checker keeps a
+// node's resolved type here (as type id + 1, since unit is id 0) instead of in
+// a side map.
+fn set_d(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].d = v;
+  ret ();
+}
+
 fn set_flags(a: mut Ast, i: u64, v: u32) -> unit {
   set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].flags = v;
   ret ();
@@ -306,6 +314,7 @@ fn node_start(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> nod
 fn node_end(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].end; }
 fn node_flags(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].flags; }
 fn node_a(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].a; }
+fn node_d(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].d; }
 fn node_text(a: view Ast, id: u32) -> str { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].text; }
 
 fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {

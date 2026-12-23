@@ -94,7 +94,7 @@ fn print_counts(p: view Program) -> unit {
     " fnparams ", p.types.fnparams.len, "\n");
   call io.print("funcs ", p.funcs.len, " params ", p.params.len,
     " consts ", p.consts.len, "\n");
-  call io.print("expr_types ", p.expr_types.len, " bindings ", p.bindings.len,
+  call io.print("expr_type_set ", p.expr_type_set.len, " bindings ", p.bindings.len,
     " let_bindings ", p.let_bindings.len, " pattern_bindings ", p.pattern_bindings.len, "\n");
   call io.print("call_targets ", p.call_targets.len, " fn_refs ", p.fn_refs.len,
     " const_refs ", p.const_refs.len, " bare_variants ", p.bare_variants.len, "\n");

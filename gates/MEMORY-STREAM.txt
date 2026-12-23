@@ -118,9 +118,10 @@ interleaving, because codegen reads the body after check.
 With (a), (b) and (c) done, peak is declarations plus the largest function
 plus whatever whole-program tables stay. For S1 at 4M lines the declarations
 are the program: 4M FuncRec at 56 B is 224 MB, 4M params at 72 B is 288 MB,
-fn_names at a 32 B stride and half-full blocks is 256 MB, and expr_types, if
-kept per node for the type block, is about 768 MB (it can be reduced to a set
-of type ids). Source text is about 140 MB and the line index 32 MB if kept.
+fn_names at a 32 B stride and half-full blocks is 256 MB, and expr_types costs
+nothing per node now: the resolved type sits in the node's existing `d` field
+and only the set of type ids is kept. Source text is about 140 MB and the line
+index 32 MB if kept.
 That floors S1 at roughly 1.0-1.5 GiB, not 300 MB: the one-line-function shape
 is 4M declarations, and declarations are the thing the invariant allows to
 grow. For ordinary code at S2 density the declarations are 222k functions and
@@ -250,7 +251,7 @@ shape.
 | step | risk | saved at 4M | gate |
 | --- | --- | --- | --- |
 | 1. file sink for the C text (landed) | low | about 2.1 GiB on the S1 C path: 13 percent measured at 261k S2, 509 to 442 MiB | corpus, G5, bootstrap --check, 11-program byte identity |
-| 2. expr_types to a type set, clear it per function | low | 0.4-0.8 GiB S1 | G5 byte identity plus the MEMORY probe at 261k and 1M |
+| 2. expr_types to a type set, node type in `d` (landed) | low | 33 MiB at 261k S2 (293 to 260); nothing visible on S1, whose peak is the parse | G5 byte identity plus the MEMORY probe at 261k and 1M |
 | 3. checker cursor, interleave check and emit, clear the other maps per function | high | about 0.5 GiB S1, 0.3 GiB S2 | G5, then the same RSS probes |
 | 4. body arena split, reset per function | high | about 3.5 GiB S1, 1.3 GiB S2 | G5 and the full corpus with error spans |
 | 5. same file sink for the asm text | med | about 0.5 GiB; the asm transients, not the 7.6 MiB text, are the cost | G7 and the native gates |
@@ -277,3 +278,28 @@ The 4M C-path extrapolation from the 1M S1 point is 4.04 KiB/line, 16.2 GiB:
 still above this host's 15 GiB, which is why steps 2-4 matter. With steps 1-4
 the C path floor is the declaration tables (about 0.9 GiB on S1, 0.25 GiB on
 S2) plus the largest function and the string table.
+
+# Step 2, landed
+
+`expr_types: Map[u64,u32]` is gone. The checker writes a node's resolved type
+into that node's own `d` field as id + 1 (unit is 0, so 0 stays absent), and
+keeps only `expr_type_set: Map[u32,bool]` in Program for type_order. `d` was
+unused by every consumer of the AST, and Node is 96 B either way, so the
+per-node type now costs nothing. `program.expr_type_or` reads the node and the
+one direct `map.get` in emit_cast reads the same mark.
+
+| shape | lines | check before | check after |
+| --- | ---: | ---: | ---: |
+| S2 | 261,010 | 293 MiB | 260 MiB |
+| S1 | 260,620 | 585 MiB | 585 MiB |
+| S1 | 1,000,000 | 2,239 MiB | 2,239 MiB |
+
+S1 does not move, and the reason is a measurement worth keeping: on S1 the
+parse phase alone is 583-584 MiB at 260k lines and 2,238 MiB at 1M, so
+VmHWM is already set before the checker runs. Checker savings cannot show
+there until the body AST and token arenas are streamed. S2, where check is
+the peak, keeps the 33 MiB.
+
+The 4M projection is therefore split: S1 stays parse-bound at 2.24 KiB/line,
+8.7 GiB, until step 4 (body arena); S2 drops to 1.02 KiB/line, 4.1 GiB. The
+next step for S1 is not the checker cursor but the body arena.

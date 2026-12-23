@@ -2472,7 +2472,10 @@ fn depth_of(st: view Chk, id: u32) -> u32 {
   ret 0;
 }
 fn record(st: mut Chk, p: mut Program, id: u32, t: u32, depth: u32) -> u32 {
-  call map.set(mut p.expr_types, id as u64, t);
+  // The node carries its own resolved type (id + 1, because unit is 0), and
+  // the program keeps only the set the type block is ordered from.
+  call ast.set_d(mut p.ast, id as u64, t + 1);
+  call map.set(mut p.expr_type_set, t, true);
   call map.set(mut st.depths, id as u64, depth);
   ret t;
 }
