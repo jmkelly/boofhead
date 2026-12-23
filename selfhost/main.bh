@@ -25,7 +25,11 @@ const version: str = "0.1.0";
 
 // boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations.
-const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead grammar\n  boofhead --version\n";
+const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead new   <dir>\n  boofhead grammar\n  boofhead --version\n";
+
+// The starter `boofhead new` writes. The `\n` inside the printed text is an escape
+// in the written program, so it is a doubled backslash in this source.
+const new_main_text: str = "use io;\n\nfn main() -> i32 {\n  call io.print(\"hello, boofhead\\n\");\n  ret 0;\n}\n";
 
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
@@ -1069,6 +1073,77 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   ret 0;
 }
 
+// ------------------------------------------------------------------- new
+
+// A scaffold is a directory and one starter module. `mkdir -p` is the directory
+// creation the runtime offers, so it goes through `os.spawn` as the cache paths
+// already do; cmd.exe owns the name on Windows.
+fn make_dir(path: str) -> bool {
+  let argv: Vec[str] = vec.with_cap(5);
+  if is_windows() {
+    call vec.push(mut argv, "cmd.exe");
+    call vec.push(mut argv, "/d");
+    call vec.push(mut argv, "/c");
+    call vec.push(mut argv, "mkdir");
+    call vec.push(mut argv, path);
+  } else {
+    call vec.push(mut argv, "mkdir");
+    call vec.push(mut argv, "-p");
+    call vec.push(mut argv, path);
+  }
+  match os.spawn(argv) {
+    Ok(status) => {
+      if status == 0 {
+        ret true;
+      }
+    },
+    Err(_e) => {}
+  }
+  ret false;
+}
+
+fn path_join(dir: str, name: str) -> str {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, dir);
+  call buf.push_str(mut out, path_sep());
+  call buf.push_str(mut out, name);
+  ret buf.take_str(out);
+}
+
+// `boofhead new <dir>` writes `<dir>/main.bh`. An existing path is refused before
+// anything is created, so the command overwrites neither a file nor a directory.
+fn cmd_new(argv: view Vec[str], start: u64) -> i32 {
+  let positional: Vec[str] = vec.with_cap(2);
+  let flags: Vec[str] = vec.with_cap(2);
+  let tail: Vec[str] = vec.with_cap(1);
+  call split_flags(argv, start, mut positional, mut flags, mut tail);
+  if positional.len != 1 {
+    ret fail_usage("new takes one directory");
+  }
+  let dir: str = positional[0];
+  if dir.len == 0 {
+    ret fail_usage("new takes one directory");
+  }
+  if not check_flags("new", dir, flags, 0) {
+    ret 1;
+  }
+  match os.lstat(dir) {
+    Ok(_st) => {
+      call io.eprint("boofhead: new: ", dir, " already exists; nothing written\n");
+      ret 2;
+    },
+    Err(_e) => {}
+  }
+  if not make_dir(dir) {
+    call io.eprint("boofhead: new: cannot create ", dir, "\n");
+    ret 3;
+  }
+  if not write_text(path_join(dir, "main.bh"), new_main_text) {
+    ret 3;
+  }
+  ret 0;
+}
+
 // ------------------------------------------------------------------- native
 
 // The assembly text for one program, or "" after the diagnostics have been written.
@@ -1590,6 +1665,9 @@ fn main() -> i32 {
   }
   if str.eq(command, "fmt") {
     ret cmd_fmt(args, 1);
+  }
+  if str.eq(command, "new") {
+    ret cmd_new(args, 1);
   }
   if str.eq(command, "grammar") {
     if not check_flags("grammar", command, args, 1) {

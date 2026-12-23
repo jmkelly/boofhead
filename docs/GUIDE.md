@@ -30,6 +30,7 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - `./boofhead run main.bh -- arg1 arg2` builds and runs a program. Arguments for the program follow `--`.
 - `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`. `--emit` and `--opt` select the backend as in `run`.
 - `./boofhead fmt main.bh` prints the canonical form. `--check` exits 1 at the first differing line.
+- `./boofhead new hello` writes a starter `hello/main.bh` and refuses a path that already exists.
 - `./boofhead grammar` prints version, keywords, grammar, codes, and traps as JSON. `./boofhead --version` prints one line.
 - Exit codes are 0 for success, 1 for diagnostics, 2 for usage, and 3 for an internal error. A trap exits 101.
 
