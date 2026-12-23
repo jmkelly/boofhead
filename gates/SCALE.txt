@@ -1,0 +1,30 @@
+SCALE probe: compile time and peak memory against module size
+cpu: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz
+nproc: 12
+kernel: Linux 7.3.6-11-omarchy
+memory: 15.2 GiB
+load: 2.10 1.92 1.52
+date: 2026-12-23 17:25:19 AEDT
+compiler: /home/james/.paseo/worktrees/2gwcj870/perf-scale-probe/boofhead (boofhead 0.1.0)
+command: ./boofhead check <module>
+module: N lines, N-1 independent `fn f<i>(x: i64) -> i64` functions plus `fn main() -> i32`
+runs per size: 3
+environment: BOOFHEAD_CACHE=/home/james/.paseo/worktrees/2gwcj870/perf-scale-probe/build/cache BOOFHEAD_TMPDIR=/tmp/opencode/boofhead-scale-yeb_7p33/tmp BOOFHEAD_WORKERS=unset (workers never change check output)
+argv: python3 tools/scaleprobe.py --record gates/SCALE.txt
+shared host: other agents were running on this machine while the probe ran; these numbers are indicative, not a gate record.
+
+   lines source bytes  median s    lines/s  peak MiB KiB/line
+   32000      1268878     0.613      52164     263.9     8.44
+   64000      2548878     1.321      48464     524.4     8.39
+  128000      5136877     2.397      53397    1046.2     8.37
+  256000     10384877     4.198      60985    2089.4     8.36
+
+spread (min..max over runs):
+     32000: seconds 0.392..0.651 (median 0.613, spread 0.259); peak MiB 263.8..263.9 (median 263.9, spread 0.1)
+     64000: seconds 1.285..1.412 (median 1.321, spread 0.127); peak MiB 524.3..524.5 (median 524.4, spread 0.1)
+    128000: seconds 2.236..2.797 (median 2.397, spread 0.561); peak MiB 1045.9..1046.2 (median 1046.2, spread 0.3)
+    256000: seconds 4.043..4.207 (median 4.198, spread 0.164); peak MiB 2089.4..2089.4 (median 2089.4, spread 0.1)
+
+extrapolated to 4,000,000 lines from 256,000 (linear in the largest measured point): 65.6 s, 32,647 MiB -- extrapolated, not measured; 31.9 GiB exceeds this host's 15.2 GiB of RAM
+
+probe wall clock: 26.2 s
