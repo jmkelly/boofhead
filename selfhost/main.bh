@@ -772,8 +772,16 @@ fn reject_flag(root: str, message: str) -> i32 {
 
 // ------------------------------------------------------------------- compile
 
+// The streamed C text: `path` holds the bytes, `hash` names their final home.
+struct CEmit {
+  hash: u64,
+  path: str
+}
+
 // The C text, or `None` after the diagnostics have been written to stderr.
-fn compile_c(root: str, combined: bool) -> Opt[str] {
+// The text is streamed to a temp path by codegen; the hash is FNV-1a over the
+// bytes in file order, so it is the same key str.hash gave the assembled text.
+fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   call checker.check_root(mut p, root, mut d);
@@ -781,13 +789,27 @@ fn compile_c(root: str, combined: bool) -> Opt[str] {
     call emit_diagnostics(d, false);
     ret None;
   }
-  let text: str = "";
-  if combined {
-    set text = codegen.generate(p, d);
-  } else {
-    set text = codegen.generate_program(p, d);
+  let stamp: u64 = time.mono();
+  let path: str = temp_path_hash(stamp, ".c.tmp");
+  let hash: u64 = codegen.generate_file(p, d, path, not combined);
+  if hash == 0 {
+    call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
+    ret None;
   }
-  ret Some(text);
+  ret Some(CEmit { hash: hash, path: path });
+}
+
+// The streamed C under its content addressed path, or "" when it cannot be
+// moved there. A path that already exists is the cache hit and wins.
+fn install_c(emit: CEmit) -> str {
+  let cpath: str = temp_path_hash(emit.hash, ".c");
+  if path_exists(cpath) {
+    ret cpath;
+  }
+  if install(emit.path, cpath) != 0 {
+    ret "";
+  }
+  ret cpath;
 }
 
 fn write_text(path: str, text: str) -> bool {
@@ -1303,15 +1325,11 @@ fn assemble_text(body: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, c
 // Compile the program object separately and link it with the cached runtime
 // object. The source and object paths are content addressed; the temporary
 // outputs carry a time stamp so concurrent builds publish atomically.
-fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
+fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let ropath: str = "";
   match rt {
     Some(value) => { set ropath = value; },
     None => { ret 3; }
-  }
-  let pcpath: str = temp_path_hash(c_hash, ".c");
-  if not publish_text(pcpath, c) {
-    ret 3;
   }
   let stamp: u64 = time.mono(); let pobj: str = temp_path_hash(c_hash, codegen.cat3(".o.", codegen.deci(stamp), ""));
   let compile: Vec[str] = vec.with_cap(10);
@@ -1319,8 +1337,8 @@ fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) 
   call vec.push(mut compile, "-O2"); call vec.push(mut compile, "-fno-strict-aliasing");
   call vec.push(mut compile, "-pthread"); call vec.push(mut compile, "-c");
   call vec.push(mut compile, "-o"); call vec.push(mut compile, pobj);
-  call vec.push(mut compile, pcpath);
-  if spawn_tool(compile, cc, "cc failed, generated program kept at", pcpath) != 0 {
+  call vec.push(mut compile, cpath);
+  if spawn_tool(compile, cc, "cc failed, generated program kept at", cpath) != 0 {
     ret 3;
   }
   let link: Vec[str] = vec.with_cap(8);
@@ -1435,13 +1453,18 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   }
   set out = with_exe(out);
   let combined: bool = keep_c();
-  let text: Opt[str] = compile_c(root, combined);
-  let c: str = "";
-  match text {
-    Some(body) => { set c = body; },
+  let made: Opt[CEmit] = compile_c(root, combined);
+  let artifact: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(body) => { set artifact = body; },
     None => { ret 1; }
   }
-  let c_hash: u64 = str.hash(c); let dest: str = out;
+  let c_hash: u64 = artifact.hash;
+  let cpath: str = install_c(artifact);
+  if cpath.len == 0 {
+    ret 3;
+  }
+  let dest: str = out;
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
@@ -1457,7 +1480,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
         ret deliver(dest, out, root, target, want);
       }
     }
-    let status: i32 = split_build(c, c_hash, rt_text, rt_h, dest, cc);
+    let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, dest, cc);
     if status != 0 {
       ret status;
     }
@@ -1472,10 +1495,6 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if target.len > 0 {
     let mix: u64 = cache_key_hash(c_hash, cc, target);
     set dest = temp_path_hash(mix, ".elf");
-  }
-  let cpath: str = temp_path_hash(c_hash, ".c");
-  if not publish_text(cpath, c) {
-    ret 3;
   }
   let cc_args: Vec[str] = cc_argv(cc, cpath, dest);
   if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
@@ -1544,14 +1563,19 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     ret run_asm(root, tail, opt);
   }
   let combined: bool = keep_c();
-  let text: Opt[str] = compile_c(root, combined);
-  let c: str = "";
-  match text {
-    Some(body) => { set c = body; },
+  let made: Opt[CEmit] = compile_c(root, combined);
+  let emit: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(body) => { set emit = body; },
     None => { ret 1; }
   }
   let cc: str = choose_cc("");
-  let c_hash: u64 = str.hash(c); let bin: str = "";
+  let c_hash: u64 = emit.hash;
+  let cpath: str = install_c(emit);
+  if cpath.len == 0 {
+    ret 3;
+  }
+  let bin: str = "";
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
@@ -1562,7 +1586,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
       set bin = hit;
     } else {
       set bin = temp_path_hash(split_h, exe_suffix());
-      let status: i32 = split_build(c, c_hash, rt_text, rt_h, bin, cc);
+      let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, bin, cc);
       if status != 0 {
         ret status;
       }
@@ -1574,10 +1598,6 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     if hit.len > 0 {
       set bin = hit;
     } else {
-      let cpath: str = temp_path_hash(c_hash, ".c");
-      if not publish_text(cpath, c) {
-        ret 3;
-      }
       set bin = temp_path_hash(c_hash, exe_suffix());
       let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
       if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {

@@ -126,3 +126,154 @@ is 4M declarations, and declarations are the thing the invariant allows to
 grow. For ordinary code at S2 density the declarations are 222k functions and
 444k params, about 50 MB together, so the ceiling there is about 300-500 MiB
 plus the largest function and the interned string table.
+
+# Interleaved check/emit: the design
+
+The goal is check one function, emit it, then drop everything about it, so
+peak tracks declarations plus the largest function. The phase order is the
+only thing in the way, and each piece below says exactly why.
+
+## Type id stability
+
+Type ids are assigned monotonically by Types.intern (types.bh:106-115): a
+record is pushed and its index returned, and nothing is ever renumbered. So a
+type id emitted late is the same id it would have been early, and type_order
+can run at the end over the collected expr_types while bodies have already
+been written to the body file.
+
+Yes, type_order can be deferred, and the block would stay byte-identical,
+because the type block is a pure function of the type ids: type_order sorts
+Need records by display text (codegen.bh:166-182) and need() declares each id
+once. A body references a type by the C name derived from the id, never by
+the declaration's position. Two conditions must hold:
+
+- expr_types, or at least the set of type ids in it, must survive to the end.
+  type_order only reads the values, and need deduplicates, so a
+  Map[u32,bool] type set is enough. That is the minimal global table.
+- need() calls made during body emission for types outside expr_types must be
+  replayed in their original order after type_order. Today type_order runs
+  before the bodies, so those late declarations come after the sorted block;
+  recording a Vec[u32] of every need during bodies and replaying it with the
+  declared check reproduces the order exactly. The type block is then
+  written after the bodies and spliced in front of them.
+
+## intern_strings
+
+It walks the whole AST before emitting (codegen.bh:320-354) and numbers
+literals s0, s1, ... in that walk order. Emission order matches the walk for
+function bodies (both are module order then declaration order), but not in
+general: the walk also visits each module's const expressions between
+modules and Program.consts at the end, and within a body it follows
+codegen.walk's field order, not the emit order. Per-function interning would
+therefore renumber some literals and change the artifact.
+
+It must stay global for now. The minimal table that survives is the strings
+Map[str,str] (literal to sN) plus string_data Vec[str] (the emitted data
+lines); both grow with the number of distinct literals, not with lines, and
+duplicates intern once. The walk itself is phase-local and holds nothing. A
+per-module split is possible later only if a per-module walk keeps the same
+order, and G5 is the proof.
+
+## The driver contract
+
+Before: codegen.generate and generate_program return one str
+(codegen.bh:154-164); main.compile_c returns Opt[str] (main.bh:776-791);
+main.split_build takes the C text (main.bh:1306-1335); cmd_build and
+run_program hash with str.hash and publish with publish_text
+(main.bh:1438-1490, 1542-1590).
+
+Landed file sink:
+
+- codegen.write_prelude(g: view Gen, split: bool, protos: str, out: mut Buf)
+- codegen.emit_protos(g: mut Gen) -> str
+- codegen.write_bodies(g: mut Gen, path: str) -> bool
+- codegen.fnv_text(h: u64, text: str) -> u64
+- codegen.generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64
+- main.CEmit { hash: u64, path: str }
+- main.compile_c(root: str, combined: bool) -> Opt[CEmit]
+- main.install_c(emit: CEmit) -> str
+- main.split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32
+
+generate_file writes bodies to path + ".body" as they are produced, assembles
+the prelude, writes it to path, then copies the body file in 64 KiB chunks
+while continuing FNV-1a (offset basis 14695981039346656037, prime 1099511628211,
+the exact hash in str.hash). install_c renames path to temp_path_hash(h, ".c").
+The cache key is unchanged by construction: h is the hash of the same bytes in
+the same order, which the matching content path on 11 programs and on the
+97,556-line bootstrap proves. The body file is left behind because Boofhead-0
+has no unlink; it is one more temp artifact.
+
+## Per-function map clearing
+
+Codegen reads these Program maps (grep of codegen.bh): expr_types
+(type_order, expr_type_or), bindings and let_bindings (through
+program.bh:301-337), pattern_bindings (:3890), call_targets (:1960),
+fn_refs (:1271), const_refs (:1278), bare_variants (:1263), variant_refs
+(:1848), for_info (:3645).
+
+Once emit is interleaved, all of them except expr_types can be cleared after
+each function: pattern_bindings, call_targets, fn_refs, const_refs,
+bare_variants, variant_refs, for_info, bindings, let_bindings. expr_types is
+cleared after each function too, once its values are folded into the type set
+type_order will use. What must persist for the post-check passes:
+check_entry reads the main declaration (checker.bh:2347), check_unused reads
+the Chk tables it filled (imports, used_mods, use_sites, const_used,
+checker.bh:5981), and deny_nondet in main reads call_targets after check_root
+on the --deny path, which never emits and so never clears. Module names,
+funcs, params, consts and struct tables persist by definition.
+
+## Body AST reclamation
+
+Two options:
+
+- Second arena. Ast gains decls and body arenas. The parser sends top-level
+  declaration nodes to decls and everything inside a function body to body.
+  Ids stay unique by tagging: declarations get ids below a fixed base, body
+  ids are base + offset, and ast.node dispatches on the tag.
+- Per-item id space. A function-local arena with ids local to the function,
+  declarations addressed by the global one. This is the same split with the
+  tag moved into every call site.
+
+The second arena is less invasive. The invariant that keeps declarations
+addressable: no field of Program, Chk, Gen or Diags may hold a body-arena id
+across the function boundary. Program map keys are body ids, so they must be
+cleared first; DiagRec holds file/start/end, not node ids, so diagnostics are
+safe; codegen must have emitted the function before body_len resets to 0.
+Dropping the body is then one arena reset per function.
+
+## Ordered steps
+
+MiB figures for 4M lines are linear extrapolations from the 1M S1 point
+(2,239 MiB check, 4,036 MiB C emit) and the 261k S2 curve, and say which
+shape.
+
+| step | risk | saved at 4M | gate |
+| --- | --- | --- | --- |
+| 1. file sink for the C text (landed) | low | about 2.1 GiB on the S1 C path: 13 percent measured at 261k S2, 509 to 442 MiB | corpus, G5, bootstrap --check, 11-program byte identity |
+| 2. expr_types to a type set, clear it per function | low | 0.4-0.8 GiB S1 | G5 byte identity plus the MEMORY probe at 261k and 1M |
+| 3. checker cursor, interleave check and emit, clear the other maps per function | high | about 0.5 GiB S1, 0.3 GiB S2 | G5, then the same RSS probes |
+| 4. body arena split, reset per function | high | about 3.5 GiB S1, 1.3 GiB S2 | G5 and the full corpus with error spans |
+| 5. same file sink for the asm text | med | about 0.5 GiB; the asm transients, not the 7.6 MiB text, are the cost | G7 and the native gates |
+
+Step 2 is the next one to take: it is a map-shape change with a G5 proof and
+it halves what the interleaving still has to carry.
+
+# The file sink, landed
+
+C emit, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S2 | 261,010 | 509 MiB | 442 MiB | 67 MiB |
+| S1 | 260,620 | 1,086 MiB | 1,086 MiB | 0 (first point) |
+| S1 | 1,000,000 | - | 4,036 MiB | - |
+
+S1 260k had not been measured for C emit before this step, so its row is the
+new curve point, not a delta. S2 261k is the measured delta: the four copies
+of the text were about 24 MiB each and the heap cache already reused part of
+them, so 67 MiB is what the process actually stopped holding.
+
+The 4M C-path extrapolation from the 1M S1 point is 4.04 KiB/line, 16.2 GiB:
+still above this host's 15 GiB, which is why steps 2-4 matter. With steps 1-4
+the C path floor is the declaration tables (about 0.9 GiB on S1, 0.25 GiB on
+S2) plus the largest function and the string table.

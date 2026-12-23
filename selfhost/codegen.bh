@@ -2,6 +2,7 @@ use analysis;
 use ast;
 use buf;
 use diag;
+use io;
 use layout;
 use map;
 use plan;
@@ -191,50 +192,10 @@ fn sep(out: mut Buf, first: mut bool) -> unit {
   ret ();
 }
 
-fn run(g: mut Gen, split: bool) -> str {
-  call intern_strings(mut g);
-  let order: Vec[Need] = type_order(mut g);
-  let i: u64 = 0;
-  while i < order.len {
-    call need(mut g, order[i].ty);
-    set i = i + 1;
-  }
-  let f: u64 = 0;
-  while f < g.p.funcs.len {
-    let rec: FuncRec = program.func_at(g.p, f as u32);
-    let j: u64 = 0;
-    while j < rec.nparams as u64 {
-      let b: Bind = program.param_at(g.p, rec, j);
-      call need(mut g, b.ty);
-      set j = j + 1;
-    }
-    call need(mut g, rec.ret_ty);
-    set f = f + 1;
-  }
-
-  // The bodies come before the parts are assembled: emitting a body is what
-  // fills `thunk_decls`, `type_decls` and `string_data`. They go into one Buf
-  // as they are produced, so there is no Vec of bodies and no second join.
-  let bodies: Buf = buf.init();
-  let k: u64 = 0;
-  while k < g.p.funcs.len {
-    let rec: FuncRec = program.func_at(g.p, k as u32);
-    call buf.push_str(mut bodies, function(mut g, rec));
-    set k = k + 1;
-  }
-  let protos: Buf = buf.init();
-  set k = 0;
-  while k < g.p.funcs.len {
-    if k > 0 {
-      call buf.push_str(mut protos, "\n");
-    }
-    let rec: FuncRec = program.func_at(g.p, k as u32);
-    call buf.push_str(mut protos, prototype(mut g, rec));
-    call buf.push_str(mut protos, ";");
-    set k = k + 1;
-  }
-
-  let out: Buf = buf.init();
+// The blocks above the bodies. Body emission has already filled `type_decls`,
+// `string_data` and `thunk_decls`; `protos` is the prototype text. The
+// separator before the bodies is included, because the caller writes them.
+fn write_prelude(g: view Gen, split: bool, protos: str, out: mut Buf) -> unit {
   let first: bool = true;
   call sep(mut out, mut first);
   if split {
@@ -266,7 +227,7 @@ fn run(g: mut Gen, split: bool) -> str {
     call buf.push_str(mut out, "\n");
   }
   call sep(mut out, mut first);
-  call buf.push_str(mut out, buf.take_str(protos));
+  call buf.push_str(mut out, protos);
   call buf.push_str(mut out, "\n");
   if g.thunk_bodies.len > 0 {
     call sep(mut out, mut first);
@@ -274,8 +235,182 @@ fn run(g: mut Gen, split: bool) -> str {
     call buf.push_str(mut out, "\n");
   }
   call sep(mut out, mut first);
+  ret ();
+}
+
+fn emit_protos(g: mut Gen) -> str {
+  let protos: Buf = buf.init();
+  let k: u64 = 0;
+  while k < g.p.funcs.len {
+    if k > 0 {
+      call buf.push_str(mut protos, "\n");
+    }
+    let rec: FuncRec = program.func_at(g.p, k as u32);
+    call buf.push_str(mut protos, prototype(mut g, rec));
+    call buf.push_str(mut protos, ";");
+    set k = k + 1;
+  }
+  ret buf.take_str(protos);
+}
+
+fn run(g: mut Gen, split: bool) -> str {
+  call intern_strings(mut g);
+  let order: Vec[Need] = type_order(mut g);
+  let i: u64 = 0;
+  while i < order.len {
+    call need(mut g, order[i].ty);
+    set i = i + 1;
+  }
+  let f: u64 = 0;
+  while f < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, f as u32);
+    let j: u64 = 0;
+    while j < rec.nparams as u64 {
+      let b: Bind = program.param_at(g.p, rec, j);
+      call need(mut g, b.ty);
+      set j = j + 1;
+    }
+    call need(mut g, rec.ret_ty);
+    set f = f + 1;
+  }
+
+  // The bodies come before the parts are assembled: emitting a body is what
+  // fills `thunk_decls`, `type_decls` and `string_data`. They go into one Buf
+  // as they are produced, so there is no Vec of bodies and no second join.
+  let bodies: Buf = buf.init();
+  let k: u64 = 0;
+  while k < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, k as u32);
+    call buf.push_str(mut bodies, function(mut g, rec));
+    set k = k + 1;
+  }
+  let protos: str = emit_protos(mut g);
+  let out: Buf = buf.init();
+  call write_prelude(g, split, protos, mut out);
   call buf.push_str(mut out, buf.take_str(bodies));
   ret buf.take_str(out);
+}
+
+// ------------------------------------------------------------------ streaming
+
+// FNV-1a 64, byte for byte the hash str.hash runs, so the content addressed
+// path the driver computes does not change when the text is streamed.
+const fnv_offset: u64 = 0xcbf29ce484222325;
+const fnv_prime: u64 = 0x100000001b3;
+const stream_chunk: u64 = 65536;
+
+fn fnv_text(h: u64, text: str) -> u64 {
+  let x: u64 = h;
+  let i: u64 = 0;
+  while i < text.len {
+    set x = (x ^ (text[i] as u64)) *% fnv_prime;
+    set i = i + 1;
+  }
+  ret x;
+}
+
+// Write every function body to `path` as it is produced.
+fn write_bodies(g: mut Gen, path: str) -> bool {
+  match io.open(path, Write) {
+    Ok(f) => {
+      let k: u64 = 0;
+      while k < g.p.funcs.len {
+        let rec: FuncRec = program.func_at(g.p, k as u32);
+        match io.write_all(f, function(mut g, rec)) {
+          Ok(_w) => {},
+          Err(_e) => {}
+        }
+        set k = k + 1;
+      }
+      match io.close(f) {
+        Ok(_c) => { ret true; },
+        Err(_e) => { ret false; }
+      }
+    },
+    Err(_e) => { ret false; }
+  }
+  ret false;
+}
+
+// Stream the C for `p` to `path` and return its FNV-1a hash. Bodies are produced
+// first because they fill the type, string and thunk tables, so they go to
+// `path + ".body"`; the prelude is written after them, and the body file is
+// appended while the hash runs over the bytes in file order. The result is the
+// same bytes, and therefore the same hash, as hashing the assembled text.
+fn generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64 {
+  let g: Gen = gen_new(p, d);
+  call intern_strings(mut g);
+  let order: Vec[Need] = type_order(mut g);
+  let i: u64 = 0;
+  while i < order.len {
+    call need(mut g, order[i].ty);
+    set i = i + 1;
+  }
+  let f: u64 = 0;
+  while f < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, f as u32);
+    let j: u64 = 0;
+    while j < rec.nparams as u64 {
+      let b: Bind = program.param_at(g.p, rec, j);
+      call need(mut g, b.ty);
+      set j = j + 1;
+    }
+    call need(mut g, rec.ret_ty);
+    set f = f + 1;
+  }
+  let body_path: str = cat2(path, ".body");
+  if not write_bodies(mut g, body_path) {
+    ret 0;
+  }
+  let protos: str = emit_protos(mut g);
+  let pre: Buf = buf.init();
+  call write_prelude(g, split, protos, mut pre);
+  let pre_text: str = buf.take_str(pre);
+  match io.open(path, Write) {
+    Ok(out) => {
+      let h: u64 = fnv_text(fnv_offset, pre_text);
+      match io.write_all(out, pre_text) {
+        Ok(_w) => {},
+        Err(_e) => {}
+      }
+      match io.open(body_path, Read) {
+        Ok(bf) => {
+          let chunk: Buf = buf.init();
+          while true {
+            match io.read_chunk(bf, mut chunk, stream_chunk) {
+              Ok(got) => {
+                if got == 0 {
+                  break;
+                }
+                let n: u64 = 0;
+                while n < chunk.len {
+                  set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
+                  set n = n + 1;
+                }
+                match io.write_all(out, chunk) {
+                  Ok(_w) => {},
+                  Err(_e) => {}
+                }
+              },
+              Err(_e) => { break; }
+            }
+          }
+          match io.close(bf) {
+            Ok(_c) => {},
+            Err(_e) => {}
+          }
+        },
+        Err(_e) => {}
+      }
+      match io.close(out) {
+        Ok(_c) => {},
+        Err(_e) => {}
+      }
+      ret h;
+    },
+    Err(_e) => { ret 0; }
+  }
+  ret 0;
 }
 
 // ------------------------------------------------------------------- strings
