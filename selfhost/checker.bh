@@ -1079,6 +1079,44 @@ fn module_path(root_dir: str, dotted: str) -> str {
   call buf.push_str(mut b, ".bh");
   ret buf.take_str(b);
 }
+// The item window starts here and doubles when an item reaches its end.
+const window_start: u64 = 65536;
+
+// Extend the token window to `to` (or the file end). The window always ends
+// with one synthetic EOF at the last complete token, so the parser can tell
+// "the file ended" from "the window ended" by comparing that offset.
+fn window_fill(
+  data: str, file: u32, base: u64, to: u64, d: mut Diags, toks: mut Toks,
+  notes: mut Vec[Comment], valid: bool
+) -> unit {
+  if tokens.toks_len(toks) > 0 {
+    let _eof: bool = tokens.toks_pop(mut toks);
+  }
+  let from: u64 = base;
+  if tokens.toks_len(toks) > 0 {
+    set from = tokens.toks_end(toks, tokens.toks_len(toks) - 1);
+  }
+  let stop: u64 = to;
+  if stop > data.len {
+    set stop = data.len;
+  }
+  if from < stop {
+    call lexer.lex_range(data, from, stop, file, mut d, mut toks, mut notes, valid);
+  }
+  // The EOF sits at the window end, or past it when the last token crossed
+  // it, and at the file end when the window reached it. The driver compares it
+  // with data.len to tell a short window from the real end.
+  let end: u64 = from;
+  if tokens.toks_len(toks) > 0 {
+    set end = tokens.toks_end(toks, tokens.toks_len(toks) - 1);
+  }
+  if stop > end {
+    set end = stop;
+  }
+  call tokens.toks_eof(mut toks, file, end);
+  ret ();
+}
+
 // Read and parse one file into the shared arena. 0 when the file cannot be
 // read, which is the host loader returning None.
 //
@@ -1087,6 +1125,12 @@ fn module_path(root_dir: str, dotted: str) -> str {
 // working-directory call, so an absolute root keeps its absolute path. A
 // relative root, which is what the driver and the corpus pass, is unchanged
 // either way.
+//
+// Tokens are lexed one item window at a time and the window is reused, so the
+// token arena is bounded by the window rather than by the module. An item that
+// reaches the window's EOF is rolled back (AST, diagnostics, item list, cursor)
+// and retried against a doubled window; a successful item always has a token
+// past it, or the real file end, which keeps today's recovery context.
 fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
   match io.open(path, Read) {
     Ok(f) => {
@@ -1095,14 +1139,90 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
           let _closed: Res[unit, IoErr] = io.close(f);
           let data: str = str.from_bytes(bytes);
           let file: u32 = diag.add_source(mut d, path, data);
+          // Validation is per file: doing it per window is O(n^2).
+          let valid: bool = str.utf8_valid(data);
+          if not valid {
+            let bad_at: u64 = lexer.utf8_bad_at(data);
+            call diag.error(mut d, "E0004", file, bad_at, bad_at + 1,
+              "source is not valid UTF-8");
+          }
+          let m: u32 = ast.mk(mut p.ast, nk_module, file, 0, data.len);
+          call ast.set_text(mut p.ast, m as u64, stem(path));
+          let items: Vec[u32] = vec.with_cap(16);
+          let state: ParseState = ParseState {
+            pos: 0, last_end: 0, file: file, count: 0, depth: 0,
+            aborted: false,
+          };
           let toks: Toks = tokens.toks_init();
           let notes: Vec[Comment] = vec.with_cap(1);
-          call lexer.lex(data, file, mut d, mut toks, mut notes);
-          let module: u32 = parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
-          // Tokens are phase-local: nothing reads them after the parse, so the
-          // module's arena is handed back before the checker starts.
-          call tokens.toks_release(mut toks);
-          ret module;
+          let base: u64 = 0;
+          let size: u64 = window_start;
+          call window_fill(data, file, base, base + size, mut d, mut toks,
+            mut notes, valid);
+          set state.count = tokens.toks_len(toks);
+          while true {
+            if state.pos >= state.count - 1 {
+              let last: u64 = tokens.toks_end(toks, state.count - 1);
+              if last < data.len and not state.aborted {
+                set size = size * 2;
+                call window_fill(data, file, base, base + size, mut d, mut toks,
+                  mut notes, valid);
+                set state.count = tokens.toks_len(toks);
+                cont;
+              }
+              break;
+            }
+            let an: u64 = p.ast.nodes.len;
+            let ai: u64 = p.ast.ids.len;
+            let di: u64 = d.items.len;
+            let dn: u64 = d.notes.len;
+            let il: u64 = items.len;
+            let pos0: u64 = state.pos;
+            let last0: u64 = state.last_end;
+            let ab0: bool = state.aborted;
+            let dep0: u32 = state.depth;
+            let done: bool = parser.parse_one_item(mut state, toks, mut p.ast,
+              mut d, mut items);
+            if not done {
+              break;
+            }
+            if state.pos >= state.count - 1 and not state.aborted {
+              let last: u64 = tokens.toks_end(toks, state.count - 1);
+              if last < data.len {
+                call ast.nodes_truncate(mut p.ast.nodes, an);
+                call ast.ids_truncate(mut p.ast.ids, ai);
+                call diag_rollback(mut d, di, dn);
+                while items.len > il {
+                  let _x: Opt[u32] = vec.pop(mut items);
+                }
+                set state.pos = pos0;
+                set state.last_end = last0;
+                set state.aborted = ab0;
+                set state.depth = dep0;
+                set size = size * 2;
+                call window_fill(data, file, base, base + size, mut d, mut toks,
+                  mut notes, valid);
+                set state.count = tokens.toks_len(toks);
+                cont;
+              }
+            }
+            if state.aborted {
+              break;
+            }
+            // Re-base the window once the consumed prefix dominates it, so
+            // lexing stays amortised linear and the arena stays bounded.
+            if state.pos > 1024 and state.pos * 2 > state.count {
+              let next: u64 = tokens.toks_get(toks, state.pos).start;
+              call tokens.toks_reset(mut toks);
+              set base = next;
+              call window_fill(data, file, base, base + size, mut d, mut toks,
+                mut notes, valid);
+              set state.pos = 0;
+              set state.count = tokens.toks_len(toks);
+            }
+          }
+          call ast.attach(mut p.ast, m, items);
+          ret m;
         },
         Err(_) => {
           let _closed: Res[unit, IoErr] = io.close(f);

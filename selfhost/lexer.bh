@@ -643,8 +643,21 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Toks, notes: mut Vec[Comment
     let bad_at: u64 = utf8_bad_at(data);
     call diag.error(mut d, "E0004", file, bad_at, bad_at + 1, "source is not valid UTF-8");
   }
-  let i: u64 = 0;
-  while i < data.len {
+  call lex_range(data, 0, data.len, file, mut d, mut out, mut notes, valid);
+  call emit(mut out, tk_eof, file, data.len, data.len, "", "", 0, false);
+  ret ();
+}
+
+// Lex from `from` (a token boundary) up to at least `to`. The token that
+// crosses `to` is completed and included, so no token is ever split and no
+// diagnostic is emitted twice when the window is retried. `valid` is the
+// file's UTF-8 verdict, hoisted because validating every window is O(n^2).
+fn lex_range(
+  data: str, from: u64, to: u64, file: u32, d: mut Diags,
+  out: mut Toks, notes: mut Vec[Comment], valid: bool
+) -> unit {
+  let i: u64 = from;
+  while i < to and i < data.len {
     let b: u8 = data[i];
     if b == 0x0a {
       set i = i + 1;
@@ -727,6 +740,5 @@ fn lex(data: str, file: u32, d: mut Diags, out: mut Toks, notes: mut Vec[Comment
     call buf.push_str(mut msg, "`");
     set i = bad(mut d, mut out, data, file, i, i + 1, buf.str(msg));
   }
-  call emit(mut out, tk_eof, file, data.len, data.len, "", "", 0, false);
   ret ();
 }

@@ -303,3 +303,64 @@ the peak, keeps the 33 MiB.
 The 4M projection is therefore split: S1 stays parse-bound at 2.24 KiB/line,
 8.7 GiB, until step 4 (body arena); S2 drops to 1.02 KiB/line, 4.1 GiB. The
 next step for S1 is not the checker cursor but the body arena.
+
+# Item-window token streaming, landed
+
+The module loader no longer lexes a whole module. checker.load_module reads the
+file once, validates UTF-8 once, and then drives an item loop over a sliding
+token window:
+
+- lexer.lex_range(data, from, to, file, d, out, notes, valid) lexes from a token
+  boundary up to at least `to`. The token that crosses `to` is completed and
+  included, so no token is ever split and no diagnostic is emitted twice when a
+  window is retried. Absolute offsets are unchanged. lex() is lex_range over the
+  whole file plus the final EOF, so fmt and the probes keep the old path.
+- window_fill extends the window and ends it with one synthetic EOF at the
+  window end (or at the crossing token's end, or at the file end). The parser
+  tells a short window from the real end by comparing that offset with
+  data.len.
+- parser.parse_one_item is one iteration of the old parse_items loop, recovery
+  included; parse_items is now a loop over it.
+- The driver keeps one Toks for the module and reuses its chunks. Before each
+  item it records the AST node and id marks, the diagnostic item and note
+  marks, the item-list length and the cursor (pos, last_end, aborted, depth).
+  If the item reaches the window EOF while the file has more, it rolls all of
+  them back and retries against a doubled window. A successful item therefore
+  always has a token past it, or the real file end, which preserves the old
+  recovery context.
+- ParseState.aborted and depth are carried across items, so an abort still
+  stops the module the way it did in one pass and does not re-report.
+- After a rollback, nodes_push and ids_push reuse an existing chunk when the
+  index falls inside it. Ast truncation is pop-based because Vec.len is
+  read-only; the chunk holding the mark is shortened and later chunks emptied.
+- The window re-bases (drops the consumed prefix into a reset Toks) when the
+  consumed prefix dominates it, so lexing stays amortised linear.
+- parse_fn now places the nk_fn node, its text, return type, flags and parameter
+  list before parse_block and fills b and end after it. Node ids shift, output
+  does not: the 11-program C identity and G5 hold.
+
+RSS, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S1 | 260,620 | 585 MiB | 500 MiB | 85 MiB |
+| S1 | 1,000,000 | 2,239 MiB | 1,876 MiB | 363 MiB |
+| S2 | 261,010 | 260 MiB | 237 MiB | 23 MiB |
+
+Max window needed: 64 KiB for every module of the S1 and S2 probes and of the
+compiler's own source except selfhost/runtime_text.bh, which needed 128 KiB for
+its largest item (a whole emitted-runtime string literal). The window starts at
+64 KiB and only doubles when an item reaches its end, so the S1 probe never
+grew past 64 KiB.
+
+New 4M projection from the measured S1 points: (1,876 - 500) / 739,380 lines =
+1.86 MiB per 1,000 lines, so 4M is about 7.3 GiB for check, down from 8.7 GiB.
+The C path follows at about 13.5 GiB. What remains on S1 is no longer the token
+arena: parse is bounded by the AST nodes (225 MiB at 261k) plus the window and
+source, about 290 MiB, so the 500 MiB peak is the check phase - the AST, the
+declaration tables, p.bindings and the checker's transient strings. The next
+lever is the body arena and per-function reclamation, not more lexer work.
+
+Gates: corpus 190/190, G5 fixpoint (98,131 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity.

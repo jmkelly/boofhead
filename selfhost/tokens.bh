@@ -87,6 +87,32 @@ fn toks_len(a: view Toks) -> u64 {
   ret a.len;
 }
 
+// Drop the last token and hand its slot back, so a window can be extended or
+// reset without abandoning its chunks.
+fn toks_pop(a: mut Toks) -> bool {
+  if a.len == 0 {
+    ret false;
+  }
+  let at: u64 = a.len - 1;
+  match vec.pop(mut a.chunks[at >> tok_chunk_shift]) {
+    Some(_t) => {},
+    None => {}
+  }
+  set a.len = at;
+  ret true;
+}
+
+fn toks_reset(a: mut Toks) -> unit {
+  while toks_pop(mut a) {
+  }
+  ret ();
+}
+
+fn toks_eof(a: mut Toks, file: u32, at: u64) -> unit {
+  let _i: u64 = toks_push(mut a, tk_eof, file, at, at, "", "", 0, false);
+  ret ();
+}
+
 fn is_kw(t: Tok, word: str) -> bool {
   ret t.kind == tk_keyword and str.eq(t.text, word);
 }

@@ -442,36 +442,48 @@ fn as_place(a: view Ast, id: u32) -> u32 {
 }
 
 // ----------------------------------------------------------------------- items
+// One top-level item, including the bad-token skip and the recovery context.
+// False when the cursor is at EOF. The streaming driver owns the loop so it can
+// roll an item back and retry it against a wider token window.
+fn parse_one_item(
+  p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, out: mut Vec[u32]
+) -> bool {
+  if at_eof(p, toks) {
+    ret false;
+  }
+  let before: u64 = p.pos;
+  let t: Tok = peek(p, toks, 0);
+  if t.bad {
+    call bump(mut p, toks);
+    ret true;
+  }
+  if (t.kind == tk_keyword and str.eq(t.text, "use")) {
+    let n: u32 = parse_use(mut p, toks, mut a, mut d);
+    call vec.push(mut out, n);
+  } else if (t.kind == tk_keyword and str.eq(t.text, "const")) {
+    let n: u32 = parse_const(mut p, toks, mut a, mut d);
+    call vec.push(mut out, n);
+  } else if (t.kind == tk_keyword and str.eq(t.text, "struct")) {
+    let n: u32 = parse_struct(mut p, toks, mut a, mut d);
+    call vec.push(mut out, n);
+  } else if (t.kind == tk_keyword and str.eq(t.text, "enum")) {
+    let n: u32 = parse_enum(mut p, toks, mut a, mut d);
+    call vec.push(mut out, n);
+  } else if (t.kind == tk_keyword and str.eq(t.text, "fn")) {
+    let n: u32 = parse_fn(mut p, toks, mut a, mut d);
+    call vec.push(mut out, n);
+  } else {
+    call err_tok(p, mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
+    call recover_item(mut p, toks);
+  }
+  if p.pos == before {
+    call bump(mut p, toks);
+  }
+  ret true;
+}
+
 fn parse_items(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, out: mut Vec[u32]) -> unit {
-  while not at_eof(p, toks) {
-    let before: u64 = p.pos;
-    let t: Tok = peek(p, toks, 0);
-    if t.bad {
-      call bump(mut p, toks);
-      cont;
-    }
-    if (t.kind == tk_keyword and str.eq(t.text, "use")) {
-      let n: u32 = parse_use(mut p, toks, mut a, mut d);
-      call vec.push(mut out, n);
-    } else if (t.kind == tk_keyword and str.eq(t.text, "const")) {
-      let n: u32 = parse_const(mut p, toks, mut a, mut d);
-      call vec.push(mut out, n);
-    } else if (t.kind == tk_keyword and str.eq(t.text, "struct")) {
-      let n: u32 = parse_struct(mut p, toks, mut a, mut d);
-      call vec.push(mut out, n);
-    } else if (t.kind == tk_keyword and str.eq(t.text, "enum")) {
-      let n: u32 = parse_enum(mut p, toks, mut a, mut d);
-      call vec.push(mut out, n);
-    } else if (t.kind == tk_keyword and str.eq(t.text, "fn")) {
-      let n: u32 = parse_fn(mut p, toks, mut a, mut d);
-      call vec.push(mut out, n);
-    } else {
-      call err_tok(p, mut d, "E0001", t, join2("unexpected token ", bt(t.text)));
-      call recover_item(mut p, toks);
-    }
-    if p.pos == before {
-      call bump(mut p, toks);
-    }
+  while parse_one_item(mut p, toks, mut a, mut d, mut out) {
   }
   ret ();
 }
@@ -607,13 +619,16 @@ fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
     call bump(mut p, toks);
     set flags = flag_pure;
   }
-  let body: u32 = parse_block(mut p, toks, mut a, mut d);
+  // The declaration node and its parameter list are placed before the body so
+  // a truncated body parse leaves them intact; the end is filled after it.
   let n: u32 = ast.mk(mut a, nk_fn, p.file, start, p.last_end);
   call ast.set_text(mut a, n as u64, name.text);
   call ast.set_a(mut a, n as u64, ret_type);
-  call ast.set_b(mut a, n as u64, body);
   call ast.set_flags(mut a, n as u64, flags);
   call ast.attach(mut a, n, params);
+  let body: u32 = parse_block(mut p, toks, mut a, mut d);
+  call ast.set_b(mut a, n as u64, body);
+  call ast.set_end(mut a, n as u64, p.last_end);
   ret n;
 }
 
