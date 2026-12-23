@@ -53,7 +53,9 @@ fn toks_init() -> Toks {
 fn toks_push(a: mut Toks, kind: u32, file: u32, start: u64, end: u64,
              text: str, value: str, ival: u64, bad: bool) -> u64 {
   let at: u64 = a.len;
-  if at & tok_chunk_mask == 0 { call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size)); }
+  if at >> tok_chunk_shift >= a.chunks.len {
+    call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size));
+  }
   call vec.push(mut a.chunks[at >> tok_chunk_shift], Tok {
     kind: kind, file: file, start: start, end: end,
     text: text, value: value, ival: ival, bad: bad,
@@ -65,10 +67,52 @@ fn toks_get(a: view Toks, i: u64) -> Tok {
   ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask];
 }
 
+// Hand a module's token storage back once it is parsed. The AST keeps views of
+// the source text, not of tokens, so nothing reads the arena after
+// `parse_module` returns. `vec.take` moves a chunk out of the Vec, which a plain
+// index cannot do, and `vec.release` frees its backing storage.
+fn toks_release(a: mut Toks) -> unit {
+  while a.chunks.len > 0 {
+    match vec.take(mut a.chunks, 0) {
+      Some(chunk) => { call vec.release(chunk); },
+      None => {}
+    }
+  }
+  call vec.shrink(mut a.chunks);
+  set a.len = 0;
+  ret ();
+}
+
 fn toks_end(a: view Toks, i: u64) -> u64 { ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask].end; }
 
 fn toks_len(a: view Toks) -> u64 {
   ret a.len;
+}
+
+// Drop the last token and hand its slot back, so a window can be extended or
+// reset without abandoning its chunks.
+fn toks_pop(a: mut Toks) -> bool {
+  if a.len == 0 {
+    ret false;
+  }
+  let at: u64 = a.len - 1;
+  match vec.pop(mut a.chunks[at >> tok_chunk_shift]) {
+    Some(_t) => {},
+    None => {}
+  }
+  set a.len = at;
+  ret true;
+}
+
+fn toks_reset(a: mut Toks) -> unit {
+  while toks_pop(mut a) {
+  }
+  ret ();
+}
+
+fn toks_eof(a: mut Toks, file: u32, at: u64) -> unit {
+  let _i: u64 = toks_push(mut a, tk_eof, file, at, at, "", "", 0, false);
+  ret ();
 }
 
 fn is_kw(t: Tok, word: str) -> bool {

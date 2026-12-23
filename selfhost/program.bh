@@ -169,7 +169,8 @@ struct Program {
   enum_names: Map[str, u32],
   fn_names: Map[str, u32],
   const_names: Map[str, u32],
-  expr_types: Map[u64, u32],
+  expr_type_set: Map[u32, bool],
+  lit_seq: Vec[str],
   bindings: Map[u64, Bind],
   let_bindings: Map[u64, Bind],
   pattern_bindings: Map[u64, Bind],
@@ -204,7 +205,8 @@ fn program_init() -> Program {
     enum_names: map.init(),
     fn_names: map.init(),
     const_names: map.init(),
-    expr_types: map.init(),
+    expr_type_set: map.init(),
+    lit_seq: vec.with_cap(0),
     bindings: map.init(),
     let_bindings: map.init(),
     pattern_bindings: map.init(),
@@ -291,11 +293,11 @@ fn const_at(p: view Program, index: u32) -> ConstRec {
 }
 
 fn expr_type_or(p: view Program, id: u64, fallback: u32) -> u32 {
-  match map.get(p.expr_types, id) {
-    Some(t) => { ret t; },
-    None => {}
+  let mark: u32 = ast.node_d(p.ast, id as u32);
+  if mark == 0 {
+    ret fallback;
   }
-  ret fallback;
+  ret mark - 1;
 }
 
 fn binding_of(p: view Program, id: u64) -> Bind {

@@ -773,22 +773,117 @@ fn reject_flag(root: str, message: str) -> i32 {
 
 // ------------------------------------------------------------------- compile
 
-// The C text, or `None` after the diagnostics have been written to stderr.
-fn compile_c(root: str, combined: bool) -> Opt[str] {
+// The streamed C text: `path` holds the bytes, `hash` names their final home.
+struct CEmit {
+  hash: u64,
+  path: str
+}
+
+// The streamed asm text: `paths` holds one temp file per part, and `hash`
+// names the whole text.
+struct AsmEmit {
+  hash: u64,
+  paths: Vec[str]
+}
+
+// Remove a temp file. Boofhead-0 has no unlink, so this is the same shell
+// route the cache and install paths already use.
+fn remove_file(path: str) -> unit {
+  let argv: Vec[str] = vec.with_cap(5);
+  if is_windows() {
+    call vec.push(mut argv, "cmd.exe");
+    call vec.push(mut argv, "/d");
+    call vec.push(mut argv, "/c");
+    call vec.push(mut argv, "del /f /q");
+    call vec.push(mut argv, path);
+  } else {
+    call vec.push(mut argv, "rm");
+    call vec.push(mut argv, "-f");
+    call vec.push(mut argv, path);
+  }
+  match os.spawn(argv) {
+    Ok(_status) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+// The C text, streamed. The body pass is interleaved with emission: each body
+// is checked, emitted, and reclaimed before the next one. `None` means the
+// diagnostics are already on stderr.
+fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root(mut p, root, mut d);
+  let st: Chk = checker.chk_init(checker.dir_name(root));
+  set st.stream_bodies = true;
+  set st.emit_bodies = true;
+  if not checker.prepare_root(mut st, mut p, mut d, root) {
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+    }
+    ret None;
+  }
+  let stamp: u64 = time.mono();
+  let path: str = temp_path_hash(stamp, ".c.tmp");
+  let body_path: str = codegen.cat2(path, ".body");
+  // Program moves into Gen; the checker then works on `mut g.p`, so nothing
+  // has to move back out of it.
+  let g: Gen = codegen.gen_begin(p, d, body_path);
+  let notes: Vec[Comment] = vec.with_cap(1);
+  match io.open(body_path, Write) {
+    Ok(bf) => {
+      // The first module whose constants are not interned yet. Consts are
+      // walked when the next module's bodies start, which keeps the exact
+      // intern_strings sequence.
+      let next_mi: u64 = 0;
+      while true {
+        let job: BodyJob = checker.body_open(mut st, mut g.p, mut d, mut notes);
+        if not job.ok {
+          break;
+        }
+        call codegen.intern_consts_upto(mut g, next_mi, job.module);
+        set next_mi = job.module;
+        // The body text goes straight to the file, so nothing of it is held.
+        call codegen.emit_body(mut g, bf, job.func);
+        call checker.body_close(mut st, mut g.p, job);
+      }
+      call codegen.intern_consts_upto(mut g, next_mi, g.p.module_nodes.len);
+      let _closed: Res[unit, IoErr] = io.close(bf);
+    },
+    Err(_e) => { ret None; }
+  }
   if diag.error_count(d) > 0 {
+    call remove_file(body_path);
+    call remove_file(path);
     call emit_diagnostics(d, false);
     ret None;
   }
-  let text: str = "";
-  if combined {
-    set text = codegen.generate(p, d);
-  } else {
-    set text = codegen.generate_program(p, d);
+  call checker.finish_root(mut st, mut g.p, mut d);
+  let hash: u64 = codegen.gen_finish(mut g, not combined, path);
+  // The body text is now inside `path`; keeping it would double the temp use.
+  call remove_file(body_path);
+  if hash == 0 {
+    call remove_file(path);
+    call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
+    ret None;
   }
-  ret Some(text);
+  ret Some(CEmit { hash: hash, path: path });
+}
+
+// The streamed C under its content addressed path, or "" when it cannot be
+// moved there. A path that already exists is the cache hit and wins; the
+// streamed temp is removed either way.
+fn install_c(emit: CEmit) -> str {
+  let cpath: str = temp_path_hash(emit.hash, ".c");
+  if path_exists(cpath) {
+    call remove_file(emit.path);
+    ret cpath;
+  }
+  if install(emit.path, cpath) != 0 {
+    call remove_file(emit.path);
+    ret "";
+  }
+  ret cpath;
 }
 
 fn write_text(path: str, text: str) -> bool {
@@ -1083,7 +1178,7 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   let as_json: bool = has_flag(flags, "--format=json");
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root(mut p, positional[0], mut d);
+  call checker.check_root_stream(mut p, positional[0], mut d);
   call emit_diagnostics(d, as_json);
   if diag.error_count(d) > 0 {
     ret 1;
@@ -1227,6 +1322,98 @@ fn asm_part_max() -> u64 {
   ret 4;
 }
 
+// Close every file in `files`, ignoring a close error the way the single-file
+// paths do.
+fn close_files(files: view Vec[File]) -> unit {
+  let i: u64 = 0;
+  while i < files.len {
+    match io.close(files[i]) {
+      Ok(_c) => {},
+      Err(_e) => {}
+    }
+    set i = i + 1;
+  }
+  ret ();
+}
+
+fn remove_files(paths: view Vec[str]) -> unit {
+  let i: u64 = 0;
+  while i < paths.len {
+    call remove_file(paths[i]);
+    set i = i + 1;
+  }
+  ret ();
+}
+
+// The same for the streamed asm path: each body is checked, emitted into one
+// of K part files, and reclaimed before the next. Parts follow the native
+// link's span-balanced assignment, so the K files assemble in parallel and
+// link in part order. `why` is set when the backend refuses one.
+fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[AsmEmit] {
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  let st: Chk = checker.chk_init(checker.dir_name(root));
+  set st.stream_bodies = true;
+  if not checker.prepare_root(mut st, mut p, mut d, root) {
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+    }
+    ret None;
+  }
+  // The same count asm_init would derive: split_count caps by program size.
+  let k: u64 = asm.split_count(asm_part_max(), p.funcs.len);
+  let stamp: u64 = time.mono();
+  let base: str = temp_path_hash(stamp, ".s.tmp");
+  let paths: Vec[str] = vec.with_cap(k);
+  let files: Vec[File] = vec.with_cap(k);
+  let opened: bool = true;
+  let i: u64 = 0;
+  while i < k {
+    let path: str = codegen.cat4(base, ".p", codegen.deci(i), ".s");
+    match io.open(path, Write) {
+      Ok(f) => {
+        call vec.push(mut paths, path);
+        call vec.push(mut files, f);
+      },
+      Err(_e) => { set opened = false; }
+    }
+    set i = i + 1;
+  }
+  if not opened {
+    call close_files(files);
+    call remove_files(paths);
+    ret None;
+  }
+  let a: Asm = asm.gen_begin(p, d, opt, files);
+  let notes: Vec[Comment] = vec.with_cap(1);
+  while true {
+    let job: BodyJob = checker.body_open(mut st, mut a.p, mut d, mut notes);
+    if not job.ok {
+      break;
+    }
+    call asm.emit_body(mut a, files, job.func);
+    call checker.body_close(mut st, mut a.p, job);
+    if a.why.len > 0 {
+      break;
+    }
+  }
+  if a.why.len == 0 {
+    call asm.gen_finish(mut a, files);
+  }
+  call close_files(files);
+  if a.why.len > 0 {
+    call remove_files(paths);
+    set why = a.why;
+    ret None;
+  }
+  if diag.error_count(d) > 0 {
+    call remove_files(paths);
+    call emit_diagnostics(d, false);
+    ret None;
+  }
+  ret Some(AsmEmit { hash: a.hash, paths: paths });
+}
+
 // True when `path` opens for reading. Boofhead-0 has no stat or file test, so this is
 // the existence check the runtime object cache uses.
 fn path_exists(path: str) -> bool {
@@ -1302,23 +1489,8 @@ fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
   ret Some(opath);
 }
 
-// FNV-1a fold over the parts, so the cache key names the whole emitted text
-// without copying it back into one string. One part keeps the serial key.
-fn parts_hash(parts: view Vec[str]) -> u64 {
-  if parts.len == 1 {
-    ret str.hash(parts[0]);
-  }
-  let h: u64 = 0xcbf29ce484222325;
-  let i: u64 = 0;
-  while i < parts.len {
-    set h = (h ^ str.hash(parts[i])) *% 0x100000001b3;
-    set i = i + 1;
-  }
-  ret h;
-}
-
-// A part object is content addressed by its text and the driver, under the
-// artifact cache, so clearing BOOFHEAD_CACHE clears it too.
+// A part object is content addressed by the emitted text and the driver, under
+// the artifact cache, so clearing BOOFHEAD_CACHE clears it too.
 fn part_object_path(h: u64, index: u64, cc: str) -> str {
   let out: Buf = buf.init();
   call buf.push_str(mut out, cache_dir());
@@ -1380,69 +1552,66 @@ fn assemble_part(job: PartJob) -> i32 {
   ret 1;
 }
 
-// Assemble and link the emitted parts at `out`; `body_hash` names the whole
-// text. One part is the serial path, unchanged. More parts are assembled
-// concurrently and linked in part order, so the executable never depends on
-// which assembler finished first.
-fn assemble_text(parts: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
+// Assemble and link one emitted text at `out`; `body_hash` is its FNV-1a hash
+// and `spath` already holds the text.
+fn assemble_s(spath: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let opath: str = "";
   match rt {
     Some(value) => { set opath = value; },
     None => { ret 3; }
   }
-  if parts.len <= 1 {
-    let body: str = "";
-    if parts.len == 1 {
-      set body = parts[0];
+  // Assemble to our own object path, then link. Letting cc go from .s to the
+  // executable in one step puts its random temporary object name in the symbol
+  // table, so two identical builds would not be byte identical.
+  let own: str = temp_path_hash(body_hash, ".o");
+  let assemble: Vec[str] = vec.with_cap(8);
+  call vec.push(mut assemble, cc); call vec.push(mut assemble, "-c");
+  call vec.push(mut assemble, "-pthread"); call vec.push(mut assemble, "-o");
+  call vec.push(mut assemble, own); call vec.push(mut assemble, spath);
+  if spawn_tool(assemble, cc, "the assembler failed, kept", spath) != 0 {
+    ret 3;
+  }
+  let argv: Vec[str] = vec.with_cap(8);
+  call vec.push(mut argv, cc); call vec.push(mut argv, "-o");
+  call vec.push(mut argv, out); call vec.push(mut argv, own);
+  call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
+  call vec.push(mut argv, "-pthread");
+  if spawn_tool(argv, cc, "the linker failed, kept", spath) != 0 {
+    ret 3;
+  }
+  if keep_c() {
+    call io.print(spath, "\n");
+  }
+  ret 0;
+}
+
+// Assemble the parts at their content paths concurrently and link them in part
+// order, so the executable never depends on which assembler finished first.
+// One part is the serial path, unchanged.
+fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
+  if spaths.len <= 1 {
+    let spath: str = "";
+    if spaths.len == 1 {
+      set spath = spaths[0];
     }
-    let spath: str = temp_path_hash(body_hash, ".s");
-    if not write_text(spath, body) {
-      ret 3;
-    }
-    // Assemble to our own object path, then link. Letting cc go from .s to the
-    // executable in one step puts its random temporary object name in the symbol
-    // table, so two identical builds would not be byte identical.
-    let own: str = temp_path_hash(body_hash, ".o");
-    let assemble: Vec[str] = vec.with_cap(8);
-    call vec.push(mut assemble, cc); call vec.push(mut assemble, "-c");
-    call vec.push(mut assemble, "-pthread"); call vec.push(mut assemble, "-o");
-    call vec.push(mut assemble, own); call vec.push(mut assemble, spath);
-    if spawn_tool(assemble, cc, "the assembler failed, kept", spath) != 0 {
-      ret 3;
-    }
-    let argv: Vec[str] = vec.with_cap(8);
-    call vec.push(mut argv, cc); call vec.push(mut argv, "-o");
-    call vec.push(mut argv, out); call vec.push(mut argv, own);
-    call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
-    call vec.push(mut argv, "-pthread");
-    if spawn_tool(argv, cc, "the linker failed, kept", spath) != 0 {
-      ret 3;
-    }
-    if keep_c() {
-      call io.print(spath, "\n");
-    }
-    ret 0;
+    ret assemble_s(spath, body_hash, rt_text, rt_h, out, cc);
+  }
+  let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let opath: str = "";
+  match rt {
+    Some(value) => { set opath = value; },
+    None => { ret 3; }
   }
   call make_cache_dir();
-  let objs: Vec[str] = vec.with_cap(parts.len);
-  let jobs: Vec[Task[i32]] = vec.with_cap(parts.len);
-  let first: str = "";
+  let objs: Vec[str] = vec.with_cap(spaths.len);
+  let jobs: Vec[Task[i32]] = vec.with_cap(spaths.len);
   let i: u64 = 0;
-  while i < parts.len {
-    let h: u64 = str.hash(parts[i]);
-    let spath: str = temp_path_hash(h, codegen.cat4(".p", codegen.deci(i), ".s", ""));
-    if i == 0 {
-      set first = spath;
-    }
-    if not publish_text(spath, parts[i]) {
-      ret 3;
-    }
-    let obj: str = part_object_path(h, i, cc);
+  while i < spaths.len {
+    let obj: str = part_object_path(body_hash, i, cc);
     call vec.push(mut objs, obj);
     if not path_exists(obj) {
       let stamp: u64 = time.mono();
-      let tmp: str = temp_path_hash(h, codegen.cat4(".p", codegen.deci(i), ".o.", codegen.cat2(codegen.deci(stamp), "")));
-      call vec.push(mut jobs, task.spawn(assemble_part, PartJob { cc: cc, src: spath, tmp: tmp, obj: obj }));
+      let tmp: str = temp_path_hash(body_hash, codegen.cat4(".p", codegen.deci(i), ".o.", codegen.cat2(codegen.deci(stamp), "")));
+      call vec.push(mut jobs, task.spawn(assemble_part, PartJob { cc: cc, src: spaths[i], tmp: tmp, obj: obj }));
     }
     set i = i + 1;
   }
@@ -1464,13 +1633,13 @@ fn assemble_text(parts: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64, 
   }
   call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
   call vec.push(mut argv, "-pthread");
-  if spawn_tool(argv, cc, "the linker failed, kept", first) != 0 {
+  if spawn_tool(argv, cc, "the linker failed, kept", spaths[0]) != 0 {
     ret 3;
   }
   if keep_c() {
     set i = 0;
-    while i < parts.len {
-      call io.print(temp_path_hash(str.hash(parts[i]), codegen.cat4(".p", codegen.deci(i), ".s", "")), "\n");
+    while i < spaths.len {
+      call io.print(spaths[i], "\n");
       set i = i + 1;
     }
   }
@@ -1480,15 +1649,11 @@ fn assemble_text(parts: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64, 
 // Compile the program object separately and link it with the cached runtime
 // object. The source and object paths are content addressed; the temporary
 // outputs carry a time stamp so concurrent builds publish atomically.
-fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
+fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let ropath: str = "";
   match rt {
     Some(value) => { set ropath = value; },
     None => { ret 3; }
-  }
-  let pcpath: str = temp_path_hash(c_hash, ".c");
-  if not publish_text(pcpath, c) {
-    ret 3;
   }
   let stamp: u64 = time.mono(); let pobj: str = temp_path_hash(c_hash, codegen.cat3(".o.", codegen.deci(stamp), ""));
   let compile: Vec[str] = vec.with_cap(10);
@@ -1496,8 +1661,8 @@ fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) 
   call vec.push(mut compile, "-O2"); call vec.push(mut compile, "-fno-strict-aliasing");
   call vec.push(mut compile, "-pthread"); call vec.push(mut compile, "-c");
   call vec.push(mut compile, "-o"); call vec.push(mut compile, pobj);
-  call vec.push(mut compile, pcpath);
-  if spawn_tool(compile, cc, "cc failed, generated program kept at", pcpath) != 0 {
+  call vec.push(mut compile, cpath);
+  if spawn_tool(compile, cc, "cc failed, generated program kept at", cpath) != 0 {
     ret 3;
   }
   let link: Vec[str] = vec.with_cap(8);
@@ -1513,10 +1678,10 @@ fn split_build(c: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) 
 
 fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[Vec[str]] = compile_to_asm(root, mut why, opt);
-  let body: Vec[str] = vec.with_cap(0);
-  match text {
-    Some(value) => { set body = value; },
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
+  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0) };
+  match made {
+    Some(value) => { set artifact = value; },
     None => {
       if why.len > 0 {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
@@ -1525,7 +1690,21 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 1;
     }
   }
-  let body_hash: u64 = parts_hash(body);
+  let body_hash: u64 = artifact.hash;
+  // Publish each streamed part under its content path, then assemble them.
+  let spaths: Vec[str] = vec.with_cap(artifact.paths.len);
+  let pi: u64 = 0;
+  while pi < artifact.paths.len {
+    let spath: str = temp_path_hash(body_hash, codegen.cat4(".p", codegen.deci(pi), ".s", ""));
+    if path_exists(spath) {
+      call remove_file(artifact.paths[pi]);
+    } else if install(artifact.paths[pi], spath) != 0 {
+      call remove_file(artifact.paths[pi]);
+      ret 3;
+    }
+    call vec.push(mut spaths, spath);
+    set pi = pi + 1;
+  }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
@@ -1537,7 +1716,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 0;
     }
   }
-  let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, out, cc);
+  let status: i32 = assemble_parts(spaths, body_hash, rt_text, rt_h, out, cc);
   if status == 0 and cache_on {
     call cache_store(key, out);
   }
@@ -1612,13 +1791,18 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   }
   set out = with_exe(out);
   let combined: bool = keep_c();
-  let text: Opt[str] = compile_c(root, combined);
-  let c: str = "";
-  match text {
-    Some(body) => { set c = body; },
+  let made: Opt[CEmit] = compile_c(root, combined);
+  let artifact: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(body) => { set artifact = body; },
     None => { ret 1; }
   }
-  let c_hash: u64 = str.hash(c); let dest: str = out;
+  let c_hash: u64 = artifact.hash;
+  let cpath: str = install_c(artifact);
+  if cpath.len == 0 {
+    ret 3;
+  }
+  let dest: str = out;
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
@@ -1634,7 +1818,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
         ret deliver(dest, out, root, target, want);
       }
     }
-    let status: i32 = split_build(c, c_hash, rt_text, rt_h, dest, cc);
+    let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, dest, cc);
     if status != 0 {
       ret status;
     }
@@ -1649,10 +1833,6 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   if target.len > 0 {
     let mix: u64 = cache_key_hash(c_hash, cc, target);
     set dest = temp_path_hash(mix, ".elf");
-  }
-  let cpath: str = temp_path_hash(c_hash, ".c");
-  if not publish_text(cpath, c) {
-    ret 3;
   }
   let cc_args: Vec[str] = cc_argv(cc, cpath, dest);
   if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
@@ -1686,10 +1866,10 @@ fn run_binary(bin: str, tail: view Vec[str]) -> i32 {
 
 fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[Vec[str]] = compile_to_asm(root, mut why, opt);
-  let body: Vec[str] = vec.with_cap(0);
-  match text {
-    Some(value) => { set body = value; },
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
+  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0) };
+  match made {
+    Some(value) => { set artifact = value; },
     None => {
       if why.len > 0 {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
@@ -1699,7 +1879,21 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
     }
   }
   let cc: str = choose_cc("");
-  let body_hash: u64 = parts_hash(body);
+  let body_hash: u64 = artifact.hash;
+  // Publish each streamed part under its content path, then assemble them.
+  let spaths: Vec[str] = vec.with_cap(artifact.paths.len);
+  let pi: u64 = 0;
+  while pi < artifact.paths.len {
+    let spath: str = temp_path_hash(body_hash, codegen.cat4(".p", codegen.deci(pi), ".s", ""));
+    if path_exists(spath) {
+      call remove_file(artifact.paths[pi]);
+    } else if install(artifact.paths[pi], spath) != 0 {
+      call remove_file(artifact.paths[pi]);
+      ret 3;
+    }
+    call vec.push(mut spaths, spath);
+    set pi = pi + 1;
+  }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
@@ -1707,7 +1901,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let bin: str = cached_binary(key);
   if bin.len == 0 {
     set bin = temp_path_hash(native_h, exe_suffix());
-    let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, bin, cc);
+    let status: i32 = assemble_parts(spaths, body_hash, rt_text, rt_h, bin, cc);
     if status != 0 {
       ret status;
     }
@@ -1721,14 +1915,19 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     ret run_asm(root, tail, opt);
   }
   let combined: bool = keep_c();
-  let text: Opt[str] = compile_c(root, combined);
-  let c: str = "";
-  match text {
-    Some(body) => { set c = body; },
+  let made: Opt[CEmit] = compile_c(root, combined);
+  let emit: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(body) => { set emit = body; },
     None => { ret 1; }
   }
   let cc: str = choose_cc("");
-  let c_hash: u64 = str.hash(c); let bin: str = "";
+  let c_hash: u64 = emit.hash;
+  let cpath: str = install_c(emit);
+  if cpath.len == 0 {
+    ret 3;
+  }
+  let bin: str = "";
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
@@ -1739,7 +1938,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
       set bin = hit;
     } else {
       set bin = temp_path_hash(split_h, exe_suffix());
-      let status: i32 = split_build(c, c_hash, rt_text, rt_h, bin, cc);
+      let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, bin, cc);
       if status != 0 {
         ret status;
       }
@@ -1751,10 +1950,6 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     if hit.len > 0 {
       set bin = hit;
     } else {
-      let cpath: str = temp_path_hash(c_hash, ".c");
-      if not publish_text(cpath, c) {
-        ret 3;
-      }
       set bin = temp_path_hash(c_hash, exe_suffix());
       let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
       if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {

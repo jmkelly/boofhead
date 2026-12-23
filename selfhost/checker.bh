@@ -171,7 +171,12 @@ struct Chk {
   depths: Map[u64, u32],
   const_used: Vec[CKey],
   evaluating: Vec[CKey],
-  folded: Map[u64, Fold]
+  folded: Map[u64, Fold],
+  stream_bodies: bool,
+  emit_bodies: bool,
+  win: Toks,
+  body_mi: u64,
+  body_i: u64
 }
 fn chk_init(root_dir: str) -> Chk {
   ret Chk {
@@ -202,6 +207,11 @@ fn chk_init(root_dir: str) -> Chk {
     const_used: vec.with_cap(4),
     evaluating: vec.with_cap(4),
     folded: map.init(),
+    stream_bodies: false,
+    emit_bodies: false,
+    win: tokens.toks_init(),
+    body_mi: 0,
+    body_i: 0,
   };
 }
 // ------------------------------------------------------------------- messages
@@ -1079,6 +1089,44 @@ fn module_path(root_dir: str, dotted: str) -> str {
   call buf.push_str(mut b, ".bh");
   ret buf.take_str(b);
 }
+// The item window starts here and doubles when an item reaches its end.
+const window_start: u64 = 65536;
+
+// Extend the token window to `to` (or the file end). The window always ends
+// with one synthetic EOF at the last complete token, so the parser can tell
+// "the file ended" from "the window ended" by comparing that offset.
+fn window_fill(
+  data: str, file: u32, base: u64, to: u64, d: mut Diags, toks: mut Toks,
+  notes: mut Vec[Comment], valid: bool
+) -> unit {
+  if tokens.toks_len(toks) > 0 {
+    let _eof: bool = tokens.toks_pop(mut toks);
+  }
+  let from: u64 = base;
+  if tokens.toks_len(toks) > 0 {
+    set from = tokens.toks_end(toks, tokens.toks_len(toks) - 1);
+  }
+  let stop: u64 = to;
+  if stop > data.len {
+    set stop = data.len;
+  }
+  if from < stop {
+    call lexer.lex_range(data, from, stop, file, mut d, mut toks, mut notes, valid);
+  }
+  // The EOF sits at the window end, or past it when the last token crossed
+  // it, and at the file end when the window reached it. The driver compares it
+  // with data.len to tell a short window from the real end.
+  let end: u64 = from;
+  if tokens.toks_len(toks) > 0 {
+    set end = tokens.toks_end(toks, tokens.toks_len(toks) - 1);
+  }
+  if stop > end {
+    set end = stop;
+  }
+  call tokens.toks_eof(mut toks, file, end);
+  ret ();
+}
+
 // Read and parse one file into the shared arena. 0 when the file cannot be
 // read, which is the host loader returning None.
 //
@@ -1087,7 +1135,13 @@ fn module_path(root_dir: str, dotted: str) -> str {
 // working-directory call, so an absolute root keeps its absolute path. A
 // relative root, which is what the driver and the corpus pass, is unchanged
 // either way.
-fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
+//
+// Tokens are lexed one item window at a time and the window is reused, so the
+// token arena is bounded by the window rather than by the module. An item that
+// reaches the window's EOF is rolled back (AST, diagnostics, item list, cursor)
+// and retried against a doubled window; a successful item always has a token
+// past it, or the real file end, which keeps today's recovery context.
+fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool, capture: bool) -> u32 {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -1095,10 +1149,124 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
           let _closed: Res[unit, IoErr] = io.close(f);
           let data: str = str.from_bytes(bytes);
           let file: u32 = diag.add_source(mut d, path, data);
+          // Validation is per file: doing it per window is O(n^2).
+          let valid: bool = str.utf8_valid(data);
+          if not valid {
+            let bad_at: u64 = lexer.utf8_bad_at(data);
+            call diag.error(mut d, "E0004", file, bad_at, bad_at + 1,
+              "source is not valid UTF-8");
+          }
+          let m: u32 = ast.mk(mut p.ast, nk_module, file, 0, data.len);
+          call ast.set_text(mut p.ast, m as u64, stem(path));
+          let items: Vec[u32] = vec.with_cap(16);
+          let state: ParseState = ParseState {
+            pos: 0, last_end: 0, file: file, count: 0, depth: 0,
+            aborted: false,
+          };
           let toks: Toks = tokens.toks_init();
           let notes: Vec[Comment] = vec.with_cap(1);
-          call lexer.lex(data, file, mut d, mut toks, mut notes);
-          ret parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
+          let base: u64 = 0;
+          let size: u64 = window_start;
+          call window_fill(data, file, base, base + size, mut d, mut toks,
+            mut notes, valid);
+          set state.count = tokens.toks_len(toks);
+          while true {
+            if state.pos >= state.count - 1 {
+              let last: u64 = tokens.toks_end(toks, state.count - 1);
+              if last < data.len and not state.aborted {
+                set size = size * 2;
+                call window_fill(data, file, base, base + size, mut d, mut toks,
+                  mut notes, valid);
+                set state.count = tokens.toks_len(toks);
+                cont;
+              }
+              break;
+            }
+            let an: u64 = p.ast.nodes.len;
+            let ai: u64 = p.ast.ids.len;
+            let di: u64 = d.items.len;
+            let dn: u64 = d.notes.len;
+            let il: u64 = items.len;
+            let pos0: u64 = state.pos;
+            let last0: u64 = state.last_end;
+            let ab0: bool = state.aborted;
+            let dep0: u32 = state.depth;
+            let done: bool = true;
+            if stream and parser.at_kw(state, toks, "fn") {
+              // Pass A: parse the declaration and the body for exact
+              // diagnostics, record the body range, then drop the body.
+              let n: u32 = parser.parse_fn_decl(mut state, toks, mut p.ast, mut d);
+              let bn: u64 = p.ast.nodes.len;
+              let bi: u64 = p.ast.ids.len;
+              call parser.parse_fn_body(mut state, toks, mut p.ast, mut d, n);
+              let body: u32 = ast.node(p.ast, n).b;
+              let bstart: u64 = ast.node_start(p.ast, body);
+              let bend: u64 = ast.node_end(p.ast, body);
+              // Capture the body's literal sequence now: it is the only pass
+              // that sees every body, and the string numbering needs the whole
+              // program in canonical order before emission starts.
+              if capture {
+                let lits: Vec[str] = vec.with_cap(4);
+                call ast.collect_lits(p.ast, body, mut lits);
+                let at: u32 = p.lit_seq.len as u32;
+                let k: u64 = 0;
+                while k < lits.len {
+                  call vec.push(mut p.lit_seq, lits[k]);
+                  set k = k + 1;
+                }
+                call ast.set_c(mut p.ast, n as u64, at);
+                call ast.set_d(mut p.ast, n as u64, lits.len as u32);
+              }
+              call ast.set_n(mut p.ast, n as u64, bstart);
+              call ast.set_b(mut p.ast, n as u64, 0);
+              call ast.set_end(mut p.ast, n as u64, bend);
+              call ast.nodes_truncate(mut p.ast.nodes, bn);
+              call ast.ids_truncate(mut p.ast.ids, bi);
+              call vec.push(mut items, n);
+            } else {
+              set done = parser.parse_one_item(mut state, toks, mut p.ast,
+                mut d, mut items);
+            }
+            if not done {
+              break;
+            }
+            if state.pos >= state.count - 1 and not state.aborted {
+              let last: u64 = tokens.toks_end(toks, state.count - 1);
+              if last < data.len {
+                call ast.nodes_truncate(mut p.ast.nodes, an);
+                call ast.ids_truncate(mut p.ast.ids, ai);
+                call diag_rollback(mut d, di, dn);
+                while items.len > il {
+                  let _x: Opt[u32] = vec.pop(mut items);
+                }
+                set state.pos = pos0;
+                set state.last_end = last0;
+                set state.aborted = ab0;
+                set state.depth = dep0;
+                set size = size * 2;
+                call window_fill(data, file, base, base + size, mut d, mut toks,
+                  mut notes, valid);
+                set state.count = tokens.toks_len(toks);
+                cont;
+              }
+            }
+            if state.aborted {
+              break;
+            }
+            // Re-base the window once the consumed prefix dominates it, so
+            // lexing stays amortised linear and the arena stays bounded.
+            if state.pos > 1024 and state.pos * 2 > state.count {
+              let next: u64 = tokens.toks_get(toks, state.pos).start;
+              call tokens.toks_reset(mut toks);
+              set base = next;
+              call window_fill(data, file, base, base + size, mut d, mut toks,
+                mut notes, valid);
+              set state.pos = 0;
+              set state.count = tokens.toks_len(toks);
+            }
+          }
+          call ast.attach(mut p.ast, m, items);
+          ret m;
         },
         Err(_) => {
           let _closed: Res[unit, IoErr] = io.close(f);
@@ -1252,7 +1420,7 @@ fn visit_module(
         set i = i + 1;
         cont;
       }
-      let child: u32 = load_module(mut p, mut d, path);
+      let child: u32 = load_module(mut p, mut d, path, st.stream_bodies, st.emit_bodies);
       if child == 0 {
         call err_at(mut d, "E0201", site, cat3(
           "cannot open module ", bq(target), ""
@@ -2468,7 +2636,10 @@ fn depth_of(st: view Chk, id: u32) -> u32 {
   ret 0;
 }
 fn record(st: mut Chk, p: mut Program, id: u32, t: u32, depth: u32) -> u32 {
-  call map.set(mut p.expr_types, id as u64, t);
+  // The node carries its own resolved type (id + 1, because unit is 0), and
+  // the program keeps only the set the type block is ordered from.
+  call ast.set_d(mut p.ast, id as u64, t + 1);
+  call map.set(mut p.expr_type_set, t, true);
   call map.set(mut st.depths, id as u64, depth);
   ret t;
 }
@@ -2816,11 +2987,14 @@ fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   set st.cur_fn = index;
   set st.has_fn = true;
   set st.cur_module = f.module;
-  set st.env = vec.with_cap(16);
-  set st.bases = vec.with_cap(4);
-  set st.bindings = vec.with_cap(16);
-  set st.used = vec.with_cap(8);
-  set st.moved = vec.with_cap(4);
+  // Scratch is reused across functions: the peak then tracks the largest
+  // function, not the sum of every function's fresh arenas.
+  call vec.clear(mut st.env);
+  call vec.clear(mut st.bases);
+  call vec.clear(mut st.bindings);
+  call vec.clear(mut st.used);
+  call vec.clear(mut st.moved);
+  call map.clear(mut st.depths);
   set st.depth = 0;
   set st.loop_depth = 0;
   set st.match_depth = 0;
@@ -6004,51 +6178,192 @@ fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   ret ();
 }
 // -------------------------------------------------------------- entry points
-fn check_module_bodies(
-  st: mut Chk, p: mut Program, d: mut Diags, mi: u64
-) -> unit {
-  let leaf: str = module_leaf(p, mi);
-  let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
-  let i: u64 = 0;
-  while i < count {
-    let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
-    let n: Node = ast.node(p.ast, item);
-    if n.kind == nk_fn {
-      let f: CLook = func_index(p, leaf, n.text);
-      if f.ok {
-        call check_body(mut st, mut p, mut d, f.index);
+// Hand back everything one body left behind. The Program maps are body-keyed
+// (a node id in a body is the key), the Chk tables are per-body scratch, and
+// arm_payloads is a flat arena. expr_type_set, types, funcs, params, consts and
+// the module tables are declaration state and stay. The AST tail is truncated
+// by the caller.
+fn body_clear(st: mut Chk, p: mut Program, payloads_mark: u64) -> unit {
+  call map.clear(mut p.bindings);
+  call map.clear(mut p.let_bindings);
+  call map.clear(mut p.pattern_bindings);
+  call map.clear(mut p.call_targets);
+  call map.clear(mut p.fn_refs);
+  call map.clear(mut p.const_refs);
+  call map.clear(mut p.bare_variants);
+  call map.clear(mut p.variant_refs);
+  call map.clear(mut p.for_info);
+  call map.clear(mut p.arm_info);
+  call map.clear(mut p.sig_builtin);
+  while p.arm_payloads.len > payloads_mark {
+    let _t: Opt[u32] = vec.pop(mut p.arm_payloads);
+  }
+  call vec.clear(mut st.env);
+  call vec.clear(mut st.bases);
+  call vec.clear(mut st.bindings);
+  call vec.clear(mut st.moved);
+  call vec.clear(mut st.used);
+  call map.clear(mut st.depths);
+  call map.clear(mut st.folded);
+  call vec.clear(mut st.roots);
+  call vec.clear(mut st.views);
+  call vec.clear(mut st.borrows);
+  ret ();
+}
+
+// One body in flight: where it is, the marks its parse left, and the function
+// index. body_close needs the marks, so the caller carries the job across the
+// emit that must happen between open and close.
+struct BodyJob {
+  ok: bool,
+  func: u32,
+  module: u64,
+  item: u32,
+  nodes: u64,
+  ids: u64,
+  payloads: u64
+}
+
+fn no_job() -> BodyJob {
+  ret BodyJob { ok: false, func: 0, module: 0, item: 0, nodes: 0, ids: 0, payloads: 0 };
+}
+
+// The next function body: re-parsed from its recorded range when streaming,
+// then checked. The caller may emit between this and body_close.
+fn body_open(
+  st: mut Chk, p: mut Program, d: mut Diags, notes: mut Vec[Comment]
+) -> BodyJob {
+  while st.body_mi < p.module_nodes.len {
+    let leaf: str = module_leaf(p, st.body_mi);
+    let count: u64 = ast.kid_count(p.ast, p.module_nodes[st.body_mi]);
+    while st.body_i < count {
+      let item: u32 = ast.kid(p.ast, p.module_nodes[st.body_mi], st.body_i);
+      set st.body_i = st.body_i + 1;
+      let n: Node = ast.node(p.ast, item);
+      if n.kind == nk_fn {
+        let f: CLook = func_index(p, leaf, n.text);
+        if f.ok {
+          let an: u64 = p.ast.nodes.len;
+          let ai: u64 = p.ast.ids.len;
+          let ap: u64 = p.arm_payloads.len;
+          if st.stream_bodies and n.b == 0 {
+            // Defensive: nothing from the previous body may alias this one.
+            call body_clear(mut st, mut p, ap);
+            let src: str = d.sources[n.file as u64].data;
+            // Pass A proved the file's UTF-8, and a syntax error stops pass B.
+            call tokens.toks_reset(mut st.win);
+            call lexer.lex_range(src, n.n, n.end, n.file, mut d, mut st.win,
+              mut notes, true);
+            call tokens.toks_eof(mut st.win, n.file, n.end);
+            let ps: ParseState = ParseState {
+              pos: 0, last_end: n.n, file: n.file,
+              count: tokens.toks_len(st.win), depth: 0, aborted: false,
+            };
+            let body: u32 = parser.parse_block(mut ps, st.win, mut p.ast, mut d);
+            call ast.set_b(mut p.ast, item as u64, body);
+          }
+          call check_body(mut st, mut p, mut d, f.index);
+          ret BodyJob {
+            ok: true, func: f.index, module: st.body_mi, item: item,
+            nodes: an, ids: ai, payloads: ap,
+          };
+        }
       }
     }
-    set i = i + 1;
+    set st.body_i = 0;
+    set st.body_mi = st.body_mi + 1;
+  }
+  ret no_job();
+}
+
+// Hand the body back. Only the streaming path has anything to reclaim.
+fn body_close(st: mut Chk, p: mut Program, job: BodyJob) -> unit {
+  if not st.stream_bodies {
+    ret ();
+  }
+  // Clear b before the arena tail goes: an id past the mark must not survive.
+  call ast.set_b(mut p.ast, job.item as u64, 0);
+  call body_clear(mut st, mut p, job.payloads);
+  call ast.nodes_truncate(mut p.ast.nodes, job.nodes);
+  call ast.ids_truncate(mut p.ast.ids, job.ids);
+  ret ();
+}
+
+fn check_all_bodies(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
+  let notes: Vec[Comment] = vec.with_cap(1);
+  while true {
+    let job: BodyJob = body_open(mut st, mut p, mut d, mut notes);
+    if not job.ok {
+      break;
+    }
+    call body_close(mut st, mut p, job);
   }
   ret ();
 }
-fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
+
+// Everything before the bodies: load the root and its graph, then collect and
+// resolve. False means the diagnostics are already final.
+fn prepare_loaded(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> bool {
   set p.root = ast.node(p.ast, root).text;
   call load_graph(mut st, mut p, mut d, root);
   if has_syntax_error(d) {
-    ret ();
+    ret false;
   }
   call collect_items(mut st, mut p, mut d);
   if diag.error_count(d) > 0 {
-    ret ();
+    ret false;
   }
   call resolve_signatures(mut st, mut p, mut d);
   if diag.error_count(d) > 0 {
-    ret ();
+    ret false;
   }
-  let mi: u64 = 0;
-  while mi < p.module_nodes.len {
-    call check_module_bodies(mut st, mut p, mut d, mi);
-    set mi = mi + 1;
+  ret true;
+}
+
+fn prepare_root(st: mut Chk, p: mut Program, d: mut Diags, root_path: str) -> bool {
+  let root: u32 = load_module(mut p, mut d, root_path, st.stream_bodies, st.emit_bodies);
+  if root == 0 {
+    let file: u32 = diag.add_phantom_source(mut d, root_path);
+    call diag.error(mut d, "E0201", file, 0, 0, cat("cannot open ", bq(root_path)));
+    ret false;
   }
+  ret prepare_loaded(mut st, mut p, mut d, root);
+}
+
+fn finish_root(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   call check_entry(mut st, mut p, mut d);
   call check_unused(mut st, mut p, mut d);
   ret ();
 }
+
+fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
+  if not prepare_loaded(mut st, mut p, mut d, root) {
+    ret ();
+  }
+  call check_all_bodies(mut st, mut p, mut d);
+  call finish_root(mut st, mut p, mut d);
+  ret ();
+}
 fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
   let st: Chk = chk_init(dir_name(root_path));
-  let root: u32 = load_module(mut p, mut d, root_path);
+  let root: u32 = load_module(mut p, mut d, root_path, false, false);
+  if root == 0 {
+    let file: u32 = diag.add_phantom_source(mut d, root_path);
+    call diag.error(mut d, "E0201", file, 0, 0,
+      cat("cannot open ", bq(root_path)));
+    ret ();
+  }
+  call run_checker(mut st, mut p, mut d, root);
+  ret ();
+}
+
+// `check` only: bodies are checked one at a time and their phase-local state
+// is handed back after each one. The build paths keep check_root because
+// codegen reads what this clears.
+fn check_root_stream(p: mut Program, root_path: str, d: mut Diags) -> unit {
+  let st: Chk = chk_init(dir_name(root_path));
+  set st.stream_bodies = true;
+  let root: u32 = load_module(mut p, mut d, root_path, true, false);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0,

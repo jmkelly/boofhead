@@ -1,0 +1,184 @@
+use ast;
+use asm;
+use checker;
+use diag;
+use io;
+use lexer;
+use os;
+use parser;
+use program;
+use str;
+use tokens;
+use vec;
+
+// Memory probe. Modes:
+//   lex    <file>...   lex every file, keep Diags and the token arenas alive
+//   parse  <file>...   lex and parse every file into one Ast
+//   check  <root>      the full check_root path
+//   emit   <root>      check, then the asm backend
+// Nothing is printed except small counters, so the probe's own output buffer is
+// not part of the peak.
+
+fn read_text(path: str) -> str {
+  match io.open(path, Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          ret str.from_bytes(bytes);
+        },
+        Err(_e) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+        }
+      }
+    },
+    Err(_e) => {}
+  }
+  ret "";
+}
+
+// Resident set in KiB, read from /proc/self/statm (field 2 is resident pages).
+fn rss_kb() -> u64 {
+  match io.open("/proc/self/statm", Read) {
+    Ok(f) => {
+      match io.read_all(f) {
+        Ok(bytes) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+          let text: str = str.from_bytes(bytes);
+          let i: u64 = 0;
+          let field: u64 = 0;
+          let v: u64 = 0;
+          while i < text.len {
+            let b: u8 = text[i];
+            if b >= 0x30 and b <= 0x39 {
+              set v = v * 10 + ((b - 0x30) as u64);
+            } else {
+              if field == 1 {
+                ret v * 4;
+              }
+              set field = field + 1;
+              set v = 0;
+            }
+            set i = i + 1;
+          }
+        },
+        Err(_e) => {
+          let _closed: Res[unit, IoErr] = io.close(f);
+        }
+      }
+    },
+    Err(_e) => {}
+  }
+  ret 0;
+}
+
+fn base_name(path: str) -> str {
+  let at: u64 = 0;
+  let cut: u64 = 0;
+  while at < path.len {
+    if path[at] == 0x2f {
+      set cut = at + 1;
+    }
+    set at = at + 1;
+  }
+  let base: str = str.sub(path, cut, path.len);
+  if base.len > 3 and str.eq(str.sub(base, base.len - 3, base.len), ".bh") {
+    ret str.sub(base, 0, base.len - 3);
+  }
+  ret base;
+}
+
+fn print_counts(p: view Program) -> unit {
+  call io.print("nodes ", ast.count(p.ast), " ids ", p.ast.ids.len, "\n");
+  call io.print("types ", p.types.recs.len, " intern ", p.types.intern.len,
+    " fnparams ", p.types.fnparams.len, "\n");
+  call io.print("funcs ", p.funcs.len, " params ", p.params.len,
+    " consts ", p.consts.len, "\n");
+  call io.print("expr_type_set ", p.expr_type_set.len, " bindings ", p.bindings.len,
+    " let_bindings ", p.let_bindings.len, " pattern_bindings ", p.pattern_bindings.len, "\n");
+  call io.print("call_targets ", p.call_targets.len, " fn_refs ", p.fn_refs.len,
+    " const_refs ", p.const_refs.len, " bare_variants ", p.bare_variants.len, "\n");
+  call io.print("variant_refs ", p.variant_refs.len, " for_info ", p.for_info.len,
+    " arm_info ", p.arm_info.len, " sig_builtin ", p.sig_builtin.len, "\n");
+  ret ();
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  if args.len == 0 {
+    ret 2;
+  }
+  let mode: str = args[0];
+  if str.eq(mode, "lex") {
+    let d: Diags = diag.diag_init();
+    let seen: u64 = 0;
+    let i: u64 = 1;
+    while i < args.len {
+      let text: str = read_text(args[i]);
+      let file: u32 = diag.add_source(mut d, args[i], text);
+      let toks: Toks = tokens.toks_init();
+      let notes: Vec[Comment] = vec.with_cap(1);
+      call lexer.lex(text, file, mut d, mut toks, mut notes);
+      set seen = seen + tokens.toks_len(toks);
+      set i = i + 1;
+    }
+    call io.print("tokens ", seen, " lines ", d.lines.len, " rss ", rss_kb(), "\n");
+    ret 0;
+  }
+  if str.eq(mode, "parse") {
+    let d: Diags = diag.diag_init();
+    let a: Ast = ast.ast_init();
+    let i: u64 = 1;
+    while i < args.len {
+      let text: str = read_text(args[i]);
+      let file: u32 = diag.add_source(mut d, args[i], text);
+      let toks: Toks = tokens.toks_init();
+      let notes: Vec[Comment] = vec.with_cap(1);
+      call lexer.lex(text, file, mut d, mut toks, mut notes);
+      let _module: u32 = parser.parse_module(mut a, toks, file, base_name(args[i]), mut d);
+      set i = i + 1;
+    }
+    call io.print("nodes ", ast.count(a), " ids ", a.ids.len, " lines ", d.lines.len,
+      " rss ", rss_kb(), "\n");
+    ret 0;
+  }
+  if str.eq(mode, "nodes") {
+    match str.parse_u64(args[1]) {
+      Ok(n) => {
+        let a: Ast = ast.ast_init();
+        let i: u64 = 0;
+        while i < n {
+          let _id: u32 = ast.mk(mut a, 0, 0, 0, 0);
+          set i = i + 1;
+        }
+        call io.print("nodes ", ast.count(a), " rss ", rss_kb(), "\n");
+      },
+      Err(_e) => { ret 2; }
+    }
+    ret 0;
+  }
+  if str.eq(mode, "check") {
+    let p: Program = program.program_init();
+    let d: Diags = diag.diag_init();
+    call checker.check_root(mut p, args[1], mut d);
+    call print_counts(p);
+    call io.print("rss ", rss_kb(), "\n");
+    ret 0;
+  }
+  if str.eq(mode, "emit") {
+    let p: Program = program.program_init();
+    let d: Diags = diag.diag_init();
+    call checker.check_root(mut p, args[1], mut d);
+    let why: str = "";
+    let parts: Vec[str] = asm.generate(p, d, mut why, 0, 1);
+    let n: u64 = 0;
+    let i: u64 = 0;
+    while i < parts.len {
+      set n = n + parts[i].len;
+      set i = i + 1;
+    }
+    call io.print("asm ", n, " why ", why, "\n");
+    ret 0;
+  }
+  ret 2;
+}

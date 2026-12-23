@@ -1,0 +1,622 @@
+MEMORY-STREAM: the reconciled RSS curve and the streaming steps
+branch: perf/memory-scaling
+date: 2026-12-23
+host: Linux 7.3.6-11-omarchy x86_64, 12 cpus, 15 GiB, gcc 16.2.1
+
+Continues gates/MEMORY.txt. That file's per-line figures are one input
+shape; this one names the shape and the compiler for every row, records the
+post-fix curve at 261k and 1M lines, and says what each streaming step bought
+and what still blocks the next one.
+
+## Shapes
+
+- S1, the scale-probe shape: one function per line,
+  `fn f<i>(x: i64) -> i64 { ret x + <n>; }`, plus `use io;` and a main.
+  260,620 lines and 1,000,000 lines. About 9 AST nodes and 16 tokens per line,
+  260,615 functions and 260,614 parameters at 260,620 lines.
+- S2, the shape in gates/MEMORY.txt: a function every 18 lines with lets, an
+  if/else and a while. 14,502 functions at 261,010 lines, about 3.5 nodes and
+  6 tokens per line.
+
+S1 is declaration-heavy and dense; S2 resembles ordinary code. Per-line memory
+is a property of the shape, so the two are never compared without the label.
+
+## Reconciliation of the 2.1 GiB figure
+
+All rows are `check` on S1, VmHWM sampled by tools/rss.py, medians of three.
+
+| compiler | code | RSS | KiB/line |
+| --- | --- | ---: | ---: |
+| native probe_check, pre-fix | parent commit | 2,121 MiB (2,118-2,122) | 8.34 |
+| stage 0 launcher `./boofhead` | post-fix | 585 MiB | 2.30 |
+| build/boofhead-selfhost | post-fix | 585 MiB | 2.30 |
+
+The 2.1 GiB reproduces exactly on the pre-fix code with S1. It was not another
+machine or a stale build: the same binary measures 561 MiB on S2 at 261k lines.
+The difference is the shape and the old per-function leak. S1 declares 260k
+functions, and before the fixes check_body allocated a fresh env, bindings,
+bases, used and moved Vec for every one of them, about 5 KiB each, so about
+1.3 GiB was per-function scratch alone; S2 has 18x fewer functions. Tokens and
+nodes add the rest (S1 is 9 nodes/line against S2's 3.5).
+
+Stage 0 (C, gcc -O2) and the native build agree within one MiB after the
+fixes, so the backend is not a memory factor.
+
+## Post-fix curve
+
+Check, VmHWM, medians.
+
+| shape | lines | RSS | source |
+| --- | ---: | ---: | --- |
+| S2 | 65,260 | 93 MiB | native |
+| S2 | 130,510 | 167 MiB | native |
+| S2 | 261,010 | 293 MiB | native |
+| S1 | 260,620 | 585 MiB | native and stage 0 |
+| S1 | 1,000,000 | 2,239 MiB | native (2 runs) and stage 0 |
+
+The 1M run was allowed: MemAvailable was 7.65 GiB before it, 7.5 GiB after.
+
+Slopes: S2 0.97-1.13 MiB per 1,000 lines, median 1.02; S1 (1,654 MiB over
+739,380 lines) 2.24 KiB/line. Extrapolating those measured slopes to 4M lines:
+S2 about 4.0-4.5 GiB, S1 about 8.7 GiB for check. The C path at 261k is
+509 MiB against 293 MiB for check on S2, a factor 1.74, so S1's 4M C path is
+about 15 GiB: it does not fit this host today. The earlier 4.0-4.5 GiB was S2
+only and is kept only as the ordinary-code figure.
+
+## Steps landed
+
+| step | change | before | after | gate |
+| --- | --- | ---: | ---: | --- |
+| 1 | toks_release after parse (tokens.bh, checker.bh) | S2 check 561 MiB | 486 MiB | corpus 190/190, C byte identical, G5 |
+| 2 | parse_unary's list starts at capacity 0 (parser.bh) | S2 parse 312 MiB | 224 MiB | G5 |
+| 3 | reuse Chk scratch and clear depths per function (checker.bh) | S2 check 486 MiB | 293 MiB | G5 |
+| 4 | assemble the C text in one Buf (codegen.bh) | S2 C emit 519 MiB | 509 MiB | corpus 190/190, C byte identical, G5 |
+
+Steps 1-3 together are 2,121 -> 585 MiB on S1, and 82 -> 44 MiB checking the
+compiler itself. Step 4 is the smallest: at 261k lines the four copies were
+about 24 MiB each, but the heap cache already reused most of them, so only
+10 MiB of RSS came back. It still removes a copy that grows with the output.
+
+## Next steps and what blocks them
+
+(a) Clear the per-function Program maps after each function is emitted.
+Blocked by the phase order, not by the maps. check runs over every body before
+codegen starts (checker.run_checker), and codegen reads bindings, let_bindings,
+call_targets and the rest later (codegen.bh:1118, 3385, 4508). Deleting entries
+after codegen has emitted one function only moves its blocks to that Map's
+free list (boofhead_map_unnode), where they stay resident; map.clear reuses
+them only if something inserts again. The win exists only if check and emit
+are interleaved per function, and interleaving is blocked by the type block:
+codegen.type_order reads every expr_types entry before the first body
+(codegen.bh:170-191) and the type block precedes the bodies in the output.
+Keeping the ordering means buffering bodies outside the process or deferring
+the prelude, and keeping the string numbering means keeping intern_strings as
+a whole-AST pre-pass. Ceiling if it were done: on S2 at 261k, p.bindings is
+64 MiB, let_bindings 14 MiB and call_targets 1 MiB; on S1, p.bindings is about
+50 MiB. At 1M S1 lines the same maps are about 200 MiB of the 2,239.
+
+(b) Stream codegen bodies to the output.
+Landed in part: one Buf for the bodies and one for the final text, byte
+identical, artifact key unchanged because main still hashes the same bytes
+(main.bh:1444). What remains is a file sink: generate returns one str
+(codegen.bh:154-164) and main hashes then writes it (main.bh:776-791,
+1438-1466). The design that keeps the key: write the body text to a temp file
+while running the same FNV-1a over each chunk, write the prelude after the type
+and thunk blocks are known, append the body file, then rename to the
+content-addressed path the hash names. That is a driver-contract change
+across main.bh, codegen.bh and the split path, and it is what would unlock (a).
+
+(c) Free body AST and id lists per function.
+Blocked by the single arena. Node ids are program wide and declarations and
+bodies share one Ast (ast.bh:170-183), so a body cannot be dropped without a
+second arena or a per-item id space, and every Program map key, diagnostic
+span and codegen lookup crosses that boundary. It also needs (a)'s
+interleaving, because codegen reads the body after check.
+
+## The 4M ceiling after full streaming
+
+With (a), (b) and (c) done, peak is declarations plus the largest function
+plus whatever whole-program tables stay. For S1 at 4M lines the declarations
+are the program: 4M FuncRec at 56 B is 224 MB, 4M params at 72 B is 288 MB,
+fn_names at a 32 B stride and half-full blocks is 256 MB, and expr_types costs
+nothing per node now: the resolved type sits in the node's existing `d` field
+and only the set of type ids is kept. Source text is about 140 MB and the line
+index 32 MB if kept.
+That floors S1 at roughly 1.0-1.5 GiB, not 300 MB: the one-line-function shape
+is 4M declarations, and declarations are the thing the invariant allows to
+grow. For ordinary code at S2 density the declarations are 222k functions and
+444k params, about 50 MB together, so the ceiling there is about 300-500 MiB
+plus the largest function and the interned string table.
+
+# Interleaved check/emit: the design
+
+The goal is check one function, emit it, then drop everything about it, so
+peak tracks declarations plus the largest function. The phase order is the
+only thing in the way, and each piece below says exactly why.
+
+## Type id stability
+
+Type ids are assigned monotonically by Types.intern (types.bh:106-115): a
+record is pushed and its index returned, and nothing is ever renumbered. So a
+type id emitted late is the same id it would have been early, and type_order
+can run at the end over the collected expr_types while bodies have already
+been written to the body file.
+
+Yes, type_order can be deferred, and the block would stay byte-identical,
+because the type block is a pure function of the type ids: type_order sorts
+Need records by display text (codegen.bh:166-182) and need() declares each id
+once. A body references a type by the C name derived from the id, never by
+the declaration's position. Two conditions must hold:
+
+- expr_types, or at least the set of type ids in it, must survive to the end.
+  type_order only reads the values, and need deduplicates, so a
+  Map[u32,bool] type set is enough. That is the minimal global table.
+- need() calls made during body emission for types outside expr_types must be
+  replayed in their original order after type_order. Today type_order runs
+  before the bodies, so those late declarations come after the sorted block;
+  recording a Vec[u32] of every need during bodies and replaying it with the
+  declared check reproduces the order exactly. The type block is then
+  written after the bodies and spliced in front of them.
+
+## intern_strings
+
+It walks the whole AST before emitting (codegen.bh:320-354) and numbers
+literals s0, s1, ... in that walk order. Emission order matches the walk for
+function bodies (both are module order then declaration order), but not in
+general: the walk also visits each module's const expressions between
+modules and Program.consts at the end, and within a body it follows
+codegen.walk's field order, not the emit order. Per-function interning would
+therefore renumber some literals and change the artifact.
+
+It must stay global for now. The minimal table that survives is the strings
+Map[str,str] (literal to sN) plus string_data Vec[str] (the emitted data
+lines); both grow with the number of distinct literals, not with lines, and
+duplicates intern once. The walk itself is phase-local and holds nothing. A
+per-module split is possible later only if a per-module walk keeps the same
+order, and G5 is the proof.
+
+## The driver contract
+
+Before: codegen.generate and generate_program return one str
+(codegen.bh:154-164); main.compile_c returns Opt[str] (main.bh:776-791);
+main.split_build takes the C text (main.bh:1306-1335); cmd_build and
+run_program hash with str.hash and publish with publish_text
+(main.bh:1438-1490, 1542-1590).
+
+Landed file sink:
+
+- codegen.write_prelude(g: view Gen, split: bool, protos: str, out: mut Buf)
+- codegen.emit_protos(g: mut Gen) -> str
+- codegen.write_bodies(g: mut Gen, path: str) -> bool
+- codegen.fnv_text(h: u64, text: str) -> u64
+- codegen.generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64
+- main.CEmit { hash: u64, path: str }
+- main.compile_c(root: str, combined: bool) -> Opt[CEmit]
+- main.install_c(emit: CEmit) -> str
+- main.split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32
+
+generate_file writes bodies to path + ".body" as they are produced, assembles
+the prelude, writes it to path, then copies the body file in 64 KiB chunks
+while continuing FNV-1a (offset basis 14695981039346656037, prime 1099511628211,
+the exact hash in str.hash). install_c renames path to temp_path_hash(h, ".c").
+The cache key is unchanged by construction: h is the hash of the same bytes in
+the same order, which the matching content path on 11 programs and on the
+97,556-line bootstrap proves. The body file is left behind because Boofhead-0
+has no unlink; it is one more temp artifact.
+
+## Per-function map clearing
+
+Codegen reads these Program maps (grep of codegen.bh): expr_types
+(type_order, expr_type_or), bindings and let_bindings (through
+program.bh:301-337), pattern_bindings (:3890), call_targets (:1960),
+fn_refs (:1271), const_refs (:1278), bare_variants (:1263), variant_refs
+(:1848), for_info (:3645).
+
+Once emit is interleaved, all of them except expr_types can be cleared after
+each function: pattern_bindings, call_targets, fn_refs, const_refs,
+bare_variants, variant_refs, for_info, bindings, let_bindings. expr_types is
+cleared after each function too, once its values are folded into the type set
+type_order will use. What must persist for the post-check passes:
+check_entry reads the main declaration (checker.bh:2347), check_unused reads
+the Chk tables it filled (imports, used_mods, use_sites, const_used,
+checker.bh:5981), and deny_nondet in main reads call_targets after check_root
+on the --deny path, which never emits and so never clears. Module names,
+funcs, params, consts and struct tables persist by definition.
+
+## Body AST reclamation
+
+Two options:
+
+- Second arena. Ast gains decls and body arenas. The parser sends top-level
+  declaration nodes to decls and everything inside a function body to body.
+  Ids stay unique by tagging: declarations get ids below a fixed base, body
+  ids are base + offset, and ast.node dispatches on the tag.
+- Per-item id space. A function-local arena with ids local to the function,
+  declarations addressed by the global one. This is the same split with the
+  tag moved into every call site.
+
+The second arena is less invasive. The invariant that keeps declarations
+addressable: no field of Program, Chk, Gen or Diags may hold a body-arena id
+across the function boundary. Program map keys are body ids, so they must be
+cleared first; DiagRec holds file/start/end, not node ids, so diagnostics are
+safe; codegen must have emitted the function before body_len resets to 0.
+Dropping the body is then one arena reset per function.
+
+## Ordered steps
+
+MiB figures for 4M lines are linear extrapolations from the 1M S1 point
+(2,239 MiB check, 4,036 MiB C emit) and the 261k S2 curve, and say which
+shape.
+
+| step | risk | saved at 4M | gate |
+| --- | --- | --- | --- |
+| 1. file sink for the C text (landed) | low | about 2.1 GiB on the S1 C path: 13 percent measured at 261k S2, 509 to 442 MiB | corpus, G5, bootstrap --check, 11-program byte identity |
+| 2. expr_types to a type set, node type in `d` (landed) | low | 33 MiB at 261k S2 (293 to 260); nothing visible on S1, whose peak is the parse | G5 byte identity plus the MEMORY probe at 261k and 1M |
+| 3. checker cursor, interleave check and emit, clear the other maps per function | high | about 0.5 GiB S1, 0.3 GiB S2 | G5, then the same RSS probes |
+| 4. body arena split, reset per function | high | about 3.5 GiB S1, 1.3 GiB S2 | G5 and the full corpus with error spans |
+| 5. same file sink for the asm text | med | about 0.5 GiB; the asm transients, not the 7.6 MiB text, are the cost | G7 and the native gates |
+
+Step 2 is the next one to take: it is a map-shape change with a G5 proof and
+it halves what the interleaving still has to carry.
+
+# The file sink, landed
+
+C emit, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S2 | 261,010 | 509 MiB | 442 MiB | 67 MiB |
+| S1 | 260,620 | 1,086 MiB | 1,086 MiB | 0 (first point) |
+| S1 | 1,000,000 | - | 4,036 MiB | - |
+
+S1 260k had not been measured for C emit before this step, so its row is the
+new curve point, not a delta. S2 261k is the measured delta: the four copies
+of the text were about 24 MiB each and the heap cache already reused part of
+them, so 67 MiB is what the process actually stopped holding.
+
+The 4M C-path extrapolation from the 1M S1 point is 4.04 KiB/line, 16.2 GiB:
+still above this host's 15 GiB, which is why steps 2-4 matter. With steps 1-4
+the C path floor is the declaration tables (about 0.9 GiB on S1, 0.25 GiB on
+S2) plus the largest function and the string table.
+
+# Step 2, landed
+
+`expr_types: Map[u64,u32]` is gone. The checker writes a node's resolved type
+into that node's own `d` field as id + 1 (unit is 0, so 0 stays absent), and
+keeps only `expr_type_set: Map[u32,bool]` in Program for type_order. `d` was
+unused by every consumer of the AST, and Node is 96 B either way, so the
+per-node type now costs nothing. `program.expr_type_or` reads the node and the
+one direct `map.get` in emit_cast reads the same mark.
+
+| shape | lines | check before | check after |
+| --- | ---: | ---: | ---: |
+| S2 | 261,010 | 293 MiB | 260 MiB |
+| S1 | 260,620 | 585 MiB | 585 MiB |
+| S1 | 1,000,000 | 2,239 MiB | 2,239 MiB |
+
+S1 does not move, and the reason is a measurement worth keeping: on S1 the
+parse phase alone is 583-584 MiB at 260k lines and 2,238 MiB at 1M, so
+VmHWM is already set before the checker runs. Checker savings cannot show
+there until the body AST and token arenas are streamed. S2, where check is
+the peak, keeps the 33 MiB.
+
+The 4M projection is therefore split: S1 stays parse-bound at 2.24 KiB/line,
+8.7 GiB, until step 4 (body arena); S2 drops to 1.02 KiB/line, 4.1 GiB. The
+next step for S1 is not the checker cursor but the body arena.
+
+# Item-window token streaming, landed
+
+The module loader no longer lexes a whole module. checker.load_module reads the
+file once, validates UTF-8 once, and then drives an item loop over a sliding
+token window:
+
+- lexer.lex_range(data, from, to, file, d, out, notes, valid) lexes from a token
+  boundary up to at least `to`. The token that crosses `to` is completed and
+  included, so no token is ever split and no diagnostic is emitted twice when a
+  window is retried. Absolute offsets are unchanged. lex() is lex_range over the
+  whole file plus the final EOF, so fmt and the probes keep the old path.
+- window_fill extends the window and ends it with one synthetic EOF at the
+  window end (or at the crossing token's end, or at the file end). The parser
+  tells a short window from the real end by comparing that offset with
+  data.len.
+- parser.parse_one_item is one iteration of the old parse_items loop, recovery
+  included; parse_items is now a loop over it.
+- The driver keeps one Toks for the module and reuses its chunks. Before each
+  item it records the AST node and id marks, the diagnostic item and note
+  marks, the item-list length and the cursor (pos, last_end, aborted, depth).
+  If the item reaches the window EOF while the file has more, it rolls all of
+  them back and retries against a doubled window. A successful item therefore
+  always has a token past it, or the real file end, which preserves the old
+  recovery context.
+- ParseState.aborted and depth are carried across items, so an abort still
+  stops the module the way it did in one pass and does not re-report.
+- After a rollback, nodes_push and ids_push reuse an existing chunk when the
+  index falls inside it. Ast truncation is pop-based because Vec.len is
+  read-only; the chunk holding the mark is shortened and later chunks emptied.
+- The window re-bases (drops the consumed prefix into a reset Toks) when the
+  consumed prefix dominates it, so lexing stays amortised linear.
+- parse_fn now places the nk_fn node, its text, return type, flags and parameter
+  list before parse_block and fills b and end after it. Node ids shift, output
+  does not: the 11-program C identity and G5 hold.
+
+RSS, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S1 | 260,620 | 585 MiB | 500 MiB | 85 MiB |
+| S1 | 1,000,000 | 2,239 MiB | 1,876 MiB | 363 MiB |
+| S2 | 261,010 | 260 MiB | 237 MiB | 23 MiB |
+
+Max window needed: 64 KiB for every module of the S1 and S2 probes and of the
+compiler's own source except selfhost/runtime_text.bh, which needed 128 KiB for
+its largest item (a whole emitted-runtime string literal). The window starts at
+64 KiB and only doubles when an item reaches its end, so the S1 probe never
+grew past 64 KiB.
+
+New 4M projection from the measured S1 points: (1,876 - 500) / 739,380 lines =
+1.86 MiB per 1,000 lines, so 4M is about 7.3 GiB for check, down from 8.7 GiB.
+The C path follows at about 13.5 GiB. What remains on S1 is no longer the token
+arena: parse is bounded by the AST nodes (225 MiB at 261k) plus the window and
+source, about 290 MiB, so the 500 MiB peak is the check phase - the AST, the
+declaration tables, p.bindings and the checker's transient strings. The next
+lever is the body arena and per-function reclamation, not more lexer work.
+
+Gates: corpus 190/190, G5 fixpoint (98,131 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity.
+
+# Declaration/body split for `check`, landed
+
+`check` now runs two passes over the same windowed loader. `build` and `run`
+keep the old single pass, because codegen reads what pass B clears.
+
+Pass A, once: load modules in the existing DFS order and parse one item at a
+time. A `fn` is parsed in two calls, `parse_fn_decl` (signature, fn node and
+parameter list) then `parse_fn_body` (the block). The body range is recorded in
+the fn node (`n` is the block start, `end` is the block end, which is the item
+end), `b` is cleared, and the node and id arenas are truncated back to the mark
+taken after the declaration. Parsing the body keeps the diagnostics exact, so a
+body syntax error still suppresses all semantic checking as it did when every
+body was parsed up front. Then collect_items and resolve_signatures run.
+
+Pass B, in module_nodes order then item order: re-parse one body from its
+recorded range into the arena tail, set fn.b, check it, clear, and truncate.
+The cost is that every body is parsed twice: S1 at 261k lines went from about
+8.5 s to about 10.4 s (median of three, shared host, so the spread is wide).
+
+The reset invariant, enforced after every body:
+
+> After body_clear, no live value holds a node id at or past the mark. fn.b is
+> 0, every body-keyed Program map is empty, arm_payloads is truncated, and the
+> Chk scratch is empty; only then are the node and id arenas truncated to the
+> mark.
+
+Node ids in a body are reused by the next body, so a stale entry would
+silently alias it; body_clear also runs defensively at item start. What
+persists is declaration state only: types, expr_type_set (type ids, not node
+ids), funcs, params, consts, module tables, and diagnostics, which carry
+file/start/end and never a node id. Types has no copy living across a mutation
+in this path (the only `Types` locals are its own initialisers), so no
+copy-back is needed. deny_nondet is not affected: `check` has no --deny, and
+the deny path keeps using check_root.
+
+RSS, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S1 | 260,620 | 500 MiB | 284 MiB | 216 MiB |
+| S1 | 1,000,000 | 1,876 MiB | 1,049 MiB | 827 MiB |
+| S2 | 261,010 | 237 MiB | 44 MiB | 193 MiB |
+| compiler itself | 26,062 | 49 MiB | 26 MiB | 23 MiB |
+
+New 4M projection from the S1 points: (1,049 - 284) / 739,380 = 1.04 MiB per
+1,000 lines, so 4M is about 4.1 GiB for check, from 7.3 GiB before the split
+and 8.7 GiB before item windows. The first attempt at this split measured 1,343
+MiB at 261k instead of 284 because toks_push still pushed a fresh chunk at
+index zero after a reset; the reuse condition now lives in every chunked arena
+(ast nodes, ast ids, toks) and that was the whole regression.
+
+Gates: corpus 190/190 including error spans, G5 fixpoint (98,380 C lines
+identical from stages 0, 1 and 2, fmt and grammar parity), bootstrap --check
+current after the two-pass discipline, 11-program C byte identity.
+
+# Interleaved check and C emit for build/run, landed
+
+The C path now runs the same two-pass split as `check`, but each body is
+emitted between its check and its reclamation. `check` keeps the step-2 split.
+
+Ownership: `Gen` owns `Program` by value. `compile_c` moves the Program into
+`gen_begin`, and the checker then receives `mut g.p`, so nothing has to move
+back out of Gen and the E0411 problem does not arise. `main` drives the loop:
+`checker.body_open` (re-parse, check), `codegen.emit_body`, `checker.body_close`
+(clear and truncate), flushing the body text every 8 MiB.
+
+Type block: body-time `need()` calls are recorded by first occurrence
+(`need_log` + `need_seen`) instead of being declared. After the last body,
+`gen_finish` runs `type_order`, declares it, declares parameters and returns in
+funcs order, and replays the log through the real `need`. A repeated need
+returns before recursing, so the replay reproduces the old order. The block is
+written after the bodies and spliced before them.
+
+String numbering: `intern_strings` had to stay exact. Emission interns the
+value of a referenced string constant, which in the old order happened at the
+constant walk; interleaving would move it earlier. Scheme (a) was chosen: pass
+A walks each body's literals in `walk` order and appends them to
+`Program.lit_seq`, recording start and length in the fn node's `c` and `d`.
+`gen_begin` then replays the canonical sequence, per module: function sequences
+in declaration order, the module's constant expressions, then the evaluated
+string constants. Nothing is interned after that, so emission cannot reorder.
+The traversal lives in `ast.collect_lits`, beside the node kinds, and
+`codegen.walk` is now a thin wrapper over it. Cost: 16 bytes per literal
+occurrence, dropped after numbering; no per-body AST is held.
+
+One id-derived name had to change: `boofhead_task_thunk_<call_id>` and
+`boofhead_par_thunk_<call_id>` used node ids, which the body arena now reuses,
+so two different calls could name one thunk (the corpus caught a redefinition).
+Both use a Gen counter now. This changes the generated C for programs that use
+task or par, but not their behavior; the 11-program identity set has no thunks.
+
+C path RSS, VmHWM, MiB.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S2 | 261,010 | 442 | 220 | 222 |
+| S1 | 260,620 | 1,086 | 932 | 154 |
+| S1 | 1,000,000 | 4,036 | 3,497 | 539 |
+
+The C path is still well above check (S1 1M: 3,497 against 1,049) because every
+body's codegen transients - the stage lines, the joined body, every cat string -
+are abandoned. Reclaiming them needs a per-body region, and a region cannot hold
+the outer Bufs and Gen fields that grow inside it: their backing would be freed
+at region exit while the outer handle survives. That is the next hard blocker.
+
+4M C-path projection from the S1 points: (3,497 - 932) / 739,380 = 3.47 MiB per
+1,000 lines, so about 13.6 GiB. With the codegen transients reclaimed it would
+approach the check projection of 4.1 GiB.
+
+Gates: corpus 190/190, G5 fixpoint (99,244 C lines identical from stages 0, 1 and
+2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity.
+
+# Codegen transient reclamation, landed
+
+Attribution before the change: Massif over the C path on the 65k-line S1 file
+(65,149 bodies), peak heap. Sizes are allocator-requested bytes, so they are
+what the allocator keeps, not what is touched.
+
+| consumer | site | MiB | per body |
+| --- | --- | ---: | ---: |
+| join of a body's stage lines | codegen.bh join | 51.6 | 0.81 KiB |
+| w(): scratch copy per line | codegen.bh w | 30.5 | 0.48 |
+| body pushed into body_text | main.bh | 28.6 | 0.45 |
+| flush copies of body_text | main.bh | 21.5 | 0.34 |
+| cat4 of the function text | codegen.bh cat4 | 7.3 | 0.11 |
+| cat3 results | codegen.bh cat3 | 3.6 | 0.06 |
+| other cat, cstring, deci | codegen | about 15 | 0.24 |
+| AST, parser, checker | shared with check | about 120 | - |
+
+The first six rows are the per-body garbage: about 143 MiB, 2.2 KiB per body,
+all of it abandoned in the program region.
+
+The fix is explicit scratch reuse, not a region. g.stage became a Buf, so w()
+appends indent and text in place instead of copying a line per call; emit_fn
+writes the body lines into it; take_stage swaps the buffer out with mem.swap
+and moves it with take_str, and function_file writes it straight to the body
+file. main no longer keeps body_text or flushes it. The one special case, the
+and/or emitter that rewinds the lines of its right operand, swaps the stage
+aside instead of indexing lines.
+
+Escape audit for a per-body region (why it was rejected): during one body the
+following outer containers grow, so a region would free their backing at exit
+while the Gen field still pointed at it: stage, thunk_decls, thunk_bodies,
+need_log, need_seen, strings, thunks, loop_regions, and the Analysis
+ranges/bounds. Hoisting all of those means hoisting the emission itself. A
+region is only safe after a redesign where Gen owns no growable container
+inside the emitted scope.
+
+C path RSS, VmHWM, MiB.
+
+| shape | lines | before | after |
+| --- | ---: | ---: | ---: |
+| S2 | 261,010 | 220 | 132 |
+| S1 | 260,620 | 932 | 673 |
+| S1 | 1,000,000 | 3,497 | 2,526 |
+
+The success criterion (C at 1M within 1.5x of check at 1M, 1,049) is not met:
+2,526 is 2.41x. The remaining C-only allocation is the per-node text temporary:
+emit helpers return fresh strings from cat2/cat3/cat4, cstring, deci and
+prototype, and each function's stage buffer is written and abandoned. Massif
+after the change puts 78 MiB of the 65k peak in buf_str/take_str, of which 18.3
+is cat4, 16.5 is the stage text itself, 12.4 cat3, and the rest cstring, deci,
+prototype and the prelude. These die only at a region exit, which the escape
+audit above rules out without a redesign.
+
+4M C-path projection from the S1 points: (2,526 - 673) / 739,380 = 2.51 MiB per
+1,000 lines, so about 9.8 GiB, down from 13.6 GiB. The check projection stays
+4.1 GiB.
+
+Gates: corpus 190/190, G5 fixpoint (99,270 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity, and the task and par programs
+(task_region_exit_join, par_map) byte identical to stage 0 as well, which now
+covers the thunk counter.
+
+# 4M milestone, measured
+
+2026-12-23, 15 GiB host, MemAvailable 8.07 GiB before the run (the guard was
+6 GiB) and 8.24 GiB after. A real 4,000,000-line S1 module, not an
+extrapolation.
+
+| run | lines | wall | VmHWM | projection |
+| --- | ---: | ---: | ---: | ---: |
+| S1 check | 4,000,000 | 194 s | 4,114 MiB (4.02 GiB) | 4.1 GiB |
+
+The projection is confirmed: 4,114 MiB against 4.1 GiB, within half a percent.
+The C path was not attempted; its projection is 9.8 GiB.
+
+# The asm path, streamed
+
+asm.generate emitted every function into one Buf and returned a copy of it.
+It now follows the same lifecycle as the C path: gen_begin writes the head
+(.text and the .file lines), emit_body emits one checked function and drains it,
+gen_finish writes the tail (boofhead_main, thunk bodies, .data, .rodata), and
+the text goes to a file that assemble_s consumes. drain folds each chunk into
+the running FNV-1a, so the .s content-addressed name and the native cache key
+are the same as before. The Asm tables that outlive a body stay global: data,
+vars, thunk_body, strings, floats, masks, thunks.
+
+One necessary rename: par and task thunk symbols were named from the call node
+id, which body arenas now reuse. They use an Asm counter. The nine examples
+still produce byte-identical binaries; task_region_exit_join and par_map
+differ from the old compiler only in those symbols and both run correctly, and
+G7 covers them. Assembly text is otherwise unchanged.
+
+Native path RSS, VmHWM, MiB, with --cc true so only the compiler is measured.
+
+| shape | lines | before | after |
+| --- | ---: | ---: | ---: |
+| S1 | 260,620 | 1,198 | 801 |
+| S1 | 1,000,000 | 4,375 | 3,064 |
+
+4M asm projection from the S1 points: 3.06 MiB per 1,000 lines, about 12.0 GiB,
+down from 16.9 GiB. The asm path stays above the C path because its per-node
+text and label tables are larger; the same region escape audit applies.
+
+Operational note: the streamed body file is left in the temp directory (no
+unlink). At 1M lines one compile leaves about 100 MiB, and repeated runs filled
+the 7.7 GiB tmpfs twice during these measurements; a full temp root shows up as
+spurious corpus and bootstrap failures, so it is cleaned between runs.
+
+Gates: G7 agreement, 114 of 114 programs, 0 unsupported, native stages 1, 2 and
+3 byte identical; corpus 190/190; bootstrap --check current after the two-pass
+discipline.
+
+# Temp file cleanup, landed
+
+The streamed body and window files are removed once their content addressed
+artifact is installed, and on the error paths too: remove_file (rm -f, or
+cmd del on Windows) runs after gen_finish in compile_c, in install_c when the
+artifact already exists or the rename fails, and in compile_asm_stream and the
+.s install when the backend refuses or the build fails. Content addressed
+artifacts stay, so BOOFHEAD_KEEP_C=1 still keeps the C text it prints.
+compiler/CONTRACT.md's temp-path note is updated.
+
+Measured in a fresh empty BOOFHEAD_TMPDIR, 1M-line S1 C build:
+
+| moment | size | files |
+| --- | ---: | ---: |
+| baseline | 0 MiB | 0 |
+| after one build | 377 MiB | 2 |
+| after a second build | 377 MiB | 2 |
+| body or .tmp files left | 0 | 0 |
+
+The 377 MiB is the kept artifact: the 395 MB content addressed program C and
+the 154 KB runtime C. Before this change each run added the .c.tmp and the
+.c.tmp.body, about another 750 MiB at 1M lines, which is what filled the
+tmpfs. The asm path at 261k S1 leaves its 172 MiB .s and no .tmp, unchanged
+across two runs. A semantic-error build leaves 0 files, and a KEEP_C build
+leaves exactly the printed C.
+
+Gates: corpus 190/190, G5 fixpoint (99,680 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, speclint and priming green.

@@ -36,7 +36,7 @@ line and exits 1. `boofhead grammar` prints one JSON object to stdout.
 links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
 writes the combined single-TU C, invokes `cc -std=gnu11 -O2 -fno-strict-aliasing -pthread -o <output> <c> -lm`, and prints the C path.
 On Windows, `win32/cc_win` translates those flags for MSVC. Temporary paths are
-`$BOOFHEAD_TMPDIR`, then `$TMPDIR` (on both platforms), then on Windows `%TEMP%`, `%TMP%`, then `.`, or `/tmp` on POSIX, with a `boofhead-<hash><suffix>` name appended; they are left (no removal in Boofhead-0).
+`$BOOFHEAD_TMPDIR`, then `$TMPDIR` (on both platforms), then on Windows `%TEMP%`, `%TMP%`, then `.`, or `/tmp` on POSIX, with a `boofhead-<hash><suffix>` name appended; content addressed artifacts are kept, and the streamed body and window files are removed after use.
 `--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
 the runtime object. A large program is split into up to four parts assembled through the
 task pool (`BOOFHEAD_WORKERS` bounds concurrency; one worker is serial; `BOOFHEAD_ASM_PARTS`
@@ -54,7 +54,7 @@ e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. Th
 
 Both build paths cache their artifact: the key is a hash of the generated text
 mixed with the driver string and the target, and the entry is `<BOOFHEAD_CACHE>/<key>.bin`;
-split part objects are cached there by part text and driver.
+split part objects are cached there by emitted text hash, part index, and driver.
 `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache` on POSIX, ignoring `TMPDIR`, and on
 Windows to `boofhead-cache` under the temp root above, so `BOOFHEAD_TMPDIR` and `TMPDIR`
 win before `%TEMP%`. A hit copies the entry to `-o` (or execs it, for `run`) and never

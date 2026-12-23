@@ -1,0 +1,226 @@
+MEMORY: where a Boofhead compile keeps its bytes, and the streaming plan
+branch: perf/memory-scaling
+date: 2026-12-23
+host: Linux 7.3.6-11-omarchy x86_64, 12 cpus, 15 GiB, gcc 16.2.1
+compiler: boofhead-c (stage 0) and build/boofhead-selfhost (this branch)
+
+An OOM is a bug. The compiler is a batch program whose peak grows with the
+whole source text, and it never hands a phase's memory back. This file measures
+that, classifies every retained structure, and records the streaming plan.
+
+## Method
+
+RSS is per-process VmHWM, sampled by tools/rss.py (2 ms, final read after
+wait). Counts and per-phase live sizes come from selfhost/probe_mem.bh, which
+prints token, node, id, map and RSS counters and nothing else, so its own
+output buffer is not in the peak. Allocation stacks are Massif over the same
+probe. Medians of three runs; the spread is the min-max.
+
+Input: a generated valid module of 261,010 lines / 4,152,396 bytes, 14,502
+functions, each with lets, an if/else and a while. It is denser than prose but
+ordinary code; per-line costs scale with token and node density, so treat the
+KiB/line figures as a property of this input, not a universal constant.
+
+    BOOFHEAD_CACHE=<dir> BOOFHEAD_TMPDIR=<dir> ./boofhead run examples/hello.bh
+    ./boofhead build selfhost/probe_mem.bh --emit=asm -o build/probe_mem
+    python3 tools/rss.py -- ./build/probe_mem check big.bh
+    valgrind --tool=massif ./build/probe_mem check big.bh
+
+Counts at 261,010 lines: 1,551,544 tokens, 913,522 nodes, 246,510 child ids,
+261,011 source lines, 4.0 MiB of source text, 13 interned types, 522,008
+expr_types entries, 333,500 bindings, 72,500 let_bindings, 14,502 call_targets.
+
+## Phase table
+
+MiB, VmHWM, median (spread). "Before" is the same input on the unmodified
+compiler; "after" is this branch.
+
+| phase | command | before | after | KiB/line after |
+| --- | --- | ---: | ---: | ---: |
+| lex | probe_mem lex | 126 | 126 (125-127) | 0.49 |
+| lex+parse | probe_mem parse | 312 | 218 (217-218) | 0.86 |
+| check | probe_mem check | 561 | 293 (293-294) | 1.15 |
+| check+asm emit | probe_mem emit | 668 | 467 (459-475) | 1.83 |
+| check+C emit | build --emit=c --cc true | 808 | 519 | 2.04 |
+| selfhost/main.bh check | probe_mem check selfhost/main.bh | 82 | 44 | 0.27 (26,062 lines, 16 modules) |
+
+The check row is the whole pipeline: it loads and parses every module, then
+checks. The lex and parse rows stop earlier, so the difference between rows is
+the phase's own cost plus what the earlier phase left behind, which is exactly
+the problem.
+
+Scaling of check after the fixes: 65,260 lines 93 MiB, 130,510 lines 167 MiB,
+261,010 lines 293 MiB. Slope 0.97-1.13 MiB per 1,000 lines, median 1.02,
+intercept about 26 MiB. At 4M lines that is 4.0-4.5 GiB for check and about
+7 GiB for the C path. The host has 15 GiB, so a single compile fits today only
+because the inputs are small; one 4M-line generated file plus cc on the emitted
+text does not have room to spare.
+
+## What is retained, ranked
+
+Sizes are the structure's own bytes; "requested" is the heap allocator's
+accounting (every heap allocation is rounded up to a power of two and carries a
+32-byte header), and "RSS" is the measured resident delta where one exists.
+
+| # | consumer | where | 261k lines | KiB/line | class |
+| --- | --- | --- | ---: | ---: | --- |
+| 1 | token arena, Tok is 72 B | tokens.bh:20-29, 40-62; lexer.bh:259 | 106.6 MiB, 189.5 MiB requested | 0.42 | phase-local |
+| 2 | codegen text: per-line strings, per-function body, bodies Vec, two joins | codegen.bh:123-134, 215-264, 888-899, 3775-3814 | 24.1 MiB final C, about 226 MiB peak above check | 0.89 | phase-local |
+| 3 | AST nodes, Node is 96 B | ast.bh:139-154, 162-163, 203-211 | 83.6 MiB, 117.4 MiB requested | 0.33 | needed to emit |
+| 4 | p.bindings Map[u64,Bind], 96 B stride | checker.bh:4341; program.bh:173 | 63.9 MiB requested | 0.25 | accidental shape |
+| 5 | p.expr_types and Chk.depths, Map[u64,u32] | checker.bh:2475-2476; program.bh:172 | about 32 MiB each | 0.25 | expr_types persists, depths accidental |
+| 6 | parser list Vecs; parse_unary's ops alone | parser.bh:520-721, 1036, 1282, 1436-1548 | 91.6 MiB requested for ops | 0.35 | phase-local |
+| 7 | per-function Chk scratch: env, bindings, bases, used, moved | checker.bh:2823-2827 | 28.8 MiB requested for env and for bindings | 0.22 | phase-local |
+| 8 | p.let_bindings Map[u64,Bind] | checker.bh:3019-3020 | 14 MiB requested | 0.05 | accidental shape |
+| 9 | source text and line index | diag.bh:14-19, 62-84 | 4.0 + 2.0 MiB | 0.02 | source needed on error |
+
+Two structures are not per line but matter at scale: the id arena (4 B per child,
+246,510 here) and the string table that codegen interns for every string literal
+and name (`Gen.strings` and `string_data`, codegen.bh:294-354), which is
+whole-program and persists for the whole emit.
+
+## Classification
+
+MUST-PERSIST (needed until the artifact is written):
+
+- Declaration AST nodes and their text views: module, use, const, struct, enum,
+  fn, param, field, variant (ast.bh). Codegen reads prototypes, type declarations,
+  constant values and spans from them.
+- Types.recs and Types.intern (types.bh:64-68): type identity is program-wide.
+- module_nodes and module_names (program.bh:157-158): the module index.
+- structs, fields, enums, variants, variant_params, funcs, params, consts and the
+  four name maps (program.bh:159-171).
+- The per-function result maps while that function is checked and emitted:
+  expr_types, bindings, let_bindings, pattern_bindings, call_targets, fn_refs,
+  const_refs, bare_variants, variant_refs, for_info, arm_info, sig_builtin,
+  arm_payloads (program.bh:164-183). Only expr_types is also needed globally, to
+  order type declarations.
+- Codegen's string table and thunk lists (codegen.bh:143-151), and the final
+  text if the output is still assembled in memory.
+- Diagnostics items and notes; source text while an error could still be
+  printed, and the line index only when one is.
+
+PHASE-LOCAL (dead after its phase; currently never reclaimed):
+
+- Toks per module (tokens.bh:44-47), and every token chunk.
+- Body AST nodes and their id lists (ast.bh:170-183).
+- Parser list builders: fields, variants, params, args, stmts, arms, elems,
+  items, and parse_unary's ops (parser.bh).
+- Chk scratch (checker.bh:147-175): env, bases, bindings, moved, used, roots,
+  views, borrows, reg, imports, use_sites, used_mods, const_used, evaluating,
+  depths, folded.
+- Codegen temporaries: Gen.stage lines, scratch and piece Bufs, every string
+  returned by cat2/cat3/cat4 and the emit helpers, and the bodies Vec once the
+  final text is joined (codegen.bh:143-152, 215-264).
+
+ACCIDENTAL (duplicated, oversized, or slack):
+
+- The token arena surviving parse. Nothing reads Toks after parse_module.
+- parse_unary allocating a two-Tok Vec on every call, including the vast
+  majority with no unary operator (parser.bh:1282).
+- check_body reallocating all five scratch Vecs for every function instead of
+  clearing them (checker.bh:2823-2827), and Chk.depths never being cleared.
+- Bind is 72 B but codegen reads only uid, decl, ty and mode (codegen.bh:860,
+  1118-1120, 3384-3396); the name, depth and span are copied into a map entry
+  per name use.
+- expr_types entries for nodes whose function has already been emitted.
+- Allocator slack: a 1,024-Tok chunk requests 73,728 B and receives a 131,072 B
+  block; a 4,096-node chunk requests 393,216 and receives 524,288; a 64-entry
+  Map[u64,Bind] block requests 6,144 and receives 8,192. Untouched tail pages do
+  not count in RSS, but the 32-byte header and the power-of-two rounding set the
+  floor for millions of small allocations.
+- Codegen keeps four copies of the C text alive at the end: per-function body,
+  bodies join, parts join, and the returned text (codegen.bh:215-264).
+- Diags.lines is 8 B per source line even when there is no diagnostic
+  (diag.bh:70-79), and io.read_all's Buf is kept beside the str copy.
+
+## Streaming architecture
+
+The unit of streaming is the top-level item, not the file. The pipeline becomes:
+
+    load module -> parse declarations (persist) -> for each function:
+        region { parse body; check body; emit body; }  -> write body
+
+with the durable outputs allocated outside the region: declaration tables,
+types, string table, thunks, prototypes, and the output sink. The language's
+`region` already frees a region's chunks and owned heap blocks on exit
+(runtime_text.bh region_enter/region_exit), and `Map.clear` already reuses a
+map's nodes across a loop (runtime_text.bh map_clear), so the mechanisms exist.
+
+Steps, in order of risk:
+
+1. Drop tokens after parse (landed). tokens.toks_release hands every chunk back
+   after parse_module, and checker.load_module calls it.
+2. Reuse instead of reallocate (landed): parser.bh:1282 starts at capacity 0,
+   checker.bh:2823-2827 clears the scratch Vecs and clears depths. The peak now
+   tracks the largest function, not the sum of all of them.
+3. Stream checker results per function: clear the per-function maps (bindings,
+   let_bindings, call_targets, ...) after codegen has emitted that function, and
+   keep only the set of expression types for the prelude.
+4. Stream codegen output: write each function body to the output file instead
+   of pushing it into bodies, and assemble the prelude at the end (or reserve it
+   first). Removes the four copies of the C text.
+5. Free body AST and body id lists after each function is emitted. This needs a
+   second arena (or a per-function region) so declarations are untouched.
+
+Target invariant: peak RSS grows with declarations plus the largest function,
+not with total body lines. It cannot be constant in program size: declaration
+tables, the type table, the interned string table and the module index all grow
+with the program. What must stop growing is the per-line body cost.
+
+Expected ceiling at 4M lines, if steps 1-5 land: about 300-500 MiB for the
+compiler, plus the largest function's tokens, AST and emitted text. The
+declaration side is roughly funcs 222k x 56 B = 12 MiB, params 444k x 72 B =
+32 MiB, name maps about 14 MiB, types and strings dependent on the program. The
+ceiling depends on the largest single function, on the number of distinct types
+and string literals, and on whether the source text and line index are kept
+(about 150 MiB at 4M lines; they are needed only to print a diagnostic).
+
+## The first step and its gate
+
+Landed: toks_release (tokens.bh:70-84) and its call in load_module
+(checker.bh:1098-1108).
+
+Gate: `python3 tools/corpus.py --boofhead build/boofhead-selfhost` is 190/190
+green; the C the modified compiler emits is byte-identical to stage 0's on 11
+programs, selfhost/main.bh included (the BOOFHEAD_KEEP_C path is the same
+content hash); and VmHWM at 261k lines falls from 561 to 486 MiB for check and
+from 82 to 69 MiB for checking the compiler itself. G6's self-compile time and
+G7's output are unaffected because the change only frees memory that is never
+read again: no path, no text, no diagnostic changes.
+
+Cost: one helper (14 lines) and one call. The risk is a later reader of Toks
+after parse; there is none today, and a dangling read would be caught by the
+corpus and by the address-sanitizer run in tools/strict.py.
+
+With all three landed fixes the same input measures 293 MiB check, 218 MiB
+parse, 467 MiB asm and 519 MiB C emit, and selfhost/main.bh checks in 44 MiB.
+
+## Where streaming is genuinely hard
+
+- Type declaration order. codegen.type_order reads every expr_types entry
+  before the first body is emitted (codegen.bh:170-191), and the output puts
+  the type block before the prototypes and bodies (codegen.bh:244-264). Emitting
+  a function as soon as it is checked means either keeping the AST until all
+  bodies are checked, or buffering the body text and assembling the prelude
+  afterwards, or changing the order, which changes the artifact and breaks G5.
+- One flat AST arena. Node ids are program-wide (PORT.md, Data model), and
+  declarations and bodies share one arena (ast.bh:170-183). Freeing a body means
+  a second arena or a per-item id space, and every map key, diagnostic span and
+  codegen lookup crosses that boundary. This is the invasive part.
+- The codegen interface returns one str (codegen.bh:154-164) and main hashes
+  then writes it (main.bh:776-791, 1438-1466). Streaming requires a file sink
+  and changes the driver contract.
+- Whole-program string interning walks every module before emitting
+  (codegen.bh:320-354), so the string table is inherently program-sized.
+- check_unused and check_entry run after every body (checker.bh:6040-6046) and
+  need whole-program use facts. The tables are small, but they force all bodies
+  to be checked before the final diagnostics.
+- Constant evaluation walks declaration ASTs across modules (checker.bh
+  eval_const), so declaration nodes cannot be dropped with the bodies.
+- Region escape rules: a string built inside a per-item region cannot be
+  returned. The durable output must be copied into an outer Buf, whose buffer
+  must be allocated outside the region or pre-reserved before entering it.
+- The heap free list keeps freed blocks resident up to 64 MiB
+  (BOOFHEAD_HEAP_CACHE_BYTES): releasing the 112 MiB token arena saved 75 MiB,
+  not 112. Only a region exit returns the rest.

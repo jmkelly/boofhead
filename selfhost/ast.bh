@@ -192,7 +192,9 @@ fn ids_init() -> IdArena {
 
 fn ids_push(a: mut IdArena, id: u32) -> u64 {
   let at: u64 = a.len;
-  if at & id_chunk_mask == 0 {
+  // A rolled back arena keeps its chunks, so an index inside an existing
+  // chunk reuses it instead of pushing an empty one.
+  if at >> id_chunk_shift >= a.chunks.len {
     call vec.push(mut a.chunks, vec.with_cap(id_chunk_size));
   }
   call vec.push(mut a.chunks[at >> id_chunk_shift], id);
@@ -202,12 +204,56 @@ fn ids_push(a: mut IdArena, id: u32) -> u64 {
 
 fn nodes_push(a: mut NodeArena, n: Node) -> u64 {
   let at: u64 = a.len;
-  if at & node_chunk_mask == 0 {
+  if at >> node_chunk_shift >= a.chunks.len {
     call vec.push(mut a.chunks, vec.with_cap(node_chunk_size));
   }
   call vec.push(mut a.chunks[at >> node_chunk_shift], n);
   set a.len = at + 1;
   ret at;
+}
+
+// Roll an arena back to `mark`. The chunk holding the mark is shortened with
+// pops, and every later chunk is emptied, so the next push lands at the mark.
+fn nodes_truncate(a: mut NodeArena, mark: u64) -> unit {
+  let keep_chunk: u64 = mark >> node_chunk_shift;
+  let keep_at: u64 = mark & node_chunk_mask;
+  let c: u64 = keep_chunk;
+  while c < a.chunks.len {
+    let want: u64 = 0;
+    if c == keep_chunk {
+      set want = keep_at;
+    }
+    while a.chunks[c].len > want {
+      match vec.pop(mut a.chunks[c]) {
+        Some(_n) => {},
+        None => {}
+      }
+    }
+    set c = c + 1;
+  }
+  set a.len = mark;
+  ret ();
+}
+
+fn ids_truncate(a: mut IdArena, mark: u64) -> unit {
+  let keep_chunk: u64 = mark >> id_chunk_shift;
+  let keep_at: u64 = mark & id_chunk_mask;
+  let c: u64 = keep_chunk;
+  while c < a.chunks.len {
+    let want: u64 = 0;
+    if c == keep_chunk {
+      set want = keep_at;
+    }
+    while a.chunks[c].len > want {
+      match vec.pop(mut a.chunks[c]) {
+        Some(_n) => {},
+        None => {}
+      }
+    }
+    set c = c + 1;
+  }
+  set a.len = mark;
+  ret ();
 }
 
 fn set_text(a: mut Ast, i: u64, v: str) -> unit {
@@ -240,8 +286,21 @@ fn set_c(a: mut Ast, i: u64, v: u32) -> unit {
   ret ();
 }
 
+// `d` is free for every node kind the parser builds, so the checker keeps a
+// node's resolved type here (as type id + 1, since unit is id 0) instead of in
+// a side map.
+fn set_d(a: mut Ast, i: u64, v: u32) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].d = v;
+  ret ();
+}
+
 fn set_flags(a: mut Ast, i: u64, v: u32) -> unit {
   set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].flags = v;
+  ret ();
+}
+
+fn set_end(a: mut Ast, i: u64, v: u64) -> unit {
+  set a.nodes.chunks[i >> node_chunk_shift][i & node_chunk_mask].end = v;
   ret ();
 }
 
@@ -306,6 +365,7 @@ fn node_start(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> nod
 fn node_end(a: view Ast, id: u32) -> u64 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].end; }
 fn node_flags(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].flags; }
 fn node_a(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].a; }
+fn node_d(a: view Ast, id: u32) -> u32 { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].d; }
 fn node_text(a: view Ast, id: u32) -> str { ret a.nodes.chunks[id as u64 >> node_chunk_shift][id as u64 & node_chunk_mask].text; }
 
 fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {
@@ -318,6 +378,70 @@ fn kid(a: view Ast, node_id: u32, i: u64) -> u32 {
 fn kid_count(a: view Ast, node_id: u32) -> u64 {
   ret a.nodes.chunks[node_id as u64 >> node_chunk_shift]
     [node_id as u64 & node_chunk_mask].list_len as u64;
+}
+
+// The string literals of a subtree in the host's field order. Codegen's sN
+// numbering depends on this order, so the traversal lives beside the node
+// kinds it walks.
+fn collect_lits(a: view Ast, id: u32, out: mut Vec[str]) -> unit {
+  if id == 0 {
+    ret ();
+  }
+  let n: Node = node(a, id);
+  if n.kind == nk_str {
+    call vec.push(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_field_expr or n.kind == nk_unary or n.kind == nk_cast
+    or n.kind == nk_paren or n.kind == nk_for_iter or n.kind == nk_ret
+    or n.kind == nk_call_stmt or n.kind == nk_region or n.kind == nk_field_init {
+    call collect_lits(a, n.a, mut out);
+    ret ();
+  }
+  if n.kind == nk_let {
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_index or n.kind == nk_binary or n.kind == nk_for_range
+    or n.kind == nk_for or n.kind == nk_set or n.kind == nk_while
+    or n.kind == nk_arm {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    call collect_lits(a, n.c, mut out);
+    ret ();
+  }
+  if n.kind == nk_array {
+    call collect_lits_list(a, id, mut out);
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_match {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits_list(a, id, mut out);
+    ret ();
+  }
+  if n.kind == nk_call or n.kind == nk_struct_lit or n.kind == nk_variant_lit
+    or n.kind == nk_pvariant or n.kind == nk_block {
+    call collect_lits_list(a, id, mut out);
+    ret ();
+  }
+  ret ();
+}
+
+fn collect_lits_list(a: view Ast, id: u32, out: mut Vec[str]) -> unit {
+  let count: u64 = kid_count(a, id);
+  let i: u64 = 0;
+  while i < count {
+    call collect_lits(a, kid(a, id, i), mut out);
+    set i = i + 1;
+  }
+  ret ();
 }
 
 fn count(a: view Ast) -> u64 {

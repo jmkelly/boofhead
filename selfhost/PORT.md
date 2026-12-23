@@ -119,7 +119,7 @@ anything else. The fields, in contract terms:
   count into `params: Vec[Bind]`, return type id, the `pure` bit, and declaration node id.
 - `consts`: `Vec` in collection order. A `Const` carries module, name, type id,
   value kind, `has_value`, integer value, string value, and declaration node id.
-- `expr_types: Map[u64, u32]` keyed by node id.
+- `expr_type_set: Map[u32, bool]`, the expression types; a node's resolved type is its `d` field (id + 1).
 - `bindings`, `let_bindings`, `pattern_bindings`: `Map[u64, Bind]`, for names, `let`
   statements, and patterns.
 - `call_targets: Map[u64, Target]`. A target is `Direct` with a func index,
