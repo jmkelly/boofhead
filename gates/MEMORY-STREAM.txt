@@ -553,3 +553,40 @@ extrapolation.
 
 The projection is confirmed: 4,114 MiB against 4.1 GiB, within half a percent.
 The C path was not attempted; its projection is 9.8 GiB.
+
+# The asm path, streamed
+
+asm.generate emitted every function into one Buf and returned a copy of it.
+It now follows the same lifecycle as the C path: gen_begin writes the head
+(.text and the .file lines), emit_body emits one checked function and drains it,
+gen_finish writes the tail (boofhead_main, thunk bodies, .data, .rodata), and
+the text goes to a file that assemble_s consumes. drain folds each chunk into
+the running FNV-1a, so the .s content-addressed name and the native cache key
+are the same as before. The Asm tables that outlive a body stay global: data,
+vars, thunk_body, strings, floats, masks, thunks.
+
+One necessary rename: par and task thunk symbols were named from the call node
+id, which body arenas now reuse. They use an Asm counter. The nine examples
+still produce byte-identical binaries; task_region_exit_join and par_map
+differ from the old compiler only in those symbols and both run correctly, and
+G7 covers them. Assembly text is otherwise unchanged.
+
+Native path RSS, VmHWM, MiB, with --cc true so only the compiler is measured.
+
+| shape | lines | before | after |
+| --- | ---: | ---: | ---: |
+| S1 | 260,620 | 1,198 | 801 |
+| S1 | 1,000,000 | 4,375 | 3,064 |
+
+4M asm projection from the S1 points: 3.06 MiB per 1,000 lines, about 12.0 GiB,
+down from 16.9 GiB. The asm path stays above the C path because its per-node
+text and label tables are larger; the same region escape audit applies.
+
+Operational note: the streamed body file is left in the temp directory (no
+unlink). At 1M lines one compile leaves about 100 MiB, and repeated runs filled
+the 7.7 GiB tmpfs twice during these measurements; a full temp root shows up as
+spurious corpus and bootstrap failures, so it is cleaned between runs.
+
+Gates: G7 agreement, 114 of 114 programs, 0 unsupported, native stages 1, 2 and
+3 byte identical; corpus 190/190; bootstrap --check current after the two-pass
+discipline.

@@ -1247,6 +1247,55 @@ fn compile_to_asm(root: str, why: mut str, opt: u32) -> Opt[str] {
   ret Some(text);
 }
 
+// The same for the streamed asm path: each body is checked, emitted to a file
+// and reclaimed before the next. `why` is set when the backend refuses one.
+fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[CEmit] {
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  let st: Chk = checker.chk_init(checker.dir_name(root));
+  set st.stream_bodies = true;
+  if not checker.prepare_root(mut st, mut p, mut d, root) {
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+    }
+    ret None;
+  }
+  let stamp: u64 = time.mono();
+  let path: str = temp_path_hash(stamp, ".s.tmp");
+  let a: Asm = asm.gen_begin(p, d, opt);
+  let notes: Vec[Comment] = vec.with_cap(1);
+  match io.open(path, Write) {
+    Ok(f) => {
+      call asm.drain(mut a, f);
+      while true {
+        let job: BodyJob = checker.body_open(mut st, mut a.p, mut d, mut notes);
+        if not job.ok {
+          break;
+        }
+        call asm.emit_body(mut a, f, job.func);
+        call checker.body_close(mut st, mut a.p, job);
+        if a.why.len > 0 {
+          break;
+        }
+      }
+      if a.why.len == 0 {
+        call asm.gen_finish(mut a, f);
+      }
+      let _closed: Res[unit, IoErr] = io.close(f);
+    },
+    Err(_e) => { ret None; }
+  }
+  if a.why.len > 0 {
+    set why = a.why;
+    ret None;
+  }
+  if diag.error_count(d) > 0 {
+    call emit_diagnostics(d, false);
+    ret None;
+  }
+  ret Some(CEmit { hash: a.hash, path: path });
+}
+
 // True when `path` opens for reading. Boofhead-0 has no stat or file test, so this is
 // the existence check the runtime object cache uses.
 fn path_exists(path: str) -> bool {
@@ -1323,11 +1372,7 @@ fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
 }
 
 // Assemble and link one emitted text at `out`; `body_hash` is its FNV-1a hash.
-fn assemble_text(body: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
-  let spath: str = temp_path_hash(body_hash, ".s");
-  if not write_text(spath, body) {
-    ret 3;
-  }
+fn assemble_s(spath: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let opath: str = "";
   match rt {
     Some(value) => { set opath = value; },
@@ -1390,10 +1435,10 @@ fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: s
 
 fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[str] = compile_to_asm(root, mut why, opt);
-  let body: str = "";
-  match text {
-    Some(value) => { set body = value; },
+  let made: Opt[CEmit] = compile_asm_stream(root, opt, mut why);
+  let artifact: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(value) => { set artifact = value; },
     None => {
       if why.len > 0 {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
@@ -1402,7 +1447,13 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 1;
     }
   }
-  let body_hash: u64 = str.hash(body);
+  let body_hash: u64 = artifact.hash;
+  let spath: str = temp_path_hash(body_hash, ".s");
+  if not path_exists(spath) {
+    if install(artifact.path, spath) != 0 {
+      ret 3;
+    }
+  }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
@@ -1414,7 +1465,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       ret 0;
     }
   }
-  let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, out, cc);
+  let status: i32 = assemble_s(spath, body_hash, rt_text, rt_h, out, cc);
   if status == 0 and cache_on {
     call cache_store(key, out);
   }
@@ -1564,10 +1615,10 @@ fn run_binary(bin: str, tail: view Vec[str]) -> i32 {
 
 fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let why: str = "";
-  let text: Opt[str] = compile_to_asm(root, mut why, opt);
-  let body: str = "";
-  match text {
-    Some(value) => { set body = value; },
+  let made: Opt[CEmit] = compile_asm_stream(root, opt, mut why);
+  let artifact: CEmit = CEmit { hash: 0, path: "" };
+  match made {
+    Some(value) => { set artifact = value; },
     None => {
       if why.len > 0 {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
@@ -1577,7 +1628,13 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
     }
   }
   let cc: str = choose_cc("");
-  let body_hash: u64 = str.hash(body);
+  let body_hash: u64 = artifact.hash;
+  let spath: str = temp_path_hash(body_hash, ".s");
+  if not path_exists(spath) {
+    if install(artifact.path, spath) != 0 {
+      ret 3;
+    }
+  }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
@@ -1585,7 +1642,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let bin: str = cached_binary(key);
   if bin.len == 0 {
     set bin = temp_path_hash(native_h, exe_suffix());
-    let status: i32 = assemble_text(body, body_hash, rt_text, rt_h, bin, cc);
+    let status: i32 = assemble_s(spath, body_hash, rt_text, rt_h, bin, cc);
     if status != 0 {
       ret status;
     }
