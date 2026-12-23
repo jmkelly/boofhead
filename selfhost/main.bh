@@ -32,6 +32,9 @@ const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--f
 // in the written program, so it is a doubled backslash in this source.
 const new_main_text: str = "use io;\n\nfn main() -> i32 {\n  call io.print(\"hello, boofhead\\n\");\n  ret 0;\n}\n";
 
+// The passing starter test `boofhead new` writes beside it.
+const new_test_text: str = "fn main() -> i32 {\n  ret 0;\n}\n";
+
 const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
 const char_slash: u8 = 0x2f;
@@ -1129,8 +1132,9 @@ fn path_join(dir: str, name: str) -> str {
   ret buf.take_str(out);
 }
 
-// `boofhead new <dir>` writes `<dir>/main.bh`. An existing path is refused before
-// anything is created, so the command overwrites neither a file nor a directory.
+// `boofhead new <dir>` writes `<dir>/main.bh` and `<dir>/main_test.bh`. An existing
+// path is refused before anything is created, so the command overwrites neither a
+// file nor a directory.
 fn cmd_new(argv: view Vec[str], start: u64) -> i32 {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(2);
@@ -1158,6 +1162,9 @@ fn cmd_new(argv: view Vec[str], start: u64) -> i32 {
     ret 3;
   }
   if not write_text(path_join(dir, "main.bh"), new_main_text) {
+    ret 3;
+  }
+  if not write_text(path_join(dir, "main_test.bh"), new_test_text) {
     ret 3;
   }
   ret 0;

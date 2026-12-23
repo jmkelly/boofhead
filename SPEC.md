@@ -1177,7 +1177,7 @@ values, which is the whole assertion mechanism. `--deny=nondet` rejects a progra
 imports `io`, `os`, `time`, or `rand`, because those modules are the only ones that touch
 the outside world. The rejection is `E0209`, with a zero-length span on the root file.
 
-`boofhead new <dir>` creates the directory and writes a starter `<dir>/main.bh`; an existing path is refused with exit 2 and nothing is overwritten.
+`boofhead new <dir>` creates the directory and writes a starter `<dir>/main.bh` and `<dir>/main_test.bh`; an existing path is refused with exit 2 and nothing is overwritten.
 
 ---
 

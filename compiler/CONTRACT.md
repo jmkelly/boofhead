@@ -44,7 +44,7 @@ the child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` ch
 the program imports none of `io`, `os`, `time`, `rand`. With no root it discovers
 `*_test.bh` below the current directory, skipping hidden directories and `build/`, runs
 each in path order, and reports `ok` or `FAIL` per file plus a summary. The `new`
-command makes the directory and its starter `main.bh`, refusing an existing path.
+command makes the directory and its `main.bh` and `main_test.bh` starters, refusing an existing path.
 
 `--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
 e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path whose first 20 bytes must match that row; only a match is renamed to `-o`, and a mismatch is
