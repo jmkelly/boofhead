@@ -53,7 +53,8 @@ struct Asm {
   p: Program,
   srcs: Vec[FileRef],
   marks: Vec[u64],
-  out: Buf,
+  parts: Vec[Buf],
+  part: u64,
   data: Vec[str],
   cold: Vec[str],
   vars: Vec[str],
@@ -103,8 +104,15 @@ struct Asm {
   why: str
 }
 
-fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
+fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32, want_parts: u64) -> Asm {
   let q: Program = p;
+  let part_count: u64 = split_count(want_parts, q.funcs.len);
+  let part_bufs: Vec[Buf] = vec.with_cap(part_count);
+  let pi: u64 = 0;
+  while pi < part_count {
+    call vec.push(mut part_bufs, buf.init());
+    set pi = pi + 1;
+  }
   let i64_ty: u32 = types.prim(mut q.types, "i64");
   let f64_ty: u32 = types.prim(mut q.types, "f64");
   let u8_ty: u32 = types.prim(mut q.types, "u8");
@@ -115,7 +123,8 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32) -> Asm {
     p: q,
     srcs: srcs,
     marks: marks,
-    out: buf.init(),
+    parts: part_bufs,
+    part: 0,
     data: vec.with_cap(32),
     cold: vec.with_cap(16),
     vars: vec.with_cap(4),
@@ -173,6 +182,35 @@ fn fail(a: mut Asm, what: str) -> unit {
   ret ();
 }
 
+// The fewest functions one assembly part may hold. A small program stays in one
+// part: the split only pays when each part is large enough to assemble on its own.
+const min_funcs_per_part: u64 = 32;
+
+// How many assembly parts the emitted text is split into. `want` comes from the
+// worker count and is capped by the program size: a part needs enough functions
+// to be worth a process, and the artifact only changes when the count does.
+fn split_count(want: u64, funcs: u64) -> u64 {
+  let k: u64 = want;
+  let most: u64 = funcs / min_funcs_per_part;
+  if k > most {
+    set k = most;
+  }
+  if k < 1 {
+    set k = 1;
+  }
+  ret k;
+}
+
+// A data label referenced across parts cannot start with `.L`: the assembler
+// drops those from the object's symbol table and another part's reference would
+// go unresolved. Part 0 defines the datum; every part may reference it.
+fn shared_name(a: view Asm, name: str) -> str {
+  if a.parts.len <= 1 {
+    ret name;
+  }
+  ret codegen.cat2("S_", str.sub(name, 2, name.len));
+}
+
 // ------------------------------------------------------------------- text
 
 fn raw(a: mut Asm, text: str) -> unit {
@@ -197,8 +235,8 @@ fn raw(a: mut Asm, text: str) -> unit {
 }
 
 fn emit_out(a: mut Asm, text: str) -> unit {
-  call buf.push_str(mut a.out, text);
-  call buf.push(mut a.out, 10);
+  call buf.push_str(mut a.parts[a.part], text);
+  call buf.push(mut a.parts[a.part], 10);
   ret ();
 }
 
@@ -227,13 +265,14 @@ fn hex_text(value: u64) -> str {
 // One string constant in .rodata, interned by its bytes, referenced by label.
 fn str_label(a: mut Asm, text: str) -> str {
   match map.get(a.strings, text) {
-    Some(k) => { ret codegen.cat2(".Lstr", codegen.deci(k)); },
+    Some(k) => { ret shared_name(a, codegen.cat2(".Lstr", codegen.deci(k))); },
     None => {}
   }
   let index: u64 = a.data.len;
   call map.set(mut a.strings, text, index);
+  let name: str = shared_name(a, codegen.cat2(".Lstr", codegen.deci(index)));
   let out: Buf = buf.init();
-  call buf.push_str(mut out, codegen.cat2(".Lstr", codegen.deci(index)));
+  call buf.push_str(mut out, name);
   call buf.push_str(mut out, ": .asciz \"");
   let i: u64 = 0;
   while i < text.len {
@@ -254,8 +293,11 @@ fn str_label(a: mut Asm, text: str) -> str {
     set i = i + 1;
   }
   call buf.push_str(mut out, "\"");
+  if a.parts.len > 1 {
+    call vec.push(mut a.data, codegen.cat2(".globl ", name));
+  }
   call vec.push(mut a.data, buf.str(out));
-  ret codegen.cat2(".Lstr", codegen.deci(index));
+  ret name;
 }
 
 fn file_path(a: view Asm, file: u32) -> str {
@@ -758,14 +800,18 @@ fn float_datum(a: view Asm, text: str, t: u32) -> str {
 fn float_label(a: mut Asm, text: str, t: u32) -> str {
   let key: str = codegen.cat2(codegen.cat2(fx(a, t), " "), text);
   match map.get(a.floats, key) {
-    Some(k) => { ret codegen.cat2(".Lnum", codegen.deci(k)); },
+    Some(k) => { ret shared_name(a, codegen.cat2(".Lnum", codegen.deci(k))); },
     None => {}
   }
   let index: u64 = a.data.len;
   call map.set(mut a.floats, key, index);
+  let name: str = shared_name(a, codegen.cat2(".Lnum", codegen.deci(index)));
   let datum: str = float_datum(a, text, t);
-  call vec.push(mut a.data, codegen.cat3(codegen.cat2(".Lnum", codegen.deci(index)), ": ", datum));
-  ret codegen.cat2(".Lnum", codegen.deci(index));
+  if a.parts.len > 1 {
+    call vec.push(mut a.data, codegen.cat2(".globl ", name));
+  }
+  call vec.push(mut a.data, codegen.cat3(name, ": ", datum));
+  ret name;
 }
 
 // A bit pattern the SSE ops need on their own, such as the floating sign mask.
@@ -773,13 +819,16 @@ fn float_label(a: mut Asm, text: str, t: u32) -> str {
 // to the register width and aligned for it.
 fn mask_label(a: mut Asm, t: u32, bits: str) -> str {
   match map.get(a.masks, bits) {
-    Some(k) => { ret codegen.cat2(".Lmsk", codegen.deci(k)); },
+    Some(k) => { ret shared_name(a, codegen.cat2(".Lmsk", codegen.deci(k))); },
     None => {}
   }
   let index: u64 = a.data.len;
   call map.set(mut a.masks, bits, index);
-  let label: str = codegen.cat2(".Lmsk", codegen.deci(index));
+  let label: str = shared_name(a, codegen.cat2(".Lmsk", codegen.deci(index)));
   call vec.push(mut a.data, ".align 16");
+  if a.parts.len > 1 {
+    call vec.push(mut a.data, codegen.cat2(".globl ", label));
+  }
   if is_f32_ty(a, t) {
     call vec.push(mut a.data, codegen.cat3(label, ": ", codegen.cat3(".long ", bits, ", 0, 0, 0")));
   } else {
@@ -6545,6 +6594,10 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   let decl: Node = ast.node(a.p.ast, f.decl);
   let pos: Pos = node_pos(a, decl);
   call emit_out(mut a, "");
+  // A part other than the one holding this function may call it.
+  if a.parts.len > 1 {
+    call emit_out(mut a, codegen.cat2(".globl ", name));
+  }
   call emit_out(mut a, codegen.cat2(name, ":"));
   call emit_out(mut a, "  pushq %rbp");
   call emit_out(mut a, "  movq %rsp, %rbp");
@@ -6618,31 +6671,66 @@ fn function(a: mut Asm, f: FuncRec) -> unit {
   ret ();
 }
 
-fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
+fn generate(p: Program, d: view Diags, why: mut str, opt: u32, want_parts: u64) -> Vec[str] {
   let srcs: Vec[FileRef] = diag.snapshot_sources(d);
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
-  let a: Asm = asm_init(q, srcs, marks, opt);
-  call emit_out(mut a, ".text");
-  // One .file directive per source file, so the line table can name it. The
-  // numbers match the FileRef indices used by node_pos (1-based for as).
+  let a: Asm = asm_init(q, srcs, marks, opt, want_parts);
+  // Every part opens with the same .text and .file lines: the .loc numbers in
+  // each part refer to this table, and every part is assembled on its own.
   let fi: u64 = 0;
-  while fi < a.srcs.len {
-    call emit_out(mut a, codegen.cat4(".file ", codegen.deci(fi + 1), " \"", codegen.cat2(a.srcs[fi].path, "\"")));
+  while fi < a.parts.len {
+    set a.part = fi;
+    call emit_out(mut a, ".text");
+    // One .file directive per source file, so the line table can name it. The
+    // numbers match the FileRef indices used by node_pos (1-based for as).
+    let fj: u64 = 0;
+    while fj < a.srcs.len {
+      call emit_out(mut a, codegen.cat4(".file ", codegen.deci(fj + 1), " \"", codegen.cat2(a.srcs[fj].path, "\"")));
+      set fj = fj + 1;
+    }
     set fi = fi + 1;
   }
+  set a.part = 0;
+  let nfuncs: u64 = a.p.funcs.len;
+  // Balance by source span: function bodies differ by two orders of magnitude,
+  // and a count split leaves one part carrying most of the text.
+  let total: u64 = 0;
   let i: u64 = 0;
-  while i < a.p.funcs.len {
+  while i < nfuncs {
     let f: FuncRec = program.func_at(a.p, i as u32);
-    if f.decl != 0 and a.why.len == 0 {
-      call function(mut a, f);
+    if f.decl != 0 {
+      let n: Node = ast.node(a.p.ast, f.decl);
+      set total = total + (n.end - n.start) + 1;
     }
     set i = i + 1;
   }
+  let cum: u64 = 0;
+  set i = 0;
+  while i < nfuncs {
+    let f: FuncRec = program.func_at(a.p, i as u32);
+    if f.decl != 0 and a.why.len == 0 {
+      // Contiguous parts in function order: linking them in part order then
+      // lays the text out exactly as the serial build does.
+      let j: u64 = (cum * a.parts.len) / total;
+      if j >= a.parts.len {
+        set j = a.parts.len - 1;
+      }
+      set a.part = j;
+      call function(mut a, f);
+      let n: Node = ast.node(a.p.ast, f.decl);
+      set cum = cum + (n.end - n.start) + 1;
+    }
+    set i = i + 1;
+  }
+  set a.part = 0;
   if a.why.len > 0 {
     set why = a.why;
-    ret "";
+    ret vec.with_cap(0);
   }
+  // `boofhead_main` and the thunks go after every function, in the last part,
+  // so linking the parts in order lays out .text exactly as the serial build.
+  set a.part = a.parts.len - 1;
   let main_sym: str = codegen.cat4("F_", a.p.root, "_", "main");
   call emit_out(mut a, "");
   call emit_out(mut a, ".globl boofhead_main");
@@ -6659,10 +6747,17 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
 
   set i = 0;
   while i < a.thunk_body.len {
-    call emit_out(mut a, a.thunk_body[i]);
+    let line: str = a.thunk_body[i];
+    // The thunks live in part 0 and other parts call them, so their entry
+    // labels have to survive in the symbol table.
+    if a.parts.len > 1 and is_entry_label(line) {
+      call emit_out(mut a, codegen.cat2(".globl ", str.sub(line, 0, line.len - 1)));
+    }
+    call emit_out(mut a, line);
     set i = i + 1;
   }
   if a.vars.len > 0 {
+    set a.part = 0;
     call emit_out(mut a, ".data");
     set i = 0;
     while i < a.vars.len {
@@ -6670,6 +6765,7 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
       set i = i + 1;
     }
   }
+  set a.part = 0;
   call emit_out(mut a, ".section .rodata");
   set i = 0;
   while i < a.data.len {
@@ -6677,5 +6773,20 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32) -> str {
     set i = i + 1;
   }
   call emit_out(mut a, ".section .note.GNU-stack,\"\",@progbits");
-  ret buf.str(a.out);
+  let out: Vec[str] = vec.with_cap(a.parts.len);
+  set i = 0;
+  while i < a.parts.len {
+    call vec.push(mut out, buf.str(a.parts[i]));
+    set i = i + 1;
+  }
+  ret out;
+}
+
+// A thunk entry label: a bare name and a colon, never one of the local `.L`
+// labels an instruction body may carry.
+fn is_entry_label(line: str) -> bool {
+  if line.len < 2 or line[0] == 32 or line[0] == 46 {
+    ret false;
+  }
+  ret line[line.len - 1] == 58;
 }

@@ -42,7 +42,9 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 320
-TOTAL_BUDGET = 5200
+# 5200 was exact before CONTRACT.md documented the parallel assembly split;
+# 5210 is that 3-line note plus the same small margin.
+TOTAL_BUDGET = 5210
 SHINGLE = 10
 
 failures = []
