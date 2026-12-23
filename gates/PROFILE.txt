@@ -1,0 +1,228 @@
+# Front-end CPU profile at 260k lines
+
+Date: 2026-12-23 (UTC)
+Host: omarchy, Linux 7.3.6-11-omarchy x86_64, 12 threads
+      (Intel i7-10810U, 6 cores / 2 threads each), 15 GiB, shared with other agents
+Compiler: ./boofhead (stage 0, boofhead-c) and cc (GCC) 16.2.1
+Workload: /tmp/opencode/profile_260k.bh, 260,620 lines: 260,619 one-line
+          functions `fn f<i>(x: i64) -> i64 { ret x + 0; }` plus
+          `fn main() -> i32 { ret 0; }`. `check` exits 0.
+          sha256 f5c528d1c7342f34ebcca211751391ca7888ef3a4267506d46db828dc5e00841
+
+One measured run of the profiled binary: wall 4.85 s, user 3.36 s, sys 1.46 s,
+max RSS 2,126.8 MiB, 543,752 minor faults, 0 major faults. The host is shared,
+so wall time is noisy (the 3.7-4.5 s figure for this size came from a quieter
+moment); sample shares are stable run to run because ITIMER_PROF counts this
+process's CPU time only.
+
+## Commands
+
+```
+mkdir -p /tmp/opencode/boofhead-cache-perf
+BOOFHEAD_CACHE=/tmp/opencode/boofhead-cache-perf BOOFHEAD_TMPDIR=/tmp/opencode \
+  ./boofhead run examples/hello.bh
+
+python3 - <<'EOF'
+p = "/tmp/opencode/profile_260k.bh"
+with open(p, "w") as f:
+    for i in range(260619):
+        f.write(f"fn f{i}(x: i64) -> i64 {{ ret x + 0; }}\n")
+    f.write("fn main() -> i32 { ret 0; }\n")
+EOF
+
+BOOFHEAD_CACHE=/tmp/opencode/boofhead-cache-perf BOOFHEAD_TMPDIR=/tmp/opencode \
+BOOFHEAD_KEEP_C=1 ./boofhead build selfhost/main.bh --emit=c -o /tmp/opencode/compiler-profile
+# prints /tmp/opencode/boofhead-6bcd62ef84baf77d.c (4,063,088 bytes,
+#   sha256 6e4806355e63b2488fa423bcc459859d4a8331eb122ec0747e876164b5b7ccbe)
+
+cc -O2 -g -no-pie -fno-omit-frame-pointer -fno-strict-aliasing -lm \
+   -o /tmp/opencode/prof-bin /tmp/opencode/boofhead-6bcd62ef84baf77d.c tools/prof.c
+# sha256 of /tmp/opencode/prof-bin: 630afef5e2d2fdf724c5db10d28ea6ed0274e43bf6b20022be3f93f27caf5b3c
+
+setarch x86_64 -R env BOOFHEAD_CACHE=/tmp/opencode/boofhead-cache-perf \
+  BOOFHEAD_TMPDIR=/tmp/opencode BOOFHEAD_PROF_OUT=/tmp/opencode/prof-maps2.txt \
+  /tmp/opencode/prof-bin check /tmp/opencode/profile_260k.bh
+# run three times: /tmp/opencode/prof-norand.txt, prof-maps.txt, prof-maps2.txt
+
+python3 tools/prof.py /tmp/opencode/prof-bin /tmp/opencode/prof-maps2.txt --top 20
+```
+
+Correction to the brief's step 2: `build /tmp/opencode/profile_260k.bh --emit=c`
+emits the C of the 260k *program*, not of the compiler. Running
+`prof-bin check /tmp/opencode/profile_260k.bh` on that binary produced zero
+samples (it returns 0 without parsing). The profiler has to be built from the
+compiler's own emitted C, which is what `tools/prof.c` and `tools/prof.py`
+document (`check selfhost/main.bh`), so the command above builds selfhost/main.bh.
+
+## Method
+
+tools/prof.c installs SIGPROF on a 0.5 ms ITIMER_PROF timer and records the
+interrupted RIP (only the first address of each sample is used). Samples count
+CPU time, user plus system, so the tables are shares, not wall time.
+
+Three runs are aggregated: 4,485 + 4,628 + 4,846 = 13,959 samples (~7.0 s CPU).
+The runs used `setarch x86_64 -R`, so glibc is at its no-ASLR base
+0x7ffff7c00000; libc samples were attributed by offset:
+
+- [0xa4000, 0xb0000): glibc malloc/free internals
+  (between `__default_morecore` and `__libc_malloc`)
+- [0x176000, 0x177000): glibc AVX2 memcmp/strcmp
+- 0x1140cb: glibc brk (heap growth)
+
+`tools/prof.py` reports these as `?` (32.4% of the primary run) because it only
+reads symbols from prof-bin, not from shared libraries. There is no perf and no
+ptrace attach on this host.
+
+## Top 20 symbols by self samples (aggregate, 13,959 samples)
+
+```
+ self%  samples  symbol
+ 22.54     3146  libc:malloc/free internals   (page faults on fresh heap + malloc work)
+ 10.38     1449  F_lexer_emit.isra.0
+  8.89     1241  libc:memcmp/strcmp (AVX2)
+  7.10      991  F_ast_node
+  4.79      668  boofhead_map_locate.isra.0
+  4.31      602  boofhead_cmp_str
+  3.59      501  F_ast_nodes_push.constprop.0
+  2.87      401  F_ast_mk
+  1.99      278  F_lexer_lex.constprop.0.isra.0
+  1.97      275  F_parser_at_punct
+  1.91      267  F_parser_peek.constprop.0
+  1.79      250  F_ast_kid
+  1.46      204  F_checker_run_checker.isra.0
+  1.45      202  boofhead_map_set
+  0.89      124  F_parser_advance
+  0.85      119  F_lexer_is_ident_continue
+  0.79      110  F_checker_check_expr
+  0.67       94  F_parser_expect_punct
+  0.67       94  F_checker_check_module_bodies.isra.0
+  0.66       92  F_parser_expect_name
+```
+
+Per-run shares of the largest rows (run 1 / run 2 / run 3), as a noise check:
+
+```
+F_lexer_emit.isra.0        10.01  10.74  10.38
+F_ast_node                 7.18   7.28   6.85
+boofhead_map_locate        4.68   4.69   4.97
+boofhead_cmp_str           4.84   4.49   3.65
+libc:malloc/free          23.21  21.65  22.76
+libc:memcmp/strcmp         8.81   8.79   9.06
+F_ast_nodes_push           3.70   3.61   3.47
+```
+
+## Offsets inside the dominant symbols
+
+F_lexer_emit.isra.0, 1,449 samples (10.38%), spread across the token push:
+```
++0x1e6  401 (2.87% of all, 27.7% of symbol)
++0x135  139 (1.00%, 9.6%)
++0x172  133 (0.95%, 9.2%)
++0x1db  132 (0.95%, 9.1%)
++0x15a  121 (0.87%, 8.4%)
++0x1b1  121 (0.87%, 8.4%)
++0x185  103 (0.74%, 7.1%)
+```
+
+F_ast_node, 991 samples (7.10%): +0x9f 502 (3.60% of all, 50.7% of symbol),
++0xbd 64, +0xa3 58, +0xb3 56. Half the symbol is one offset, the Node copy.
+
+F_ast_nodes_push.constprop.0, 501 samples (3.59%):
++0x10f 141, +0x13b 139, +0x125 129 (together 3.0 points of all samples).
+
+F_ast_mk, 401 samples (2.87%): +0xa0 112, +0xcc 69, +0xbb 59, +0xad 49.
+
+boofhead_map_locate.isra.0, 668 samples (4.79%), no single dominant offset:
++0x320 83, +0x359 63, +0x201 45.
+
+boofhead_cmp_str, 602 samples (4.31%), no single dominant offset:
++0x8 85, +0x18 39, +0x4b 39, +0x30 36.
+
+libc malloc/free internals, 3,146 samples (22.54%), one offset dominates:
++0xa764c 2,731 (19.56% of all, 86.8% of the group); +0xa658d 86; the rest is
+spread. 0xa764c is `mov %rdx,0x8(%rsi)`, a chunk header store on newly grown
+heap. 543,752 minor faults x about 2.5 us = 1.36 s, which matches
+2,731 samples x 0.5 ms = 1.37 s: this is first-touch page-fault and kernel
+zeroing cost, not malloc's search. A run with
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1` cut minor faults to 129,628 but did not
+improve wall time (5.10 s, sys 2.11 s), so the cost tracks bytes of fresh
+anonymous memory, not the fault count.
+
+## Grouping by module (13,959 samples)
+
+```
+  self%  samples  group
+ 23.02     3213  allocator (libc malloc/free + brk)
+ 17.52     2445  arena/AST (F_ast_*)
+ 14.61     2039  string (cmp_str, str_*, buf_*, libc memcmp)
+ 14.57     2034  lexer (F_lexer_*, F_tokens_*)
+ 11.75     1640  parser (F_parser_*)
+  8.58     1198  checker (F_checker_*)
+  7.09      989  map (boofhead_map_*)
+  2.87      401  other/runtime
+```
+
+The string and lexer groups are a statistical tie (14.61 vs 14.57).
+
+## Top 3 levers
+
+Upper bounds from self samples; they are not additive because the costs overlap
+(the page-fault cost is the memory the AST arena asks for).
+
+1. Fresh anonymous memory (peak RSS). The allocator group is 23.0%; 19.6 points
+   are page faults/zeroing at libc+0xa764c and 0.5 are brk, leaving about 3.5
+   points of malloc search/split. Peak RSS is 2.1 GiB at 260k lines. Halving it,
+   or reusing arena chunks instead of growing them, would buy about 10 points of
+   front-end CPU; eliminating the growth entirely buys up to 20.
+2. AST arena hot path. 17.5% total: F_ast_node 7.1 (half at one offset, the Node
+   copy), nodes_push 3.6, mk 2.9, kid 1.8. Node is large and moves by value
+   through mk -> nodes_push and out of node(). Shrinking Node, or returning a
+   pointer/individual fields instead of the struct, buys up to about 10 points.
+3. String comparison. 14.6% total: libc memcmp 8.9 plus boofhead_cmp_str 4.3.
+   Interning identifiers to integer ids, or comparing a cached length/hash
+   before the bytes, would buy most of about 13 points.
+
+Close fourth: lexer token emission, F_lexer_emit alone 10.4% (lexer group
+14.6%), where toks_push copies an eight-field token per token.
+
+## Raw tools/prof.py output, primary run (4,846 samples, --top 20)
+
+```
+samples 4846
+ self%  samples  symbol
+ 32.44     1572  ?
+ 10.38      503  F_lexer_emit.isra.0
+  6.85      332  F_ast_node
+  4.97      241  boofhead_map_locate.isra.0
+  3.65      177  boofhead_cmp_str
+  3.47      168  F_ast_nodes_push.constprop.0
+  2.97      144  F_ast_mk
+  2.00       97  F_parser_at_punct
+  1.92       93  F_parser_peek.constprop.0
+  1.90       92  F_lexer_lex.constprop.0.isra.0
+  1.73       84  F_ast_kid
+  1.42       69  boofhead_map_set
+  1.40       68  F_checker_run_checker.isra.0
+  0.91       44  F_lexer_is_ident_continue
+  0.80       39  F_parser_advance
+  0.70       34  F_checker_check_expr
+  0.68       33  F_parser_expect_name
+  0.68       33  F_parser_at_kw
+  0.62       30  F_parser_parse_unary
+  0.62       30  boofhead_map_get
+top 20 cumulative 80.1%
+
+ self%  samples  symbol+offset
+ 32.44     1572  ?+0x0
+  3.30      160  F_ast_node+0x9f
+  3.03      147  F_lexer_emit.isra.0+0x1e6
+  1.26       61  F_ast_nodes_push.constprop.0+0x10f
+  1.05       51  F_lexer_emit.isra.0+0x172
+  0.91       44  F_lexer_emit.isra.0+0x15a
+  0.91       44  F_lexer_emit.isra.0+0x1db
+  0.89       43  F_lexer_emit.isra.0+0x135
+  0.85       41  F_ast_nodes_push.constprop.0+0x125
+  0.85       41  F_ast_mk+0xa0
+  0.80       39  F_lexer_emit.isra.0+0x1b1
+  0.74       36  F_ast_nodes_push.constprop.0+0x13b
+```
