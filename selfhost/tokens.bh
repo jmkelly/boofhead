@@ -53,7 +53,9 @@ fn toks_init() -> Toks {
 fn toks_push(a: mut Toks, kind: u32, file: u32, start: u64, end: u64,
              text: str, value: str, ival: u64, bad: bool) -> u64 {
   let at: u64 = a.len;
-  if at & tok_chunk_mask == 0 { call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size)); }
+  if at >> tok_chunk_shift >= a.chunks.len {
+    call vec.push(mut a.chunks, vec.with_cap(tok_chunk_size));
+  }
   call vec.push(mut a.chunks[at >> tok_chunk_shift], Tok {
     kind: kind, file: file, start: start, end: end,
     text: text, value: value, ival: ival, bad: bad,

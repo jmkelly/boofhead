@@ -171,7 +171,9 @@ struct Chk {
   depths: Map[u64, u32],
   const_used: Vec[CKey],
   evaluating: Vec[CKey],
-  folded: Map[u64, Fold]
+  folded: Map[u64, Fold],
+  stream_bodies: bool,
+  win: Toks
 }
 fn chk_init(root_dir: str) -> Chk {
   ret Chk {
@@ -202,6 +204,8 @@ fn chk_init(root_dir: str) -> Chk {
     const_used: vec.with_cap(4),
     evaluating: vec.with_cap(4),
     folded: map.init(),
+    stream_bodies: false,
+    win: tokens.toks_init(),
   };
 }
 // ------------------------------------------------------------------- messages
@@ -1131,7 +1135,7 @@ fn window_fill(
 // reaches the window's EOF is rolled back (AST, diagnostics, item list, cursor)
 // and retried against a doubled window; a successful item always has a token
 // past it, or the real file end, which keeps today's recovery context.
-fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
+fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool) -> u32 {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -1181,8 +1185,27 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
             let last0: u64 = state.last_end;
             let ab0: bool = state.aborted;
             let dep0: u32 = state.depth;
-            let done: bool = parser.parse_one_item(mut state, toks, mut p.ast,
-              mut d, mut items);
+            let done: bool = true;
+            if stream and parser.at_kw(state, toks, "fn") {
+              // Pass A: parse the declaration and the body for exact
+              // diagnostics, record the body range, then drop the body.
+              let n: u32 = parser.parse_fn_decl(mut state, toks, mut p.ast, mut d);
+              let bn: u64 = p.ast.nodes.len;
+              let bi: u64 = p.ast.ids.len;
+              call parser.parse_fn_body(mut state, toks, mut p.ast, mut d, n);
+              let body: u32 = ast.node(p.ast, n).b;
+              let bstart: u64 = ast.node_start(p.ast, body);
+              let bend: u64 = ast.node_end(p.ast, body);
+              call ast.set_n(mut p.ast, n as u64, bstart);
+              call ast.set_b(mut p.ast, n as u64, 0);
+              call ast.set_end(mut p.ast, n as u64, bend);
+              call ast.nodes_truncate(mut p.ast.nodes, bn);
+              call ast.ids_truncate(mut p.ast.ids, bi);
+              call vec.push(mut items, n);
+            } else {
+              set done = parser.parse_one_item(mut state, toks, mut p.ast,
+                mut d, mut items);
+            }
             if not done {
               break;
             }
@@ -1376,7 +1399,7 @@ fn visit_module(
         set i = i + 1;
         cont;
       }
-      let child: u32 = load_module(mut p, mut d, path);
+      let child: u32 = load_module(mut p, mut d, path, st.stream_bodies);
       if child == 0 {
         call err_at(mut d, "E0201", site, cat3(
           "cannot open module ", bq(target), ""
@@ -6134,11 +6157,45 @@ fn check_unused(st: mut Chk, p: mut Program, d: mut Diags) -> unit {
   ret ();
 }
 // -------------------------------------------------------------- entry points
+// Hand back everything one body left behind. The Program maps are body-keyed
+// (a node id in a body is the key), the Chk tables are per-body scratch, and
+// arm_payloads is a flat arena. expr_type_set, types, funcs, params, consts and
+// the module tables are declaration state and stay. The AST tail is truncated
+// by the caller.
+fn body_clear(st: mut Chk, p: mut Program, payloads_mark: u64) -> unit {
+  call map.clear(mut p.bindings);
+  call map.clear(mut p.let_bindings);
+  call map.clear(mut p.pattern_bindings);
+  call map.clear(mut p.call_targets);
+  call map.clear(mut p.fn_refs);
+  call map.clear(mut p.const_refs);
+  call map.clear(mut p.bare_variants);
+  call map.clear(mut p.variant_refs);
+  call map.clear(mut p.for_info);
+  call map.clear(mut p.arm_info);
+  call map.clear(mut p.sig_builtin);
+  while p.arm_payloads.len > payloads_mark {
+    let _t: Opt[u32] = vec.pop(mut p.arm_payloads);
+  }
+  call vec.clear(mut st.env);
+  call vec.clear(mut st.bases);
+  call vec.clear(mut st.bindings);
+  call vec.clear(mut st.moved);
+  call vec.clear(mut st.used);
+  call map.clear(mut st.depths);
+  call map.clear(mut st.folded);
+  call vec.clear(mut st.roots);
+  call vec.clear(mut st.views);
+  call vec.clear(mut st.borrows);
+  ret ();
+}
+
 fn check_module_bodies(
   st: mut Chk, p: mut Program, d: mut Diags, mi: u64
 ) -> unit {
   let leaf: str = module_leaf(p, mi);
   let count: u64 = ast.kid_count(p.ast, p.module_nodes[mi]);
+  let notes: Vec[Comment] = vec.with_cap(1);
   let i: u64 = 0;
   while i < count {
     let item: u32 = ast.kid(p.ast, p.module_nodes[mi], i);
@@ -6146,7 +6203,34 @@ fn check_module_bodies(
     if n.kind == nk_fn {
       let f: CLook = func_index(p, leaf, n.text);
       if f.ok {
-        call check_body(mut st, mut p, mut d, f.index);
+        if st.stream_bodies and n.b == 0 {
+          let an: u64 = p.ast.nodes.len;
+          let ai: u64 = p.ast.ids.len;
+          let ap: u64 = p.arm_payloads.len;
+          // Defensive: nothing from the previous body may alias this one's ids.
+          call body_clear(mut st, mut p, ap);
+          let src: str = d.sources[n.file as u64].data;
+          // Pass A proved the file's UTF-8, and a syntax error stops pass B.
+          call tokens.toks_reset(mut st.win);
+          call lexer.lex_range(src, n.n, n.end, n.file, mut d, mut st.win,
+            mut notes, true);
+          call tokens.toks_eof(mut st.win, n.file, n.end);
+          let ps: ParseState = ParseState {
+            pos: 0, last_end: n.n, file: n.file,
+            count: tokens.toks_len(st.win), depth: 0, aborted: false,
+          };
+          let body: u32 = parser.parse_block(mut ps, st.win, mut p.ast, mut d);
+          call ast.set_b(mut p.ast, item as u64, body);
+          call check_body(mut st, mut p, mut d, f.index);
+          // Clear b before the arena tail goes: an id past the mark must not
+          // survive in any field.
+          call ast.set_b(mut p.ast, item as u64, 0);
+          call body_clear(mut st, mut p, ap);
+          call ast.nodes_truncate(mut p.ast.nodes, an);
+          call ast.ids_truncate(mut p.ast.ids, ai);
+        } else {
+          call check_body(mut st, mut p, mut d, f.index);
+        }
       }
     }
     set i = i + 1;
@@ -6178,7 +6262,24 @@ fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
 }
 fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
   let st: Chk = chk_init(dir_name(root_path));
-  let root: u32 = load_module(mut p, mut d, root_path);
+  let root: u32 = load_module(mut p, mut d, root_path, false);
+  if root == 0 {
+    let file: u32 = diag.add_phantom_source(mut d, root_path);
+    call diag.error(mut d, "E0201", file, 0, 0,
+      cat("cannot open ", bq(root_path)));
+    ret ();
+  }
+  call run_checker(mut st, mut p, mut d, root);
+  ret ();
+}
+
+// `check` only: bodies are checked one at a time and their phase-local state
+// is handed back after each one. The build paths keep check_root because
+// codegen reads what this clears.
+fn check_root_stream(p: mut Program, root_path: str, d: mut Diags) -> unit {
+  let st: Chk = chk_init(dir_name(root_path));
+  set st.stream_bodies = true;
+  let root: u32 = load_module(mut p, mut d, root_path, true);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0,

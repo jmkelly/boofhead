@@ -364,3 +364,58 @@ lever is the body arena and per-function reclamation, not more lexer work.
 Gates: corpus 190/190, G5 fixpoint (98,131 C lines identical from stages 0, 1
 and 2, fmt and grammar parity), bootstrap --check current after the two-pass
 discipline, 11-program C byte identity.
+
+# Declaration/body split for `check`, landed
+
+`check` now runs two passes over the same windowed loader. `build` and `run`
+keep the old single pass, because codegen reads what pass B clears.
+
+Pass A, once: load modules in the existing DFS order and parse one item at a
+time. A `fn` is parsed in two calls, `parse_fn_decl` (signature, fn node and
+parameter list) then `parse_fn_body` (the block). The body range is recorded in
+the fn node (`n` is the block start, `end` is the block end, which is the item
+end), `b` is cleared, and the node and id arenas are truncated back to the mark
+taken after the declaration. Parsing the body keeps the diagnostics exact, so a
+body syntax error still suppresses all semantic checking as it did when every
+body was parsed up front. Then collect_items and resolve_signatures run.
+
+Pass B, in module_nodes order then item order: re-parse one body from its
+recorded range into the arena tail, set fn.b, check it, clear, and truncate.
+The cost is that every body is parsed twice: S1 at 261k lines went from about
+8.5 s to about 10.4 s (median of three, shared host, so the spread is wide).
+
+The reset invariant, enforced after every body:
+
+> After body_clear, no live value holds a node id at or past the mark. fn.b is
+> 0, every body-keyed Program map is empty, arm_payloads is truncated, and the
+> Chk scratch is empty; only then are the node and id arenas truncated to the
+> mark.
+
+Node ids in a body are reused by the next body, so a stale entry would
+silently alias it; body_clear also runs defensively at item start. What
+persists is declaration state only: types, expr_type_set (type ids, not node
+ids), funcs, params, consts, module tables, and diagnostics, which carry
+file/start/end and never a node id. Types has no copy living across a mutation
+in this path (the only `Types` locals are its own initialisers), so no
+copy-back is needed. deny_nondet is not affected: `check` has no --deny, and
+the deny path keeps using check_root.
+
+RSS, VmHWM, medians.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S1 | 260,620 | 500 MiB | 284 MiB | 216 MiB |
+| S1 | 1,000,000 | 1,876 MiB | 1,049 MiB | 827 MiB |
+| S2 | 261,010 | 237 MiB | 44 MiB | 193 MiB |
+| compiler itself | 26,062 | 49 MiB | 26 MiB | 23 MiB |
+
+New 4M projection from the S1 points: (1,049 - 284) / 739,380 = 1.04 MiB per
+1,000 lines, so 4M is about 4.1 GiB for check, from 7.3 GiB before the split
+and 8.7 GiB before item windows. The first attempt at this split measured 1,343
+MiB at 261k instead of 284 because toks_push still pushed a fresh chunk at
+index zero after a reset; the reuse condition now lives in every chunked arena
+(ast nodes, ast ids, toks) and that was the whole regression.
+
+Gates: corpus 190/190 including error spans, G5 fixpoint (98,380 C lines
+identical from stages 0, 1 and 2, fmt and grammar parity), bootstrap --check
+current after the two-pass discipline, 11-program C byte identity.

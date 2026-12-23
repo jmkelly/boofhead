@@ -583,7 +583,10 @@ fn parse_enum(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
   ret n;
 }
 
-fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+// The signature half of a function item: the fn node and its parameter list,
+// placed before the body. A caller that may truncate the body keeps the
+// declaration this way.
+fn parse_fn_decl(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let kw: Tok = advance(mut p, toks);
   let start: u64 = kw.start;
   let name: Tok = expect_name(mut p, toks, mut d, "function name");
@@ -619,16 +622,25 @@ fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32
     call bump(mut p, toks);
     set flags = flag_pure;
   }
-  // The declaration node and its parameter list are placed before the body so
-  // a truncated body parse leaves them intact; the end is filled after it.
   let n: u32 = ast.mk(mut a, nk_fn, p.file, start, p.last_end);
   call ast.set_text(mut a, n as u64, name.text);
   call ast.set_a(mut a, n as u64, ret_type);
   call ast.set_flags(mut a, n as u64, flags);
   call ast.attach(mut a, n, params);
+  ret n;
+}
+
+// The body half: the block, then `b` and the item's end.
+fn parse_fn_body(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, n: u32) -> unit {
   let body: u32 = parse_block(mut p, toks, mut a, mut d);
   call ast.set_b(mut a, n as u64, body);
   call ast.set_end(mut a, n as u64, p.last_end);
+  ret ();
+}
+
+fn parse_fn(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
+  let n: u32 = parse_fn_decl(mut p, toks, mut a, mut d);
+  call parse_fn_body(mut p, toks, mut a, mut d, n);
   ret n;
 }
 

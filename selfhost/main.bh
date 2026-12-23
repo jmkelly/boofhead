@@ -1104,7 +1104,7 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
   let as_json: bool = has_flag(flags, "--format=json");
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root(mut p, positional[0], mut d);
+  call checker.check_root_stream(mut p, positional[0], mut d);
   call emit_diagnostics(d, as_json);
   if diag.error_count(d) > 0 {
     ret 1;
