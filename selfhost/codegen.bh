@@ -58,7 +58,12 @@ struct Gen {
   loop_regions: Vec[u64],
   facts: Analysis,
   scratch: Buf,
-  piece: Buf
+  piece: Buf,
+  deferring: bool,
+  need_log: Vec[u32],
+  need_seen: Map[u32, bool],
+  body_path: str,
+  thunk_n: u64
 }
 
 // ---------------------------------------------------------------------- text
@@ -149,6 +154,8 @@ fn gen_new(p: Program, d: view Diags) -> Gen {
     thunk_decls: vec.with_cap(4), thunk_bodies: vec.with_cap(4),
     indent: 0, tmpn: 0, regions: 0, loop_regions: vec.with_cap(4),
     facts: analysis.init(2), scratch: buf.init(), piece: buf.init(),
+    deferring: false, need_log: vec.with_cap(16), need_seen: map.init(),
+    body_path: "", thunk_n: 0,
   };
 }
 
@@ -413,6 +420,184 @@ fn generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64 {
   ret 0;
 }
 
+// -------------------------------------------------- interleaved check and emit
+
+// Begin a streamed emit. Bodies arrive one at a time from emit_body, and the
+// type block is deferred until gen_finish because its order needs every type
+// the bodies used.
+fn gen_begin(p: Program, d: view Diags, body_path: str) -> Gen {
+  let g: Gen = gen_new(p, d);
+  set g.deferring = true;
+  set g.body_path = body_path;
+  call number_strings(mut g);
+  ret g;
+}
+
+// The canonical intern_strings order, replayed from what pass A captured: for
+// each module, each function's literal sequence in declaration order, then the
+// module's constant expressions, then the evaluated string constants. Every
+// literal is numbered before emission starts, so emitting cannot intern one
+// out of order.
+fn number_strings(g: mut Gen) -> unit {
+  let m: u64 = 0;
+  while m < g.p.module_nodes.len {
+    let module: u32 = g.p.module_nodes[m];
+    let items: u64 = ast.kid_count(g.p.ast, module);
+    let i: u64 = 0;
+    while i < items {
+      let item: u32 = ast.kid(g.p.ast, module, i);
+      let n: Node = ast.node(g.p.ast, item);
+      if n.kind == nk_fn {
+        let at: u64 = n.c as u64;
+        let stop: u64 = at + n.d as u64;
+        while at < stop {
+          let value: str = g.p.lit_seq[at];
+          let _name: str = intern(mut g, value);
+          set at = at + 1;
+        }
+      }
+      set i = i + 1;
+    }
+    set i = 0;
+    while i < items {
+      let item: u32 = ast.kid(g.p.ast, module, i);
+      let n: Node = ast.node(g.p.ast, item);
+      if n.kind == nk_const {
+        call walk(mut g, n.b);
+      }
+      set i = i + 1;
+    }
+    set m = m + 1;
+  }
+  let c: u64 = 0;
+  while c < g.p.consts.len {
+    let rec: ConstRec = program.const_at(g.p, c as u32);
+    if rec.kind == const_str {
+      let _name: str = intern(mut g, rec.sval);
+    }
+    set c = c + 1;
+  }
+  call vec.clear(mut g.p.lit_seq);
+  call vec.shrink(mut g.p.lit_seq);
+  ret ();
+}
+
+// Emit one checked body. The strings are already numbered, so this only
+// produces text.
+fn emit_body(g: mut Gen, index: u32) -> str {
+  let rec: FuncRec = program.func_at(g.p, index);
+  ret function(mut g, rec);
+}
+
+// The module constants intern_strings would walk after module `mi`'s functions.
+// Modules are visited in module_nodes order, so walking [from, to) at the next
+// body module keeps the exact sequence even when a module has no functions.
+fn intern_consts_upto(g: mut Gen, from_mi: u64, to_mi: u64) -> unit {
+  let mi: u64 = from_mi;
+  while mi < to_mi and mi < g.p.module_nodes.len {
+    let module: u32 = g.p.module_nodes[mi];
+    let items: u64 = ast.kid_count(g.p.ast, module);
+    let i: u64 = 0;
+    while i < items {
+      let item: u32 = ast.kid(g.p.ast, module, i);
+      let n: Node = ast.node(g.p.ast, item);
+      if n.kind == nk_const {
+        call walk(mut g, n.b);
+      }
+      set i = i + 1;
+    }
+    set mi = mi + 1;
+  }
+  ret ();
+}
+
+// Close the stream: declare the deferred type block, emit the prototypes, write
+// the prelude to `path`, append the body file, and return the FNV-1a hash of
+// the bytes in file order.
+fn gen_finish(g: mut Gen, split: bool, path: str) -> u64 {
+  set g.deferring = false;
+  let order: Vec[Need] = type_order(mut g);
+  let i: u64 = 0;
+  while i < order.len {
+    call need(mut g, order[i].ty);
+    set i = i + 1;
+  }
+  let f: u64 = 0;
+  while f < g.p.funcs.len {
+    let rec: FuncRec = program.func_at(g.p, f as u32);
+    let j: u64 = 0;
+    while j < rec.nparams as u64 {
+      let b: Bind = program.param_at(g.p, rec, j);
+      call need(mut g, b.ty);
+      set j = j + 1;
+    }
+    call need(mut g, rec.ret_ty);
+    set f = f + 1;
+  }
+  let k: u64 = 0;
+  while k < g.need_log.len {
+    call need(mut g, g.need_log[k]);
+    set k = k + 1;
+  }
+  let c: u64 = 0;
+  while c < g.p.consts.len {
+    let rec: ConstRec = program.const_at(g.p, c as u32);
+    if rec.kind == const_str {
+      let _name: str = intern(mut g, rec.sval);
+    }
+    set c = c + 1;
+  }
+  let protos: str = emit_protos(mut g);
+  let pre: Buf = buf.init();
+  call write_prelude(g, split, protos, mut pre);
+  let pre_text: str = buf.take_str(pre);
+  match io.open(path, Write) {
+    Ok(out) => {
+      let h: u64 = fnv_text(fnv_offset, pre_text);
+      match io.write_all(out, pre_text) {
+        Ok(_w) => {},
+        Err(_e) => {}
+      }
+      match io.open(g.body_path, Read) {
+        Ok(bf) => {
+          let chunk: Buf = buf.init();
+          while true {
+            match io.read_chunk(bf, mut chunk, stream_chunk) {
+              Ok(got) => {
+                if got == 0 {
+                  break;
+                }
+                let n: u64 = 0;
+                while n < chunk.len {
+                  set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
+                  set n = n + 1;
+                }
+                match io.write_all(out, chunk) {
+                  Ok(_w) => {},
+                  Err(_e) => {}
+                }
+              },
+              Err(_e) => { break; }
+            }
+          }
+          match io.close(bf) {
+            Ok(_c) => {},
+            Err(_e) => {}
+          }
+        },
+        Err(_e) => {}
+      }
+      match io.close(out) {
+        Ok(_c) => {},
+        Err(_e) => {}
+      }
+      ret h;
+    },
+    Err(_e) => { ret 0; }
+  }
+  ret 0;
+}
+
 // ------------------------------------------------------------------- strings
 
 fn s_name(n: u64) -> str {
@@ -505,62 +690,12 @@ fn intern_strings(g: mut Gen) -> unit {
 // The host walks dataclass fields in declaration order, `span` first. This
 // reproduces that order per node kind, with `list` where the host has a list.
 fn walk(g: mut Gen, id: u32) -> unit {
-  if id == 0 {
-    ret ();
-  }
-  let n: Node = ast.node(g.p.ast, id);
-  if n.kind == nk_str {
-    let _name: str = intern(mut g, n.text);
-    ret ();
-  }
-  if n.kind == nk_field_expr or n.kind == nk_unary or n.kind == nk_cast
-    or n.kind == nk_paren or n.kind == nk_for_iter or n.kind == nk_ret
-    or n.kind == nk_call_stmt or n.kind == nk_region or n.kind == nk_field_init {
-    call walk(mut g, n.a);
-    ret ();
-  }
-  if n.kind == nk_let {
-    call walk(mut g, n.b);
-    ret ();
-  }
-  if n.kind == nk_index or n.kind == nk_binary or n.kind == nk_for_range
-    or n.kind == nk_for or n.kind == nk_set or n.kind == nk_while
-    or n.kind == nk_arm {
-    call walk(mut g, n.a);
-    call walk(mut g, n.b);
-    ret ();
-  }
-  if n.kind == nk_if {
-    call walk(mut g, n.a);
-    call walk(mut g, n.b);
-    call walk(mut g, n.c);
-    ret ();
-  }
-  if n.kind == nk_array {
-    call walk_list(mut g, id);
-    call walk(mut g, n.a);
-    call walk(mut g, n.b);
-    ret ();
-  }
-  if n.kind == nk_match {
-    call walk(mut g, n.a);
-    call walk_list(mut g, id);
-    ret ();
-  }
-  if n.kind == nk_call or n.kind == nk_struct_lit or n.kind == nk_variant_lit
-    or n.kind == nk_pvariant or n.kind == nk_block {
-    call walk_list(mut g, id);
-    ret ();
-  }
-  ret ();
-}
-
-fn walk_list(g: mut Gen, id: u32) -> unit {
-  let count: u64 = ast.kid_count(g.p.ast, id);
+  let lits: Vec[str] = vec.with_cap(4);
+  call ast.collect_lits(g.p.ast, id, mut lits);
   let i: u64 = 0;
-  while i < count {
-    let child: u32 = ast.kid(g.p.ast, id, i);
-    call walk(mut g, child);
+  while i < lits.len {
+    let value: str = lits[i];
+    let _name: str = intern(mut g, value);
     set i = i + 1;
   }
   ret ();
@@ -736,6 +871,16 @@ fn opt_niche(p: view Program, t: u32) -> u32 {
 }
 
 fn need(g: mut Gen, t: u32) -> unit {
+  if g.deferring {
+    // The type block is written after the bodies, so a body-time need is
+    // recorded by first occurrence and replayed through the real order.
+    if map.has(g.need_seen, t) {
+      ret ();
+    }
+    call map.set(mut g.need_seen, t, true);
+    call vec.push(mut g.need_log, t);
+    ret ();
+  }
   let r: TypeRec = types.rec(g.p.types, t);
   let k: u32 = r.kind;
   if k != ty_struct and k != ty_enum and k != ty_opt and k != ty_res
@@ -3117,7 +3262,8 @@ fn b_par(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let kf: FuncRec = program.func_at(g.p, pn.kernel - 1);
     set kern = fname(mut g, kf);
   }
-  let th: str = cat2("boofhead_par_thunk_", deci(call_id as u64));
+  let th: str = cat2("boofhead_par_thunk_", deci(g.thunk_n));
+  set g.thunk_n = g.thunk_n + 1;
   let cn: Node = ast.node(g.p.ast, call_id);
   let where: str = loc(mut g, cn.file, cn.start);
   let ctx_held: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
@@ -3198,7 +3344,10 @@ fn b_task(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let fct: str = ctype(mut g, kty);
     let act: str = ctype(mut g, arg_ty);
     let uct: str = ctype(mut g, ret_ty);
-    let th: str = cat2("boofhead_task_thunk_", deci(call_id as u64));
+    // A counter, not the call's node id: body arenas are reused, so node ids
+    // repeat across functions and would name two thunks the same.
+    let th: str = cat2("boofhead_task_thunk_", deci(g.thunk_n));
+    set g.thunk_n = g.thunk_n + 1;
     let fv: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
     let av: str = coerce_arg(mut g, arg_at(mut g, call_id, 1), pn.arg_ty[1], pn.arg_shape[1]);
     let body_buf: Buf = buf.init();

@@ -778,20 +778,70 @@ struct CEmit {
   path: str
 }
 
-// The C text, or `None` after the diagnostics have been written to stderr.
-// The text is streamed to a temp path by codegen; the hash is FNV-1a over the
-// bytes in file order, so it is the same key str.hash gave the assembled text.
+// The C text, streamed. The body pass is interleaved with emission: each body
+// is checked, emitted, and reclaimed before the next one. `None` means the
+// diagnostics are already on stderr.
 fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root(mut p, root, mut d);
-  if diag.error_count(d) > 0 {
-    call emit_diagnostics(d, false);
+  let st: Chk = checker.chk_init(checker.dir_name(root));
+  set st.stream_bodies = true;
+  set st.emit_bodies = true;
+  if not checker.prepare_root(mut st, mut p, mut d, root) {
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+    }
     ret None;
   }
   let stamp: u64 = time.mono();
   let path: str = temp_path_hash(stamp, ".c.tmp");
-  let hash: u64 = codegen.generate_file(p, d, path, not combined);
+  let body_path: str = codegen.cat2(path, ".body");
+  // Program moves into Gen; the checker then works on `mut g.p`, so nothing
+  // has to move back out of it.
+  let g: Gen = codegen.gen_begin(p, d, body_path);
+  let notes: Vec[Comment] = vec.with_cap(1);
+  let body_text: Buf = buf.init();
+  match io.open(body_path, Write) {
+    Ok(bf) => {
+      // The first module whose constants are not interned yet. Consts are
+      // walked when the next module's bodies start, which keeps the exact
+      // intern_strings sequence.
+      let next_mi: u64 = 0;
+      while true {
+        let job: BodyJob = checker.body_open(mut st, mut g.p, mut d, mut notes);
+        if not job.ok {
+          break;
+        }
+        call codegen.intern_consts_upto(mut g, next_mi, job.module);
+        set next_mi = job.module;
+        call buf.push_str(mut body_text, codegen.emit_body(mut g, job.func));
+        call checker.body_close(mut st, mut g.p, job);
+        if body_text.len >= 8388608 {
+          match io.write_all(bf, buf.str(body_text)) {
+            Ok(_w) => {},
+            Err(_e) => {}
+          }
+          call buf.clear(mut body_text);
+        }
+      }
+      call codegen.intern_consts_upto(mut g, next_mi, g.p.module_nodes.len);
+      if body_text.len > 0 {
+        match io.write_all(bf, buf.str(body_text)) {
+          Ok(_w) => {},
+          Err(_e) => {}
+        }
+        call buf.clear(mut body_text);
+      }
+      let _closed: Res[unit, IoErr] = io.close(bf);
+    },
+    Err(_e) => { ret None; }
+  }
+  if diag.error_count(d) > 0 {
+    call emit_diagnostics(d, false);
+    ret None;
+  }
+  call checker.finish_root(mut st, mut g.p, mut d);
+  let hash: u64 = codegen.gen_finish(mut g, not combined, path);
   if hash == 0 {
     call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
     ret None;

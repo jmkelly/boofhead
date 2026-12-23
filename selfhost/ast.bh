@@ -380,6 +380,70 @@ fn kid_count(a: view Ast, node_id: u32) -> u64 {
     [node_id as u64 & node_chunk_mask].list_len as u64;
 }
 
+// The string literals of a subtree in the host's field order. Codegen's sN
+// numbering depends on this order, so the traversal lives beside the node
+// kinds it walks.
+fn collect_lits(a: view Ast, id: u32, out: mut Vec[str]) -> unit {
+  if id == 0 {
+    ret ();
+  }
+  let n: Node = node(a, id);
+  if n.kind == nk_str {
+    call vec.push(mut out, n.text);
+    ret ();
+  }
+  if n.kind == nk_field_expr or n.kind == nk_unary or n.kind == nk_cast
+    or n.kind == nk_paren or n.kind == nk_for_iter or n.kind == nk_ret
+    or n.kind == nk_call_stmt or n.kind == nk_region or n.kind == nk_field_init {
+    call collect_lits(a, n.a, mut out);
+    ret ();
+  }
+  if n.kind == nk_let {
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_index or n.kind == nk_binary or n.kind == nk_for_range
+    or n.kind == nk_for or n.kind == nk_set or n.kind == nk_while
+    or n.kind == nk_arm {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_if {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    call collect_lits(a, n.c, mut out);
+    ret ();
+  }
+  if n.kind == nk_array {
+    call collect_lits_list(a, id, mut out);
+    call collect_lits(a, n.a, mut out);
+    call collect_lits(a, n.b, mut out);
+    ret ();
+  }
+  if n.kind == nk_match {
+    call collect_lits(a, n.a, mut out);
+    call collect_lits_list(a, id, mut out);
+    ret ();
+  }
+  if n.kind == nk_call or n.kind == nk_struct_lit or n.kind == nk_variant_lit
+    or n.kind == nk_pvariant or n.kind == nk_block {
+    call collect_lits_list(a, id, mut out);
+    ret ();
+  }
+  ret ();
+}
+
+fn collect_lits_list(a: view Ast, id: u32, out: mut Vec[str]) -> unit {
+  let count: u64 = kid_count(a, id);
+  let i: u64 = 0;
+  while i < count {
+    call collect_lits(a, kid(a, id, i), mut out);
+    set i = i + 1;
+  }
+  ret ();
+}
+
 fn count(a: view Ast) -> u64 {
   ret a.nodes.len;
 }

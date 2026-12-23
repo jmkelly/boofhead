@@ -419,3 +419,61 @@ index zero after a reset; the reuse condition now lives in every chunked arena
 Gates: corpus 190/190 including error spans, G5 fixpoint (98,380 C lines
 identical from stages 0, 1 and 2, fmt and grammar parity), bootstrap --check
 current after the two-pass discipline, 11-program C byte identity.
+
+# Interleaved check and C emit for build/run, landed
+
+The C path now runs the same two-pass split as `check`, but each body is
+emitted between its check and its reclamation. `check` keeps the step-2 split.
+
+Ownership: `Gen` owns `Program` by value. `compile_c` moves the Program into
+`gen_begin`, and the checker then receives `mut g.p`, so nothing has to move
+back out of Gen and the E0411 problem does not arise. `main` drives the loop:
+`checker.body_open` (re-parse, check), `codegen.emit_body`, `checker.body_close`
+(clear and truncate), flushing the body text every 8 MiB.
+
+Type block: body-time `need()` calls are recorded by first occurrence
+(`need_log` + `need_seen`) instead of being declared. After the last body,
+`gen_finish` runs `type_order`, declares it, declares parameters and returns in
+funcs order, and replays the log through the real `need`. A repeated need
+returns before recursing, so the replay reproduces the old order. The block is
+written after the bodies and spliced before them.
+
+String numbering: `intern_strings` had to stay exact. Emission interns the
+value of a referenced string constant, which in the old order happened at the
+constant walk; interleaving would move it earlier. Scheme (a) was chosen: pass
+A walks each body's literals in `walk` order and appends them to
+`Program.lit_seq`, recording start and length in the fn node's `c` and `d`.
+`gen_begin` then replays the canonical sequence, per module: function sequences
+in declaration order, the module's constant expressions, then the evaluated
+string constants. Nothing is interned after that, so emission cannot reorder.
+The traversal lives in `ast.collect_lits`, beside the node kinds, and
+`codegen.walk` is now a thin wrapper over it. Cost: 16 bytes per literal
+occurrence, dropped after numbering; no per-body AST is held.
+
+One id-derived name had to change: `boofhead_task_thunk_<call_id>` and
+`boofhead_par_thunk_<call_id>` used node ids, which the body arena now reuses,
+so two different calls could name one thunk (the corpus caught a redefinition).
+Both use a Gen counter now. This changes the generated C for programs that use
+task or par, but not their behavior; the 11-program identity set has no thunks.
+
+C path RSS, VmHWM, MiB.
+
+| shape | lines | before | after | saved |
+| --- | ---: | ---: | ---: | ---: |
+| S2 | 261,010 | 442 | 220 | 222 |
+| S1 | 260,620 | 1,086 | 932 | 154 |
+| S1 | 1,000,000 | 4,036 | 3,497 | 539 |
+
+The C path is still well above check (S1 1M: 3,497 against 1,049) because every
+body's codegen transients - the stage lines, the joined body, every cat string -
+are abandoned. Reclaiming them needs a per-body region, and a region cannot hold
+the outer Bufs and Gen fields that grow inside it: their backing would be freed
+at region exit while the outer handle survives. That is the next hard blocker.
+
+4M C-path projection from the S1 points: (3,497 - 932) / 739,380 = 3.47 MiB per
+1,000 lines, so about 13.6 GiB. With the codegen transients reclaimed it would
+approach the check projection of 4.1 GiB.
+
+Gates: corpus 190/190, G5 fixpoint (99,244 C lines identical from stages 0, 1 and
+2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity.
