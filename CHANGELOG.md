@@ -12,8 +12,8 @@ code needs a minor version bump; removing or reusing one never happens.
 - Driver: `new` scaffolds a directory with a runnable `main.bh` and a passing `main_test.bh` (exit 2 if it exists), and `test` with no root discovers `*_test.bh` files, reporting `ok`/`FAIL` lines and a summary.
 - `lean/`: Lean 4 gate for ownership, region, view and concurrency models, reflected emitted C for three programs, and 19 rejected mutants.
 - Standalone installer: a downloaded `tools/install.sh` fetches the stage 0 C source when no checkout is beside it, with `BOOFHEAD_BOOTSTRAP_URL` for offline or pinned builds.
-- `examples/comparison/`: 61 positive example ports, 62 negative cases covering 331 fixtures, manifests, and `tools/comparison.py`.
-- CI runs the comparison suite and a dedicated Lean job.
+- `examples/comparison/`: 61 positive example ports, 62 negative cases covering 331 fixtures, manifests, and `tools/comparison.py`; CI runs it and a dedicated Lean job.
+- Release binaries: a `v*` tag runs `.github/workflows/release.yml`, which publishes per-target archives and checksums, and `tools/install.sh --binary` downloads them (`BOOFHEAD_RELEASE_URL` overrides the base).
 
 ## v0.1.0 - 2026-12-15
 

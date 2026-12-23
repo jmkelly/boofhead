@@ -41,10 +41,10 @@ for `scripts/fetch-fonts.sh`. The first `./boofhead` run builds stage 0 into
 ```
 
 Install the compiler with `sh tools/install.sh --prefix="$HOME/.local"` and add
-`$HOME/.local/bin` to `PATH`. The installed binary still needs `cc` on a cache miss,
-so keep the C compiler and set `CC` if the default is not the one you want. The
-installed binary takes its worker count from `BOOFHEAD_WORKERS`; the repo launcher's
-`--workers=N` flag is not present after install.
+`$HOME/.local/bin` to `PATH`. Add `--binary` to download a published release archive
+instead of building stage 0 (`--version=<v>` pins one, `BOOFHEAD_RELEASE_URL` overrides
+the download base); it still needs `cc` on a cache miss, so keep the C compiler and set
+`CC` if the default is not the one you want. Workers come from `BOOFHEAD_WORKERS`, not `--workers=N`.
 
 The Python scripts are invoked as `python3` here. On Windows, invoke them as
 `python`.

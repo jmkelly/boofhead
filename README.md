@@ -128,7 +128,7 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 - `compiler/` is the interface and decision documents that outlive the deleted Python host.
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `brand/` holds the mark, palette, type, specimen plates, and brand sheet; `cd brand && npm run build` rebuilds every asset from one seed.
-- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH). It runs from a checkout, or as a lone download from any directory, where it fetches `bootstrap/boofhead-c.c` from GitHub; `BOOFHEAD_BOOTSTRAP_URL` overrides that with a URL or local file. A C compiler stays necessary on a cache miss. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`. Windows uses the copy steps in `PLATFORMS.md`.
+- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH); `--binary` downloads a published release archive instead of building stage 0, with `--version=<v>` to pin one and `BOOFHEAD_RELEASE_URL` to override the download base. It runs from a checkout, or as a lone download from any directory, where it fetches `bootstrap/boofhead-c.c` from GitHub; `BOOFHEAD_BOOTSTRAP_URL` overrides that with a URL or local file. A C compiler stays necessary on a cache miss. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`. Windows uses the copy steps in `PLATFORMS.md`.
 
 ## Numbers
 

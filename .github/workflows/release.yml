@@ -1,0 +1,184 @@
+name: Release
+
+# A pushed v* tag (or a manual dispatch) publishes one archive per host that
+# ci.yml actually proves: the three POSIX rows plus Windows through cc_win.
+# riscv64-linux and x86_64-darwin stay source-only, because TARGETS.md and
+# PLATFORMS.md record no CI row for them.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-linux
+          - os: ubuntu-24.04-arm
+            target: aarch64-linux
+          - os: macos-latest
+            target: arm64-darwin
+          - os: windows-latest
+            target: x86_64-windows
+    steps:
+      - name: Preserve committed line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      # POSIX: the launcher builds stage 0 into build/boofhead-c, exactly as CI.
+      - name: First run builds stage 0
+        if: runner.os != 'Windows'
+        run: ./boofhead run examples/hello.bh
+      - name: Version
+        if: runner.os != 'Windows'
+        run: ./boofhead --version
+
+      # Windows: the same cc_win path and commands as ci.yml.
+      - name: Locate MSVC
+        if: runner.os == 'Windows'
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -property installationPath
+          if (-not $install) { throw "vswhere found no Visual Studio" }
+          $vcvars = Join-Path @($install)[0] "VC\Auxiliary\Build\vcvars64.bat"
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+          "BOOFHEAD_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "vcvars: $vcvars"
+      - name: Build cc_win and true
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          if not exist build mkdir build
+          call "%BOOFHEAD_VCVARS%" >nul && cl /nologo /O2 win32\cc_win.c /Fe:win32\cc_win.exe && cl /nologo /O2 win32\true.c /Fe:build\true.exe
+      - name: Build stage 0 through cc_win
+        if: runner.os == 'Windows'
+        run: |
+          win32\cc_win.exe -std=gnu11 -O2 -fno-strict-aliasing -pthread -o build\boofhead-c.exe bootstrap\boofhead-c.c -lm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Version and hello
+        if: runner.os == 'Windows'
+        env:
+          CC: ${{ github.workspace }}\win32\cc_win.exe
+        run: |
+          build\boofhead-c.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          build\boofhead-c.exe run examples\hello.bh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The version comes from the binary (`boofhead --version`), the one home in
+      # selfhost/main.bh, never from a second copy in this file.
+      - name: Package
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          version=$(build/boofhead-c --version | awk '{print $2}')
+          archive="boofhead-$version-${{ matrix.target }}.tar.gz"
+          mkdir -p dist/pkg
+          cp build/boofhead-c dist/pkg/boofhead
+          chmod 755 dist/pkg/boofhead
+          (cd dist/pkg && tar -czf "../$archive" boofhead)
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$archive" > "$archive.sha256")
+          else
+            (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+          fi
+          cat "dist/$archive.sha256"
+      - name: Package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = ((& build\boofhead-c.exe --version) -split ' ')[1]
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = "boofhead-$version-${{ matrix.target }}.zip"
+          New-Item -ItemType Directory -Force dist\pkg | Out-Null
+          Copy-Item build\boofhead-c.exe dist\pkg\boofhead.exe
+          Compress-Archive -Path dist\pkg\boofhead.exe -DestinationPath "dist\$archive" -Force
+          $hash = (Get-FileHash "dist\$archive" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archive" | Out-File -FilePath "dist\$archive.sha256" -Encoding ascii
+          Get-Content "dist\$archive.sha256"
+
+      # Extract what was just packed and run it before it is published.
+      - name: Smoke test the archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          archive=$(ls dist/*.tar.gz)
+          out=$(mktemp -d)
+          tar -C "$out" -xzf "$archive"
+          "$out/boofhead" --version
+          "$out/boofhead" run examples/hello.bh
+          rm -rf "$out"
+      - name: Smoke test the archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem dist\*.zip | Select-Object -First 1
+          $out = Join-Path $env:RUNNER_TEMP "smoke"
+          Expand-Archive -Path $archive.FullName -DestinationPath $out -Force
+          & "$out\boofhead.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boofhead-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
+  # One publisher, so four matrix jobs never race to create the same release.
+  # The runner's preinstalled gh CLI speaks the release API directly; a
+  # third-party release action would add a pinned dependency for one call.
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach archives to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          archives=$(ls dist/*.tar.gz dist/*.zip 2>/dev/null || true)
+          [ -n "$archives" ] || { echo "release: no archives were built" >&2; exit 1; }
+          versions=$(for a in $archives; do
+            basename "$a" | sed -n 's/^boofhead-\(.*\)-\(x86_64\|aarch64\|arm64\)-\(linux\|darwin\|windows\)\.\(tar\.gz\|zip\)$/\1/p'
+          done | sort -u)
+          [ "$(printf '%s\n' "$versions" | wc -l)" -eq 1 ] && [ -n "$versions" ] \
+            || { echo "release: archives disagree on the version: $versions" >&2; exit 1; }
+          tag="v$versions"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "release: tag $GITHUB_REF_NAME does not match the binary version $tag" >&2
+            exit 1
+          fi
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+              gh release create "$tag" --title "$tag" --generate-notes
+            else
+              gh release create "$tag" --title "$tag" --generate-notes --target "$GITHUB_SHA"
+            fi
+          fi
+          gh release upload "$tag" dist/*.tar.gz dist/*.zip dist/*.sha256 --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name'
