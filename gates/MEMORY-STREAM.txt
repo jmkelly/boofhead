@@ -1,0 +1,128 @@
+MEMORY-STREAM: the reconciled RSS curve and the streaming steps
+branch: perf/memory-scaling
+date: 2026-12-23
+host: Linux 7.3.6-11-omarchy x86_64, 12 cpus, 15 GiB, gcc 16.2.1
+
+Continues gates/MEMORY.txt. That file's per-line figures are one input
+shape; this one names the shape and the compiler for every row, records the
+post-fix curve at 261k and 1M lines, and says what each streaming step bought
+and what still blocks the next one.
+
+## Shapes
+
+- S1, the scale-probe shape: one function per line,
+  `fn f<i>(x: i64) -> i64 { ret x + <n>; }`, plus `use io;` and a main.
+  260,620 lines and 1,000,000 lines. About 9 AST nodes and 16 tokens per line,
+  260,615 functions and 260,614 parameters at 260,620 lines.
+- S2, the shape in gates/MEMORY.txt: a function every 18 lines with lets, an
+  if/else and a while. 14,502 functions at 261,010 lines, about 3.5 nodes and
+  6 tokens per line.
+
+S1 is declaration-heavy and dense; S2 resembles ordinary code. Per-line memory
+is a property of the shape, so the two are never compared without the label.
+
+## Reconciliation of the 2.1 GiB figure
+
+All rows are `check` on S1, VmHWM sampled by tools/rss.py, medians of three.
+
+| compiler | code | RSS | KiB/line |
+| --- | --- | ---: | ---: |
+| native probe_check, pre-fix | parent commit | 2,121 MiB (2,118-2,122) | 8.34 |
+| stage 0 launcher `./boofhead` | post-fix | 585 MiB | 2.30 |
+| build/boofhead-selfhost | post-fix | 585 MiB | 2.30 |
+
+The 2.1 GiB reproduces exactly on the pre-fix code with S1. It was not another
+machine or a stale build: the same binary measures 561 MiB on S2 at 261k lines.
+The difference is the shape and the old per-function leak. S1 declares 260k
+functions, and before the fixes check_body allocated a fresh env, bindings,
+bases, used and moved Vec for every one of them, about 5 KiB each, so about
+1.3 GiB was per-function scratch alone; S2 has 18x fewer functions. Tokens and
+nodes add the rest (S1 is 9 nodes/line against S2's 3.5).
+
+Stage 0 (C, gcc -O2) and the native build agree within one MiB after the
+fixes, so the backend is not a memory factor.
+
+## Post-fix curve
+
+Check, VmHWM, medians.
+
+| shape | lines | RSS | source |
+| --- | ---: | ---: | --- |
+| S2 | 65,260 | 93 MiB | native |
+| S2 | 130,510 | 167 MiB | native |
+| S2 | 261,010 | 293 MiB | native |
+| S1 | 260,620 | 585 MiB | native and stage 0 |
+| S1 | 1,000,000 | 2,239 MiB | native (2 runs) and stage 0 |
+
+The 1M run was allowed: MemAvailable was 7.65 GiB before it, 7.5 GiB after.
+
+Slopes: S2 0.97-1.13 MiB per 1,000 lines, median 1.02; S1 (1,654 MiB over
+739,380 lines) 2.24 KiB/line. Extrapolating those measured slopes to 4M lines:
+S2 about 4.0-4.5 GiB, S1 about 8.7 GiB for check. The C path at 261k is
+509 MiB against 293 MiB for check on S2, a factor 1.74, so S1's 4M C path is
+about 15 GiB: it does not fit this host today. The earlier 4.0-4.5 GiB was S2
+only and is kept only as the ordinary-code figure.
+
+## Steps landed
+
+| step | change | before | after | gate |
+| --- | --- | ---: | ---: | --- |
+| 1 | toks_release after parse (tokens.bh, checker.bh) | S2 check 561 MiB | 486 MiB | corpus 190/190, C byte identical, G5 |
+| 2 | parse_unary's list starts at capacity 0 (parser.bh) | S2 parse 312 MiB | 224 MiB | G5 |
+| 3 | reuse Chk scratch and clear depths per function (checker.bh) | S2 check 486 MiB | 293 MiB | G5 |
+| 4 | assemble the C text in one Buf (codegen.bh) | S2 C emit 519 MiB | 509 MiB | corpus 190/190, C byte identical, G5 |
+
+Steps 1-3 together are 2,121 -> 585 MiB on S1, and 82 -> 44 MiB checking the
+compiler itself. Step 4 is the smallest: at 261k lines the four copies were
+about 24 MiB each, but the heap cache already reused most of them, so only
+10 MiB of RSS came back. It still removes a copy that grows with the output.
+
+## Next steps and what blocks them
+
+(a) Clear the per-function Program maps after each function is emitted.
+Blocked by the phase order, not by the maps. check runs over every body before
+codegen starts (checker.run_checker), and codegen reads bindings, let_bindings,
+call_targets and the rest later (codegen.bh:1118, 3385, 4508). Deleting entries
+after codegen has emitted one function only moves its blocks to that Map's
+free list (boofhead_map_unnode), where they stay resident; map.clear reuses
+them only if something inserts again. The win exists only if check and emit
+are interleaved per function, and interleaving is blocked by the type block:
+codegen.type_order reads every expr_types entry before the first body
+(codegen.bh:170-191) and the type block precedes the bodies in the output.
+Keeping the ordering means buffering bodies outside the process or deferring
+the prelude, and keeping the string numbering means keeping intern_strings as
+a whole-AST pre-pass. Ceiling if it were done: on S2 at 261k, p.bindings is
+64 MiB, let_bindings 14 MiB and call_targets 1 MiB; on S1, p.bindings is about
+50 MiB. At 1M S1 lines the same maps are about 200 MiB of the 2,239.
+
+(b) Stream codegen bodies to the output.
+Landed in part: one Buf for the bodies and one for the final text, byte
+identical, artifact key unchanged because main still hashes the same bytes
+(main.bh:1444). What remains is a file sink: generate returns one str
+(codegen.bh:154-164) and main hashes then writes it (main.bh:776-791,
+1438-1466). The design that keeps the key: write the body text to a temp file
+while running the same FNV-1a over each chunk, write the prelude after the type
+and thunk blocks are known, append the body file, then rename to the
+content-addressed path the hash names. That is a driver-contract change
+across main.bh, codegen.bh and the split path, and it is what would unlock (a).
+
+(c) Free body AST and id lists per function.
+Blocked by the single arena. Node ids are program wide and declarations and
+bodies share one Ast (ast.bh:170-183), so a body cannot be dropped without a
+second arena or a per-item id space, and every Program map key, diagnostic
+span and codegen lookup crosses that boundary. It also needs (a)'s
+interleaving, because codegen reads the body after check.
+
+## The 4M ceiling after full streaming
+
+With (a), (b) and (c) done, peak is declarations plus the largest function
+plus whatever whole-program tables stay. For S1 at 4M lines the declarations
+are the program: 4M FuncRec at 56 B is 224 MB, 4M params at 72 B is 288 MB,
+fn_names at a 32 B stride and half-full blocks is 256 MB, and expr_types, if
+kept per node for the type block, is about 768 MB (it can be reduced to a set
+of type ids). Source text is about 140 MB and the line index 32 MB if kept.
+That floors S1 at roughly 1.0-1.5 GiB, not 300 MB: the one-line-function shape
+is 4M declarations, and declarations are the thing the invariant allows to
+grow. For ordinary code at S2 density the declarations are 222k functions and
+444k params, about 50 MB together, so the ceiling there is about 300-500 MiB
+plus the largest function and the interned string table.
