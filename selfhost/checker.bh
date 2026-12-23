@@ -1098,7 +1098,11 @@ fn load_module(p: mut Program, d: mut Diags, path: str) -> u32 {
           let toks: Toks = tokens.toks_init();
           let notes: Vec[Comment] = vec.with_cap(1);
           call lexer.lex(data, file, mut d, mut toks, mut notes);
-          ret parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
+          let module: u32 = parser.parse_module(mut p.ast, toks, file, stem(path), mut d);
+          // Tokens are phase-local: nothing reads them after the parse, so the
+          // module's arena is handed back before the checker starts.
+          call tokens.toks_release(mut toks);
+          ret module;
         },
         Err(_) => {
           let _closed: Res[unit, IoErr] = io.close(f);
@@ -2816,11 +2820,14 @@ fn check_body(st: mut Chk, p: mut Program, d: mut Diags, index: u32) -> unit {
   set st.cur_fn = index;
   set st.has_fn = true;
   set st.cur_module = f.module;
-  set st.env = vec.with_cap(16);
-  set st.bases = vec.with_cap(4);
-  set st.bindings = vec.with_cap(16);
-  set st.used = vec.with_cap(8);
-  set st.moved = vec.with_cap(4);
+  // Scratch is reused across functions: the peak then tracks the largest
+  // function, not the sum of every function's fresh arenas.
+  call vec.clear(mut st.env);
+  call vec.clear(mut st.bases);
+  call vec.clear(mut st.bindings);
+  call vec.clear(mut st.used);
+  call vec.clear(mut st.moved);
+  call map.clear(mut st.depths);
   set st.depth = 0;
   set st.loop_depth = 0;
   set st.match_depth = 0;

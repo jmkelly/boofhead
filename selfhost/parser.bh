@@ -1279,7 +1279,7 @@ fn parse_cast(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u
 
 fn parse_unary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let start: Tok = peek(p, toks, 0);
-  let ops: Vec[Tok] = vec.with_cap(2);
+  let ops: Vec[Tok] = vec.with_cap(0);
   while at_punct(p, toks, "-") or at_punct(p, toks, "~") {
     let op: Tok = advance(mut p, toks);
     call vec.push(mut ops, op);
