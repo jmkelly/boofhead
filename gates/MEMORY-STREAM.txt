@@ -590,3 +590,33 @@ spurious corpus and bootstrap failures, so it is cleaned between runs.
 Gates: G7 agreement, 114 of 114 programs, 0 unsupported, native stages 1, 2 and
 3 byte identical; corpus 190/190; bootstrap --check current after the two-pass
 discipline.
+
+# Temp file cleanup, landed
+
+The streamed body and window files are removed once their content addressed
+artifact is installed, and on the error paths too: remove_file (rm -f, or
+cmd del on Windows) runs after gen_finish in compile_c, in install_c when the
+artifact already exists or the rename fails, and in compile_asm_stream and the
+.s install when the backend refuses or the build fails. Content addressed
+artifacts stay, so BOOFHEAD_KEEP_C=1 still keeps the C text it prints.
+compiler/CONTRACT.md's temp-path note is updated.
+
+Measured in a fresh empty BOOFHEAD_TMPDIR, 1M-line S1 C build:
+
+| moment | size | files |
+| --- | ---: | ---: |
+| baseline | 0 MiB | 0 |
+| after one build | 377 MiB | 2 |
+| after a second build | 377 MiB | 2 |
+| body or .tmp files left | 0 | 0 |
+
+The 377 MiB is the kept artifact: the 395 MB content addressed program C and
+the 154 KB runtime C. Before this change each run added the .c.tmp and the
+.c.tmp.body, about another 750 MiB at 1M lines, which is what filled the
+tmpfs. The asm path at 261k S1 leaves its 172 MiB .s and no .tmp, unchanged
+across two runs. A semantic-error build leaves 0 files, and a KEEP_C build
+leaves exactly the printed C.
+
+Gates: corpus 190/190, G5 fixpoint (99,680 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, speclint and priming green.

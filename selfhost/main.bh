@@ -778,6 +778,28 @@ struct CEmit {
   path: str
 }
 
+// Remove a temp file. Boofhead-0 has no unlink, so this is the same shell
+// route the cache and install paths already use.
+fn remove_file(path: str) -> unit {
+  let argv: Vec[str] = vec.with_cap(5);
+  if is_windows() {
+    call vec.push(mut argv, "cmd.exe");
+    call vec.push(mut argv, "/d");
+    call vec.push(mut argv, "/c");
+    call vec.push(mut argv, "del /f /q");
+    call vec.push(mut argv, path);
+  } else {
+    call vec.push(mut argv, "rm");
+    call vec.push(mut argv, "-f");
+    call vec.push(mut argv, path);
+  }
+  match os.spawn(argv) {
+    Ok(_status) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
 // The C text, streamed. The body pass is interleaved with emission: each body
 // is checked, emitted, and reclaimed before the next one. `None` means the
 // diagnostics are already on stderr.
@@ -823,12 +845,17 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
     Err(_e) => { ret None; }
   }
   if diag.error_count(d) > 0 {
+    call remove_file(body_path);
+    call remove_file(path);
     call emit_diagnostics(d, false);
     ret None;
   }
   call checker.finish_root(mut st, mut g.p, mut d);
   let hash: u64 = codegen.gen_finish(mut g, not combined, path);
+  // The body text is now inside `path`; keeping it would double the temp use.
+  call remove_file(body_path);
   if hash == 0 {
+    call remove_file(path);
     call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
     ret None;
   }
@@ -836,13 +863,16 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
 }
 
 // The streamed C under its content addressed path, or "" when it cannot be
-// moved there. A path that already exists is the cache hit and wins.
+// moved there. A path that already exists is the cache hit and wins; the
+// streamed temp is removed either way.
 fn install_c(emit: CEmit) -> str {
   let cpath: str = temp_path_hash(emit.hash, ".c");
   if path_exists(cpath) {
+    call remove_file(emit.path);
     ret cpath;
   }
   if install(emit.path, cpath) != 0 {
+    call remove_file(emit.path);
     ret "";
   }
   ret cpath;
@@ -1286,10 +1316,12 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[CEmit] {
     Err(_e) => { ret None; }
   }
   if a.why.len > 0 {
+    call remove_file(path);
     set why = a.why;
     ret None;
   }
   if diag.error_count(d) > 0 {
+    call remove_file(path);
     call emit_diagnostics(d, false);
     ret None;
   }
@@ -1449,10 +1481,11 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
   }
   let body_hash: u64 = artifact.hash;
   let spath: str = temp_path_hash(body_hash, ".s");
-  if not path_exists(spath) {
-    if install(artifact.path, spath) != 0 {
-      ret 3;
-    }
+  if path_exists(spath) {
+    call remove_file(artifact.path);
+  } else if install(artifact.path, spath) != 0 {
+    call remove_file(artifact.path);
+    ret 3;
   }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
@@ -1630,10 +1663,11 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let cc: str = choose_cc("");
   let body_hash: u64 = artifact.hash;
   let spath: str = temp_path_hash(body_hash, ".s");
-  if not path_exists(spath) {
-    if install(artifact.path, spath) != 0 {
-      ret 3;
-    }
+  if path_exists(spath) {
+    call remove_file(artifact.path);
+  } else if install(artifact.path, spath) != 0 {
+    call remove_file(artifact.path);
+    ret 3;
   }
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
