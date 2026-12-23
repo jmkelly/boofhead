@@ -1,14 +1,14 @@
 G5 fixpoint
 host: absent
-stage 0 bootstrap: 68.76s b2b47bebeac396e6 boofhead-c.s0
-stage 1: 75.99s a0d56372c183014b boofhead-c.s1
-stage 2: 0.44s a0d56372c183014b boofhead-c.s2
-stage 3: 0.43s a0d56372c183014b boofhead-c.s3
+stage 0 bootstrap: 70.07s 9f2503956527d8a4 boofhead-c.s0
+stage 1: 71.68s 75cdbe8fc562a2a4 boofhead-c.s1
+stage 2: 0.39s 75cdbe8fc562a2a4 boofhead-c.s2
+stage 3: 0.44s 75cdbe8fc562a2a4 boofhead-c.s3
 fixpoint: stage 2 and stage 3 are byte identical
-emit: 97101 C lines identical from stages 0, 1 and 2
-corpus stage 0: corpus: 190 cases, 190 passed, 0 failed in 0.41s (j=12)
-corpus stage 2: corpus: 190 cases, 190 passed, 0 failed in 0.36s (j=12)
-corpus stage 3: corpus: 190 cases, 190 passed, 0 failed in 0.35s (j=12)
+emit: 97104 C lines identical from stages 0, 1 and 2
+corpus stage 0: corpus: 190 cases, 190 passed, 0 failed in 0.37s (j=12)
+corpus stage 2: corpus: 190 cases, 190 passed, 0 failed in 0.38s (j=12)
+corpus stage 3: corpus: 190 cases, 190 passed, 0 failed in 0.36s (j=12)
 examples: 9 of 9 match their recorded output
 fmt parity against stage 0: 227 files, canonical text and --check verdicts agree
 grammar parity against stage 0: 6640 bytes agree
