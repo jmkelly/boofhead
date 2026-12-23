@@ -540,3 +540,16 @@ and 2, fmt and grammar parity), bootstrap --check current after the two-pass
 discipline, 11-program C byte identity, and the task and par programs
 (task_region_exit_join, par_map) byte identical to stage 0 as well, which now
 covers the thunk counter.
+
+# 4M milestone, measured
+
+2026-12-23, 15 GiB host, MemAvailable 8.07 GiB before the run (the guard was
+6 GiB) and 8.24 GiB after. A real 4,000,000-line S1 module, not an
+extrapolation.
+
+| run | lines | wall | VmHWM | projection |
+| --- | ---: | ---: | ---: | ---: |
+| S1 check | 4,000,000 | 194 s | 4,114 MiB (4.02 GiB) | 4.1 GiB |
+
+The projection is confirmed: 4,114 MiB against 4.1 GiB, within half a percent.
+The C path was not attempted; its projection is 9.8 GiB.
