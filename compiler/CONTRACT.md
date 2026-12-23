@@ -3,11 +3,10 @@
 `SPEC.md` is normative and wins over this file. This file fixes the command line, the library signatures the spec leaves open, the C ABI, and the corpus format. The compiler's own modules and data model are `selfhost/PORT.md`'s.
 
 Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
-`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 Linux assembly and
-is the development path, and `--emit=native` names the same one; the MSVC shim has no
-assembly path. `--opt` names the
-native optimiser level, and an unknown flag or `--emit`/`--opt` value is `B0003`, as is
-`--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
+`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 Linux assembly
+and is the development path; `--emit=native` names the same one, and the MSVC shim has no
+assembly path. `--opt` names the native optimiser level; an unknown flag or `--emit`/`--opt`
+value is `B0003`, as is `--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
 
 ## Driver and command line
 
@@ -21,17 +20,17 @@ boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
                 [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
+boofhead test  [<root.bh>] [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
+boofhead new   <dir>
 boofhead grammar
 boofhead --version
 ```
 
 Exit codes. 0 success, 1 diagnostics, 2 usage, 3 internal error. `--format=json`
-prints one diagnostic object per line to stdout. Text diagnostics go to stderr.
-`boofhead fmt` writes the canonical source to stdout, or with `--check` names the first
-line that differs and exits 1. `boofhead grammar` prints one JSON
-object with keys `version`, `keywords`, `grammar`, `codes`, `traps` to stdout.
+prints one diagnostic object per line to stdout; text diagnostics go to stderr.
+`boofhead fmt` writes the canonical source, or with `--check` names the first differing
+line and exits 1. `boofhead grammar` prints one JSON object to stdout.
 
 `boofhead build` writes program C keyed by its text, compiles it to its own object, and
 links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
@@ -42,37 +41,35 @@ On Windows, `win32/cc_win` translates those flags for MSVC. Temporary paths are
 the runtime object. The default output is `<stem>` beside the root file. `boofhead run`
 builds to a temporary directory, runs the binary with the remaining arguments, and returns
 the child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that
-the program imports none of `io`, `os`, `time`, `rand`.
+the program imports none of `io`, `os`, `time`, `rand`. With no root it discovers
+`*_test.bh` below the current directory, skipping hidden directories and `build/`, runs
+each in path order, and reports `ok` or `FAIL` per file plus a summary. The `new`
+command makes the directory and its starter `main.bh`, refusing an existing path.
 
 `--target` on `build` names the artifact: `x86_64-linux` is EI_CLASS 2, EI_DATA 1,
-e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path, the
-first 20 bytes must match that row, and only a match is renamed to `-o`; a mismatch is
+e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path whose first 20 bytes must match that row; only a match is renamed to `-o`, and a mismatch is
 `B0003`. `run`, `test`, and `--emit=asm` take no target.
 
-Both build paths cache their artifact. The key is the FNV-1a hash of the generated text
-mixed with the driver string and the target, the entry is `<BOOFHEAD_CACHE>/<key>.bin`.
+Both build paths cache their artifact: the key is the FNV-1a hash of the generated text
+mixed with the driver string and the target, and the entry is `<BOOFHEAD_CACHE>/<key>.bin`.
 `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache` on POSIX, ignoring `TMPDIR`, and on
 Windows to `boofhead-cache` under the temp root above, so `BOOFHEAD_TMPDIR` and `TMPDIR`
 win before `%TEMP%`. A hit copies the entry to `-o` (or execs it, for `run`) and never
-invokes the toolchain; a miss builds as above and stores the result. The store writes
-beside the entry and renames it into place, so a concurrent build never reads a partial
-file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text. The key covers the generated program, not the toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
+invokes the toolchain; a miss builds as above and stores the result atomically by writing
+beside the entry and renaming, so a concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text. The key covers the generated program, not the toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
 
-Module display paths. Are the path as opened, normalized relative to the current
-working directory when possible. `Span.file` is that string. Sort diagnostics by `(file, start, code)`.
+Module display paths. Are the path as opened, normalized relative to the current working directory when possible; `Span.file` is that string. Sort diagnostics by `(file, start, code)`.
 
 ## Front end phases
 
 Four phases, one entry point each: lex, parse, format, check. `selfhost/PORT.md` names
-the modules and the signatures, and `compiler/DECISIONS.md` records the choices that
-keep them sound. The parser reports a syntax error and recovers at `;`, `}`, or the
-next item keyword, so the checker only runs on a tree with no lexical or syntax error.
+the modules and signatures, and `compiler/DECISIONS.md` records the soundness choices.
+The parser recovers at `;`, `}`, or the next item keyword, so the checker sees no syntax error.
 
 ## Library surface and signatures
 
 This table is the implementation's choice where `SPEC.md` Section 10.2 gives only
-names. It is normative for this compiler. `T` is any copy-shaped or affine type as
-noted. Builtin calls resolve from argument types and the expected type. There is no inference across statements.
+names. It is normative for this compiler. `T` is any copy-shaped or affine type as noted. Builtin calls resolve from argument types and the expected type; there is no inference across statements.
 
 Call argument modes. `SPEC.md` Section 5.5 owns the rule. The parser stores `mut` or
 `view` on an argument expression as the dynamic attribute `arg_mode`, and the checker enforces it.

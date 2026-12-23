@@ -28,7 +28,7 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - `./boofhead build main.bh -o prog` builds a program. The default backend emits C. `--emit=asm` and `--emit=native` select the native x86-64 Linux backend. `--target=<arch>-<os>` is build-only and names a cross artifact to check.
 - Add `--opt=0`, `--opt=1`, or `--opt=2` to build or run. Opt levels change code generation only. A level with no `--emit` selects the native x86-64 Linux backend. `--opt` with `--emit=c` is `B0003`.
 - `./boofhead run main.bh -- arg1 arg2` builds and runs a program. Arguments for the program follow `--`.
-- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`. `--emit` and `--opt` select the backend as in `run`.
+- `./boofhead test main.bh` runs `main` once as a check. Exit code 0 passes. With no root file it runs every `*_test.bh` found below the working directory, skipping hidden directories and `build/`, and prints `ok`/`FAIL` lines plus a summary (exit 1 on a failure, 2 when none is found). `--deny=nondet` rejects programs that import `io`, `os`, `time`, or `rand`. `--emit` and `--opt` select the backend as in `run`.
 - `./boofhead fmt main.bh` prints the canonical form. `--check` exits 1 at the first differing line.
 - `./boofhead new hello` writes a starter `hello/main.bh` and refuses a path that already exists.
 - `./boofhead grammar` prints version, keywords, grammar, codes, and traps as JSON. `./boofhead --version` prints one line.

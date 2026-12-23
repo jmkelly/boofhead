@@ -13,6 +13,7 @@ use os;
 use parser;
 use program;
 use runtime_text;
+use sort;
 use str;
 use time;
 use tokens;
@@ -25,7 +26,7 @@ const version: str = "0.1.0";
 
 // boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations.
-const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead new   <dir>\n  boofhead grammar\n  boofhead --version\n";
+const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  [<root.bh>] [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead new   <dir>\n  boofhead grammar\n  boofhead --version\n";
 
 // The starter `boofhead new` writes. The `\n` inside the printed text is an escape
 // in the written program, so it is a doubled backslash in this source.
@@ -917,6 +918,22 @@ fn deny_nondet(p: view Program, d: mut Diags, file: u32) -> unit {
   ret ();
 }
 
+// Run the `--deny=nondet` check on one root. False means the diagnostics are
+// already on stderr and the program must not run.
+fn deny_check(root: str) -> bool {
+  let p: Program = program.program_init();
+  let d: Diags = diag.diag_init();
+  call checker.check_root(mut p, root, mut d);
+  if diag.error_count(d) == 0 {
+    call deny_nondet(p, mut d, root_file(p));
+  }
+  if diag.error_count(d) > 0 {
+    call emit_diagnostics(d, false);
+    ret false;
+  }
+  ret true;
+}
+
 // ------------------------------------------------------------------- fmt
 
 fn first_difference(a: str, b: str) -> u64 {
@@ -1104,8 +1121,10 @@ fn make_dir(path: str) -> bool {
 
 fn path_join(dir: str, name: str) -> str {
   let out: Buf = buf.init();
-  call buf.push_str(mut out, dir);
-  call buf.push_str(mut out, path_sep());
+  if dir.len > 0 {
+    call buf.push_str(mut out, dir);
+    call buf.push_str(mut out, path_sep());
+  }
   call buf.push_str(mut out, name);
   ret buf.take_str(out);
 }
@@ -1596,44 +1615,122 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   ret run_program(root, tail, uses_native_backend(flags), opt);
 }
 
+// Every `*_test.bh` below `dir`, depth first and unsorted. `dir` is empty at the
+// current directory, so a discovered path has no leading `./`. Hidden
+// directories and the build output are skipped.
+fn collect_tests(dir: str, out: mut Vec[str]) -> unit {
+  let at: str = ".";
+  if dir.len > 0 {
+    set at = dir;
+  }
+  match os.listdir_stat(at) {
+    Ok(entries) => {
+      let i: u64 = 0;
+      while i < entries.len {
+        let entry: DirStat = entries[i];
+        let child: str = path_join(dir, entry.name);
+        if entry.is_dir {
+          let hidden: bool = entry.name.len > 0 and entry.name[0] == 0x2e;
+          if not hidden and not str.eq(entry.name, "build") {
+            call collect_tests(child, mut out);
+          }
+        } else if entry.is_file and ends_with(entry.name, "_test.bh") {
+          call vec.push(mut out, child);
+        }
+        set i = i + 1;
+      }
+    },
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+// One discovered file goes through the same build and run path as a named root.
+fn run_test_file(root: str, deny: bool, tail: view Vec[str], use_asm: bool, opt: u32) -> bool {
+  if deny and not deny_check(root) {
+    ret false;
+  }
+  if run_program(root, tail, use_asm, opt) == 0 {
+    ret true;
+  }
+  ret false;
+}
+
+// No root file means discovery: run every `*_test.bh` below the current
+// directory, report one line per file, and fail when any file fails.
+fn test_discover(deny: bool, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
+  let tests: Vec[str] = vec.with_cap(16);
+  call collect_tests("", mut tests);
+  if tests.len == 0 {
+    call io.eprint("boofhead: test: no *_test.bh files found\n");
+    ret 2;
+  }
+  call sort.str(mut tests);
+  let passed: u64 = 0;
+  let failed: u64 = 0;
+  let i: u64 = 0;
+  while i < tests.len {
+    if run_test_file(tests[i], deny, tail, use_asm, opt) {
+      call io.print("ok ", tests[i], "\n");
+      set passed = passed + 1;
+    } else {
+      call io.print("FAIL ", tests[i], "\n");
+      set failed = failed + 1;
+    }
+    set i = i + 1;
+  }
+  call io.print(passed, " passed, ", failed, " failed\n");
+  if failed > 0 {
+    ret 1;
+  }
+  ret 0;
+}
+
 fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(4);
   let tail: Vec[str] = vec.with_cap(4);
   call split_flags(argv, start, mut positional, mut flags, mut tail);
-  if positional.len != 1 {
-    ret fail_usage("test takes one root file");
+  if positional.len > 1 {
+    ret fail_usage("test takes at most one root file");
   }
-  let root: str = positional[0];
-  if not check_flags("test", root, flags, 0) {
+  let root: str = "";
+  if positional.len == 1 {
+    set root = positional[0];
+  }
+  // A flag diagnostic needs a source name; discovery has no root, so it names
+  // the current directory.
+  let where: str = root;
+  if where.len == 0 {
+    set where = ".";
+  }
+  if not check_flags("test", where, flags, 0) {
     ret 1;
   }
   if has_flag(flags, "--target") or has_value_flag(flags, "--target") {
-    ret reject_flag(root, "`--target` is a build flag: `test` executes on this machine");
+    ret reject_flag(where, "`--target` is a build flag: `test` executes on this machine");
   }
   let emit: str = flag_value(flags, "--emit");
   if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
-    ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
+    ret reject_flag(where, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
-  if has_flag(flags, "--deny=nondet") {
-    let p: Program = program.program_init();
-    let d: Diags = diag.diag_init();
-    call checker.check_root(mut p, root, mut d);
-    if diag.error_count(d) == 0 {
-      call deny_nondet(p, mut d, root_file(p));
-    }
-    if diag.error_count(d) > 0 {
-      call emit_diagnostics(d, false);
+  let deny: bool = has_flag(flags, "--deny=nondet");
+  if positional.len == 1 and deny {
+    if not deny_check(root) {
       ret 1;
     }
   }
-  let level: Opt[u32] = opt_level(flags, root);
+  let level: Opt[u32] = opt_level(flags, where);
   let opt: u32 = 0;
   match level {
     Some(value) => { set opt = value; },
     None => { ret 1; }
   }
-  ret run_program(root, tail, uses_native_backend(flags), opt);
+  let use_asm: bool = uses_native_backend(flags);
+  if positional.len == 0 {
+    ret test_discover(deny, tail, use_asm, opt);
+  }
+  ret run_program(root, tail, use_asm, opt);
 }
 
 fn main() -> i32 {

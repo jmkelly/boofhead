@@ -1141,8 +1141,9 @@ boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
                 [--target=<arch>-<os>]
 boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
-boofhead test  <root.bh> [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
+boofhead test  [<root.bh>] [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
+boofhead new   <dir>
 boofhead grammar
 boofhead --version
 ```
@@ -1161,20 +1162,22 @@ traps, or diagnostics. There is no `--release`; overflow traps at every level.
 one with `--emit=c` is `B0003`, since the C backend's level is `cc`'s. Level 0 is plain,
 1 strength reduces `/` and `%` by a constant, and 2 drops a proven index bound.
 
-`boofhead grammar` prints the EBNF, the keyword table, the diagnostic code table, the
-trap table, and the compiler's version as one JSON document, so a tool can be generated
-from the spec rather than transcribed from it.
+`boofhead grammar` prints the EBNF, the keyword, code, and trap tables, and the version
+as one JSON document, so a tool is generated from the spec rather than transcribed.
 
-`boofhead fmt` has exactly one output for a given syntax tree. There are no options. The
-canonical form is the only accepted form for a formatting check, and `boofhead check
---format` reports a diff when a file is not canonical.
+`boofhead fmt` has exactly one output for a given syntax tree. The canonical form is the
+only accepted form for a formatting check; `boofhead check --format` reports a diff otherwise.
 
-`boofhead test` runs the program's `main` once and treats exit code 0 as a pass. There is
-no test discovery, no attributes, and no test framework. `test.eq_i64` and its
-siblings trap with the file, line, and both values, which is the whole assertion
-mechanism. `--deny=nondet` rejects the program if it imports `io`, `os`, `time`, or `rand`,
-because those modules are the only ones that touch the outside world. The rejection is `E0209`,
-with a zero-length span on the root file.
+`boofhead test` runs the program's `main` once and treats exit code 0 as a pass. Without
+a root file it discovers `*_test.bh` below the current directory, sorted by path, skipping
+hidden directories and `build/`, prints `ok <path>` or `FAIL <path>` per file and a
+summary, and exits 1 when one fails or 2 when none is found. There are no attributes and
+no test framework. `test.eq_i64` and its siblings trap with the file, line, and both
+values, which is the whole assertion mechanism. `--deny=nondet` rejects a program if it
+imports `io`, `os`, `time`, or `rand`, because those modules are the only ones that touch
+the outside world. The rejection is `E0209`, with a zero-length span on the root file.
+
+`boofhead new <dir>` creates the directory and writes a starter `<dir>/main.bh`; an existing path is refused with exit 2 and nothing is overwritten.
 
 ---
 
