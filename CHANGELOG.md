@@ -10,6 +10,7 @@ code needs a minor version bump; removing or reusing one never happens.
 ### Added
 
 - `lean/`: Lean 4 gate for ownership, region, view and concurrency models, reflected emitted C for three programs, and 19 rejected mutants.
+- Standalone installer: a downloaded `tools/install.sh` fetches the stage 0 C source when no checkout is beside it, with `BOOFHEAD_BOOTSTRAP_URL` for offline or pinned builds.
 - `examples/comparison/`: 61 positive example ports, 62 negative cases covering 331 fixtures, manifests, and `tools/comparison.py`.
 - CI runs the comparison suite and a dedicated Lean job.
 

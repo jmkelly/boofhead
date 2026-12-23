@@ -9,6 +9,7 @@
 set -eu
 
 prefix="$HOME/.local"
+bootstrap_url="https://raw.githubusercontent.com/jmkelly/boofhead/HEAD/bootstrap/boofhead-c.c"
 
 usage() {
     cat <<EOF
@@ -19,6 +20,10 @@ Default prefix: \$HOME/.local
 The C compiler is \$CC or cc. A C compiler stays necessary afterwards:
 a cache miss invokes it. The installed binary reads BOOFHEAD_WORKERS instead
 of the launcher's --workers=N flag.
+
+Inside a checkout the local bootstrap/boofhead-c.c is built. Elsewhere the
+same file is downloaded from GitHub with curl or wget. Set
+BOOFHEAD_BOOTSTRAP_URL to a URL or a local file path to override the download.
 EOF
 }
 
@@ -55,7 +60,36 @@ esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 src="$root/bootstrap/boofhead-c.c"
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
+workdir=""
+cleanup() {
+    rm -f "$tmp"
+    if [ -n "$workdir" ]; then
+        rm -rf "$workdir"
+    fi
+}
+trap cleanup EXIT HUP INT TERM
+
+if [ ! -f "$src" ]; then
+    bootstrap_src="${BOOFHEAD_BOOTSTRAP_URL:-$bootstrap_url}"
+    case "$bootstrap_src" in
+        *://*)
+            workdir=$(mktemp -d)
+            src="$workdir/boofhead-c.c"
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL "$bootstrap_src" -o "$src"
+            elif command -v wget >/dev/null 2>&1; then
+                wget -qO- "$bootstrap_src" > "$src"
+            else
+                echo "install: curl or wget is needed to download $bootstrap_src" >&2
+                exit 1
+            fi
+            ;;
+        *)
+            [ -f "$bootstrap_src" ] || { echo "install: no such file: $bootstrap_src" >&2; exit 1; }
+            src="$bootstrap_src"
+            ;;
+    esac
+fi
 
 cc_path="${CC:-cc}"
 # shellcheck disable=SC2086  # CC may carry flags, as it does for boofhead build
