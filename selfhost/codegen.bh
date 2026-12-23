@@ -5,6 +5,7 @@ use diag;
 use io;
 use layout;
 use map;
+use mem;
 use plan;
 use program;
 use runtime_text;
@@ -44,7 +45,7 @@ struct Gen {
   p: Program,
   srcs: Vec[FileRef],
   marks: Vec[u64],
-  stage: Vec[str],
+  stage: Buf,
   strings: Map[str, str],
   string_data: Vec[str],
   type_decls: Vec[str],
@@ -149,7 +150,7 @@ fn amp(text: str) -> str {
 fn gen_new(p: Program, d: view Diags) -> Gen {
   ret Gen {
     p: p, srcs: diag.snapshot_sources(d), marks: diag.snapshot_lines(d),
-    stage: vec.with_cap(64), strings: map.init(), string_data: vec.with_cap(16),
+    stage: buf.init(), strings: map.init(), string_data: vec.with_cap(16),
     type_decls: vec.with_cap(16), declared: map.init(), thunks: map.init(),
     thunk_decls: vec.with_cap(4), thunk_bodies: vec.with_cap(4),
     indent: 0, tmpn: 0, regions: 0, loop_regions: vec.with_cap(4),
@@ -288,7 +289,7 @@ fn run(g: mut Gen, split: bool) -> str {
   let k: u64 = 0;
   while k < g.p.funcs.len {
     let rec: FuncRec = program.func_at(g.p, k as u32);
-    call buf.push_str(mut bodies, function(mut g, rec));
+    call function(mut g, mut bodies, rec);
     set k = k + 1;
   }
   let protos: str = emit_protos(mut g);
@@ -323,10 +324,7 @@ fn write_bodies(g: mut Gen, path: str) -> bool {
       let k: u64 = 0;
       while k < g.p.funcs.len {
         let rec: FuncRec = program.func_at(g.p, k as u32);
-        match io.write_all(f, function(mut g, rec)) {
-          Ok(_w) => {},
-          Err(_e) => {}
-        }
+        call function_file(mut g, f, rec);
         set k = k + 1;
       }
       match io.close(f) {
@@ -482,11 +480,12 @@ fn number_strings(g: mut Gen) -> unit {
   ret ();
 }
 
-// Emit one checked body. The strings are already numbered, so this only
-// produces text.
-fn emit_body(g: mut Gen, index: u32) -> str {
+// Emit one checked body straight to the body file. The strings are already
+// numbered, so this only produces text.
+fn emit_body(g: mut Gen, out: File, index: u32) -> unit {
   let rec: FuncRec = program.func_at(g.p, index);
-  ret function(mut g, rec);
+  call function_file(mut g, out, rec);
+  ret ();
 }
 
 // The module constants intern_strings would walk after module `mi`'s functions.
@@ -1180,15 +1179,15 @@ fn ref_binding(g: mut Gen, r: Ref) -> str {
 // -------------------------------------------------------------------- output
 
 fn w(g: mut Gen, text: str) -> unit {
-  call buf.clear(mut g.scratch);
+  if g.stage.len > 0 {
+    call buf.push(mut g.stage, 0x0a);
+  }
   let i: u64 = 0;
   while i < g.indent {
-    call buf.push_str(mut g.scratch, "  ");
+    call buf.push_str(mut g.stage, "  ");
     set i = i + 1;
   }
-  call buf.push_str(mut g.scratch, text);
-  let line: str = buf.str(g.scratch);
-  call vec.push(mut g.stage, line);
+  call buf.push_str(mut g.stage, text);
   ret ();
 }
 
@@ -1750,20 +1749,17 @@ fn emit_binary(g: mut Gen, id: u32) -> str {
       call proof_record(mut g, n.a);
       call proof_range(mut g, n.a, epoch);
     }
-    let start: u64 = g.stage.len;
+    // Keep the lines the right operand appends. The stage is a byte buffer, so
+    // it is swapped aside rather than indexed: emit into an empty stage, swap
+    // the result out, restore the outer text, then replay the saved lines.
+    let saved: Buf = buf.init();
+    call mem.swap(mut g.stage, mut saved);
     let right_text: str = emit(mut g, n.b);
-    let parts: Vec[str] = vec.with_cap(g.stage.len - start);
-    let k: u64 = start;
-    while k < g.stage.len {
-      call vec.push(mut parts, g.stage[k]);
-      set k = k + 1;
-    }
-    while g.stage.len > start {
-      match vec.pop(mut g.stage) {
-        Some(_) => {},
-        None => {}
-      }
-    }
+    let right_lines: Buf = buf.init();
+    call mem.swap(mut g.stage, mut right_lines);
+    call mem.swap(mut g.stage, mut saved);
+    let right_text_lines: str = buf.take_str(right_lines);
+    let parts: Vec[str] = str.lines(right_text_lines);
     if is_and {
       call analysis.drop_facts(mut g.facts, fact_mark);
       call analysis.drop_bounds(mut g.facts, bound_mark);
@@ -4068,8 +4064,8 @@ fn emit_pattern(g: mut Gen, pat: u32, source: str, stype: u32) -> unit {
 
 // ----------------------------------------------------------------- functions
 
-fn function(g: mut Gen, f: FuncRec) -> str {
-  call vec.clear(mut g.stage);
+fn emit_fn(g: mut Gen, f: FuncRec) -> unit {
+  call buf.clear(mut g.stage);
   set g.indent = 1;
   set g.tmpn = 0;
   set g.regions = 0;
@@ -4105,7 +4101,45 @@ fn function(g: mut Gen, f: FuncRec) -> str {
   call emit_leave(mut g);
   let ret_text: str = default_value(mut g, f.ret_ty);
   call w(mut g, cat3("return ", ret_text, ";"));
-  let lines: str = join(g.stage, "\n");
-  let proto: str = prototype(mut g, f);
-  ret cat4(proto, " {\n", lines, "\n}\n\n");
+  ret ();
+}
+
+// The stage's bytes, moved out. The buffer is swapped for an empty one so no
+// field has to be copied out of a borrow; the next function grows a fresh one.
+fn take_stage(g: mut Gen) -> str {
+  let empty: Buf = buf.init();
+  call mem.swap(mut g.stage, mut empty);
+  ret buf.take_str(empty);
+}
+
+// One function into a Buf, for the in-memory path.
+fn function(g: mut Gen, out: mut Buf, f: FuncRec) -> unit {
+  call emit_fn(mut g, f);
+  call buf.push_str(mut out, prototype(mut g, f));
+  call buf.push_str(mut out, " {\n");
+  call buf.push_str(mut out, take_stage(mut g));
+  call buf.push_str(mut out, "\n}\n\n");
+  ret ();
+}
+
+// One function straight to the body file: the text is never copied.
+fn function_file(g: mut Gen, out: File, f: FuncRec) -> unit {
+  call emit_fn(mut g, f);
+  match io.write_all(out, prototype(mut g, f)) {
+    Ok(_w) => {},
+    Err(_e) => {}
+  }
+  match io.write_all(out, " {\n") {
+    Ok(_w) => {},
+    Err(_e) => {}
+  }
+  match io.write_all(out, take_stage(mut g)) {
+    Ok(_w) => {},
+    Err(_e) => {}
+  }
+  match io.write_all(out, "\n}\n\n") {
+    Ok(_w) => {},
+    Err(_e) => {}
+  }
+  ret ();
 }

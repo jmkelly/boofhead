@@ -800,7 +800,6 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
   // has to move back out of it.
   let g: Gen = codegen.gen_begin(p, d, body_path);
   let notes: Vec[Comment] = vec.with_cap(1);
-  let body_text: Buf = buf.init();
   match io.open(body_path, Write) {
     Ok(bf) => {
       // The first module whose constants are not interned yet. Consts are
@@ -814,24 +813,11 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
         }
         call codegen.intern_consts_upto(mut g, next_mi, job.module);
         set next_mi = job.module;
-        call buf.push_str(mut body_text, codegen.emit_body(mut g, job.func));
+        // The body text goes straight to the file, so nothing of it is held.
+        call codegen.emit_body(mut g, bf, job.func);
         call checker.body_close(mut st, mut g.p, job);
-        if body_text.len >= 8388608 {
-          match io.write_all(bf, buf.str(body_text)) {
-            Ok(_w) => {},
-            Err(_e) => {}
-          }
-          call buf.clear(mut body_text);
-        }
       }
       call codegen.intern_consts_upto(mut g, next_mi, g.p.module_nodes.len);
-      if body_text.len > 0 {
-        match io.write_all(bf, buf.str(body_text)) {
-          Ok(_w) => {},
-          Err(_e) => {}
-        }
-        call buf.clear(mut body_text);
-      }
       let _closed: Res[unit, IoErr] = io.close(bf);
     },
     Err(_e) => { ret None; }

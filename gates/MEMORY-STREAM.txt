@@ -477,3 +477,66 @@ approach the check projection of 4.1 GiB.
 Gates: corpus 190/190, G5 fixpoint (99,244 C lines identical from stages 0, 1 and
 2, fmt and grammar parity), bootstrap --check current after the two-pass
 discipline, 11-program C byte identity.
+
+# Codegen transient reclamation, landed
+
+Attribution before the change: Massif over the C path on the 65k-line S1 file
+(65,149 bodies), peak heap. Sizes are allocator-requested bytes, so they are
+what the allocator keeps, not what is touched.
+
+| consumer | site | MiB | per body |
+| --- | --- | ---: | ---: |
+| join of a body's stage lines | codegen.bh join | 51.6 | 0.81 KiB |
+| w(): scratch copy per line | codegen.bh w | 30.5 | 0.48 |
+| body pushed into body_text | main.bh | 28.6 | 0.45 |
+| flush copies of body_text | main.bh | 21.5 | 0.34 |
+| cat4 of the function text | codegen.bh cat4 | 7.3 | 0.11 |
+| cat3 results | codegen.bh cat3 | 3.6 | 0.06 |
+| other cat, cstring, deci | codegen | about 15 | 0.24 |
+| AST, parser, checker | shared with check | about 120 | - |
+
+The first six rows are the per-body garbage: about 143 MiB, 2.2 KiB per body,
+all of it abandoned in the program region.
+
+The fix is explicit scratch reuse, not a region. g.stage became a Buf, so w()
+appends indent and text in place instead of copying a line per call; emit_fn
+writes the body lines into it; take_stage swaps the buffer out with mem.swap
+and moves it with take_str, and function_file writes it straight to the body
+file. main no longer keeps body_text or flushes it. The one special case, the
+and/or emitter that rewinds the lines of its right operand, swaps the stage
+aside instead of indexing lines.
+
+Escape audit for a per-body region (why it was rejected): during one body the
+following outer containers grow, so a region would free their backing at exit
+while the Gen field still pointed at it: stage, thunk_decls, thunk_bodies,
+need_log, need_seen, strings, thunks, loop_regions, and the Analysis
+ranges/bounds. Hoisting all of those means hoisting the emission itself. A
+region is only safe after a redesign where Gen owns no growable container
+inside the emitted scope.
+
+C path RSS, VmHWM, MiB.
+
+| shape | lines | before | after |
+| --- | ---: | ---: | ---: |
+| S2 | 261,010 | 220 | 132 |
+| S1 | 260,620 | 932 | 673 |
+| S1 | 1,000,000 | 3,497 | 2,526 |
+
+The success criterion (C at 1M within 1.5x of check at 1M, 1,049) is not met:
+2,526 is 2.41x. The remaining C-only allocation is the per-node text temporary:
+emit helpers return fresh strings from cat2/cat3/cat4, cstring, deci and
+prototype, and each function's stage buffer is written and abandoned. Massif
+after the change puts 78 MiB of the 65k peak in buf_str/take_str, of which 18.3
+is cat4, 16.5 is the stage text itself, 12.4 cat3, and the rest cstring, deci,
+prototype and the prelude. These die only at a region exit, which the escape
+audit above rules out without a redesign.
+
+4M C-path projection from the S1 points: (2,526 - 673) / 739,380 = 2.51 MiB per
+1,000 lines, so about 9.8 GiB, down from 13.6 GiB. The check projection stays
+4.1 GiB.
+
+Gates: corpus 190/190, G5 fixpoint (99,270 C lines identical from stages 0, 1
+and 2, fmt and grammar parity), bootstrap --check current after the two-pass
+discipline, 11-program C byte identity, and the task and par programs
+(task_region_exit_join, par_map) byte identical to stage 0 as well, which now
+covers the thunk counter.
