@@ -38,7 +38,9 @@ writes the combined single-TU C, invokes `cc -std=gnu11 -O2 -fno-strict-aliasing
 On Windows, `win32/cc_win` translates those flags for MSVC. Temporary paths are
 `$BOOFHEAD_TMPDIR`, then `$TMPDIR` (on both platforms), then on Windows `%TEMP%`, `%TMP%`, then `.`, or `/tmp` on POSIX, with a `boofhead-<hash><suffix>` name appended; they are left (no removal in Boofhead-0).
 `--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
-the runtime object. The default output is `<stem>` beside the root file. `boofhead run`
+the runtime object. A large program is split into up to four parts assembled through the
+task pool (`BOOFHEAD_WORKERS` bounds concurrency; one worker is serial; `BOOFHEAD_ASM_PARTS`
+overrides), then linked in part order. The default output is `<stem>` beside the root file. `boofhead run`
 builds to a temporary directory, runs the binary with the remaining arguments, and returns
 the child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that
 the program imports none of `io`, `os`, `time`, `rand`. With no root it discovers
@@ -50,8 +52,9 @@ command makes the directory and its `main.bh` and `main_test.bh` starters, refus
 e_machine 62, `aarch64-linux` is 2, 1, 183, and `riscv64-linux` is 2, 1, 243. The link goes to a temporary path whose first 20 bytes must match that row; only a match is renamed to `-o`, and a mismatch is
 `B0003`. `run`, `test`, and `--emit=asm` take no target.
 
-Both build paths cache their artifact: the key is the FNV-1a hash of the generated text
-mixed with the driver string and the target, and the entry is `<BOOFHEAD_CACHE>/<key>.bin`.
+Both build paths cache their artifact: the key is a hash of the generated text
+mixed with the driver string and the target, and the entry is `<BOOFHEAD_CACHE>/<key>.bin`;
+split part objects are cached there by part text and driver.
 `BOOFHEAD_CACHE` defaults to `/tmp/boofhead-cache` on POSIX, ignoring `TMPDIR`, and on
 Windows to `boofhead-cache` under the temp root above, so `BOOFHEAD_TMPDIR` and `TMPDIR`
 win before `%TEMP%`. A hit copies the entry to `-o` (or execs it, for `run`) and never

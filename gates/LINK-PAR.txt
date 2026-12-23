@@ -1,0 +1,97 @@
+LINK-PAR: parallel assembly
+decision: landed. The native backend splits its text at function boundaries into up to
+  four parts, assembles them through the task pool, and links them in part order.
+host: Intel(R) Core(TM) i7-10810U CPU @ 1.10GHz, 12 logical cores, x86_64
+kernel: 7.3.6-11-omarchy
+cc: GCC 16.2.1, GNU as/ld 2.47
+recorded: 2026-12-23
+
+The host is shared with other agents and its clock scales, so every row is a median with
+its runs beside it; a single sample can be half or double the median.
+
+## What the change is
+
+- asm.bh emits into `parts` buffers instead of one `out`. Functions are assigned to
+  contiguous parts in function order, balanced by source span, so linking the parts in
+  order lays out .text exactly as the serial build does.
+- Every part opens with the same .text and .file lines. `boofhead_main` and the thunk
+  bodies go in the last part, .data and .rodata in the first.
+- With more than one part, the .rodata, float and mask labels become global `S_*` names
+  (part 0 defines them, other parts reference them), F_ function labels become global,
+  and the thunk entry labels become global. With one part the names stay `.L*`.
+- main.bh writes one .s per part and assembles the missing ones as tasks
+  (`assemble_part`), then links part objects in order plus the runtime object. Each
+  part object is cached under BOOFHEAD_CACHE keyed by its text hash and the driver, so
+  an edit reassembles only the parts whose text changed.
+- The serial path is untouched code: one part runs exactly the commands of the old
+  build, and BOOFHEAD_WORKERS=1 keeps one part.
+
+Part count: BOOFHEAD_WORKERS=1 keeps the serial path; two or more workers split into
+four parts (fewer when the program has fewer than 32 functions per part). Workers bound
+how many parts run at once through the task pool. `BOOFHEAD_ASM_PARTS` overrides the
+count for measurement and diagnosis.
+
+## Determinism
+
+The same source built at BOOFHEAD_WORKERS=1, 2 and 4 gives a byte-identical `.text`
+section (sha256 e5aedeffcd4580af..., 1,974,435 bytes for every worker count).
+The same source built with BOOFHEAD_WORKERS=2 and =4 gives the identical executable
+(sha256 830b156dfc33b0c4...), so neither the worker count nor part completion order
+changes the artifact for any parallel worker count.
+The whole-file bytes do differ between K=1 and K>1: the ELF .symtab/.strtab record each
+part object's symbols, and .note.gnu.build-id hashes them. A stripped K=1 and K=4
+executable differ only in the 20-byte build-id note (cmp -l | wc -l = 20), and with
+`-Wl,--build-id=none` they would be byte identical. The loaded image is the same; the
+serial fallback keeps today's bytes exactly.
+
+## Cold native self-compile
+
+Measured through a logging `--cc` wrapper: front end and emit is process start to the
+first assembler; assemble is first assembler start to last assembler end; link is the
+linker child. Each row clears BOOFHEAD_CACHE (the runtime object stays warm in the temp
+directory), medians of 5 rounds.
+
+  BOOFHEAD_ASM_PARTS  workers   FE+emit   assemble   link    total      runs
+  1                   1          1.299     0.920     0.073    2.352     2.41 2.35 2.33 2.30 2.36
+  2                   2          1.270     0.609     0.085    2.056     2.15 2.08 2.02 2.06 2.01
+  4                   4          1.257     0.385     0.088    1.817     1.82 1.81 1.77 1.85 1.88
+  4                   1          1.285     0.967     0.086    2.443     2.35 2.44 2.45 2.43 2.45
+
+Assemble drops from 0.920s to 0.385s (2.4x) and the whole self-compile from 2.35s to
+1.82s (23 percent). The last row shows the same four parts run one at a time, which is
+slightly worse than one part: the parallelism, not the split, is the win.
+
+## Edit rebuild
+
+The standard G6 edit (comment lines inserted before `diag_init` in diag.bh, a distinct
+edit each round so the artifact cache misses), medians of 5 rounds:
+
+  configuration        assemble    total     assembler runs per round
+  serial (K=1)          1.048       2.729     1
+  K=4, first build      0.198       1.881     1 of 4 parts
+  K=4, same edit again  0.000       1.579     0
+
+An edit changes the text of one part, so only that part reassembles; a repeated edit
+hits the part cache entirely. The edit loop drops from 2.73s to 1.88s (31 percent) and
+to 1.58s (42 percent) on the repeat.
+
+## Gates run
+
+  python3 tools/corpus.py --boofhead <new compiler>  190 cases, 190 passed
+  python3 tools/g5.py --record                  fixpoint, stage 2 and 3 byte identical,
+                                               97,860 C lines identical from stages 0, 1 and 2
+  python3 tools/g7.py --require-all --self-host --opt 2 --jobs 8 --record
+                                               114 of 114 programs agree, 0 unsupported,
+                                               3 native stages byte identical
+  python3 tools/bootstrap.py --check           current, 4,092,148 bytes, 97,860 lines
+
+## Reproduce
+
+  ./boofhead build selfhost/main.bh --emit=asm -o build/self
+  BOOFHEAD_ASM_PARTS=1 ./boofhead build selfhost/main.bh --emit=asm -o build/self-serial
+  objcopy -O binary --only-section=.text build/self build/self.text
+  objcopy -O binary --only-section=.text build/self-serial build/self-serial.text
+  cmp build/self.text build/self-serial.text   # identical
+
+A fresh BOOFHEAD_TMPDIR also pays the one-time runtime cc -O2 (about 6s); it is cached
+by runtime text afterwards.
