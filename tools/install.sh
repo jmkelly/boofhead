@@ -178,8 +178,19 @@ if [ -n "$use_binary" ]; then
                 exit 1
             fi
             tag=$(tr -d ' \t\r\n' < "$latest_file" |
-                sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p')
-            [ -n "$tag" ] || tag=$(tr -d ' \t\r\n' < "$latest_file")
+                sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+            if [ -z "$tag" ]; then
+                # An overridden release root may hold a bare tag, not JSON.
+                bare=$(tr -d ' \t\r\n' < "$latest_file")
+                case "$bare" in
+                    v[0-9]*)
+                        case "$bare" in
+                            *[!0-9A-Za-z._-]*) ;;
+                            *) tag="$bare" ;;
+                        esac
+                        ;;
+                esac
+            fi
             case "$tag" in
                 v[0-9]*) ;;
                 *)
