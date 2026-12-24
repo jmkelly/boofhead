@@ -13,6 +13,32 @@ the same answer every time.
 `SPEC.md` is normative. `docs/GUIDE.md` teaches a writer. `eval/manual.md` is the budgeted eval subset of the guide. `PLATFORMS.md` is the host setup for Linux, macOS, Windows, and cross builds.
 `HANDOFF.md` is the measured state and the commands. `ROADMAP.md` is the milestone plan; the issue tracker holds the backlog. `CHANGELOG.md` holds the release history. The software is MIT-licensed (`LICENSE`); the bundled fonts are under the SIL Open Font License 1.1 (`brand/fonts/`).
 
+## Get started
+
+Run these commands in a terminal:
+
+```sh
+curl -fsSLO https://github.com/jmkelly/boofhead/raw/HEAD/tools/install/install.sh &&
+  sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+
+boofhead --version
+```
+
+| Platform | Needs |
+| --- | --- |
+| Linux x86-64 / arm64 | `cc` (GCC or Clang), Python 3.10+, git |
+| macOS (Apple Silicon) | Xcode Command Line Tools, Python 3.10+ |
+| Windows x86-64 | Visual Studio 2022 Build Tools, Python 3.10+, git (`PLATFORMS.md`) |
+
+From a checkout, the first run builds stage 0:
+
+```sh
+./boofhead run examples/hello.bh
+```
+
+Node 20+ is needed only for `brand/`. See `PLATFORMS.md` for cross builds and the Windows copy steps.
+
 ## For agents
 
 1. Read `AGENTS.md` for session rules and the document map. Then read `HANDOFF.md` for

@@ -19,7 +19,7 @@ DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
     ("CHANGELOG.md", 100, "version history and release record"),
     ("HANDOFF.md", 112, "current state, commands, loop traps"),
-    ("README.md", 141, "overview for a newcomer"),
+    ("README.md", 167, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 192, "milestones, gates, Boofhead-0 subset"),
@@ -44,7 +44,7 @@ START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 320
 # 5200 was exact before CONTRACT.md documented the parallel assembly split;
 # 5210 is that 3-line note plus the same small margin.
-TOTAL_BUDGET = 5210
+TOTAL_BUDGET = 5236
 SHINGLE = 10
 
 failures = []
