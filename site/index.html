@@ -38,8 +38,11 @@
   <div class="wrap">
     <nav class="nav" aria-label="Primary">
       <a class="nav-home" href="#top" aria-label="Boofhead home">
-        <img class="mark-light" src="mark.svg" alt="" width="22" height="22">
-        <img class="mark-dark" src="mark-reverse.svg" alt="" width="22" height="22">
+        <svg class="mark" viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false">
+          <g transform="translate(12.06 92) scale(0.11602)">
+            <path fill="currentColor" fill-rule="evenodd" d="M64 0L590 0L590 -526L237 -526L237 -724L64 -724ZM237 -173H417V-353H237Z"/>
+          </g>
+        </svg>
         <span>Boofhead</span>
         <span class="nav-ver">0.1.0</span>
       </a>
@@ -59,10 +62,7 @@
   <section class="hero" id="top" aria-labelledby="site-title">
     <div class="wrap">
       <div class="label">Boofhead · v0.1.0 · experimental</div>
-      <h1 class="wordmark" id="site-title">
-        <img class="logo-light" src="logo.svg" alt="Boofhead" width="972" height="182">
-        <img class="logo-dark" src="logo-reverse.svg" alt="Boofhead" width="972" height="182">
-      </h1>
+      <h1 class="wordmark" id="site-title">Boofhead</h1>
       <p class="tagline">A systems language for language models.</p>
       <p class="lead">Static safety, no garbage collector, deterministic parallel tasks, fast compiles, near C performance, few semantics, and the same answer every time.</p>
       <div class="actions">
@@ -153,8 +153,11 @@
         </article>
       </div>
 
-      <figure class="plate">
-        <img src="art/fig-2-one-statement.svg" alt="Specimen plate: views last one statement, with accepted and rejected calls" width="1200" height="800">
+      <figure class="plate plate-native">
+        <div class="plate-frame">
+          <span class="plate-tag">Fig. 2</span>
+          <p class="plate-line">views last one statement</p>
+        </div>
         <figcaption><b>Fig. 2</b><span>Views: the borrows that live and the two that are refused.</span></figcaption>
       </figure>
     </div>
@@ -217,8 +220,11 @@
           <p class="muted" style="margin:14px 0 0;font-size:13.5px">Illustrative. <code>read_request</code> and <code>handle</code> are left undefined on purpose. A value allocated inside a region cannot escape it.</p>
         </div>
       </div>
-      <figure class="plate">
-        <img src="art/fig-1-region-depth.svg" alt="Specimen plate: region depth, showing nested region frames and the k less than or equal to j store rule" width="1200" height="800">
+      <figure class="plate plate-native">
+        <div class="plate-frame">
+          <span class="plate-tag">Fig. 1</span>
+          <p class="plate-line">region depth: k &lt;= j</p>
+        </div>
         <figcaption><b>Fig. 1</b><span>Region depth: one integer per binding decides whether a store is legal.</span></figcaption>
       </figure>
     </div>
@@ -290,8 +296,11 @@
           </tbody>
         </table>
       </div>
-      <figure class="plate">
-        <img src="art/fig-3-fixed-trap.svg" alt="Specimen plate: the fixed trap line, its fields, and the seven runtime trap codes" width="1200" height="800">
+      <figure class="plate plate-native">
+        <div class="plate-frame">
+          <span class="plate-tag">Fig. 3</span>
+          <p class="plate-line">trap: T0001 bounds at src/main.bh:42:9</p>
+        </div>
         <figcaption><b>Fig. 3</b><span>The trap line, dimensioned, with the seven codes.</span></figcaption>
       </figure>
     </div>
@@ -423,8 +432,11 @@ export PATH="$HOME/.local/bin:$PATH"</code></pre>
     <div class="footer-grid">
       <div>
         <div class="footer-brand">
-          <img class="mark-light" src="mark.svg" alt="" width="26" height="26">
-          <img class="mark-dark" src="mark-reverse.svg" alt="" width="26" height="26">
+          <svg class="mark" viewBox="0 0 100 100" width="26" height="26" aria-hidden="true" focusable="false">
+            <g transform="translate(12.06 92) scale(0.11602)">
+              <path fill="currentColor" fill-rule="evenodd" d="M64 0L590 0L590 -526L237 -526L237 -724L64 -724ZM237 -173H417V-353H237Z"/>
+            </g>
+          </svg>
           <strong>Boofhead</strong>
           <span>0.1.0</span>
         </div>
