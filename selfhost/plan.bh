@@ -406,6 +406,12 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
     } else if str.eq(nm, "write_all") {
       set pn.helper = "boofhead_io_write_all";
       call fill_arg(mut pn, 1, pn.arg_ty[1], arg_slice);
+    } else if str.eq(nm, "tcp_listen") {
+      set pn.helper = "boofhead_io_tcp_listen";
+    } else if str.eq(nm, "tcp_accept") {
+      set pn.helper = "boofhead_io_tcp_accept";
+    } else if str.eq(nm, "gzip") {
+      set pn.helper = "boofhead_io_gzip";
     }
     ret pn;
   }

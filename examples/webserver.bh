@@ -1,0 +1,187 @@
+use buf;
+use io;
+use os;
+use str;
+
+fn content_type(path: str) -> str {
+  if path.len >= 5 {
+    let s5: str = str.sub(path, path.len - 5, path.len);
+    if str.eq(s5, ".html") { ret "text/html; charset=utf-8"; }
+    if str.eq(s5, ".json") { ret "application/json"; }
+  }
+  if path.len >= 4 {
+    let s4: str = str.sub(path, path.len - 4, path.len);
+    if str.eq(s4, ".css") { ret "text/css"; }
+    if str.eq(s4, ".js") { ret "application/javascript"; }
+    if str.eq(s4, ".png") { ret "image/png"; }
+    if str.eq(s4, ".jpg") { ret "image/jpeg"; }
+    if str.eq(s4, ".txt") { ret "text/plain; charset=utf-8"; }
+  }
+  ret "application/octet-stream";
+}
+
+fn handle(conn: File) -> unit {
+  let req: Buf = buf.init();
+  let chunk: Buf = buf.init();
+  let have: bool = false;
+  let eof: bool = false;
+  let too_big: bool = false;
+  while not have and not eof and not too_big {
+    match io.read_chunk(conn, mut chunk, 4096) {
+      Ok(n) => {
+        if n == 0 {
+          set eof = true;
+        } else {
+          call buf.push_str(mut req, buf.view(chunk));
+          match str.find(buf.view(req), "\r\n\r\n") {
+            Some(_) => { set have = true; },
+            None => { }
+          }
+        }
+      },
+      Err(_) => { set eof = true; }
+    }
+    if req.len > 65536 { set too_big = true; }
+  }
+
+  let req_text: str = buf.str(req);
+  let first_space: u64 = req_text.len;
+  match str.find(req_text, " ") {
+    Some(i) => { set first_space = i; },
+    None => { }
+  }
+  let path_end: u64 = req_text.len;
+  if first_space < req_text.len {
+    let cr: u64 = str.scan(req_text, first_space + 1, req_text.len, b'\r');
+    let sp2: u64 = str.scan(req_text, first_space + 1, req_text.len, b' ');
+    if cr < path_end { set path_end = cr; }
+    if sp2 < path_end { set path_end = sp2; }
+  }
+  let raw_path: str = "/";
+  if first_space < req_text.len {
+    set raw_path = str.sub(req_text, first_space + 1, path_end);
+  }
+  let qpos: u64 = raw_path.len;
+  match str.find(raw_path, "?") {
+    Some(i) => { set qpos = i; },
+    None => { }
+  }
+  let path: str = str.sub(raw_path, 0, qpos);
+  if str.eq(path, "/") { set path = "/index.html"; }
+  let file_path: str = path;
+  if file_path.len > 0 and file_path[0] == b'/' {
+    set file_path = str.sub(file_path, 1, file_path.len);
+  }
+
+  let do_gzip: bool = false;
+  match str.find(req_text, "gzip") {
+    Some(_) => { set do_gzip = true; },
+    None => { }
+  }
+
+  let bad: bool = false;
+  match str.find(file_path, "..") {
+    Some(_) => { set bad = true; },
+    None => { }
+  }
+  match str.find(file_path, "\\") {
+    Some(_) => { set bad = true; },
+    None => { }
+  }
+  if file_path.len == 0 { set bad = true; }
+
+  let resp: Buf = buf.init();
+  if bad {
+    call buf.push_str(mut resp, "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request");
+  } else {
+    match io.open(file_path, Read) {
+      Ok(f) => {
+        match io.read_all(f) {
+          Ok(body) => {
+            let _c: Res[unit, IoErr] = io.close(f);
+            let did_gzip: bool = false;
+            let out_body: Buf = buf.init();
+            if do_gzip {
+              match io.gzip(body) {
+                Ok(g) => {
+                  set out_body = g;
+                  set did_gzip = true;
+                },
+                Err(_) => {
+                  match io.open(file_path, Read) {
+                    Ok(f2) => {
+                      match io.read_all(f2) {
+                        Ok(b2) => {
+                          let _c2: Res[unit, IoErr] = io.close(f2);
+                          set out_body = b2;
+                        },
+                        Err(_) => {
+                          let _c2: Res[unit, IoErr] = io.close(f2);
+                          set out_body = buf.init();
+                        }
+                      }
+                    },
+                    Err(_) => { set out_body = buf.init(); }
+                  }
+                }
+              }
+            } else {
+              set out_body = body;
+            }
+            call buf.push_str(mut resp, "HTTP/1.1 200 OK\r\nContent-Type: ");
+            call buf.push_str(mut resp, content_type(file_path));
+            if did_gzip {
+              call buf.push_str(mut resp, "\r\nContent-Encoding: gzip");
+            }
+            call buf.push_str(mut resp, "\r\nContent-Length: ");
+            call buf.push_u64(mut resp, out_body.len);
+            call buf.push_str(mut resp, "\r\nConnection: close\r\n\r\n");
+            call buf.push_str(mut resp, buf.view(out_body));
+            call buf.release(out_body);
+          },
+          Err(_) => {
+            let _c: Res[unit, IoErr] = io.close(f);
+            call buf.push_str(mut resp, "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 12\r\nConnection: close\r\n\r\nServer Error");
+          }
+        }
+      },
+      Err(_) => {
+        call buf.push_str(mut resp, "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found");
+      }
+    }
+  }
+
+  let _w: Res[unit, IoErr] = io.write_all(conn, buf.view(resp));
+  let _cl: Res[unit, IoErr] = io.close(conn);
+  call buf.release(resp);
+  call buf.release(req);
+  call buf.release(chunk);
+  ret ();
+}
+
+fn main() -> i32 {
+  let args: Vec[str] = os.args();
+  let port: u64 = 8080;
+  if args.len > 0 {
+    match str.parse_u64(args[0]) {
+      Ok(p) => { set port = p; },
+      Err(_) => { }
+    }
+  }
+  match io.tcp_listen(port) {
+    Ok(listener) => {
+      call io.print("listening on ", port, "\n");
+      while true {
+        match io.tcp_accept(listener) {
+          Ok(conn) => { call handle(conn); },
+          Err(e) => { call io.print("accept err ", e.kind, "\n"); }
+        }
+      }
+    },
+    Err(e) => {
+      call io.print("listen err ", e.kind, "\n");
+      ret 1;
+    }
+  }
+  ret 0;
+}

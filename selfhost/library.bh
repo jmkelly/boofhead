@@ -966,6 +966,34 @@ fn resolve_io(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, bytes, arg_view);
     ret s;
   }
+  if str.eq(name, "tcp_listen") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let u64_ty: u32 = types.prim(mut t, "u64");
+    let r: u32 = types.res_ty(mut t, file, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, u64_ty, arg_none);
+    ret s;
+  }
+  if str.eq(name, "tcp_accept") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let file: u32 = types.struct_ty(mut t, "File");
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let r: u32 = types.res_ty(mut t, file, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, file, arg_none);
+    ret s;
+  }
+  if str.eq(name, "gzip") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let bt: u32 = types.buf_ty(mut t);
+    let err: u32 = types.struct_ty(mut t, "IoErr");
+    let r: u32 = types.res_ty(mut t, bt, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, bt, arg_none);
+    ret s;
+  }
   if str.eq(name, "stdin_bytes") {
     if args.len != 0 { ret arity_fail(0, args.len); }
     ret ok_sig(types.buf_ty(mut t));

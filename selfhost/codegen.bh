@@ -2961,6 +2961,49 @@ fn b_io(g: mut Gen, call_id: u32, t: Target, pn: Plan) -> str {
     let result: str = temp_init(mut g, "int", call_text);
     ret result_value(mut g, pn.ret_ty, result, "", false, pn.ok_ty);
   }
+  if str.eq(t.name, "tcp_listen") {
+    let port: str = coerce_arg(mut g, arg_at(mut g, call_id, 0), pn.arg_ty[0], pn.arg_shape[0]);
+    let fd: str = temp_empty(mut g, "int32_t");
+    let result: str = temp_empty(mut g, "int");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, result);
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, port);
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, fd);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.take_str(out);
+    call w(mut g, line);
+    ret result_value(mut g, pn.ret_ty, result, fd, true, pn.ok_ty);
+  }
+  if str.eq(t.name, "tcp_accept") {
+    let fd_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let listener: str = temp_init(mut g, "int32_t", fd_text);
+    let newfd: str = temp_empty(mut g, "int32_t");
+    let result: str = temp_empty(mut g, "int");
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, result);
+    call buf.push_str(mut out, " = ");
+    call buf.push_str(mut out, pn.helper);
+    call buf.push_str(mut out, "(");
+    call buf.push_str(mut out, listener);
+    call buf.push_str(mut out, ", &");
+    call buf.push_str(mut out, newfd);
+    call buf.push_str(mut out, ");");
+    let line: str = buf.take_str(out);
+    call w(mut g, line);
+    ret result_value(mut g, pn.ret_ty, result, newfd, true, pn.ok_ty);
+  }
+  if str.eq(t.name, "gzip") {
+    let in_text: str = emit(mut g, arg_at(mut g, call_id, 0));
+    let in_val: str = temp_init(mut g, "boofhead_buf", in_text);
+    let out_val: str = temp_init(mut g, "boofhead_buf", "((boofhead_buf){0})");
+    let call_text: str = cat4(cat2(pn.helper, "(&"), in_val, ", &", cat2(out_val, ")"));
+    let result: str = temp_init(mut g, "int", call_text);
+    ret result_value(mut g, pn.ret_ty, result, out_val, true, pn.ok_ty);
+  }
   ret "((boofhead_unit){0})";
 }
 
