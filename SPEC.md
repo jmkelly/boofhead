@@ -815,7 +815,7 @@ str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
 io    print, eprint, open, close, read_all, read_str, read_deadline, read_chunk, write_all, stdin_bytes
-os    args, env, exit, trap, spawn, listdir, lstat
+os    args, env, exit, trap, spawn, listdir, lstat, mkdir, makedirs, remove, rename, rmdir
 time  mono, wall
 rand  pcg32, next
 sort  by, u64, i64, str
@@ -877,7 +877,7 @@ builtins, and it never converts. `io.print` is the only form that accepts a vari
 number of arguments.
 
 The library also reserves these type names, so a program cannot shadow them: `File`, `OpenMode`, `IoErr`, `OsErr`, `ParseErr`, `Rng`, `Stat`, `DirEnt`, and `DirStat`.
-`os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino`, `nlink` (u64), with `blocks` in 512-byte units.
+`os.lstat(path) -> Res[Stat, OsErr]` returns entry metadata without following symlinks; `Stat` has `is_file` and `is_dir` (bool) and `blocks`, `size`, `dev`, `ino`, `nlink` (u64), with `blocks` in 512-byte units. `os.mkdir(path)`, `os.makedirs(path)`, `os.remove(path)`, `os.rename(from, to)`, and `os.rmdir(path)` mutate the filesystem and return `Res[unit, OsErr]` carrying the errno in `e.kind` on failure.
 `os.listdir(path) -> Res[Vec[DirEnt], OsErr]` returns entries without `.` or `..` in directory order, each `DirEnt { name: str, kind: u8 }` with kind 0 unknown, 1 regular, 2 directory, 3 symlink, 4 other, and `Err(OsErr)` carries the errno; `os.listdir_stat(path) -> Res[Vec[DirStat], OsErr]` returns the same order with `DirStat { name: str, blocks, dev, ino, nlink: u64, is_file, is_dir: bool }`; `os.listdir_stat_range(path, start, limit)` returns a slice of at most `limit` entries after skipping `start`; `os.cpus() -> u64` is the online affinity count; everything else is declared by the program.
 
 `io.print` and `io.eprint` are the only variadic forms in the language. They accept any

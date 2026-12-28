@@ -1,0 +1,11 @@
+makedirs ok
+mkdir dup err 17
+write ok
+close ok
+rename ok
+remove ok
+remove missing err 2
+rmdir nonempty err 39
+rmdir ok
+cleanup a ok
+cleanup mut ok

@@ -1081,6 +1081,23 @@ fn resolve_os(t: mut Types, name: str, args: []Hint) -> Sig {
     call put(mut s, st, arg_none);
     ret s;
   }
+  if str.eq(name, "mkdir") or str.eq(name, "makedirs") or str.eq(name, "remove") or str.eq(name, "rmdir") {
+    if args.len != 1 { ret arity_fail(1, args.len); }
+    let err: u32 = types.struct_ty(mut t, "OsErr");
+    let r: u32 = types.res_ty(mut t, unit_id, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
+  if str.eq(name, "rename") {
+    if args.len != 2 { ret arity_fail(2, args.len); }
+    let err: u32 = types.struct_ty(mut t, "OsErr");
+    let r: u32 = types.res_ty(mut t, unit_id, err);
+    let s: Sig = ok_sig(r);
+    call put(mut s, st, arg_none);
+    call put(mut s, st, arg_none);
+    ret s;
+  }
   ret unresolved();
 }
 

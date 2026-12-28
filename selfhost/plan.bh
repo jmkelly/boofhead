@@ -440,6 +440,16 @@ fn for_call(a: view Program, call_id: u32, t: Target) -> Plan {
       set pn.helper = "boofhead_os_listdir_stat_range";
     } else if str.eq(nm, "lstat") {
       set pn.helper = "boofhead_os_lstat";
+    } else if str.eq(nm, "mkdir") {
+      set pn.helper = "boofhead_os_mkdir";
+    } else if str.eq(nm, "makedirs") {
+      set pn.helper = "boofhead_os_makedirs";
+    } else if str.eq(nm, "remove") {
+      set pn.helper = "boofhead_os_remove";
+    } else if str.eq(nm, "rename") {
+      set pn.helper = "boofhead_os_rename";
+    } else if str.eq(nm, "rmdir") {
+      set pn.helper = "boofhead_os_rmdir";
     }
     ret pn;
   }

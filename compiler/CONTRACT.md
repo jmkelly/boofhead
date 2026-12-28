@@ -156,7 +156,7 @@ os.exit(code: i32) -> unit
 os.trap(msg: str) -> unit
 os.spawn(view []str) -> Res[i32, OsErr]
 os.listdir(path: str) -> Res[Vec[DirEnt], OsErr]; os.listdir_stat(path: str) -> Res[Vec[DirStat], OsErr]; os.listdir_stat_range(path: str, start: u64, limit: u64) -> Res[Vec[DirStat], OsErr]
-os.lstat(path: str) -> Res[Stat, OsErr]
+os.lstat(path: str) -> Res[Stat, OsErr]; os.mkdir(path: str) -> Res[unit, OsErr]; os.makedirs(path: str) -> Res[unit, OsErr]; os.remove(path: str) -> Res[unit, OsErr]; os.rename(from: str, to: str) -> Res[unit, OsErr]; os.rmdir(path: str) -> Res[unit, OsErr]
 
 mem.swap(mut a: T, mut b: T) -> unit
 mem.copy(mut dst: []T, src: []T) -> unit
@@ -466,7 +466,7 @@ _Noreturn void boofhead_os_exit(int32_t code);
 void boofhead_os_trap_at(boofhead_str msg, const char *f, int l, int c);
 _Noreturn void boofhead_os_trap(boofhead_str msg);
 int boofhead_os_spawn(boofhead_slice argv, int32_t *status);
-typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino, nlink; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; typedef struct { boofhead_str name; uint64_t blocks, dev, ino, nlink; uint8_t is_file, is_dir; } boofhead_dirstat; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat_range(boofhead_str path, uint64_t start, uint64_t limit, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out); uint64_t boofhead_os_cpus(void);
+typedef struct { uint8_t is_file, is_dir; uint64_t blocks, size, dev, ino, nlink; } boofhead_stat; typedef struct { boofhead_str name; uint8_t kind; } boofhead_dirent; typedef struct { boofhead_str name; uint64_t blocks, dev, ino, nlink; uint8_t is_file, is_dir; } boofhead_dirstat; int boofhead_os_listdir(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat(boofhead_str path, boofhead_vec *out); int boofhead_os_listdir_stat_range(boofhead_str path, uint64_t start, uint64_t limit, boofhead_vec *out); int boofhead_os_lstat(boofhead_str path, boofhead_stat *out); int boofhead_os_mkdir(boofhead_str path); int boofhead_os_makedirs(boofhead_str path); int boofhead_os_remove(boofhead_str path); int boofhead_os_rename(boofhead_str from, boofhead_str to); int boofhead_os_rmdir(boofhead_str path); uint64_t boofhead_os_cpus(void);
 
 void boofhead_mem_swap(void *a, void *b, uint64_t size);
 void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);

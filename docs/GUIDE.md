@@ -274,7 +274,7 @@ None means the module raises no trap of its own in this table.
 | `str` | `eq`, `cmp`, `sub`, `from_bytes`, `find`, `scan`, `trim`, `lines`, `split`, `parse_i64`, `parse_u64`, `parse_f64`, `hash`, `utf8_valid` | T0001 from `sub` or `scan` past the end |
 | `byte` | `is_digit`, `is_alpha`, `is_alnum`, `is_space`, `is_upper`, `is_lower`, `to_lower`, `to_upper`, `hex_value` | none |
 | `io` | `print`, `eprint`, `open`, `close`, `read_all`, `read_str`, `read_deadline`, `read_chunk`, `write_all`, `stdin_bytes` | none |
-| `os` | `args`, `env`, `exit`, `trap`, `spawn`, `listdir`, `lstat` | T0004 from `trap` |
+| `os` | `args`, `env`, `exit`, `trap`, `spawn`, `listdir`, `lstat`, `mkdir`, `makedirs`, `remove`, `rename`, `rmdir` | T0004 from `trap` |
 | `time` | `mono`, `wall` | none |
 | `rand` | `pcg32`, `next` | none |
 | `sort` | `by`, `u64`, `i64`, `str` | none itself |
@@ -285,7 +285,7 @@ None means the module raises no trap of its own in this table.
 | `test` | `assert`, `eq_i64`, `eq_u64`, `eq_str`, `eq_bytes`, `fail` | T0004 from `assert`, an `eq_` call, or `fail` |
 
 `os.listdir(path)` returns `Vec[DirEnt]` entries without `.` or `..` in directory order; `name` is the entry name and `kind` is 0 unknown, 1 regular, 2 directory, 3 symlink, or 4 other.
-`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`, `nlink`); `blocks` is in 512-byte units. `os.listdir_stat(path)` returns entries with the same stat fields, `os.listdir_stat_range(path, start, limit)` returns a bounded slice of them, and `os.cpus()` reports the online affinity count.
+`os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`, `nlink`); `blocks` is in 512-byte units. `os.listdir_stat(path)` returns entries with the same stat fields, `os.listdir_stat_range(path, start, limit)` returns a bounded slice of them, and `os.cpus()` reports the online affinity count. `os.mkdir`, `os.makedirs`, `os.remove`, `os.rename`, and `os.rmdir` mutate the filesystem and return `Res[unit, OsErr]`.
 Both return `Res[T, OsErr]` with the errno in `e.kind` on failure.
 
 A `sort.by` comparator is your code. It can trap in its own body. The sort calls add no trap code of their own.

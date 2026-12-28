@@ -1,0 +1,56 @@
+use io;
+use os;
+
+fn main() -> i32 {
+  let payload: [u8; 2] = [b'h', b'i'];
+  match os.makedirs("mut/a/b") {
+    Ok(_) => { call io.print("makedirs ok\n"); },
+    Err(e) => { call io.print("makedirs err ", e.kind, "\n"); }
+  }
+  match os.mkdir("mut/a") {
+    Ok(_) => { call io.print("mkdir dup ok\n"); },
+    Err(e) => { call io.print("mkdir dup err ", e.kind, "\n"); }
+  }
+  match io.open("mut/a/b/f.txt", Write) {
+    Ok(f) => {
+      match io.write_all(f, payload) {
+        Ok(_) => { call io.print("write ok\n"); },
+        Err(e) => { call io.print("write err ", e.kind, "\n"); }
+      }
+      match io.close(f) {
+        Ok(_) => { call io.print("close ok\n"); },
+        Err(e) => { call io.print("close err ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("open err ", e.kind, "\n"); }
+  }
+  match os.rename("mut/a/b/f.txt", "mut/a/b/g.txt") {
+    Ok(_) => { call io.print("rename ok\n"); },
+    Err(e) => { call io.print("rename err ", e.kind, "\n"); }
+  }
+  match os.remove("mut/a/b/g.txt") {
+    Ok(_) => { call io.print("remove ok\n"); },
+    Err(e) => { call io.print("remove err ", e.kind, "\n"); }
+  }
+  match os.remove("mut/nope.txt") {
+    Ok(_) => { call io.print("remove missing ok\n"); },
+    Err(e) => { call io.print("remove missing err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/a") {
+    Ok(_) => { call io.print("rmdir nonempty ok\n"); },
+    Err(e) => { call io.print("rmdir nonempty err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/a/b") {
+    Ok(_) => { call io.print("rmdir ok\n"); },
+    Err(e) => { call io.print("rmdir err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/a") {
+    Ok(_) => { call io.print("cleanup a ok\n"); },
+    Err(e) => { call io.print("cleanup a err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut") {
+    Ok(_) => { call io.print("cleanup mut ok\n"); },
+    Err(e) => { call io.print("cleanup mut err ", e.kind, "\n"); }
+  }
+  ret 0;
+}
