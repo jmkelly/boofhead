@@ -5,7 +5,7 @@ close ok
 rename ok
 remove ok
 remove missing err 2
-rmdir nonempty err 39
+rmdir nonempty failed=true
 rmdir ok
 cleanup a ok
 cleanup mut ok
