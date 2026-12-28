@@ -31,7 +31,12 @@ jobs:
       - name: Bootstrap is current
         run: python3 tools/bootstrap.py --check
       - name: Corpus
-        run: python3 tools/corpus.py
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            python3 tools/corpus.py -j 1
+          else
+            python3 tools/corpus.py
+          fi
       - name: Document checks
         run: |
           python3 tools/speclint.py
