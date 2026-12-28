@@ -1482,8 +1482,12 @@ fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
   if spawn_tool(argv, cc, "cc failed on the runtime at", cpath) != 0 {
     ret None;
   }
-  if not path_exists(tmpo) { ret Some(opath); }
+  if not path_exists(tmpo) {
+    if path_exists(opath) { ret Some(opath); }
+    ret None;
+  }
   if install(tmpo, opath) != 0 {
+    if path_exists(opath) { ret Some(opath); }
     ret None;
   }
   ret Some(opath);

@@ -814,7 +814,7 @@ str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
 byte  is_digit, is_alpha, is_alnum, is_space, is_upper, is_lower, to_lower,
       to_upper, hex_value
-io    print, eprint, open, close, read_all, read_str, read_deadline, read_chunk, write_all, stdin_bytes
+io    print, eprint, open, close, read_all, read_str, read_deadline, read_chunk, write_all, stdin_bytes, tcp_listen, tcp_accept, gzip
 os    args, env, exit, trap, spawn, listdir, lstat, mkdir, makedirs, remove, rename, rmdir
 time  mono, wall
 rand  pcg32, next
