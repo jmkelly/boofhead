@@ -28,6 +28,8 @@ jobs:
         run: ./boofhead run examples/hello.bh
       - name: Version
         run: ./boofhead --version
+      - name: New scaffold
+        run: python3 tools/new_cmd.py
       - name: Bootstrap is current
         run: python3 tools/bootstrap.py --check
       - name: Corpus

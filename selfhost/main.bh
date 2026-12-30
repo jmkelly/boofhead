@@ -40,6 +40,8 @@ const char_dash: u8 = 0x2d;
 const char_equals: u8 = 0x3d;
 const char_slash: u8 = 0x2f;
 const char_bslash: u8 = 0x5c;
+const char_colon: u8 = 0x3a;
+const os_eexist: i32 = 17;
 
 // ------------------------------------------------------------------- usage
 
@@ -1191,31 +1193,104 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
 
 // ------------------------------------------------------------------- new
 
-// A scaffold is a directory and one starter module. `mkdir -p` is the directory
-// creation the runtime offers, so it goes through `os.spawn` as the cache paths
-// already do; cmd.exe owns the name on Windows.
-fn make_dir(path: str) -> bool {
-  let argv: Vec[str] = vec.with_cap(5);
-  if is_windows() {
-    call vec.push(mut argv, "cmd.exe");
-    call vec.push(mut argv, "/d");
-    call vec.push(mut argv, "/c");
-    call vec.push(mut argv, "mkdir");
-    call vec.push(mut argv, path);
-  } else {
-    call vec.push(mut argv, "mkdir");
-    call vec.push(mut argv, "-p");
-    call vec.push(mut argv, path);
+fn path_sep_at(s: str, at: u64) -> bool {
+  if s[at] == char_slash {
+    ret true;
   }
-  match os.spawn(argv) {
-    Ok(status) => {
-      if status == 0 {
-        ret true;
-      }
-    },
-    Err(_e) => {}
+  if is_windows() and s[at] == char_bslash {
+    ret true;
   }
   ret false;
+}
+
+fn path_trim_end(path: str) -> u64 {
+  let end: u64 = path.len;
+  while end > 0 and path_sep_at(path, end - 1) {
+    set end = end - 1;
+  }
+  ret end;
+}
+
+// A UNC path starts with two separators; the server and share components
+// already exist and must not be passed to mkdir.
+fn unc_share_end(path: str, end: u64) -> u64 {
+  if not is_windows() or end < 2 or not path_sep_at(path, 0)
+    or not path_sep_at(path, 1)
+  {
+    ret 0;
+  }
+  let seen: u64 = 0;
+  let i: u64 = 2;
+  while i < end {
+    if path_sep_at(path, i) {
+      set seen = seen + 1;
+      if seen == 2 {
+        ret i;
+      }
+    }
+    set i = i + 1;
+  }
+  ret end;
+}
+
+// Exclusive directory creation through the runtime primitive: mkdir(2) on POSIX
+// and CreateDirectoryA on Windows, with no shell parsing. 0 created, 2 already
+// exists, 3 failed.
+fn make_dir(path: str) -> i32 {
+  match os.mkdir(path) {
+    Ok(_) => { ret 0; },
+    Err(e) => {
+      if e.kind == os_eexist {
+        ret 2;
+      }
+    }
+  }
+  ret 3;
+}
+
+// Create only the recorded directories that are missing. Existing directories
+// are left untouched and are not recorded, so cleanup never removes them.
+fn ensure_parent_dir(path: str, created: mut Vec[str]) -> bool {
+  match os.mkdir(path) {
+    Ok(_) => {
+      call vec.push(mut created, path);
+      ret true;
+    },
+    Err(e) => {
+      if e.kind == os_eexist {
+        match os.lstat(path) {
+          Ok(st) => {
+            if st.is_dir {
+              ret true;
+            }
+          },
+          Err(_e) => {}
+        }
+      }
+    }
+  }
+  ret false;
+}
+
+// Create each missing parent component of `dir` with os.mkdir, recording the
+// ones this call created so a later failure can remove them in reverse.
+fn make_parents(dir: str, created: mut Vec[str]) -> bool {
+  let end: u64 = path_trim_end(dir);
+  let unc_end: u64 = unc_share_end(dir, end);
+  let i: u64 = 0;
+  while i < end {
+    if path_sep_at(dir, i) and i > 0 and not path_sep_at(dir, i - 1) {
+      let drive: bool = is_windows() and i == 2 and dir[1] == char_colon;
+      if not drive and i > unc_end {
+        let prefix: str = str.sub(dir, 0, i);
+        if not ensure_parent_dir(prefix, mut created) {
+          ret false;
+        }
+      }
+    }
+    set i = i + 1;
+  }
+  ret true;
 }
 
 fn path_join(dir: str, name: str) -> str {
@@ -1228,9 +1303,35 @@ fn path_join(dir: str, name: str) -> str {
   ret buf.take_str(out);
 }
 
-// `boofhead new <dir>` writes `<dir>/main.bh` and `<dir>/main_test.bh`. An existing
-// path is refused before anything is created, so the command overwrites neither a
-// file nor a directory.
+fn remove_path(path: str) -> unit {
+  match os.remove(path) {
+    Ok(_) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+fn remove_empty_dir(path: str) -> unit {
+  match os.rmdir(path) {
+    Ok(_) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
+fn remove_created_dirs(created: view Vec[str]) -> unit {
+  let i: u64 = created.len;
+  while i > 0 {
+    set i = i - 1;
+    call remove_empty_dir(created[i]);
+  }
+  ret ();
+}
+
+// `boofhead new <dir>` creates `<dir>` exclusively with os.mkdir, so two
+// concurrent calls cannot both proceed, then writes `<dir>/main.bh` and
+// `<dir>/main_test.bh`. An existing path is refused and nothing is overwritten.
+// A failure after creation removes the files and directories this call created.
 fn cmd_new(argv: view Vec[str], start: u64) -> i32 {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(2);
@@ -1246,21 +1347,36 @@ fn cmd_new(argv: view Vec[str], start: u64) -> i32 {
   if not check_flags("new", dir, flags, 0) {
     ret 1;
   }
-  match os.lstat(dir) {
-    Ok(_st) => {
-      call io.eprint("boofhead: new: ", dir, " already exists; nothing written\n");
-      ret 2;
-    },
-    Err(_e) => {}
-  }
-  if not make_dir(dir) {
+  let created: Vec[str] = vec.with_cap(4);
+  if not make_parents(dir, mut created) {
+    call remove_created_dirs(created);
     call io.eprint("boofhead: new: cannot create ", dir, "\n");
     ret 3;
   }
-  if not write_text(path_join(dir, "main.bh"), new_main_text) {
+  let made: i32 = make_dir(dir);
+  if made == 2 {
+    call remove_created_dirs(created);
+    call io.eprint("boofhead: new: ", dir, " already exists; nothing written\n");
+    ret 2;
+  }
+  if made != 0 {
+    call remove_created_dirs(created);
+    call io.eprint("boofhead: new: cannot create ", dir, "\n");
     ret 3;
   }
-  if not write_text(path_join(dir, "main_test.bh"), new_test_text) {
+  let main_path: str = path_join(dir, "main.bh");
+  if not write_text(main_path, new_main_text) {
+    call remove_path(main_path);
+    call remove_empty_dir(dir);
+    call remove_created_dirs(created);
+    ret 3;
+  }
+  let test_path: str = path_join(dir, "main_test.bh");
+  if not write_text(test_path, new_test_text) {
+    call remove_path(test_path);
+    call remove_path(main_path);
+    call remove_empty_dir(dir);
+    call remove_created_dirs(created);
     ret 3;
   }
   ret 0;
