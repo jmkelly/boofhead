@@ -214,8 +214,8 @@ Recorded 2026-12-13. The gate is green. `gates/G5.txt` and `gates/G6.txt` supers
 - The compiler is 19,195 lines, excluding the generated text and the probes.
 
 ## Known limitations to record
-- Temp files persist under the host temp directory, keyed by an FNV hash of their text. The
-  `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
+- Content addressed artifacts persist under the host temp directory, keyed by an FNV hash of
+  their text; private staging directories are removed after use. The `BOOFHEAD_KEEP_C` choice prints the kept text path; `compiler/DECISIONS.md` owns it.
 - Module paths are built from the root's directory string. Absolute roots stay
   absolute; relative roots stay relative. There is no canonicalising filesystem call.
 - Text output for an invalid UTF-8 source prints the raw byte in the caret excerpt,

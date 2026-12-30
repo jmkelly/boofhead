@@ -326,6 +326,34 @@ fn temp_path(text: str, suffix: str) -> str {
   ret temp_path_hash(str.hash(text), suffix);
 }
 
+// A process-private staging directory claimed by an exclusive mkdir, so two
+// builds starting in the same clock tick cannot share temporary files. The
+// attempt counter resolves a collision without needing a process id.
+fn new_temp_dir() -> str {
+  let stamp: u64 = time.mono() ^ (time.wall() *% 0x9e3779b97f4a7c15);
+  let i: u64 = 0;
+  while i < 1024 {
+    let h: u64 = stamp ^ (i *% 0x100000001b3);
+    let out: Buf = buf.init();
+    call buf.push_str(mut out, temp_dir());
+    call buf.push_str(mut out, path_sep());
+    call buf.push_str(mut out, "boofhead-");
+    call push_hex16(mut out, h);
+    call buf.push_str(mut out, ".tmp");
+    let dir: str = buf.take_str(out);
+    match os.mkdir(dir) {
+      Ok(_u) => { ret dir; },
+      Err(_e) => {}
+    }
+    set i = i + 1;
+  }
+  ret "";
+}
+
+fn temp_entry(dir: str, name: str) -> str {
+  ret codegen.cat3(dir, path_sep(), name);
+}
+
 // ------------------------------------------------------------------- cache
 
 // Artifacts are content addressed from the generated text and the compiler
@@ -775,17 +803,20 @@ fn reject_flag(root: str, message: str) -> i32 {
 
 // ------------------------------------------------------------------- compile
 
-// The streamed C text: `path` holds the bytes, `hash` names their final home.
+// The streamed C text: `path` holds the bytes, `hash` names their final home,
+// and `dir` is the staging directory removed once the text is installed.
 struct CEmit {
   hash: u64,
-  path: str
+  path: str,
+  dir: str
 }
 
-// The streamed asm text: `paths` holds one temp file per part, and `hash`
-// names the whole text.
+// The streamed asm text: `paths` holds one temp file per part, `hash` names
+// the whole text, and `dir` is the staging directory removed after publishing.
 struct AsmEmit {
   hash: u64,
-  paths: Vec[str]
+  paths: Vec[str],
+  dir: str
 }
 
 // Remove a temp file. Boofhead-0 has no unlink, so this is the same shell
@@ -810,6 +841,29 @@ fn remove_file(path: str) -> unit {
   ret ();
 }
 
+fn remove_dir(path: str) -> unit {
+  if path.len == 0 {
+    ret ();
+  }
+  let argv: Vec[str] = vec.with_cap(5);
+  if is_windows() {
+    call vec.push(mut argv, "cmd.exe");
+    call vec.push(mut argv, "/d");
+    call vec.push(mut argv, "/c");
+    call vec.push(mut argv, "rmdir /s /q");
+    call vec.push(mut argv, path);
+  } else {
+    call vec.push(mut argv, "rm");
+    call vec.push(mut argv, "-rf");
+    call vec.push(mut argv, path);
+  }
+  match os.spawn(argv) {
+    Ok(_status) => {},
+    Err(_e) => {}
+  }
+  ret ();
+}
+
 // The C text, streamed. The body pass is interleaved with emission: each body
 // is checked, emitted, and reclaimed before the next one. `None` means the
 // diagnostics are already on stderr.
@@ -825,13 +879,18 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
     }
     ret None;
   }
-  let stamp: u64 = time.mono();
-  let path: str = temp_path_hash(stamp, ".c.tmp");
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    call io.eprint("boofhead ", version, ": internal error: cannot create a temporary directory\n");
+    ret None;
+  }
+  let path: str = temp_entry(dir, "program.c.tmp");
   let body_path: str = codegen.cat2(path, ".body");
   // Program moves into Gen; the checker then works on `mut g.p`, so nothing
   // has to move back out of it.
   let g: Gen = codegen.gen_begin(p, d, body_path);
   let notes: Vec[Comment] = vec.with_cap(1);
+  let body_ok: bool = true;
   match io.open(body_path, Write) {
     Ok(bf) => {
       // The first module whose constants are not interned yet. Consts are
@@ -846,18 +905,34 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
         call codegen.intern_consts_upto(mut g, next_mi, job.module);
         set next_mi = job.module;
         // The body text goes straight to the file, so nothing of it is held.
-        call codegen.emit_body(mut g, bf, job.func);
+        if not codegen.emit_body(mut g, bf, job.func) {
+          set body_ok = false;
+          call checker.body_close(mut st, mut g.p, job);
+          break;
+        }
         call checker.body_close(mut st, mut g.p, job);
       }
-      call codegen.intern_consts_upto(mut g, next_mi, g.p.module_nodes.len);
-      let _closed: Res[unit, IoErr] = io.close(bf);
+      if body_ok {
+        call codegen.intern_consts_upto(mut g, next_mi, g.p.module_nodes.len);
+      }
+      match io.close(bf) {
+        Ok(_c) => {},
+        Err(_e) => { set body_ok = false; }
+      }
     },
-    Err(_e) => { ret None; }
+    Err(_e) => { set body_ok = false; }
+  }
+  if not body_ok {
+    call remove_dir(dir);
+    if diag.error_count(d) > 0 {
+      call emit_diagnostics(d, false);
+    }
+    call io.eprint("boofhead ", version, ": internal error: cannot write the C body text\n");
+    ret None;
   }
   call checker.finish_root(mut st, mut g.p, mut d);
   if diag.error_count(d) > 0 {
-    call remove_file(body_path);
-    call remove_file(path);
+    call remove_dir(dir);
     call emit_diagnostics(d, false);
     ret None;
   }
@@ -865,26 +940,27 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
   // The body text is now inside `path`; keeping it would double the temp use.
   call remove_file(body_path);
   if hash == 0 {
-    call remove_file(path);
+    call remove_dir(dir);
     call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
     ret None;
   }
-  ret Some(CEmit { hash: hash, path: path });
+  ret Some(CEmit { hash: hash, path: path, dir: dir });
 }
 
 // The streamed C under its content addressed path, or "" when it cannot be
 // moved there. A path that already exists is the cache hit and wins; the
-// streamed temp is removed either way.
+// staging directory is removed either way.
 fn install_c(emit: CEmit) -> str {
   let cpath: str = temp_path_hash(emit.hash, ".c");
   if path_exists(cpath) {
-    call remove_file(emit.path);
+    call remove_dir(emit.dir);
     ret cpath;
   }
   if install(emit.path, cpath) != 0 {
-    call remove_file(emit.path);
+    call remove_dir(emit.dir);
     ret "";
   }
+  call remove_dir(emit.dir);
   ret cpath;
 }
 
@@ -1438,18 +1514,18 @@ fn asm_part_max() -> u64 {
   ret 4;
 }
 
-// Close every file in `files`, ignoring a close error the way the single-file
-// paths do.
-fn close_files(files: view Vec[File]) -> unit {
+// Close every file in `files`, reporting whether every close succeeded.
+fn close_files(files: view Vec[File]) -> bool {
+  let ok: bool = true;
   let i: u64 = 0;
   while i < files.len {
     match io.close(files[i]) {
       Ok(_c) => {},
-      Err(_e) => {}
+      Err(_e) => { set ok = false; }
     }
     set i = i + 1;
   }
-  ret ();
+  ret ok;
 }
 
 fn remove_files(paths: view Vec[str]) -> unit {
@@ -1478,8 +1554,12 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[AsmEmit] {
   }
   // The same count asm_init would derive: split_count caps by program size.
   let k: u64 = asm.split_count(asm_part_max(), p.funcs.len);
-  let stamp: u64 = time.mono();
-  let base: str = temp_path_hash(stamp, ".s.tmp");
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    call io.eprint("boofhead ", version, ": internal error: cannot create a temporary directory\n");
+    ret None;
+  }
+  let base: str = temp_entry(dir, "asm.tmp");
   let paths: Vec[str] = vec.with_cap(k);
   let files: Vec[File] = vec.with_cap(k);
   let opened: bool = true;
@@ -1496,39 +1576,46 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[AsmEmit] {
     set i = i + 1;
   }
   if not opened {
-    call close_files(files);
-    call remove_files(paths);
+    let _closed: bool = close_files(files);
+    call remove_dir(dir);
     ret None;
   }
   let a: Asm = asm.gen_begin(p, d, opt, files);
   let notes: Vec[Comment] = vec.with_cap(1);
-  while true {
+  while a.io_ok {
     let job: BodyJob = checker.body_open(mut st, mut a.p, mut d, mut notes);
     if not job.ok {
       break;
     }
     call asm.emit_body(mut a, files, job.func);
     call checker.body_close(mut st, mut a.p, job);
-    if a.why.len > 0 {
+    if a.why.len > 0 or not a.io_ok {
       break;
     }
   }
   call checker.finish_root(mut st, mut a.p, mut d);
-  if diag.error_count(d) == 0 and a.why.len == 0 {
-    call asm.gen_finish(mut a, files);
+  let diag_bad: bool = diag.error_count(d) > 0;
+  let gen_ok: bool = false;
+  if not diag_bad and a.why.len == 0 and a.io_ok {
+    set gen_ok = asm.gen_finish(mut a, files);
   }
-  call close_files(files);
+  let closed_ok: bool = close_files(files);
   if a.why.len > 0 {
-    call remove_files(paths);
+    call remove_dir(dir);
     set why = a.why;
     ret None;
   }
-  if diag.error_count(d) > 0 {
-    call remove_files(paths);
+  if diag_bad {
+    call remove_dir(dir);
     call emit_diagnostics(d, false);
     ret None;
   }
-  ret Some(AsmEmit { hash: a.hash, paths: paths });
+  if not gen_ok or not a.io_ok or not closed_ok {
+    call remove_dir(dir);
+    call io.eprint("boofhead ", version, ": internal error: cannot stream the assembly text\n");
+    ret None;
+  }
+  ret Some(AsmEmit { hash: a.hash, paths: paths, dir: dir });
 }
 
 // True when `path` opens for reading. Boofhead-0 has no stat or file test, so this is
@@ -1551,11 +1638,24 @@ fn publish_text(path: str, text: str) -> bool {
   if path_exists(path) {
     ret true;
   }
-  let stamp: u64 = time.mono(); let tmp: str = temp_path_hash(str.hash(path), codegen.cat3(".t", codegen.deci(stamp), ""));
-  if not write_text(tmp, text) {
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
     ret false;
   }
-  ret install(tmp, path) == 0;
+  let tmp: str = temp_entry(dir, "text.tmp");
+  if not write_text(tmp, text) {
+    call remove_dir(dir);
+    ret false;
+  }
+  if install(tmp, path) != 0 {
+    call remove_dir(dir);
+    if path_exists(path) {
+      ret true;
+    }
+    ret false;
+  }
+  call remove_dir(dir);
+  ret true;
 }
 
 fn runtime_source() -> str {
@@ -1591,22 +1691,30 @@ fn runtime_object(text: str, h: u64, cc: str) -> Opt[str] {
   if not publish_text(cpath, text) {
     ret None;
   }
-  let stamp: u64 = time.mono(); let tmpo: str = temp_path_hash(h, codegen.cat3(".o.", codegen.deci(stamp), ""));
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    ret None;
+  }
+  let tmpo: str = temp_entry(dir, "runtime.o");
   let argv: Vec[str] = vec.with_cap(8);
   call vec.push(mut argv, cc); call vec.push(mut argv, "-std=gnu11"); call vec.push(mut argv, "-O2");
   call vec.push(mut argv, "-fno-strict-aliasing"); call vec.push(mut argv, "-c"); call vec.push(mut argv, "-o");
   call vec.push(mut argv, tmpo); call vec.push(mut argv, cpath);
   if spawn_tool(argv, cc, "cc failed on the runtime at", cpath) != 0 {
+    call remove_dir(dir);
     ret None;
   }
   if not path_exists(tmpo) {
+    call remove_dir(dir);
     if path_exists(opath) { ret Some(opath); }
     ret None;
   }
   if install(tmpo, opath) != 0 {
+    call remove_dir(dir);
     if path_exists(opath) { ret Some(opath); }
     ret None;
   }
+  call remove_dir(dir);
   ret Some(opath);
 }
 
@@ -1684,12 +1792,17 @@ fn assemble_s(spath: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc:
   // Assemble to our own object path, then link. Letting cc go from .s to the
   // executable in one step puts its random temporary object name in the symbol
   // table, so two identical builds would not be byte identical.
-  let own: str = temp_path_hash(body_hash, ".o");
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    ret 3;
+  }
+  let own: str = temp_entry(dir, codegen.cat3("body-", codegen.deci(body_hash), ".o"));
   let assemble: Vec[str] = vec.with_cap(8);
   call vec.push(mut assemble, cc); call vec.push(mut assemble, "-c");
   call vec.push(mut assemble, "-pthread"); call vec.push(mut assemble, "-o");
   call vec.push(mut assemble, own); call vec.push(mut assemble, spath);
   if spawn_tool(assemble, cc, "the assembler failed, kept", spath) != 0 {
+    call remove_dir(dir);
     ret 3;
   }
   let argv: Vec[str] = vec.with_cap(8);
@@ -1698,8 +1811,10 @@ fn assemble_s(spath: str, body_hash: u64, rt_text: str, rt_h: u64, out: str, cc:
   call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
   call vec.push(mut argv, "-pthread");
   if spawn_tool(argv, cc, "the linker failed, kept", spath) != 0 {
+    call remove_dir(dir);
     ret 3;
   }
+  call remove_dir(dir);
   if keep_c() {
     call io.print(spath, "\n");
   }
@@ -1723,6 +1838,10 @@ fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64
     None => { ret 3; }
   }
   call make_cache_dir();
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    ret 3;
+  }
   let objs: Vec[str] = vec.with_cap(spaths.len);
   let jobs: Vec[Task[i32]] = vec.with_cap(spaths.len);
   let i: u64 = 0;
@@ -1730,8 +1849,7 @@ fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64
     let obj: str = part_object_path(body_hash, i, cc);
     call vec.push(mut objs, obj);
     if not path_exists(obj) {
-      let stamp: u64 = time.mono();
-      let tmp: str = temp_path_hash(body_hash, codegen.cat4(".p", codegen.deci(i), ".o.", codegen.cat2(codegen.deci(stamp), "")));
+      let tmp: str = temp_entry(dir, codegen.cat3("p", codegen.deci(i), ".o"));
       call vec.push(mut jobs, task.spawn(assemble_part, PartJob { cc: cc, src: spaths[i], tmp: tmp, obj: obj }));
     }
     set i = i + 1;
@@ -1740,6 +1858,7 @@ fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64
   set i = 0;
   while i < statuses.len {
     if statuses[i] != 0 {
+      call remove_dir(dir);
       ret 3;
     }
     set i = i + 1;
@@ -1755,8 +1874,10 @@ fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64
   call vec.push(mut argv, opath); call vec.push(mut argv, "-lm");
   call vec.push(mut argv, "-pthread");
   if spawn_tool(argv, cc, "the linker failed, kept", spaths[0]) != 0 {
+    call remove_dir(dir);
     ret 3;
   }
+  call remove_dir(dir);
   if keep_c() {
     set i = 0;
     while i < spaths.len {
@@ -1768,15 +1889,19 @@ fn assemble_parts(spaths: view Vec[str], body_hash: u64, rt_text: str, rt_h: u64
 }
 
 // Compile the program object separately and link it with the cached runtime
-// object. The source and object paths are content addressed; the temporary
-// outputs carry a time stamp so concurrent builds publish atomically.
+// object. The source and object paths are content addressed; each build keeps
+// its temporary object in a private directory so concurrent builds never share.
 fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: str) -> i32 {
   let rt: Opt[str] = runtime_object(rt_text, rt_h, cc); let ropath: str = "";
   match rt {
     Some(value) => { set ropath = value; },
     None => { ret 3; }
   }
-  let stamp: u64 = time.mono(); let pobj: str = temp_path_hash(c_hash, codegen.cat3(".o.", codegen.deci(stamp), ""));
+  let dir: str = new_temp_dir();
+  if dir.len == 0 {
+    ret 3;
+  }
+  let pobj: str = temp_entry(dir, codegen.cat3("program-", codegen.deci(c_hash), ".o"));
   let compile: Vec[str] = vec.with_cap(10);
   call vec.push(mut compile, cc); call vec.push(mut compile, "-std=gnu11");
   call vec.push(mut compile, "-O2"); call vec.push(mut compile, "-fno-strict-aliasing");
@@ -1784,6 +1909,7 @@ fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: s
   call vec.push(mut compile, "-o"); call vec.push(mut compile, pobj);
   call vec.push(mut compile, cpath);
   if spawn_tool(compile, cc, "cc failed, generated program kept at", cpath) != 0 {
+    call remove_dir(dir);
     ret 3;
   }
   let link: Vec[str] = vec.with_cap(8);
@@ -1792,15 +1918,17 @@ fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: s
   call vec.push(mut link, ropath); call vec.push(mut link, "-lm");
   call vec.push(mut link, "-pthread");
   if spawn_tool(link, cc, "the linker failed, kept", pobj) != 0 {
+    call remove_dir(dir);
     ret 3;
   }
+  call remove_dir(dir);
   ret 0;
 }
 
 fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
   let why: str = "";
   let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
-  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0) };
+  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
     None => {
@@ -1821,11 +1949,13 @@ fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
       call remove_file(artifact.paths[pi]);
     } else if install(artifact.paths[pi], spath) != 0 {
       call remove_file(artifact.paths[pi]);
+      call remove_dir(artifact.dir);
       ret 3;
     }
     call vec.push(mut spaths, spath);
     set pi = pi + 1;
   }
+  call remove_dir(artifact.dir);
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
@@ -1913,7 +2043,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   set out = with_exe(out);
   let combined: bool = keep_c();
   let made: Opt[CEmit] = compile_c(root, combined);
-  let artifact: CEmit = CEmit { hash: 0, path: "" };
+  let artifact: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set artifact = body; },
     None => { ret 1; }
@@ -1924,46 +2054,55 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     ret 3;
   }
   let dest: str = out;
+  let stage: str = "";
+  if target.len > 0 {
+    set stage = new_temp_dir();
+    if stage.len == 0 {
+      call io.eprint("boofhead ", version, ": internal error: cannot create a temporary directory\n");
+      ret 3;
+    }
+    set dest = temp_entry(stage, "program.elf");
+  }
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
     let base_h: u64 = split_key_hash(c_hash, rt_h);
-    if target.len > 0 {
-      let mix: u64 = cache_key_hash(base_h, cc, target);
-      set dest = temp_path_hash(mix, ".elf");
-    }
     let key_path: str = cache_path_hash(base_h, cc, target);
     if path_exists(key_path) {
       let copied: i32 = cache_copy(key_path, dest);
       if copied == 0 {
-        ret deliver(dest, out, root, target, want);
+        let delivered: i32 = deliver(dest, out, root, target, want);
+        call remove_dir(stage);
+        ret delivered;
       }
     }
     let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, dest, cc);
     if status != 0 {
+      call remove_dir(stage);
       ret status;
     }
     let installed: i32 = deliver(dest, out, root, target, want);
     if installed != 0 {
+      call remove_dir(stage);
       ret installed;
     }
     call cache_store(key_path, out);
+    call remove_dir(stage);
     ret 0;
   }
   // BOOFHEAD_KEEP_C keeps the combined single-TU C text and prints its path.
-  if target.len > 0 {
-    let mix: u64 = cache_key_hash(c_hash, cc, target);
-    set dest = temp_path_hash(mix, ".elf");
-  }
   let cc_args: Vec[str] = cc_argv(cc, cpath, dest);
   if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
+    call remove_dir(stage);
     ret 3;
   }
   call io.print(cpath, "\n");
   let installed: i32 = deliver(dest, out, root, target, want);
   if installed != 0 {
+    call remove_dir(stage);
     ret installed;
   }
+  call remove_dir(stage);
   ret 0;
 }
 
@@ -1988,7 +2127,7 @@ fn run_binary(bin: str, tail: view Vec[str]) -> i32 {
 fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   let why: str = "";
   let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
-  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0) };
+  let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
     None => {
@@ -2010,25 +2149,35 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
       call remove_file(artifact.paths[pi]);
     } else if install(artifact.paths[pi], spath) != 0 {
       call remove_file(artifact.paths[pi]);
+      call remove_dir(artifact.dir);
       ret 3;
     }
     call vec.push(mut spaths, spath);
     set pi = pi + 1;
   }
+  call remove_dir(artifact.dir);
   let rt_text: str = runtime_source();
   let rt_h: u64 = runtime_key(rt_text, cc);
   let native_h: u64 = native_key_hash(body_hash, rt_h);
   let key: str = cache_path_hash(native_h, cc, "");
   let bin: str = cached_binary(key);
-  if bin.len == 0 {
-    set bin = temp_path_hash(native_h, exe_suffix());
-    let status: i32 = assemble_parts(spaths, body_hash, rt_text, rt_h, bin, cc);
-    if status != 0 {
-      ret status;
-    }
-    call cache_store(key, bin);
+  if bin.len > 0 {
+    ret run_binary(bin, tail);
   }
-  ret run_binary(bin, tail);
+  let stage: str = new_temp_dir();
+  if stage.len == 0 {
+    ret 3;
+  }
+  let staged: str = temp_entry(stage, codegen.cat2("prog", exe_suffix()));
+  let status: i32 = assemble_parts(spaths, body_hash, rt_text, rt_h, staged, cc);
+  if status != 0 {
+    call remove_dir(stage);
+    ret status;
+  }
+  call cache_store(key, staged);
+  let rc: i32 = run_binary(staged, tail);
+  call remove_dir(stage);
+  ret rc;
 }
 
 fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
@@ -2037,7 +2186,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
   }
   let combined: bool = keep_c();
   let made: Opt[CEmit] = compile_c(root, combined);
-  let emit: CEmit = CEmit { hash: 0, path: "" };
+  let emit: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set emit = body; },
     None => { ret 1; }
@@ -2049,6 +2198,7 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     ret 3;
   }
   let bin: str = "";
+  let stage: str = "";
   if not combined {
     let rt_text: str = runtime_source();
     let rt_h: u64 = runtime_key(rt_text, cc);
@@ -2058,12 +2208,18 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     if hit.len > 0 {
       set bin = hit;
     } else {
-      set bin = temp_path_hash(split_h, exe_suffix());
-      let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, bin, cc);
+      set stage = new_temp_dir();
+      if stage.len == 0 {
+        ret 3;
+      }
+      let staged: str = temp_entry(stage, codegen.cat2("prog", exe_suffix()));
+      let status: i32 = split_build(cpath, c_hash, rt_text, rt_h, staged, cc);
       if status != 0 {
+        call remove_dir(stage);
         ret status;
       }
-      call cache_store(key, bin);
+      call cache_store(key, staged);
+      set bin = staged;
     }
   } else {
     let key: str = cache_path_hash(c_hash, cc, "");
@@ -2071,15 +2227,23 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
     if hit.len > 0 {
       set bin = hit;
     } else {
-      set bin = temp_path_hash(c_hash, exe_suffix());
-      let cc_args: Vec[str] = cc_argv(cc, cpath, bin);
-      if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
+      set stage = new_temp_dir();
+      if stage.len == 0 {
         ret 3;
       }
-      call cache_store(key, bin);
+      let staged: str = temp_entry(stage, codegen.cat2("prog", exe_suffix()));
+      let cc_args: Vec[str] = cc_argv(cc, cpath, staged);
+      if spawn_tool(cc_args, cc, "cc failed, generated C kept at", cpath) != 0 {
+        call remove_dir(stage);
+        ret 3;
+      }
+      call cache_store(key, staged);
+      set bin = staged;
     }
   }
-  ret run_binary(bin, tail);
+  let rc: i32 = run_binary(bin, tail);
+  call remove_dir(stage);
+  ret rc;
 }
 
 fn uses_native_backend(flags: view Vec[str]) -> bool {
