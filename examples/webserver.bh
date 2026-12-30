@@ -401,7 +401,7 @@ fn respond(conn: File, root: str, req_text: str, head_end: u64) -> unit {
   let header_overflow: bool = false;
   let count: u64 = 1;
   while at < head_end {
-    if count >= max_headers {
+    if count > max_headers {
       set header_overflow = true;
       set at = head_end;
     } else {
