@@ -15,6 +15,10 @@ code needs a minor version bump; removing or reusing one never happens.
 - `examples/comparison/`: 61 positive example ports, 62 negative cases covering 331 fixtures, manifests, and `tools/comparison.py`; CI runs it and a dedicated Lean job.
 - Release binaries: a `v*` tag runs `.github/workflows/release.yml`, which publishes per-target archives and checksums, and `tools/install.sh --binary` downloads them (`BOOFHEAD_RELEASE_URL` overrides the base).
 
+### Fixed
+
+- `io.tcp_listen` rejects ports above 65535 with `EINVAL`, allows 0 as ephemeral, and binds loopback only instead of all interfaces.
+
 ## v0.1.0 - 2026-12-15
 
 ### Added
