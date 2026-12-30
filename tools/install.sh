@@ -10,7 +10,12 @@
 set -eu
 
 prefix="$HOME/.local"
-bootstrap_url="https://raw.githubusercontent.com/jmkelly/boofhead/HEAD/bootstrap/boofhead-c.c"
+# The standalone bootstrap download is pinned to an immutable commit and
+# verified against this digest. Update both together when the committed
+# bootstrap/boofhead-c.c changes.
+bootstrap_commit="4f475013729fed45a580aa9f5abafe7d54d5a73b"
+bootstrap_url="https://raw.githubusercontent.com/jmkelly/boofhead/$bootstrap_commit/bootstrap/boofhead-c.c"
+bootstrap_sha256="d1170556711dff630f24ce3a6f4fbbccb94d33ce4d6f83b39cb175cc73814c03"
 default_release_url="https://github.com/jmkelly/boofhead/releases"
 release_url="$default_release_url"
 latest_api="https://api.github.com/repos/jmkelly/boofhead/releases/latest"
@@ -32,12 +37,16 @@ a cache miss invokes it. The installed binary reads BOOFHEAD_WORKERS instead
 of the launcher's --workers=N flag.
 
 Inside a checkout the local bootstrap/boofhead-c.c is built. Elsewhere the
-same file is downloaded from GitHub with curl or wget. Set
-BOOFHEAD_BOOTSTRAP_URL to a URL or a local file path to override the download.
+same file is downloaded from a pinned GitHub commit with curl or wget and
+verified against its SHA-256. Set BOOFHEAD_BOOTSTRAP_URL to a URL or a local
+file path to override the download; a URL override also needs
+BOOFHEAD_BOOTSTRAP_SHA256, and setting that variable verifies a local override
+too.
 
 --binary downloads from BOOFHEAD_RELEASE_URL, by default
-$default_release_url, and falls back to the
-source build when no archive is published for this platform.
+$default_release_url, and requires the matching .sha256 checksum. Hosts with no
+published binary build from source; if an archive download fails, run without
+--binary to build from source instead.
 EOF
 }
 
@@ -133,6 +142,49 @@ sha256_of() {
     fi
 }
 
+valid_sha256() {
+    case "$1" in
+        *[!0-9a-fA-F]*|"") return 1 ;;
+    esac
+    printf '%s\n' "$1" | grep -Eq '^[0-9a-fA-F]{64}$'
+}
+
+verify_sha256() {
+    verify_file=$1
+    verify_expected=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+    verify_label=$3
+    if ! valid_sha256 "$verify_expected"; then
+        echo "install: invalid sha256 for $verify_label: $2" >&2
+        return 1
+    fi
+    verify_actual=$(sha256_of "$verify_file") || {
+        echo "install: no sha256 tool (sha256sum, shasum, or openssl) to verify $verify_label" >&2
+        return 1
+    }
+    if [ "$verify_expected" != "$verify_actual" ]; then
+        echo "install: checksum mismatch for $verify_label" >&2
+        echo "install: expected $verify_expected, got $verify_actual" >&2
+        return 1
+    fi
+}
+
+# valid_version accepts strict semver (MAJOR.MINOR.PATCH with optional
+# -prerelease and +build parts) and nothing that could be a path component.
+valid_version() {
+    case "$1" in
+        ""|*[!0-9A-Za-z.+-]*|*..*) return 1 ;;
+    esac
+    printf '%s\n' "$1" |
+        grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+}
+
+valid_tag() {
+    case "$1" in
+        v*) valid_version "${1#v}" ;;
+        *) return 1 ;;
+    esac
+}
+
 # detect_target names the release asset for this host. Only the rows the
 # release workflow publishes are named; anything else falls back to source.
 detect_target() {
@@ -156,6 +208,15 @@ detect_target() {
     esac
 }
 
+if [ -n "$version" ]; then
+    requested_version=$version
+    version="${version#v}"
+    if ! valid_version "$version"; then
+        echo "install: invalid version: $requested_version" >&2
+        exit 2
+    fi
+fi
+
 if [ -n "$use_binary" ]; then
     if target=$(detect_target); then
         workdir=$(mktemp -d)
@@ -165,7 +226,7 @@ if [ -n "$use_binary" ]; then
         done
 
         if [ -n "$version" ]; then
-            tag="v${version#v}"
+            tag="v$version"
         else
             latest_file="$workdir/latest"
             if [ "$release_url" = "$default_release_url" ]; then
@@ -191,13 +252,10 @@ if [ -n "$use_binary" ]; then
                         ;;
                 esac
             fi
-            case "$tag" in
-                v[0-9]*) ;;
-                *)
-                    echo "install: cannot read the latest release tag; pass --version=<v>" >&2
-                    exit 1
-                    ;;
-            esac
+            if ! valid_tag "$tag"; then
+                echo "install: invalid latest release tag; pass --version=<v>" >&2
+                exit 1
+            fi
         fi
         version="${tag#v}"
         archive="boofhead-$version-$target.tar.gz"
@@ -211,19 +269,44 @@ if [ -n "$use_binary" ]; then
             exit 1
         fi
 
-        if fetch "$asset_url.sha256" "$sum_file" 2>/dev/null; then
-            expected=$(awk '{print $1}' "$sum_file" | head -n 1)
-            actual=$(sha256_of "$archive_file") || {
-                echo "install: no sha256 tool (sha256sum, shasum, or openssl) to verify $archive" >&2
-                exit 1
+        if ! fetch "$asset_url.sha256" "$sum_file" 2>/dev/null; then
+            echo "install: no checksum published for $archive" >&2
+            echo "install: refusing to install an unverified archive" >&2
+            exit 1
+        fi
+        expected=$(awk '{print $1}' "$sum_file" | head -n 1)
+        if ! verify_sha256 "$archive_file" "$expected" "$archive"; then
+            exit 1
+        fi
+
+        entries_file="$workdir/entries"
+        verbose_file="$workdir/verbose"
+        if ! tar -tzf "$archive_file" > "$entries_file"; then
+            echo "install: cannot read $archive" >&2
+            exit 1
+        fi
+        if ! awk '
+            /^\// { bad = 1 }
+            {
+                n = split($0, part, "/")
+                for (i = 1; i <= n; i++)
+                    if (part[i] == "..") bad = 1
             }
-            if [ "$expected" != "$actual" ]; then
-                echo "install: checksum mismatch for $archive" >&2
-                echo "install: expected $expected, got $actual" >&2
-                exit 1
-            fi
-        else
-            echo "install: no checksum published for $archive; skipping verification" >&2
+            END { exit bad }
+        ' "$entries_file"; then
+            echo "install: $archive contains an unsafe path" >&2
+            exit 1
+        fi
+        if ! tar -tvzf "$archive_file" > "$verbose_file"; then
+            echo "install: cannot read $archive" >&2
+            exit 1
+        fi
+        if ! awk '
+            substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad = 1 }
+            END { exit bad }
+        ' "$verbose_file"; then
+            echo "install: $archive contains a non-regular entry" >&2
+            exit 1
         fi
 
         mkdir -p "$workdir/tree"
@@ -241,19 +324,24 @@ if [ -n "$use_binary" ]; then
             echo "install: downloaded binary does not run: $got" >&2
             exit 1
         }
-        case "$got" in
-            *"$version"*) ;;
-            *)
-                echo "install: downloaded binary reports '$got', expected version $version" >&2
-                exit 1
-                ;;
-        esac
+        expected_version="boofhead $version"
+        if [ "$got" != "$expected_version" ]; then
+            echo "install: downloaded binary reports '$got', expected '$expected_version'" >&2
+            exit 1
+        fi
 
         mkdir -p "$prefix/bin"
         cp "$bin" "$prefix/bin/boofhead"
         chmod 755 "$prefix/bin/boofhead"
         installed="$prefix/bin/boofhead"
-        "$installed" --version >/dev/null || { echo "install: installed binary does not run" >&2; exit 1; }
+        got=$("$installed" --version 2>&1) || {
+            echo "install: installed binary does not run: $got" >&2
+            exit 1
+        }
+        if [ "$got" != "$expected_version" ]; then
+            echo "install: installed binary reports '$got', expected '$expected_version'" >&2
+            exit 1
+        fi
         echo "installed: $installed"
         exit 0
     else
@@ -262,25 +350,33 @@ if [ -n "$use_binary" ]; then
 fi
 
 if [ ! -f "$src" ]; then
-    bootstrap_src="${BOOFHEAD_BOOTSTRAP_URL:-$bootstrap_url}"
+    bootstrap_override="${BOOFHEAD_BOOTSTRAP_URL:-}"
+    bootstrap_src="${bootstrap_override:-$bootstrap_url}"
+    if [ -n "${BOOFHEAD_BOOTSTRAP_SHA256:-}" ]; then
+        bootstrap_sum="$BOOFHEAD_BOOTSTRAP_SHA256"
+    elif [ -z "$bootstrap_override" ]; then
+        bootstrap_sum="$bootstrap_sha256"
+    else
+        bootstrap_sum=""
+    fi
     case "$bootstrap_src" in
         *://*)
-            workdir=$(mktemp -d)
-            src="$workdir/boofhead-c.c"
-            if command -v curl >/dev/null 2>&1; then
-                curl -fsSL "$bootstrap_src" -o "$src"
-            elif command -v wget >/dev/null 2>&1; then
-                wget -qO- "$bootstrap_src" > "$src"
-            else
-                echo "install: curl or wget is needed to download $bootstrap_src" >&2
+            if [ -z "$bootstrap_sum" ]; then
+                echo "install: BOOFHEAD_BOOTSTRAP_URL needs BOOFHEAD_BOOTSTRAP_SHA256" >&2
                 exit 1
             fi
+            workdir=$(mktemp -d)
+            src="$workdir/boofhead-c.c"
+            fetch "$bootstrap_src" "$src" || exit 1
             ;;
         *)
             [ -f "$bootstrap_src" ] || { echo "install: no such file: $bootstrap_src" >&2; exit 1; }
             src="$bootstrap_src"
             ;;
     esac
+    if [ -n "$bootstrap_sum" ]; then
+        verify_sha256 "$src" "$bootstrap_sum" "bootstrap/boofhead-c.c" || exit 1
+    fi
 fi
 
 cc_path="${CC:-cc}"
