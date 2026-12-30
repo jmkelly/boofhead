@@ -140,86 +140,127 @@ macro "vec_red" : tactic =>
       Heap.free, Heap.empty, VState.empty, Res.num, Res.toVal, Res.vec, Res.vecAt,
         Res.heapOf])
 
-/-- `boofhead_grow_cap` doubles without wrapping: a returned capacity is
-    strictly larger than the argument and stays in `u64`. The fuel is
-    symbolic (`fuel + 1`) because the function is call-free and therefore
-    behaves identically at every positive fuel. -/
+/-- `boofhead_grow_cap` doubles without wrapping: on a uint64 input a
+    returned capacity is strictly larger than the argument and stays in
+    `u64`; inputs above `UINT64_MAX` are reduced modulo 2^64 at parameter
+    binding, like C `uint64_t`, so the theorem constrains its domain to the
+    representable uint64 argument range. The fuel is symbolic (`fuel + 1`)
+    because the function is call-free and therefore behaves identically at
+    every positive fuel. -/
 theorem emitted_grow_cap_at_no_wrap (fuel cap r : Nat)
+    (hcap : cap ≤ U64Max)
     (h : (runGrowCapAt (fuel + 1) cap).num = some r) : cap < r ∧ r ≤ U64Max := by
+  have hmod : wrapU64 cap = cap := wrapU64_eq_of_le hcap
   unfold runGrowCapAt at h
-  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
-  have hmax : U64Max = 18446744073709551615 := rfl
   by_cases h0 : cap = 0
-  · simp [h0] at h ⊢
+  · have hprod : wrapU64 (cap * 2) = cap * 2 := by
+      rw [h0]
+      simp
+    simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hmod, h0, hprod] at h ⊢
+    have hmax : U64Max = 18446744073709551615 := rfl
     omega
   · by_cases hle : cap ≤ 9223372036854775807
-    · simp [h0, hle] at h ⊢
+    · have hprod : wrapU64 (cap * 2) = cap * 2 := by
+        apply wrapU64_eq_of_le
+        have hmax : U64Max = 18446744073709551615 := rfl
+        omega
+      simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hmod, h0, hle, hprod] at h ⊢
+      have hmax : U64Max = 18446744073709551615 := rfl
       constructor <;> omega
-    · simp [h0, hle] at h
+    · simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hmod, h0, hle] at h
 
-theorem emitted_grow_cap_no_wrap (cap r : Nat)
+theorem emitted_grow_cap_no_wrap (cap r : Nat) (hcap : cap ≤ U64Max)
     (h : (runGrowCap cap).num = some r) : cap < r ∧ r ≤ U64Max :=
-  emitted_grow_cap_at_no_wrap 7 cap r h
+  emitted_grow_cap_at_no_wrap 7 cap r hcap h
 
-/-- A capacity above `UINT64_MAX / 2` takes the runtime's OOM exit instead
-    of overflowing the doubling. -/
-theorem emitted_grow_cap_oom (cap : Nat) (h : cap > U64Max / 2) :
+/-- A uint64 capacity above `UINT64_MAX / 2` takes the runtime's OOM exit
+    instead of overflowing the doubling. -/
+theorem emitted_grow_cap_oom (cap : Nat) (hcap : cap ≤ U64Max)
+    (h : cap > U64Max / 2) :
     runGrowCap cap = .oom := by
+  have hmod : wrapU64 cap = cap := wrapU64_eq_of_le hcap
   unfold runGrowCap runGrowCapAt
   vec_red
   have hmax : U64Max = 18446744073709551615 := rfl
   have h0 : cap ≠ 0 := by omega
   have hle : ¬ cap ≤ 9223372036854775807 := by omega
-  simp [h0, hle]
+  simp [h0, hle, hmod]
 
 theorem emitted_grow_cap_zero : (runGrowCap 0).num = some 8 := by
   unfold runGrowCap runGrowCapAt
   vec_red
 
 /-- `boofhead_bytes_for` never returns a value above `u64`: the OOM guard
-    runs before the multiplication. -/
+    runs before the multiplication. The domain hypotheses state the uint64
+    arguments the C function accepts. -/
 theorem emitted_bytes_for_at_no_overflow (fuel count esize b : Nat)
+    (hcount : count ≤ U64Max) (hesize : esize ≤ U64Max)
     (h : (runBytesForAt (fuel + 1) count esize).num = some b) : b ≤ U64Max := by
+  have hcmod : wrapU64 count = count := wrapU64_eq_of_le hcount
+  have hesmod : wrapU64 esize = esize := wrapU64_eq_of_le hesize
   unfold runBytesForAt at h
-  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
-  have hmax : U64Max = 18446744073709551615 := rfl
   by_cases hc : count = 0
-  · simp [hc] at h
+  · simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc] at h
+    have hmax : U64Max = 18446744073709551615 := rfl
     omega
   · by_cases he : esize = 0
-    · simp [hc, he] at h
+    · simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc, he] at h
+      have hmax : U64Max = 18446744073709551615 := rfl
       omega
     · by_cases hgt : count > U64Max / esize
-      · simp [hc, he, hgt] at h
-      · simp [hc, he, hgt] at h ⊢
-        have hle : count ≤ 18446744073709551615 / esize := by
+      · simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc, he, hgt] at h
+      · have hle : count ≤ 18446744073709551615 / esize := by
+          have hmax : U64Max = 18446744073709551615 := rfl
           rw [← hmax]; omega
+        have hprod : wrapU64 (count * esize) = count * esize := by
+          apply wrapU64_eq_of_le
+          calc count * esize ≤ (18446744073709551615 / esize) * esize :=
+                Nat.mul_le_mul_right _ hle
+            _ ≤ 18446744073709551615 := Nat.div_mul_le_self _ _
+            _ = U64Max := by rfl
+        simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc, he, hgt, hprod] at h
+        have hmax : U64Max = 18446744073709551615 := rfl
         calc b = count * esize := h.symm
           _ ≤ (18446744073709551615 / esize) * esize := Nat.mul_le_mul_right _ hle
           _ ≤ 18446744073709551615 := Nat.div_mul_le_self _ _
           _ = U64Max := hmax.symm
 
 theorem emitted_bytes_for_no_overflow (count esize b : Nat)
+    (hcount : count ≤ U64Max) (hesize : esize ≤ U64Max)
     (h : (runBytesFor count esize).num = some b) : b ≤ U64Max :=
-  emitted_bytes_for_at_no_overflow 7 count esize b h
+  emitted_bytes_for_at_no_overflow 7 count esize b hcount hesize h
 
-/-- An element count whose product would overflow takes the OOM exit. -/
+/-- A uint64 element count whose product would overflow takes the OOM exit. -/
 theorem emitted_bytes_for_oom (count esize : Nat) (hc : count ≠ 0) (he : esize ≠ 0)
+    (hcount : count ≤ U64Max) (hesize : esize ≤ U64Max)
     (h : count > U64Max / esize) : runBytesFor count esize = .oom := by
+  have hcmod : wrapU64 count = count := wrapU64_eq_of_le hcount
+  have hesmod : wrapU64 esize = esize := wrapU64_eq_of_le hesize
   unfold runBytesFor runBytesForAt
   vec_red
-  simp [hc, he, h]
+  simp [hc, he, hcmod, hesmod, h]
 
 /-- When both factors are nonzero the returned byte count is exactly their
-    product (no truncation or rounding). -/
+    product (no truncation or rounding); the arguments are uint64 values. -/
 theorem emitted_bytes_for_mul (count esize b : Nat) (hc : count ≠ 0)
-    (he : esize ≠ 0) (h : (runBytesFor count esize).num = some b) :
+    (he : esize ≠ 0) (hcount : count ≤ U64Max) (hesize : esize ≤ U64Max)
+    (h : (runBytesFor count esize).num = some b) :
     b = count * esize := by
+  have hcmod : wrapU64 count = count := wrapU64_eq_of_le hcount
+  have hesmod : wrapU64 esize = esize := wrapU64_eq_of_le hesize
   unfold runBytesFor runBytesForAt at h
-  simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf] at h
   by_cases hgt : count > U64Max / esize
-  · simp [hc, he, hgt] at h
-  · simp [hc, he, hgt] at h
+  · simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc, he, hgt] at h
+  · have hle : count ≤ 18446744073709551615 / esize := by
+      have hmax : U64Max = 18446744073709551615 := rfl
+      rw [← hmax]; omega
+    have hprod : wrapU64 (count * esize) = count * esize := by
+      apply wrapU64_eq_of_le
+      calc count * esize ≤ (18446744073709551615 / esize) * esize :=
+            Nat.mul_le_mul_right _ hle
+        _ ≤ 18446744073709551615 := Nat.div_mul_le_self _ _
+        _ = U64Max := by rfl
+    simp [emittedVecProgram, VecProgram.run, VecProgram.get, VFunc.run, bindParams, vExec, vEval, vEvalField, vEvalArgs, vecState, cmpVal, VVal.asNum, VVal.truthy, copyBack, VState.setScal, VState.setVec, Vec.get, Vec.set, Heap.alloc, Heap.free, Heap.empty, Res.num, Res.toVal, Res.vec, Res.vecAt, Res.heapOf, hcmod, hesmod, hc, he, hgt, hprod] at h
     exact h.symm
 
 /-- `boofhead_vec_release` clears the handle and frees its heap run exactly
@@ -253,6 +294,7 @@ theorem emitted_push_one :
       some { data := 1, len := 1, cap := 8 } := by
   unfold runPush
   vec_red
+  simp [wrapU64]
 
 /-- Concrete end-to-end execution of `boofhead_vec_with_cap_inline 4 8`: the
     returned vector is empty with the requested capacity and a live run. -/
@@ -260,3 +302,4 @@ theorem emitted_with_cap_four :
     (runWithCap 4 8).vec = some { data := 1, len := 0, cap := 4 } := by
   unfold runWithCap
   vec_red
+  simp [wrapU64]

@@ -14,7 +14,24 @@
      index < len;
    - the reflected loop of `examples/sum.bh` validates as `SumMachine` and, for
      every input slice whose prefix sums fit i64 and whose length is below
-     2^64, returns the exact sum without a bounds trap or overflow. -/
+     2^64, returns the exact sum without a bounds trap or overflow.
+
+   Model boundary and assumptions (stated here and in `lean/README.md`):
+   - The translator accepts only the explicitly listed emitted-C subset;
+     unsupported shapes raise a translation error rather than being guessed.
+   - Opaque runtime calls, stack instrumentation (`boofhead_enter`/
+     `boofhead_leave`), `memset` and other ignored statements are no-ops in the
+     scalar model: they are assumed not to change reflected scalar bindings
+     and not to trap before the reflected statements finish. Runtime traps
+     such as OOM/allocation failure, the byte stack guard, scheduler effects
+     and vec runtime side effects are therefore outside this scalar subset's
+     theorems; call depth is modelled separately by `enterFunc`.
+   - The abstract vec shape machine tracks only length/capacity/released, not
+     element data or the real C runtime; the real Vec C bodies are covered
+     separately by `BoofheadLean.VecRuntime`.
+   - The string-scan, task-stack and float theorems are models of the emitted
+     calls/guards, not proofs of the C helper implementations; the sum theorem
+     requires length < 2^64 and i64-fitting prefix sums. -/
 namespace BoofheadLean.Emitted
 
 set_option linter.unusedSimpArgs false

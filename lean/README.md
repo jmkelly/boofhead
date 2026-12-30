@@ -99,9 +99,9 @@ Proved:
   rejection traces are `alias_mut_trace_rejected`,
   `alias_mut_view_trace_rejected`, `stored_view_trace_rejected`.
 
-### `BoofheadLean/Concurrency.lean` — Frozen sharing and task/region join
+### `BoofheadLean/Concurrency.lean` — Frozen sharing, task/region join, par geometry
 
-Two independent models from SPEC sections 5.7, 9.1 and 10.2:
+Independent models from SPEC sections 5.7, 9.1, 10.2 and 12:
 
 1. **Frozen sharing / pure kernels.** Locations have `frozen`, an optional
    exclusive `writer` and frozen `readers`; `freeze` consumes a mutable value,
@@ -122,6 +122,11 @@ Two independent models from SPEC sections 5.7, 9.1 and 10.2:
    `exit_joins_region_tasks`, and traces `exit_joins_child_then_second_join_rejected`,
    `root_task_survives_child_exit_accepted`, `double_join_trace_rejected`,
    `exit_root_region_rejected`.
+3. **Par chunk geometry.** Mirrors `boofhead_par_shape`/`boofhead_par_body` with `uint64_t`
+   semantics: inputs wrap modulo `2^64`, `span = hi > lo ? hi - lo : 0`, `grain = 0` is
+   rejected (T0003), start/end arithmetic wraps, and the end uses the `hi < lo || hi > job->hi`
+   clamp. Partition/coverage/disjointness/membership take `lo, hi, grain ≤ U64Max` domain
+   hypotheses; concrete traces cover the grid, near-`UINT64_MAX` clamp and wrapped arguments.
 
 ### `BoofheadLean/Semantics.lean` + `Interpreter.lean` - Boofhead-0 operational semantics
 
@@ -182,9 +187,7 @@ specified subset into `BoofheadEmitted.*` definitions in
 6. **Float casts - `float_nan`, `float_range`.** Reflected `f64` declarations,
    copies, division and `boofhead_f64_to_i64` reach the NaN and out-of-range T0007 traps.
 
-The generated module's static statements are in `lean/EmittedProofs.lean.in`.
-A change in compiler-emitted C changes the reflected definitions and the
-template statements are rechecked by Lean, not by textual comparison.
+Omitted runtime calls and stack instrumentation are explicit no-op assumptions of the scalar model (see limits below); every generated theorem is about the reflected subset or named guard/loop model, not unreflected C helpers. The generated module's static statements are in `lean/EmittedProofs.lean.in`. A change in compiler-emitted C changes the reflected definitions and the template statements are rechecked by Lean, not by textual comparison.
 
 ### `BoofheadLean/VecRuntime.lean` + generated module - the real Vec C runtime
 
@@ -196,12 +199,16 @@ parses that C subset into the `VecProgram` of `BoofheadLean/VecRuntime.lean`,
 and generates `emittedVecProgram`. Codegen's `_inline` macros are checked to
 name the reflected bodies, the runtime text must be byte-identical in every
 emitted program, and any construct outside the subset is a translation error.
-The semantics is the C semantics of the subset over a vector/heap state
-(`uint64_t` arithmetic, branches, returns, nested calls with copy-in/copy-out
-vector pointers, alloc/free, and `boofhead_oom` as `.oom`). Proved: `grow_cap`
-never wraps (`emitted_grow_cap_at_no_wrap`, `_oom`, `_zero`), `bytes_for` never
-overflows (`emitted_bytes_for_at_no_overflow`, `_oom`, `_mul`), `release`
-clears and frees once (`emitted_release_clears`), and concrete `push` and `with_cap` runs (`emitted_push_one`, `emitted_with_cap_four`).
+The semantics is the C semantics of the subset over a vector/heap state (`uint64_t`
+arithmetic, branches, returns, nested calls with copy-in/copy-out vector pointers, alloc/free,
+and `boofhead_oom` as `.oom`). Scalar literals, arithmetic, binding and the `boofhead_vec`
+`len`/`cap` fields wrap modulo `2^64` (`wrapU64`); `Vec.data` stays an abstract allocation id.
+Proved: `grow_cap` never wraps (`emitted_grow_cap_at_no_wrap`, `_oom`, `_zero`), `bytes_for`
+never overflows (`emitted_bytes_for_at_no_overflow`, `_oom`, `_mul`), `release` clears and
+frees once (`emitted_release_clears`), and concrete `push` and `with_cap` runs (`emitted_push_one`,
+`emitted_with_cap_four`). The `grow_cap`/`bytes_for` universal theorems constrain arguments to
+uint64 values (`cap`, `count`, `esize ≤ U64Max`), because binding wraps larger `Nat` inputs like
+C `uint64_t`; the no-wrap/no-overflow conclusions are the runtime's guards.
 
 ## Negative mutation tests
 
@@ -271,32 +278,13 @@ Lean checks it.
   implementation (`selfhost/*.bh`) equals those models. The bridge is a
   translation-validation slice of emitted C, not a C compiler correctness
   proof.
-- The emitted-C translator deliberately handles only a specified subset:
-  scalar locals, copies, `(slice).len`, slice loads, checked `add/sub/mul/div/rem`
-  calls, shift guards, `math.abs`, explicit `boofhead_bounds` guards,
-  `boofhead_os_trap_at` and the simple `F_sum_sum` loop shape. Opaque runtime
-  calls and stack instrumentation are omitted from the scalar model; they are
-  assumed not to change reflected scalar bindings or trap. Unsupported
-  constructs raise a translation error rather than being silently accepted.
-  Traps raised inside runtime helpers (recursion/stack, tasks, vec operations)
-  are not yet reflected; float casts are, through `EmittedFloat`.
+- The emitted-C translator handles only its specified subset (scalar locals, copies, `(slice).len`, loads, checked `add/sub/mul/div/rem`, shift guards, `math.abs`, `boofhead_bounds`, `boofhead_os_trap_at`, simple `F_sum_sum` loop); unsupported shapes raise a translation error. Opaque runtime calls, `memset`, `boofhead_enter`/`boofhead_leave` and other ignored lines are no-ops in the scalar model: assumed neither to change reflected scalar bindings nor to trap before reflected statements finish. Traps inside runtime helpers (recursion/stack, tasks, vec operations, OOM) are not reflected by this scalar model; call depth is modelled by `enterFunc`, float casts by `EmittedFloat`, and the abstract vec shape machine is not the C runtime (real Vec bodies are the `VecRuntime` bridge below).
 - Two separate vec bridges exist. The `Emitted.lean` one is still an abstract
   shape machine: `with_cap`, `push` and `release` update length/capacity/
   liveness, not element values; the container theorem proves the emitted
   `index >= len` guard against that model. The `VecRuntime.lean` one is the
   real C runtime: its six function bodies are parsed from the emitted C and
-  the theorems are about runs of those bodies. Limits of the real-runtime
-  bridge: element data and pointer contents are not modelled, `memcpy`/
-  `boofhead_copy_elem` are opaque and assumed not to change the vector shape,
-  allocation is assumed to succeed (a failing `malloc` exits through
-  `boofhead_oom`, which is modelled as `.oom`, so "if the run returns then P"
-  is unaffected), vector pointer parameters are copy-in/copy-out (valid
-  because these functions never retain the pointer), and the heap is a set of
-  live allocation ids without sizes or aliasing. Universal postconditions are
-  proved for `grow_cap`, `bytes_for` and `release`; `reserve`, `with_cap` and
-  `push` are reflected and mutation-checked but only `push` and `with_cap`
-  have concrete end-to-end theorems, so a universal `push` preserves
-  `len <= cap` theorem is not yet proved.
+  the theorems are about runs of those bodies. Scalar C `uint64_t` values are `Nat` reduced modulo `2^64` at literals, arithmetic, binding and vector `len`/`cap` fields; `Vec.data` is an abstract allocation id. Limits of the real-runtime bridge: element data/pointer contents are not modelled, `memcpy`/`boofhead_copy_elem` are opaque and assumed not to change the vector shape, allocation is assumed to succeed (a failing `malloc` exits through `boofhead_oom`, modelled as `.oom`, so "if the run returns then P" is unaffected), vector pointer parameters are copy-in/copy-out (valid because these functions never retain the pointer), and the heap is a set of live allocation ids without sizes or aliasing. Universal postconditions are proved for `grow_cap`, `bytes_for` and `release`, with domain hypotheses that original `cap`/`count`/`esize` arguments are uint64 values; `reserve`, `with_cap` and `push` are reflected and mutation-checked but only `push` and `with_cap` have concrete end-to-end theorems, so a universal `push` preserves `len <= cap` theorem is not yet proved.
 - The task-stack proof models the runtime's 64-call depth guard and the checked
   u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
 - Call-depth proofs are bounded: `stack` is checked at limit 3, not the
@@ -318,10 +306,7 @@ Lean checks it.
   fields, `mem.swap`, control-flow joins, drop ordering or branch-sensitive
   move states at full compiler scale. The region model uses symbolic depths
   and does not model resource close order or container heap runs. The view
-  model tracks roots and statement summaries, not nested place evaluation
-  order beyond root exclusivity. The concurrency models abstract the actual
-  thread/coroutine scheduler, memory ordering, par chunk result writes and
-  nested task implicit-region details.
+  model tracks roots and statement summaries, not nested place evaluation order beyond root exclusivity. The concurrency models abstract the actual thread/coroutine scheduler, memory ordering, par chunk result writes and nested task implicit-region details. The par chunk geometry matches the runtime's uint64 wrap/clamp guards for uint64 inputs, but not the worker pool's atomic counter, trap capture, allocation or region barriers.
 - The Boofhead-0 semantics is an executable model of a core, not a proved
   refinement of `selfhost/*.bh`: it covers scalars, arrays and the statements
   listed in its module header; calls and `match` are in the machine but outside
