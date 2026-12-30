@@ -10,8 +10,13 @@
    This module defines the parsed C subset, an executable semantics over a
    vector/heap state, and the safety theorems that the generated module
    instantiates. The semantics is the C semantics of the subset: unsigned
-   `uint64_t` arithmetic, branches, returns, calls, heap allocation/free and
-   the runtime's OOM exit as a defined trap. No element data is modelled and
+   `uint64_t` arithmetic is reduced modulo 2^64 at every scalar literal,
+   addition, multiplication, division and parameter binding, branches,
+   returns, calls, heap allocation/free and the runtime's OOM exit as a
+   defined trap. Scalar values held in `VVal.num`, `VState.scal` and the
+   `boofhead_vec` `len`/`cap` fields are therefore uint64 values in
+   `[0, U64Max]`; `Vec.data` stays an abstract heap allocation id (`0` is
+   `NULL`), not a numeric pointer. No element data is modelled and
    `memcpy`/`boofhead_copy_elem` are opaque (they do not change the vector
    shape); the shape, capacity and liveness properties below are therefore
    exactly what the emitted C text supports on its own.
@@ -27,6 +32,32 @@ namespace BoofheadLean.VecRuntime
 
 /-- `UINT64_MAX` as written in the emitted C. -/
 abbrev U64Max : Nat := 18446744073709551615
+
+/-- The modulus of C `uint64_t` arithmetic (`2^64`). -/
+abbrev U64Mod : Nat := 18446744073709551616
+
+/-- Reduce a `Nat` to its C `uint64_t` bit pattern. -/
+def wrapU64 (n : Nat) : Nat := n % U64Mod
+
+@[simp] theorem wrapU64_idem (n : Nat) : wrapU64 (wrapU64 n) = wrapU64 n := by
+  simp [wrapU64]
+
+@[simp] theorem wrapU64_eq_of_le {n : Nat} (h : n ≤ U64Max) : wrapU64 n = n := by
+  unfold wrapU64 U64Mod U64Max at *
+  apply Nat.mod_eq_of_lt
+  omega
+
+theorem wrapU64_le (n : Nat) : wrapU64 n ≤ U64Max := by
+  unfold wrapU64 U64Mod U64Max
+  have h := Nat.mod_lt n (by omega : 0 < 18446744073709551616)
+  omega
+
+@[simp] theorem wrapU64_zero : wrapU64 0 = 0 := rfl
+@[simp] theorem wrapU64_one : wrapU64 1 = 1 := by decide
+@[simp] theorem wrapU64_two : wrapU64 2 = 2 := by decide
+@[simp] theorem wrapU64_four : wrapU64 4 = 4 := by decide
+@[simp] theorem wrapU64_eight : wrapU64 8 = 8 := by decide
+@[simp] theorem wrapU64_max : wrapU64 U64Max = U64Max := by decide
 
 /- Vector and heap state -/
 
@@ -45,15 +76,18 @@ structure Vec where
 
 def Vec.zero : Vec := { data := 0, len := 0, cap := 0 }
 
+/-- Load a field as the C subset does: `len` and `cap` are `uint64_t`, so a
+    field load yields its uint64 value; `data` is the abstract pointer id. -/
 def Vec.get : Vec → Field → Nat
   | v, .data => v.data
-  | v, .len => v.len
-  | v, .cap => v.cap
+  | v, .len => wrapU64 v.len
+  | v, .cap => wrapU64 v.cap
 
+/-- Store a field as the C subset does: `len` and `cap` are `uint64_t`. -/
 def Vec.set : Vec → Field → Nat → Vec
   | v, .data, n => { v with data := n }
-  | v, .len, n => { v with len := n }
-  | v, .cap, n => { v with cap := n }
+  | v, .len, n => { v with len := wrapU64 n }
+  | v, .cap, n => { v with cap := wrapU64 n }
 
 /-- Heap as the live allocation ids plus the next fresh id. Sizes are not
     needed for the shape/liveness properties; `alloc` is always successful in
@@ -83,7 +117,11 @@ theorem Heap.liveAt_free_self (h : Heap) (hnd : h.live.Nodup) {p : Nat}
     (hp : p ≠ 0) : (h.free p).liveAt p = false := by
   simp [Heap.free, Heap.liveAt, hp, hnd.not_mem_erase]
 
-/-- Scalar locals and vector variables (by reflected id) plus the heap. -/
+/-- Scalar locals and vector variables (by reflected id) plus the heap.
+    Every scalar binding produced by the semantics is a uint64 value
+    (`≤ U64Max`); `VState.setScal` itself stores its argument and callers
+    pass an already wrapped value (literals and `bindParams` wrap at the
+    boundary, and every scalar expression wraps its result). -/
 structure VState where
   scal : Nat → Option Nat
   vecs : Nat → Option Vec
@@ -268,7 +306,7 @@ def cmpVal : R VVal → R VVal → (Nat → Nat → Bool) → R VVal
   | _, _, _ => .stuck
 
 def vEval (onCall : FnName → List VVal → VState → Res) (st : VState) : VExpr → R VVal
-  | .lit n => .ok (.num n)
+  | .lit n => .ok (.num (wrapU64 n))
   | .var id =>
     match st.scal id with
     | some n => .ok (.num n)
@@ -286,7 +324,7 @@ def vEval (onCall : FnName → List VVal → VState → Res) (st : VState) : VEx
     match vEval onCall st a, vEval onCall st b with
     | .ok x, .ok y =>
       match x.asNum, y.asNum with
-      | some m, some n => .ok (.num (m + n))
+      | some m, some n => .ok (.num (wrapU64 (m + n)))
       | _, _ => .stuck
     | .oom, _ => .oom
     | _, .oom => .oom
@@ -295,7 +333,7 @@ def vEval (onCall : FnName → List VVal → VState → Res) (st : VState) : VEx
     match vEval onCall st a, vEval onCall st b with
     | .ok x, .ok y =>
       match x.asNum, y.asNum with
-      | some m, some n => .ok (.num (m * n))
+      | some m, some n => .ok (.num (wrapU64 (m * n)))
       | _, _ => .stuck
     | .oom, _ => .oom
     | _, .oom => .oom
@@ -304,7 +342,8 @@ def vEval (onCall : FnName → List VVal → VState → Res) (st : VState) : VEx
     match vEval onCall st a, vEval onCall st b with
     | .ok x, .ok y =>
       match x.asNum, y.asNum with
-      | some m, some n => if n = 0 then .stuck else .ok (.num (m / n))
+      | some m, some n =>
+        if n = 0 then .stuck else .ok (.num (m / n))
       | _, _ => .stuck
     | .oom, _ => .oom
     | _, .oom => .oom
@@ -402,7 +441,7 @@ def bindParams : List Param → List VVal → VState → R VState
     match p.kind, a with
     | .scalar, .num n =>
       match bindParams ps args st with
-      | .ok st' => .ok (st'.setScal p.id n)
+      | .ok st' => .ok (st'.setScal p.id (wrapU64 n))
       | .oom => .oom
       | .stuck => .stuck
     | .vecRef, VVal.vecRef _ v =>
@@ -558,5 +597,39 @@ def VFunc.run (prog : VecProgram) (f : VFunc) : Nat → List VVal → VState →
 def VecProgram.run (prog : VecProgram) (fn : FnName) (st : VState)
     (args : List VVal) (fuel : Nat := 8) : Res :=
   (prog.get fn).run prog fuel args st
+
+/- Scalar arithmetic wraps like C `uint64_t` instead of using unbounded `Nat`. -/
+
+private def noCall : FnName → List VVal → VState → Res := fun _ _ _ => .stuck
+
+theorem u64_add_wraps_max_plus_one :
+    vEval noCall VState.empty (.add (.lit U64Max) (.lit 1)) =
+      .ok (.num 0) := by
+  have h1 : wrapU64 1 = 1 := by decide
+  have hsum : wrapU64 (U64Max + 1) = 0 := by decide
+  simp [vEval, VVal.asNum, h1, hsum]
+
+theorem u64_mul_wraps :
+    vEval noCall VState.empty
+        (.mul (.lit 18446744073709551615) (.lit 2)) =
+      .ok (.num 18446744073709551614) := by
+  have h2 : wrapU64 2 = 2 := by decide
+  have h : wrapU64 (18446744073709551615 * 2) = 18446744073709551614 := by decide
+  simp [vEval, VVal.asNum, h2, h]
+
+theorem u64_div_uses_wrapped_operand :
+    vEval noCall VState.empty
+        (.div (.lit 36893488147419103230) (.lit 2)) =
+      .ok (.num 9223372036854775807) := by
+  have h1 : wrapU64 36893488147419103230 = 18446744073709551614 := by decide
+  have h2 : wrapU64 2 = 2 := by decide
+  have hdiv : 18446744073709551614 / 2 = 9223372036854775807 := by decide
+  simp [vEval, VVal.asNum, h1, h2, hdiv]
+
+theorem bind_scalar_wraps_argument :
+    bindParams [⟨0, .scalar⟩] [.num (U64Mod + 3)] VState.empty =
+      .ok (VState.empty.setScal 0 3) := by
+  have h : wrapU64 (U64Mod + 3) = 3 := by decide
+  simp [bindParams, h]
 
 end BoofheadLean.VecRuntime

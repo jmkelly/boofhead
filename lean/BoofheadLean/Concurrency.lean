@@ -525,175 +525,195 @@ theorem exit_root_region_rejected :
 /- Part 3: par chunk geometry (SPEC 10.2 and 12)                       -/
 /- ------------------------------------------------------------------ -/
 
+abbrev U64Mod : Nat := 18446744073709551616
+abbrev U64Max : Nat := 18446744073709551615
+
+/-- Reduce a `Nat` to its C `uint64_t` bit pattern. -/
+def u64Wrap (n : Nat) : Nat := n % U64Mod
+
+@[simp] theorem u64Wrap_idem (n : Nat) : u64Wrap (u64Wrap n) = u64Wrap n := by
+  simp [u64Wrap]
+
+theorem u64Wrap_eq_of_le {n : Nat} (h : n ≤ U64Max) : u64Wrap n = n := by
+  unfold u64Wrap U64Mod U64Max at *
+  apply Nat.mod_eq_of_lt
+  omega
+
+theorem u64Wrap_le (n : Nat) : u64Wrap n ≤ U64Max := by
+  unfold u64Wrap U64Mod U64Max
+  have h := Nat.mod_lt n (by omega : 0 < 18446744073709551616)
+  omega
+
+def u64Add (a b : Nat) : Nat := (a + b) % U64Mod
+def u64Mul (a b : Nat) : Nat := (a * b) % U64Mod
+
+theorem u64Add_eq_of_le {a b : Nat} (h : a + b ≤ U64Max) :
+    u64Add a b = a + b := by
+  unfold u64Add U64Mod U64Max at *
+  apply Nat.mod_eq_of_lt
+  omega
+
+theorem u64Mul_eq_of_le {a b : Nat} (h : a * b ≤ U64Max) :
+    u64Mul a b = a * b := by
+  unfold u64Mul U64Mod U64Max at *
+  apply Nat.mod_eq_of_lt
+  omega
+
+/-- `u64Add` when the sum wraps past `UINT64_MAX`: it is the sum minus 2^64. -/
+theorem u64Add_eq_sub_of_gt {a b : Nat} (hmax : a ≤ U64Max) (hb : b ≤ U64Max)
+    (h : U64Max < a + b) :
+    u64Add a b = a + b - U64Mod := by
+  unfold u64Add
+  have h1 : U64Mod ≤ a + b := by unfold U64Max U64Mod at *; omega
+  have h2 : a + b - U64Mod < U64Mod := by unfold U64Max U64Mod at *; omega
+  rw [Nat.mod_eq_sub_mod h1]
+  exact Nat.mod_eq_of_lt h2
+
 theorem nat_mul_add_one (a b : Nat) : (a + 1) * b = a * b + b := by
   rw [Nat.add_mul, Nat.one_mul]
 
-/-- Chunk count mirror of `boofhead_par_shape` in
-    `selfhost/runtime_text.bh`: `span = hi - lo` (truncated, as in C),
-    `nchunks = span / grain + (span % grain != 0)`. `grain = 0` is the
-    runtime's T0003 division trap at the call site, modelled here as
-    rejection: `none`, never a chunk. -/
-def parChunkCount (lo hi grain : Nat) : Option Nat :=
-  if grain = 0 then none
-  else some ((hi - lo) / grain + (if (hi - lo) % grain = 0 then 0 else 1))
+/-- The runtime's uint64 span from `boofhead_par_shape`:
+    `hi > lo ? hi - lo : 0`. -/
+def parSpan (lo hi : Nat) : Nat :=
+  let lo := u64Wrap lo
+  let hi := u64Wrap hi
+  if hi > lo then hi - lo else 0
 
-/-- The count value used under a `grain ≠ 0` hypothesis. -/
+/-- The chunk-count value used under a `grain ≠ 0` hypothesis, on the
+    runtime's uint64 inputs and arithmetic. -/
 def parChunkCountVal (lo hi grain : Nat) : Nat :=
-  (hi - lo) / grain + (if (hi - lo) % grain = 0 then 0 else 1)
+  let span := parSpan lo hi
+  let grain := u64Wrap grain
+  span / grain + (if span % grain = 0 then 0 else 1)
 
-theorem parChunkCount_of_ne_zero {lo hi grain : Nat} (hg : grain ≠ 0) :
+/-- Chunk count mirror of `boofhead_par_shape` in `selfhost/runtime_text.bh`:
+    `span = hi > lo ? hi - lo : 0`, `nchunks = span / grain + (span % grain != 0)`.
+    The inputs are uint64_t, so they are reduced modulo 2^64 first; the count
+    itself cannot wrap because `ceil (span / grain) <= span <= UINT64_MAX`.
+    `grain = 0` is the runtime's T0003 division trap at the call site,
+    modelled here as rejection: `none`, never a chunk. -/
+def parChunkCount (lo hi grain : Nat) : Option Nat :=
+  let grain := u64Wrap grain
+  if grain = 0 then none
+  else some (parChunkCountVal lo hi grain)
+
+theorem parChunkCount_of_ne_zero {lo hi grain : Nat}
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max) :
     parChunkCount lo hi grain = some (parChunkCountVal lo hi grain) := by
-  simp [parChunkCount, parChunkCountVal, hg]
+  have hw : u64Wrap grain ≠ 0 := by
+    rw [u64Wrap_eq_of_le hgmax]
+    exact hg
+  simp [parChunkCount, parChunkCountVal, hw]
 
 /-- `grain = 0` is rejected (the runtime traps T0003); there is no chunk. -/
 theorem parChunkCount_grain_zero (lo hi : Nat) :
     parChunkCount lo hi 0 = none := by
-  simp [parChunkCount]
+  simp [parChunkCount, u64Wrap]
 
-/-- Chunk `j` is `[lo + j*grain, min (lo + (j+1)*grain, hi))` (SPEC 12),
-    present exactly when `j` is below the chunk count. -/
-def parChunkBounds (lo hi grain j : Nat) : Option (Nat × Nat) :=
-  match parChunkCount lo hi grain with
-  | none => none
-  | some n =>
-    if j < n then some (lo + j * grain, min (lo + (j + 1) * grain) hi)
-    else none
+/-- On uint64 inputs the wrapped count is the ordinary span formula. -/
+theorem parChunkCountVal_eq_raw {lo hi grain : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max) :
+    parChunkCountVal lo hi grain =
+      (if hi > lo then hi - lo else 0) / grain +
+        (if (if hi > lo then hi - lo else 0) % grain = 0 then 0 else 1) := by
+  unfold parChunkCountVal parSpan
+  rw [u64Wrap_eq_of_le hlo, u64Wrap_eq_of_le hhi, u64Wrap_eq_of_le hgmax]
 
-/-- The indices of chunk `j` as a list; empty when there is no such chunk
-    (out of range, empty span, or the `grain = 0` trap at the call site). -/
-def parChunkRange (lo hi grain j : Nat) : List Nat :=
-  match parChunkBounds lo hi grain j with
-  | some (a, b) => List.range' a (b - a)
-  | none => []
-
-theorem parChunkBounds_grain_zero (lo hi j : Nat) :
-    parChunkBounds lo hi 0 j = none := by
-  simp [parChunkBounds, parChunkCount]
-
-theorem parChunkRange_grain_zero (lo hi j : Nat) :
-    parChunkRange lo hi 0 j = [] := by
-  simp [parChunkRange, parChunkBounds_grain_zero]
-
-theorem parChunkBounds_some {lo hi grain j : Nat} (hg : grain ≠ 0)
-    (hj : j < parChunkCountVal lo hi grain) :
-    parChunkBounds lo hi grain j =
-      some (lo + j * grain, min (lo + (j + 1) * grain) hi) := by
-  simp [parChunkBounds, parChunkCount_of_ne_zero hg, hj]
-
-theorem parChunkBounds_none_of_ge {lo hi grain j : Nat} (hg : grain ≠ 0)
-    (hj : parChunkCountVal lo hi grain ≤ j) :
-    parChunkBounds lo hi grain j = none := by
-  have hnot : ¬ j < parChunkCountVal lo hi grain := Nat.not_lt.mpr hj
-  simp [parChunkBounds, parChunkCount_of_ne_zero hg, hnot]
-
-theorem parChunkRange_eq_nil_of_ge {lo hi grain j : Nat} (hg : grain ≠ 0)
-    (hj : parChunkCountVal lo hi grain ≤ j) :
-    parChunkRange lo hi grain j = [] := by
-  simp [parChunkRange, parChunkBounds_none_of_ge hg hj]
-
-theorem parChunkCountVal_eq_zero_of_hi_le {lo hi grain : Nat} (h : hi ≤ lo) :
+theorem parChunkCountVal_eq_zero_of_hi_le {lo hi grain : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (h : hi ≤ lo) :
     parChunkCountVal lo hi grain = 0 := by
-  have hs : hi - lo = 0 := Nat.sub_eq_zero_of_le h
-  simp [parChunkCountVal, hs]
+  have hspan : parSpan lo hi = 0 := by
+    unfold parSpan
+    rw [u64Wrap_eq_of_le hlo, u64Wrap_eq_of_le hhi]
+    have hnot : ¬ hi > lo := Nat.not_lt.mpr h
+    simp [hnot]
+  unfold parChunkCountVal
+  rw [hspan]
+  by_cases hg : u64Wrap grain = 0 <;> simp [hg]
 
-/-- An empty span has no chunks at all: every chunk range is empty. -/
-theorem parChunkRange_eq_nil_of_hi_le {lo hi grain : Nat} (hg : grain ≠ 0)
-    (h : hi ≤ lo) (j : Nat) :
-    parChunkRange lo hi grain j = [] := by
-  apply parChunkRange_eq_nil_of_ge hg
-  rw [parChunkCountVal_eq_zero_of_hi_le h]
-  exact Nat.zero_le j
-
-theorem mem_range'_sub_interval {a b x : Nat} :
-    x ∈ List.range' a (b - a) ↔ a ≤ x ∧ x < b := by
-  simp only [List.mem_range']
-  constructor
-  · rintro ⟨i, hi, rfl⟩
-    omega
-  · rintro ⟨h1, h2⟩
-    exact ⟨x - a, by omega, by omega⟩
-
-/-- Membership in chunk `j`, precisely: `j` is a real chunk and `x` lies
-    in `[lo + j*grain, min (lo + (j+1)*grain, hi))`. -/
-theorem mem_parChunkRange_iff {lo hi grain j x : Nat} (hg : grain ≠ 0) :
-    x ∈ parChunkRange lo hi grain j ↔
-      j < parChunkCountVal lo hi grain ∧ lo + j * grain ≤ x ∧
-        x < min (lo + (j + 1) * grain) hi := by
-  by_cases hj : j < parChunkCountVal lo hi grain
-  · have hb := parChunkBounds_some hg hj
-    simp only [parChunkRange, hb]
-    rw [mem_range'_sub_interval]
-    constructor
-    · rintro ⟨h1, h2⟩
-      exact ⟨hj, h1, h2⟩
-    · rintro ⟨_, h1, h2⟩
-      exact ⟨h1, h2⟩
-  · have hb := parChunkBounds_none_of_ge hg (by omega : parChunkCountVal lo hi grain ≤ j)
-    simp [parChunkRange, hb, hj]
-
-/-- Every chunk's indices lie inside `[lo, hi)` (the `min` clamp). -/
-theorem parChunkRange_subset_interval {lo hi grain j x : Nat}
-    (hg : 0 < grain) (hx : x ∈ parChunkRange lo hi grain j) :
-    lo ≤ x ∧ x < hi := by
-  have h := (mem_parChunkRange_iff (Nat.pos_iff_ne_zero.mp hg)).mp hx
-  have h1 : lo ≤ lo + j * grain := Nat.le_add_right lo (j * grain)
-  exact ⟨Nat.le_trans h1 h.2.1,
-    Nat.lt_of_lt_of_le h.2.2 (Nat.min_le_right _ _)⟩
-
-/-- Distinct chunks are disjoint: no index lies in two chunks. -/
-theorem parChunkRanges_disjoint {lo hi grain j k : Nat} (hg : grain ≠ 0)
-    (hjk : j ≠ k) :
-    ∀ x, x ∈ parChunkRange lo hi grain j → x ∉ parChunkRange lo hi grain k := by
-  intro x hxj hxk
-  have hj := (mem_parChunkRange_iff hg).mp hxj
-  have hk := (mem_parChunkRange_iff hg).mp hxk
-  have hjlt : x < lo + (j + 1) * grain :=
-    Nat.lt_of_lt_of_le hj.2.2 (Nat.min_le_left _ _)
-  have hklt : x < lo + (k + 1) * grain :=
-    Nat.lt_of_lt_of_le hk.2.2 (Nat.min_le_left _ _)
-  cases Nat.lt_or_gt_of_ne hjk with
-  | inl hlt =>
-    have hle : (j + 1) * grain ≤ k * grain :=
-      Nat.mul_le_mul_right grain hlt
-    have hle2 : lo + (j + 1) * grain ≤ lo + k * grain :=
-      Nat.add_le_add_left hle lo
-    omega
-  | inr hlt =>
-    have hle : (k + 1) * grain ≤ j * grain :=
-      Nat.mul_le_mul_right grain hlt
-    have hle2 : lo + (k + 1) * grain ≤ lo + j * grain :=
-      Nat.add_le_add_left hle lo
-    omega
+theorem parChunkCountVal_le_max {lo hi grain : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max)
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max) :
+    parChunkCountVal lo hi grain ≤ U64Max := by
+  rw [parChunkCountVal_eq_raw hlo hhi hgmax]
+  have hspan : (if hi > lo then hi - lo else 0) ≤ U64Max := by
+    by_cases hgt : hi > lo
+    · simp [hgt]
+      omega
+    · simp [hgt]
+  have hgpos : 0 < grain := Nat.pos_of_ne_zero hg
+  by_cases hr0 : (if hi > lo then hi - lo else 0) % grain = 0
+  · have hq : (if hi > lo then hi - lo else 0) / grain ≤
+        (if hi > lo then hi - lo else 0) :=
+      Nat.div_le_self _ _
+    have hle := Nat.le_trans hq hspan
+    rw [if_pos hr0]
+    simpa using hle
+  · have hq_mul : (if hi > lo then hi - lo else 0) / grain ≤
+        grain * ((if hi > lo then hi - lo else 0) / grain) := by
+      have hm := Nat.mul_le_mul_right
+        ((if hi > lo then hi - lo else 0) / grain) hgpos
+      simpa using hm
+    have hremPos : 0 < (if hi > lo then hi - lo else 0) % grain :=
+      Nat.pos_of_ne_zero hr0
+    have hdm := Nat.div_add_mod (if hi > lo then hi - lo else 0) grain
+    have hq1 : (if hi > lo then hi - lo else 0) / grain + 1 ≤
+        grain * ((if hi > lo then hi - lo else 0) / grain) +
+          (if hi > lo then hi - lo else 0) % grain := by
+      omega
+    rw [if_neg hr0]
+    calc (if hi > lo then hi - lo else 0) / grain + 1
+        ≤ grain * ((if hi > lo then hi - lo else 0) / grain) +
+            (if hi > lo then hi - lo else 0) % grain := hq1
+      _ = (if hi > lo then hi - lo else 0) := hdm
+      _ ≤ U64Max := hspan
 
 /-- The chunk count covers the span: `span ≤ count * grain`. -/
-theorem parChunkCountVal_mul_ge {lo hi grain : Nat} (hg : 0 < grain) :
+theorem parChunkCountVal_mul_ge {lo hi grain : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) :
     hi - lo ≤ parChunkCountVal lo hi grain * grain := by
-  have hdm := Nat.div_add_mod (hi - lo) grain
-  have hr := Nat.mod_lt (hi - lo) hg
-  by_cases hr0 : (hi - lo) % grain = 0
-  · have hval : parChunkCountVal lo hi grain = (hi - lo) / grain := by
-      simp [parChunkCountVal, hr0]
-    have hmul : (hi - lo) / grain * grain = grain * ((hi - lo) / grain) :=
-      Nat.mul_comm _ _
-    rw [hval]
-    omega
-  · have hval : parChunkCountVal lo hi grain = (hi - lo) / grain + 1 := by
-      simp [parChunkCountVal, hr0]
-    have hexp := nat_mul_add_one ((hi - lo) / grain) grain
-    have hmul : (hi - lo) / grain * grain = grain * ((hi - lo) / grain) :=
-      Nat.mul_comm _ _
-    rw [hval]
-    omega
+  rw [parChunkCountVal_eq_raw hlo hhi hgmax]
+  by_cases hgt : hi > lo
+  · simp only [hgt, if_true]
+    have hdm := Nat.div_add_mod (hi - lo) grain
+    have hr := Nat.mod_lt (hi - lo) hg
+    by_cases hr0 : (hi - lo) % grain = 0
+    · have hval : (hi - lo) / grain +
+          (if (hi - lo) % grain = 0 then 0 else 1) = (hi - lo) / grain := by
+        simp [hr0]
+      have hmul : (hi - lo) / grain * grain = grain * ((hi - lo) / grain) :=
+        Nat.mul_comm _ _
+      rw [hval]
+      omega
+    · have hval : (hi - lo) / grain +
+          (if (hi - lo) % grain = 0 then 0 else 1) =
+          (hi - lo) / grain + 1 := by
+        simp [hr0]
+      rw [hval]
+      have hexp := nat_mul_add_one ((hi - lo) / grain) grain
+      rw [hexp]
+      have hmul : (hi - lo) / grain * grain = grain * ((hi - lo) / grain) :=
+        Nat.mul_comm _ _
+      omega
+  · have hle : hi ≤ lo := by omega
+    have hsub : hi - lo = 0 := Nat.sub_eq_zero_of_le hle
+    simp [hgt, hsub]
 
 /-- `j` is a real chunk index iff its start lies inside the span. -/
-theorem parChunkIndex_lt_count {lo hi grain j : Nat} (hg : 0 < grain)
-    (_hspan : 0 < hi - lo) :
+theorem parChunkIndex_lt_count {lo hi grain j : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hspan : 0 < hi - lo) :
     j < parChunkCountVal lo hi grain ↔ j * grain < hi - lo := by
+  have hgt : hi > lo := by omega
+  rw [parChunkCountVal_eq_raw hlo hhi hgmax]
+  simp only [hgt, if_true]
   have hdm := Nat.div_add_mod (hi - lo) grain
   have hmod := Nat.mod_lt (hi - lo) hg
   by_cases hr0 : (hi - lo) % grain = 0
-  · have hval : parChunkCountVal lo hi grain = (hi - lo) / grain := by
-      simp [parChunkCountVal, hr0]
+  · have hval : (hi - lo) / grain +
+        (if (hi - lo) % grain = 0 then 0 else 1) = (hi - lo) / grain := by
+      simp [hr0]
     rw [hval]
     constructor
     · intro hj
@@ -708,8 +728,10 @@ theorem parChunkIndex_lt_count {lo hi grain j : Nat} (hg : 0 < grain)
         Nat.mul_comm _ _
       have hlt : j * grain < (hi - lo) / grain * grain := by omega
       exact (Nat.mul_lt_mul_right hg).mp hlt
-  · have hval : parChunkCountVal lo hi grain = (hi - lo) / grain + 1 := by
-      simp [parChunkCountVal, hr0]
+  · have hval : (hi - lo) / grain +
+        (if (hi - lo) % grain = 0 then 0 else 1) =
+        (hi - lo) / grain + 1 := by
+      simp [hr0]
     rw [hval]
     constructor
     · intro hj
@@ -732,34 +754,237 @@ theorem parChunkIndex_lt_count {lo hi grain j : Nat} (hg : 0 < grain)
           Nat.mul_comm _ _
         omega
 
+/-- The runtime's end clamp/guard (`if (hi < lo || hi > job->hi) hi = job->hi`)
+    computed with uint64 addition equals `min (a + grain) hi` whenever the
+    chunk start `a` and `grain` are uint64 values. -/
+theorem parChunkEnd_eq_min {a grain hi : Nat}
+    (ha : a ≤ U64Max) (hhi : hi ≤ U64Max)
+    (hg : 0 < grain) (hgmax : grain ≤ U64Max) :
+    (let bRaw := u64Add a grain
+     if bRaw < a ∨ bRaw > hi then hi else bRaw) =
+      min (a + grain) hi := by
+  by_cases hle : a + grain ≤ hi
+  · have hraw : u64Add a grain = a + grain :=
+      u64Add_eq_of_le (by omega)
+    have hnot1 : ¬ a + grain < a := by omega
+    have hnot2 : ¬ a + grain > hi := by omega
+    dsimp only
+    rw [hraw]
+    simp [hnot1, hnot2, Nat.min_eq_left hle]
+  · have hgtHi : hi < a + grain := by omega
+    have hcond : u64Add a grain < a ∨ u64Add a grain > hi := by
+      by_cases hfit : a + grain ≤ U64Max
+      · have hraw : u64Add a grain = a + grain :=
+          u64Add_eq_of_le hfit
+        rw [hraw]
+        right
+        exact hgtHi
+      · have hgtMax : U64Max < a + grain := by omega
+        have hsub := u64Add_eq_sub_of_gt ha hgmax hgtMax
+        have hlt : a + grain - U64Mod < a := by
+          unfold U64Mod U64Max at *
+          omega
+        left
+        rw [hsub]
+        exact hlt
+    dsimp only
+    simp [hcond, Nat.min_eq_right (Nat.le_of_lt hgtHi)]
+
+/-- Chunk `j` is `[lo + j*grain, min (lo + (j+1)*grain, hi))` (SPEC 12),
+    computed with the runtime's uint64 arithmetic: the start and end wrap
+    modulo 2^64 and the end is replaced by `hi` when `hi < lo` (end overflow)
+    or `hi > job->hi` (`boofhead_par_body`'s clamp/guard), present exactly
+    when `j` is below the wrapped chunk count. `j` is a chunk index, hence a
+    uint64_t counter in the runtime; indices below the count are all in
+    `[0, U64Max]`. -/
+def parChunkBounds (lo hi grain j : Nat) : Option (Nat × Nat) :=
+  match parChunkCount lo hi grain with
+  | none => none
+  | some n =>
+    if j < n then
+      let loU := u64Wrap lo
+      let grainU := u64Wrap grain
+      let a := u64Add loU (u64Mul j grainU)
+      let bRaw := u64Add a grainU
+      let hiU := u64Wrap hi
+      let b := if bRaw < a ∨ bRaw > hiU then hiU else bRaw
+      some (a, b)
+    else none
+
+/-- The indices of chunk `j` as a list; empty when there is no such chunk
+    (out of range, empty span, or the `grain = 0` trap at the call site). -/
+def parChunkRange (lo hi grain j : Nat) : List Nat :=
+  match parChunkBounds lo hi grain j with
+  | some (a, b) => List.range' a (b - a)
+  | none => []
+
+theorem parChunkBounds_grain_zero (lo hi j : Nat) :
+    parChunkBounds lo hi 0 j = none := by
+  simp [parChunkBounds, parChunkCount, u64Wrap]
+
+theorem parChunkRange_grain_zero (lo hi j : Nat) :
+    parChunkRange lo hi 0 j = [] := by
+  simp [parChunkRange, parChunkBounds_grain_zero]
+
+theorem parChunkBounds_some {lo hi grain j : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max)
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max)
+    (hj : j < parChunkCountVal lo hi grain) :
+    parChunkBounds lo hi grain j =
+      some (lo + j * grain, min (lo + (j + 1) * grain) hi) := by
+  have hgpos : 0 < grain := Nat.pos_of_ne_zero hg
+  have hcount := parChunkCount_of_ne_zero (lo := lo) (hi := hi) hg hgmax
+  have hgt : hi > lo := by
+    by_cases hgt' : hi > lo
+    · exact hgt'
+    · exfalso
+      have hle : hi ≤ lo := by omega
+      have hz := parChunkCountVal_eq_zero_of_hi_le (grain := grain) hlo hhi hle
+      omega
+  have hspan : 0 < hi - lo := by omega
+  have hjlt : j * grain < hi - lo :=
+    (parChunkIndex_lt_count hlo hhi hgmax hgpos hspan).mp hj
+  have hloEq : u64Wrap lo = lo := u64Wrap_eq_of_le hlo
+  have hhiEq : u64Wrap hi = hi := u64Wrap_eq_of_le hhi
+  have hgEq : u64Wrap grain = grain := u64Wrap_eq_of_le hgmax
+  have haValLe : lo + j * grain ≤ U64Max := by omega
+  have hprodLe : j * grain ≤ U64Max := by omega
+  have hmul : u64Mul j (u64Wrap grain) = j * grain := by
+    rw [hgEq]
+    exact u64Mul_eq_of_le hprodLe
+  have ha : u64Add (u64Wrap lo) (u64Mul j (u64Wrap grain)) =
+      lo + j * grain := by
+    rw [hloEq, hmul]
+    exact u64Add_eq_of_le haValLe
+  have hexp : lo + (j + 1) * grain = (lo + j * grain) + grain := by
+    rw [nat_mul_add_one]
+    omega
+  unfold parChunkBounds
+  rw [hcount]
+  simp only [hj, if_true]
+  rw [ha, hhiEq, hgEq, hexp]
+  rw [parChunkEnd_eq_min haValLe hhi hgpos hgmax]
+
+theorem parChunkBounds_none_of_ge {lo hi grain j : Nat}
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max)
+    (hj : parChunkCountVal lo hi grain ≤ j) :
+    parChunkBounds lo hi grain j = none := by
+  have hnot : ¬ j < parChunkCountVal lo hi grain := Nat.not_lt.mpr hj
+  simp [parChunkBounds,
+    parChunkCount_of_ne_zero (lo := lo) (hi := hi) hg hgmax, hnot]
+
+theorem parChunkRange_eq_nil_of_ge {lo hi grain j : Nat}
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max)
+    (hj : parChunkCountVal lo hi grain ≤ j) :
+    parChunkRange lo hi grain j = [] := by
+  simp [parChunkRange, parChunkBounds_none_of_ge hg hgmax hj]
+
+/-- An empty span has no chunks at all: every chunk range is empty. -/
+theorem parChunkRange_eq_nil_of_hi_le {lo hi grain : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max)
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max)
+    (h : hi ≤ lo) (j : Nat) :
+    parChunkRange lo hi grain j = [] := by
+  apply parChunkRange_eq_nil_of_ge hg hgmax
+  rw [parChunkCountVal_eq_zero_of_hi_le (grain := grain) hlo hhi h]
+  exact Nat.zero_le j
+
+theorem mem_range'_sub_interval {a b x : Nat} :
+    x ∈ List.range' a (b - a) ↔ a ≤ x ∧ x < b := by
+  simp only [List.mem_range']
+  constructor
+  · rintro ⟨i, hi, rfl⟩
+    omega
+  · rintro ⟨h1, h2⟩
+    exact ⟨x - a, by omega, by omega⟩
+
+/-- Membership in chunk `j`, precisely: `j` is a real chunk and `x` lies
+    in `[lo + j*grain, min (lo + (j+1)*grain, hi))`, on uint64 inputs. -/
+theorem mem_parChunkRange_iff {lo hi grain j x : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max)
+    (hg : grain ≠ 0) (hgmax : grain ≤ U64Max) :
+    x ∈ parChunkRange lo hi grain j ↔
+      j < parChunkCountVal lo hi grain ∧ lo + j * grain ≤ x ∧
+        x < min (lo + (j + 1) * grain) hi := by
+  by_cases hj : j < parChunkCountVal lo hi grain
+  · have hb := parChunkBounds_some hlo hhi hg hgmax hj
+    simp only [parChunkRange, hb]
+    rw [mem_range'_sub_interval]
+    constructor
+    · rintro ⟨h1, h2⟩
+      exact ⟨hj, h1, h2⟩
+    · rintro ⟨_, h1, h2⟩
+      exact ⟨h1, h2⟩
+  · have hb := parChunkBounds_none_of_ge hg hgmax (by omega : parChunkCountVal lo hi grain ≤ j)
+    simp [parChunkRange, hb, hj]
+
+/-- Every chunk's indices lie inside `[lo, hi)` (the `min` clamp). -/
+theorem parChunkRange_subset_interval {lo hi grain j x : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hx : x ∈ parChunkRange lo hi grain j) :
+    lo ≤ x ∧ x < hi := by
+  have h := (mem_parChunkRange_iff hlo hhi (Nat.pos_iff_ne_zero.mp hg) hgmax).mp hx
+  have h1 : lo ≤ lo + j * grain := Nat.le_add_right lo (j * grain)
+  exact ⟨Nat.le_trans h1 h.2.1,
+    Nat.lt_of_lt_of_le h.2.2 (Nat.min_le_right _ _)⟩
+
+/-- Distinct chunks are disjoint: no index lies in two chunks. -/
+theorem parChunkRanges_disjoint {lo hi grain j k : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : grain ≠ 0) (hjk : j ≠ k) :
+    ∀ x, x ∈ parChunkRange lo hi grain j → x ∉ parChunkRange lo hi grain k := by
+  intro x hxj hxk
+  have hj := (mem_parChunkRange_iff hlo hhi hg hgmax).mp hxj
+  have hk := (mem_parChunkRange_iff hlo hhi hg hgmax).mp hxk
+  have hjlt : x < lo + (j + 1) * grain :=
+    Nat.lt_of_lt_of_le hj.2.2 (Nat.min_le_left _ _)
+  have hklt : x < lo + (k + 1) * grain :=
+    Nat.lt_of_lt_of_le hk.2.2 (Nat.min_le_left _ _)
+  cases Nat.lt_or_gt_of_ne hjk with
+  | inl hlt =>
+    have hle : (j + 1) * grain ≤ k * grain :=
+      Nat.mul_le_mul_right grain hlt
+    have hle2 : lo + (j + 1) * grain ≤ lo + k * grain :=
+      Nat.add_le_add_left hle lo
+    omega
+  | inr hlt =>
+    have hle : (k + 1) * grain ≤ j * grain :=
+      Nat.mul_le_mul_right grain hlt
+    have hle2 : lo + (k + 1) * grain ≤ lo + j * grain :=
+      Nat.add_le_add_left hle lo
+    omega
+
 /-- An in-range chunk is nonempty: its start index is a member. -/
-theorem parChunkRange_nonempty_of_lt {lo hi grain j : Nat} (hg : 0 < grain)
-    (hspan : 0 < hi - lo) (hj : j < parChunkCountVal lo hi grain) :
+theorem parChunkRange_nonempty_of_lt {lo hi grain j : Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hspan : 0 < hi - lo)
+    (hj : j < parChunkCountVal lo hi grain) :
     ∃ x, x ∈ parChunkRange lo hi grain j := by
   refine ⟨lo + j * grain, ?_⟩
-  rw [mem_parChunkRange_iff (Nat.pos_iff_ne_zero.mp hg)]
+  rw [mem_parChunkRange_iff hlo hhi (Nat.pos_iff_ne_zero.mp hg) hgmax]
   have hlt : j * grain < hi - lo :=
-    (parChunkIndex_lt_count hg hspan).mp hj
+    (parChunkIndex_lt_count hlo hhi hgmax hg hspan).mp hj
   have hexp : lo + (j + 1) * grain = lo + (j * grain + grain) := by
     rw [nat_mul_add_one]
   omega
 
 /-- Coverage: every index in `[lo, hi)` lies in some chunk. The chunk is
     `(x - lo) / grain`. -/
-theorem parChunk_coverage {lo hi grain x : Nat} (hg : 0 < grain)
-    (hlo : lo < hi) (hx1 : lo ≤ x) (hx2 : x < hi) :
+theorem parChunk_coverage {lo hi grain x : Nat}
+    (hloMax : lo ≤ U64Max) (hhiMax : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hlo : lo < hi) (hx1 : lo ≤ x) (hx2 : x < hi) :
     ∃ j, x ∈ parChunkRange lo hi grain j := by
+  have hspan : 0 < hi - lo := Nat.sub_pos_of_lt hlo
   have hdm := Nat.div_add_mod (x - lo) grain
   have hmod := Nat.mod_lt (x - lo) hg
-  have hspan : 0 < hi - lo := Nat.sub_pos_of_lt hlo
   have hjlt : (x - lo) / grain * grain < hi - lo := by
     have hmul : (x - lo) / grain * grain = grain * ((x - lo) / grain) :=
       Nat.mul_comm _ _
     omega
   have hjc : (x - lo) / grain < parChunkCountVal lo hi grain :=
-    (parChunkIndex_lt_count hg hspan).mpr hjlt
+    (parChunkIndex_lt_count hloMax hhiMax hgmax hg hspan).mpr hjlt
   refine ⟨(x - lo) / grain, ?_⟩
-  rw [mem_parChunkRange_iff (Nat.pos_iff_ne_zero.mp hg)]
+  rw [mem_parChunkRange_iff hloMax hhiMax (Nat.pos_iff_ne_zero.mp hg) hgmax]
   refine ⟨hjc, ?_, ?_⟩
   · have hmul : (x - lo) / grain * grain = grain * ((x - lo) / grain) :=
       Nat.mul_comm _ _
@@ -770,29 +995,33 @@ theorem parChunk_coverage {lo hi grain x : Nat} (hg : 0 < grain)
     omega
 
 /-- Partition: every index in `[lo, hi)` lies in exactly one chunk. -/
-theorem parChunks_partition {lo hi grain x : Nat} (hg : 0 < grain)
-    (hlo : lo < hi) (hx1 : lo ≤ x) (hx2 : x < hi) :
+theorem parChunks_partition {lo hi grain x : Nat}
+    (hloMax : lo ≤ U64Max) (hhiMax : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hlo : lo < hi) (hx1 : lo ≤ x) (hx2 : x < hi) :
     ∃ j, x ∈ parChunkRange lo hi grain j ∧
       ∀ k, x ∈ parChunkRange lo hi grain k → k = j := by
-  obtain ⟨j, hj⟩ := parChunk_coverage hg hlo hx1 hx2
+  obtain ⟨j, hj⟩ := parChunk_coverage hloMax hhiMax hgmax hg hlo hx1 hx2
   refine ⟨j, hj, ?_⟩
   intro k hk
   by_cases hkj : k = j
   · exact hkj
   · exfalso
-    exact parChunkRanges_disjoint (Nat.pos_iff_ne_zero.mp hg) hkj x hk hj
+    exact parChunkRanges_disjoint hloMax hhiMax hgmax
+      (Nat.pos_iff_ne_zero.mp hg) hkj x hk hj
 
-theorem parChunks_partition_range' {lo hi grain : Nat} (hg : 0 < grain)
-    (hlo : lo < hi) :
+theorem parChunks_partition_range' {lo hi grain : Nat}
+    (hloMax : lo ≤ U64Max) (hhiMax : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : 0 < grain) (hlo : lo < hi) :
     ∀ x ∈ List.range' lo (hi - lo),
       ∃ j, x ∈ parChunkRange lo hi grain j ∧
         ∀ k, x ∈ parChunkRange lo hi grain k → k = j := by
   intro x hx
   rw [mem_range'_sub_interval] at hx
-  exact parChunks_partition hg hlo hx.1 hx.2
+  exact parChunks_partition hloMax hhiMax hgmax hg hlo hx.1 hx.2
 
 /-- Concrete traces for the geometry: first chunk, clamped last chunk,
-    out-of-range chunk, offset span, empty span, and the grain trap. -/
+    out-of-range chunk, offset span, empty span, the grain trap, and the
+    uint64 wrap/clamp path near `UINT64_MAX`. -/
 theorem parChunkRange_example_first : parChunkRange 0 10 3 0 = [0, 1, 2] := rfl
 
 theorem parChunkRange_example_clamped_last : parChunkRange 0 10 3 3 = [9] := rfl
@@ -807,6 +1036,23 @@ theorem parChunkCount_example_grain_zero : parChunkCount 0 10 0 = none := rfl
 
 theorem parChunkBounds_example_clamped_last :
     parChunkBounds 0 10 3 3 = some (9, 10) := rfl
+
+theorem parChunkCount_example_hi_le :
+    parChunkCount 10 5 2 = some 0 := rfl
+
+/-- The start plus grain wraps past `UINT64_MAX`, so the runtime guard
+    (`hi < lo || hi > job->hi`) clamps the end to `job->hi`. -/
+theorem parChunkBounds_example_near_max_clamped :
+    parChunkBounds 18446744073709551614 18446744073709551615 5 0 =
+      some (18446744073709551614, 18446744073709551615) := by decide
+
+theorem parChunkCount_example_near_max :
+    parChunkCount 18446744073709551614 18446744073709551615 5 = some 1 := by decide
+
+/-- `uint64_t` arguments are reduced modulo 2^64 at entry, matching C. -/
+theorem parChunkCount_example_wrapped_args :
+    parChunkCount 18446744073709551616 18446744073709551626 3 = some 4 := by
+  decide
 
 /- ------------------------------------------------------------------ -/
 /- Part 4: slot and range writes; worker-order independence            -/
@@ -874,19 +1120,25 @@ theorem writeChunkRange_comm_of_disjoint {slots : Nat → Nat}
 
 /-- Range writes of distinct chunks commute. -/
 theorem writeChunkRange_comm {slots : Nat → Nat} {lo hi grain j k : Nat}
-    {f g : Nat → Nat} (hg : grain ≠ 0) (hjk : j ≠ k) :
+    {f g : Nat → Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : grain ≠ 0) (hjk : j ≠ k) :
     writeChunkRange (writeChunkRange slots lo hi grain k g) lo hi grain j f =
       writeChunkRange (writeChunkRange slots lo hi grain j f) lo hi grain k g :=
-  writeChunkRange_comm_of_disjoint (parChunkRanges_disjoint hg hjk)
+  writeChunkRange_comm_of_disjoint
+    (parChunkRanges_disjoint hlo hhi hgmax hg hjk)
 
 /-- Read back after the join barrier: chunk `j`'s value at its indices
     survives any later write by a different chunk. -/
 theorem chunkRange_write_readback {slots : Nat → Nat} {lo hi grain j k i : Nat}
-    {f g : Nat → Nat} (hg : grain ≠ 0) (hjk : j ≠ k)
+    {f g : Nat → Nat}
+    (hlo : lo ≤ U64Max) (hhi : hi ≤ U64Max) (hgmax : grain ≤ U64Max)
+    (hg : grain ≠ 0) (hjk : j ≠ k)
     (hx : i ∈ parChunkRange lo hi grain j) :
     writeChunkRange (writeChunkRange slots lo hi grain j f) lo hi grain k g i =
       f i := by
-  rw [writeChunkRange_of_not_mem (parChunkRanges_disjoint hg hjk i hx),
+  rw [writeChunkRange_of_not_mem
+      (parChunkRanges_disjoint hlo hhi hgmax hg hjk i hx),
     writeChunkRange_of_mem hx]
 
 /-- Slot `j` read back after another chunk's slot write keeps chunk
