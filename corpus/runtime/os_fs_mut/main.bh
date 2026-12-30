@@ -7,6 +7,14 @@ fn main() -> i32 {
     Ok(_) => { call io.print("makedirs ok\n"); },
     Err(e) => { call io.print("makedirs err ", e.kind, "\n"); }
   }
+  match os.makedirs("mut/a/b") {
+    Ok(_) => { call io.print("makedirs existing dir ok\n"); },
+    Err(e) => { call io.print("makedirs existing dir err ", e.kind, "\n"); }
+  }
+  match os.makedirs("mut/a/b/c/d") {
+    Ok(_) => { call io.print("makedirs nested ok\n"); },
+    Err(e) => { call io.print("makedirs nested err ", e.kind, "\n"); }
+  }
   match os.mkdir("mut/a") {
     Ok(_) => { call io.print("mkdir dup ok\n"); },
     Err(e) => { call io.print("mkdir dup err ", e.kind, "\n"); }
@@ -24,6 +32,14 @@ fn main() -> i32 {
     },
     Err(e) => { call io.print("open err ", e.kind, "\n"); }
   }
+  match os.makedirs("mut/a/b/f.txt") {
+    Ok(_) => { call io.print("makedirs file ok\n"); },
+    Err(e) => { call io.print("makedirs file err ", e.kind, "\n"); }
+  }
+  match os.makedirs("mut/a/b/f.txt/child") {
+    Ok(_) => { call io.print("makedirs file component ok\n"); },
+    Err(e) => { call io.print("makedirs file component err ", e.kind, "\n"); }
+  }
   match os.rename("mut/a/b/f.txt", "mut/a/b/g.txt") {
     Ok(_) => { call io.print("rename ok\n"); },
     Err(e) => { call io.print("rename err ", e.kind, "\n"); }
@@ -36,9 +52,42 @@ fn main() -> i32 {
     Ok(_) => { call io.print("remove missing ok\n"); },
     Err(e) => { call io.print("remove missing err ", e.kind, "\n"); }
   }
+  match os.makedirs("mut/files") {
+    Ok(_) => { call io.print("makedirs files ok\n"); },
+    Err(e) => { call io.print("makedirs files err ", e.kind, "\n"); }
+  }
+  match io.open("mut/files/keep.txt", Write) {
+    Ok(f) => {
+      match io.close(f) {
+        Ok(_) => { call io.print("files close ok\n"); },
+        Err(e) => { call io.print("files close err ", e.kind, "\n"); }
+      }
+    },
+    Err(e) => { call io.print("files open err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/files") {
+    Ok(_) => { call io.print("rmdir file nonempty ok\n"); },
+    Err(e) => { call io.print("rmdir file nonempty failed=", e.kind != (0 as i32), "\n"); }
+  }
+  match os.remove("mut/files/keep.txt") {
+    Ok(_) => { call io.print("files remove ok\n"); },
+    Err(e) => { call io.print("files remove err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/files") {
+    Ok(_) => { call io.print("files rmdir ok\n"); },
+    Err(e) => { call io.print("files rmdir err ", e.kind, "\n"); }
+  }
   match os.rmdir("mut/a") {
     Ok(_) => { call io.print("rmdir nonempty ok\n"); },
     Err(e) => { call io.print("rmdir nonempty failed=", e.kind != (0 as i32), "\n"); }
+  }
+  match os.rmdir("mut/a/b/c/d") {
+    Ok(_) => { call io.print("cleanup deep ok\n"); },
+    Err(e) => { call io.print("cleanup deep err ", e.kind, "\n"); }
+  }
+  match os.rmdir("mut/a/b/c") {
+    Ok(_) => { call io.print("cleanup c ok\n"); },
+    Err(e) => { call io.print("cleanup c err ", e.kind, "\n"); }
   }
   match os.rmdir("mut/a/b") {
     Ok(_) => { call io.print("rmdir ok\n"); },

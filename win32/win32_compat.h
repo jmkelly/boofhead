@@ -60,7 +60,7 @@ static inline int boofhead_win_errno(unsigned long e) {
     case ERROR_FILE_EXISTS:
         return EEXIST;
     case ERROR_DIR_NOT_EMPTY:
-        return 39;
+        return ENOTEMPTY;
     case ERROR_BROKEN_PIPE:
     case ERROR_PIPE_NOT_CONNECTED:
         return EPIPE;
