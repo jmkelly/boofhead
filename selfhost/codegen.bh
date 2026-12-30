@@ -321,16 +321,20 @@ fn fnv_text(h: u64, text: str) -> u64 {
 fn write_bodies(g: mut Gen, path: str) -> bool {
   match io.open(path, Write) {
     Ok(f) => {
+      let ok: bool = true;
       let k: u64 = 0;
-      while k < g.p.funcs.len {
+      while k < g.p.funcs.len and ok {
         let rec: FuncRec = program.func_at(g.p, k as u32);
-        call function_file(mut g, f, rec);
+        if not function_file(mut g, f, rec) {
+          set ok = false;
+        }
         set k = k + 1;
       }
       match io.close(f) {
-        Ok(_c) => { ret true; },
-        Err(_e) => { ret false; }
+        Ok(_c) => {},
+        Err(_e) => { set ok = false; }
       }
+      ret ok;
     },
     Err(_e) => { ret false; }
   }
@@ -374,43 +378,47 @@ fn generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64 {
   match io.open(path, Write) {
     Ok(out) => {
       let h: u64 = fnv_text(fnv_offset, pre_text);
+      let ok: bool = true;
       match io.write_all(out, pre_text) {
         Ok(_w) => {},
-        Err(_e) => {}
+        Err(_e) => { set ok = false; }
       }
-      match io.open(body_path, Read) {
-        Ok(bf) => {
-          let chunk: Buf = buf.init();
-          while true {
-            match io.read_chunk(bf, mut chunk, stream_chunk) {
-              Ok(got) => {
-                if got == 0 {
-                  break;
-                }
-                let n: u64 = 0;
-                while n < chunk.len {
-                  set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
-                  set n = n + 1;
-                }
-                match io.write_all(out, chunk) {
-                  Ok(_w) => {},
-                  Err(_e) => {}
-                }
-              },
-              Err(_e) => { break; }
+      if ok {
+        match io.open(body_path, Read) {
+          Ok(bf) => {
+            let chunk: Buf = buf.init();
+            while ok {
+              match io.read_chunk(bf, mut chunk, stream_chunk) {
+                Ok(got) => {
+                  if got == 0 {
+                    break;
+                  }
+                  let n: u64 = 0;
+                  while n < chunk.len {
+                    set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
+                    set n = n + 1;
+                  }
+                  match io.write_all(out, chunk) {
+                    Ok(_w) => {},
+                    Err(_e) => { set ok = false; }
+                  }
+                },
+                Err(_e) => { set ok = false; }
+              }
             }
-          }
-          match io.close(bf) {
-            Ok(_c) => {},
-            Err(_e) => {}
-          }
-        },
-        Err(_e) => {}
+            match io.close(bf) {
+              Ok(_c) => {},
+              Err(_e) => { set ok = false; }
+            }
+          },
+          Err(_e) => { set ok = false; }
+        }
       }
       match io.close(out) {
         Ok(_c) => {},
-        Err(_e) => {}
+        Err(_e) => { set ok = false; }
       }
+      if not ok { ret 0; }
       ret h;
     },
     Err(_e) => { ret 0; }
@@ -482,10 +490,9 @@ fn number_strings(g: mut Gen) -> unit {
 
 // Emit one checked body straight to the body file. The strings are already
 // numbered, so this only produces text.
-fn emit_body(g: mut Gen, out: File, index: u32) -> unit {
+fn emit_body(g: mut Gen, out: File, index: u32) -> bool {
   let rec: FuncRec = program.func_at(g.p, index);
-  call function_file(mut g, out, rec);
-  ret ();
+  ret function_file(mut g, out, rec);
 }
 
 // The module constants intern_strings would walk after module `mi`'s functions.
@@ -553,43 +560,47 @@ fn gen_finish(g: mut Gen, split: bool, path: str) -> u64 {
   match io.open(path, Write) {
     Ok(out) => {
       let h: u64 = fnv_text(fnv_offset, pre_text);
+      let ok: bool = true;
       match io.write_all(out, pre_text) {
         Ok(_w) => {},
-        Err(_e) => {}
+        Err(_e) => { set ok = false; }
       }
-      match io.open(g.body_path, Read) {
-        Ok(bf) => {
-          let chunk: Buf = buf.init();
-          while true {
-            match io.read_chunk(bf, mut chunk, stream_chunk) {
-              Ok(got) => {
-                if got == 0 {
-                  break;
-                }
-                let n: u64 = 0;
-                while n < chunk.len {
-                  set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
-                  set n = n + 1;
-                }
-                match io.write_all(out, chunk) {
-                  Ok(_w) => {},
-                  Err(_e) => {}
-                }
-              },
-              Err(_e) => { break; }
+      if ok {
+        match io.open(g.body_path, Read) {
+          Ok(bf) => {
+            let chunk: Buf = buf.init();
+            while ok {
+              match io.read_chunk(bf, mut chunk, stream_chunk) {
+                Ok(got) => {
+                  if got == 0 {
+                    break;
+                  }
+                  let n: u64 = 0;
+                  while n < chunk.len {
+                    set h = (h ^ (chunk[n] as u64)) *% fnv_prime;
+                    set n = n + 1;
+                  }
+                  match io.write_all(out, chunk) {
+                    Ok(_w) => {},
+                    Err(_e) => { set ok = false; }
+                  }
+                },
+                Err(_e) => { set ok = false; }
+              }
             }
-          }
-          match io.close(bf) {
-            Ok(_c) => {},
-            Err(_e) => {}
-          }
-        },
-        Err(_e) => {}
+            match io.close(bf) {
+              Ok(_c) => {},
+              Err(_e) => { set ok = false; }
+            }
+          },
+          Err(_e) => { set ok = false; }
+        }
       }
       match io.close(out) {
         Ok(_c) => {},
-        Err(_e) => {}
+        Err(_e) => { set ok = false; }
       }
+      if not ok { ret 0; }
       ret h;
     },
     Err(_e) => { ret 0; }
@@ -4177,23 +4188,23 @@ fn function(g: mut Gen, out: mut Buf, f: FuncRec) -> unit {
 }
 
 // One function straight to the body file: the text is never copied.
-fn function_file(g: mut Gen, out: File, f: FuncRec) -> unit {
+fn function_file(g: mut Gen, out: File, f: FuncRec) -> bool {
   call emit_fn(mut g, f);
   match io.write_all(out, prototype(mut g, f)) {
     Ok(_w) => {},
-    Err(_e) => {}
+    Err(_e) => { ret false; }
   }
   match io.write_all(out, " {\n") {
     Ok(_w) => {},
-    Err(_e) => {}
+    Err(_e) => { ret false; }
   }
   match io.write_all(out, take_stage(mut g)) {
     Ok(_w) => {},
-    Err(_e) => {}
+    Err(_e) => { ret false; }
   }
   match io.write_all(out, "\n}\n\n") {
     Ok(_w) => {},
-    Err(_e) => {}
+    Err(_e) => { ret false; }
   }
-  ret ();
+  ret true;
 }

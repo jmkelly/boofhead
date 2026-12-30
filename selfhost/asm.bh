@@ -107,6 +107,7 @@ struct Asm {
   text: Buf,
   why: str,
   hash: u64,
+  io_ok: bool,
   thunk_n: u64
 }
 
@@ -184,6 +185,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32, want_part
     text: buf.init(),
     why: "",
     hash: fnv_offset,
+    io_ok: true,
     thunk_n: 0,
   };
 }
@@ -6895,12 +6897,13 @@ fn drain(a: mut Asm, out: File, index: u64) -> unit {
     ret ();
   }
   let text: str = buf.str(a.parts[index]);
-  set a.hashes[index] = codegen.fnv_text(a.hashes[index], text);
   match io.write_all(out, text) {
-    Ok(_w) => {},
-    Err(_e) => {}
+    Ok(_w) => {
+      set a.hashes[index] = codegen.fnv_text(a.hashes[index], text);
+      call buf.clear(mut a.parts[index]);
+    },
+    Err(_e) => { set a.io_ok = false; }
   }
-  call buf.clear(mut a.parts[index]);
   ret ();
 }
 
@@ -6933,9 +6936,12 @@ fn emit_body(a: mut Asm, outs: view Vec[File], index: u32) -> unit {
 
 // The hash that names this text: one part keeps the serial key, and more parts
 // fold the per-part hashes with the same FNV-1a fold the old text fold used.
-fn gen_finish(a: mut Asm, outs: view Vec[File]) -> unit {
+fn gen_finish(a: mut Asm, outs: view Vec[File]) -> bool {
   call write_tail(mut a);
   call drain_all(mut a, outs);
+  if not a.io_ok {
+    ret false;
+  }
   if a.parts.len == 1 {
     set a.hash = a.hashes[0];
   } else {
@@ -6947,5 +6953,5 @@ fn gen_finish(a: mut Asm, outs: view Vec[File]) -> unit {
     }
     set a.hash = h;
   }
-  ret ();
+  ret true;
 }
