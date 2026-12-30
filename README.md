@@ -18,10 +18,10 @@ the same answer every time.
 Run these commands in a terminal:
 
 ```sh
-curl -fsSLO https://github.com/jmkelly/boofhead/raw/HEAD/tools/install/install.sh &&
+curl -fsSL https://raw.githubusercontent.com/jmkelly/boofhead/a392e7b5974f081b423b868b143f19e63e664e14/tools/install.sh -o install.sh &&
+  python3 -c 'import hashlib; assert hashlib.sha256(open("install.sh","rb").read()).hexdigest() == "0846b96897d95bc6d5bf8cce0756a202c100e9e854bb744f54e680669fb2b5ea"' &&
   sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
-
 boofhead --version
 ```
 
@@ -154,7 +154,7 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 - `compiler/` is the interface and decision documents that outlive the deleted Python host.
 - `corpus/`, `eval/`, `examples/`, `grammar/`, `gates/`, and `tools/` are the conformance cases, 40-task evaluation, sample programs, grammar, gates, and scripts.
 - `brand/` holds the mark, palette, type, specimen plates, and brand sheet; `cd brand && npm run build` rebuilds every asset from one seed.
-- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH); `--binary` downloads a published release archive instead of building stage 0, with `--version=<v>` to pin one and `BOOFHEAD_RELEASE_URL` to override the download base. It runs from a checkout, or as a lone download from any directory, where it fetches `bootstrap/boofhead-c.c` from GitHub; `BOOFHEAD_BOOTSTRAP_URL` overrides that with a URL or local file. A C compiler stays necessary on a cache miss. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`. Windows uses the copy steps in `PLATFORMS.md`.
+- Install: `sh tools/install.sh` builds and installs one `boofhead` binary to `$HOME/.local/bin` (override with `--prefix=DIR` and add `DIR/bin` to PATH); `--binary` downloads a published release archive instead of building stage 0, with `--version=<v>` to pin one and `BOOFHEAD_RELEASE_URL` to override the download base. It runs from a checkout, or as a lone download from any directory, where it fetches `bootstrap/boofhead-c.c` from a pinned commit and verifies its SHA-256; `BOOFHEAD_BOOTSTRAP_URL` overrides that with a URL or local file (a URL also needs `BOOFHEAD_BOOTSTRAP_SHA256`). A C compiler stays necessary on a cache miss. The installed binary reads `BOOFHEAD_WORKERS` instead of the launcher's `--workers=N`. Windows uses the copy steps in `PLATFORMS.md`.
 
 ## Numbers
 
