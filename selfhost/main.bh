@@ -852,13 +852,13 @@ fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
     },
     Err(_e) => { ret None; }
   }
+  call checker.finish_root(mut st, mut g.p, mut d);
   if diag.error_count(d) > 0 {
     call remove_file(body_path);
     call remove_file(path);
     call emit_diagnostics(d, false);
     ret None;
   }
-  call checker.finish_root(mut st, mut g.p, mut d);
   let hash: u64 = codegen.gen_finish(mut g, not combined, path);
   // The body text is now inside `path`; keeping it would double the temp use.
   call remove_file(body_path);
@@ -1397,7 +1397,8 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[AsmEmit] {
       break;
     }
   }
-  if a.why.len == 0 {
+  call checker.finish_root(mut st, mut a.p, mut d);
+  if diag.error_count(d) == 0 and a.why.len == 0 {
     call asm.gen_finish(mut a, files);
   }
   call close_files(files);
