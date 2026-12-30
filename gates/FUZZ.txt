@@ -2,9 +2,10 @@ FUZZ seeded compiler robustness fuzzer
 seed: 42
 count: 500
 generated: 500
-accepted: 122
-rejected: 378
+accepted: 500
+rejected: 0
 crashed: 0
 miscompiled: 0
-timeouts: 5
+timeouts: 0
+internal_errors: 0
 result: PASS
