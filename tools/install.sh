@@ -13,9 +13,9 @@ prefix="$HOME/.local"
 # The standalone bootstrap download is pinned to an immutable commit and
 # verified against this digest. Update both together when the committed
 # bootstrap/boofhead-c.c changes.
-bootstrap_commit="4f475013729fed45a580aa9f5abafe7d54d5a73b"
+bootstrap_commit="57ad5b81175bf0f7d492837eaa398b347db025c4"
 bootstrap_url="https://raw.githubusercontent.com/jmkelly/boofhead/$bootstrap_commit/bootstrap/boofhead-c.c"
-bootstrap_sha256="d1170556711dff630f24ce3a6f4fbbccb94d33ce4d6f83b39cb175cc73814c03"
+bootstrap_sha256="49b50cda58c638f148ecedf90d432fe53155bb715c3d350df7e549ef5e629573"
 default_release_url="https://github.com/jmkelly/boofhead/releases"
 release_url="$default_release_url"
 latest_api="https://api.github.com/repos/jmkelly/boofhead/releases/latest"
