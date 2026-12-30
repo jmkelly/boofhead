@@ -4881,6 +4881,81 @@ fn gen_io(a: mut Asm, id: u32, t: Target, pn: Plan, ret_ty: u32, out_off: u64) -
     call raw(mut a, codegen.cat2(done, ":"));
     ret ();
   }
+  if str.eq(t.name, "tcp_listen") {
+    let port: u32 = ast.kid(a.p.ast, id, 0);
+    let ptr: u64 = slot_of_saved(mut a, arg_key(id, 73));
+    let scratch: u64 = take_slot(mut a, 8, 8);
+    let poff: u64 = layout.payload_offset(a.p, pn.ret_ty, 0, 0);
+    call prepare_shape_arg(mut a, id, 0, port, pn.arg_ty[0], pn.arg_shape[0], mode_none);
+    call store_slot_q(mut a, ptr, 0, "%rax");
+    call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
+    call zero_slot(mut a, scratch, 8);
+    call load_slot_q(mut a, ptr, 0, "%r10");
+    call load_ptr_q(mut a, "%r10", 0, "%rdi");
+    call lea_slot(mut a, scratch, "%rsi");
+    call ins(mut a, "call", pn.helper);
+    call ins(mut a, "testl", "%eax, %eax");
+    let ok: str = next_label(mut a, "tl");
+    let done: str = next_label(mut a, "tld");
+    call ins(mut a, "je", ok);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, poff), ""));
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(ok, ":"));
+    call ins(mut a, "movl", codegen.cat2(mem(scratch), ", %eax"));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, poff), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "tcp_accept") {
+    let arg: u32 = ast.kid(a.p.ast, id, 0);
+    let scratch: u64 = take_slot(mut a, 8, 8);
+    let poff: u64 = layout.payload_offset(a.p, pn.ret_ty, 0, 0);
+    call gen_expr(mut a, arg);
+    let at: u32 = store_ty(a, expr_ty(a, arg));
+    call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
+    call zero_slot(mut a, scratch, 8);
+    call load_slot_scalar(mut a, slot_of_temp(mut a, arg, at), at);
+    call ins(mut a, "movl", "%eax, %edi");
+    call lea_slot(mut a, scratch, "%rsi");
+    call ins(mut a, "call", pn.helper);
+    call ins(mut a, "testl", "%eax, %eax");
+    let ok: str = next_label(mut a, "ta");
+    let done: str = next_label(mut a, "tad");
+    call ins(mut a, "je", ok);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, poff), ""));
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(ok, ":"));
+    call ins(mut a, "movl", codegen.cat2(mem(scratch), ", %eax"));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, poff), ""));
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
+  if str.eq(t.name, "gzip") {
+    let in_arg: u32 = ast.kid(a.p.ast, id, 0);
+    let in_ptr: u64 = slot_of_saved(mut a, arg_key(id, 72));
+    let scratch: u64 = take_slot(mut a, 24, 8);
+    let poff: u64 = layout.payload_offset(a.p, pn.ret_ty, 0, 0);
+    call prepare_shape_arg(mut a, id, 0, in_arg, pn.arg_ty[0], pn.arg_shape[0], mode_none);
+    call store_slot_q(mut a, in_ptr, 0, "%rax");
+    call zero_slot(mut a, out_off, type_size(a, pn.ret_ty));
+    call zero_slot(mut a, scratch, 24);
+    call load_slot_q(mut a, in_ptr, 0, "%rdi");
+    call lea_slot(mut a, scratch, "%rsi");
+    call ins(mut a, "call", pn.helper);
+    call ins(mut a, "testl", "%eax, %eax");
+    let ok: str = next_label(mut a, "gz");
+    let done: str = next_label(mut a, "gzd");
+    call ins(mut a, "je", ok);
+    call ins(mut a, "movl", codegen.cat3("$1, ", mem(out_off), ""));
+    call ins(mut a, "movl", codegen.cat3("%eax, ", memk(out_off, poff), ""));
+    call ins(mut a, "jmp", done);
+    call raw(mut a, codegen.cat2(ok, ":"));
+    call copy_slot_slot(mut a, scratch, out_off - poff, 24);
+    call raw(mut a, codegen.cat2(done, ":"));
+    ret ();
+  }
   call fail(mut a, codegen.cat2("io.", t.name));
   ret ();
 }
