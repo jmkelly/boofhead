@@ -1,11 +1,22 @@
 makedirs ok
+makedirs existing dir ok
+makedirs nested ok
 mkdir dup err 17
 write ok
 close ok
+makedirs file err 17
+makedirs file component err 17
 rename ok
 remove ok
 remove missing err 2
+makedirs files ok
+files close ok
+rmdir file nonempty failed=true
+files remove ok
+files rmdir ok
 rmdir nonempty failed=true
+cleanup deep ok
+cleanup c ok
 rmdir ok
 cleanup a ok
 cleanup mut ok
