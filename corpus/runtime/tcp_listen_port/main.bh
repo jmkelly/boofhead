@@ -1,0 +1,45 @@
+use io;
+
+fn rejects(port: u64) -> bool {
+  match io.tcp_listen(port) {
+    Ok(f) => {
+      let _closed: Res[unit, IoErr] = io.close(f);
+      ret false;
+    },
+    Err(e) => { ret e.kind == 22; }
+  }
+}
+
+fn main() -> i32 {
+  if not rejects(65536) {
+    call io.print("65536 not rejected\n");
+    ret 1;
+  }
+  if not rejects(100103) {
+    call io.print("100103 not rejected\n");
+    ret 1;
+  }
+  if not rejects(18446744073709551615) {
+    call io.print("max not rejected\n");
+    ret 1;
+  }
+  match io.tcp_listen(0) {
+    Ok(f) => {
+      match io.close(f) {
+        Ok(_) => { },
+        Err(e) => {
+          call io.print("close err ", e.kind, "\n");
+          ret 1;
+        }
+      }
+    },
+    Err(e) => {
+      if e.kind != 1 {
+        call io.print("ephemeral err ", e.kind, "\n");
+        ret 1;
+      }
+    }
+  }
+  call io.print("ok\n");
+  ret 0;
+}

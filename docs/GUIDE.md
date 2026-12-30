@@ -287,6 +287,7 @@ None means the module raises no trap of its own in this table.
 `os.listdir(path)` returns `Vec[DirEnt]` entries without `.` or `..` in directory order; `name` is the entry name and `kind` is 0 unknown, 1 regular, 2 directory, 3 symlink, or 4 other.
 `os.lstat(path)` returns a `Stat` (`is_file`, `is_dir`, `blocks`, `size`, `dev`, `ino`, `nlink`); `blocks` is in 512-byte units. `os.listdir_stat(path)` returns entries with the same stat fields, `os.listdir_stat_range(path, start, limit)` returns a bounded slice of them, and `os.cpus()` reports the online affinity count. `os.mkdir`, `os.makedirs`, `os.remove`, `os.rename`, and `os.rmdir` mutate the filesystem and return `Res[unit, OsErr]`.
 Both return `Res[T, OsErr]` with the errno in `e.kind` on failure.
+`io.tcp_listen(port)` rejects ports above 65535 with kind 22, accepts 0 for an ephemeral port, and binds loopback only.
 
 A `sort.by` comparator is your code. It can trap in its own body. The sort calls add no trap code of their own.
 
