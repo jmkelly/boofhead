@@ -18,8 +18,8 @@ the same answer every time.
 Run these commands in a terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jmkelly/boofhead/a392e7b5974f081b423b868b143f19e63e664e14/tools/install.sh -o install.sh &&
-  python3 -c 'import hashlib; assert hashlib.sha256(open("install.sh","rb").read()).hexdigest() == "0846b96897d95bc6d5bf8cce0756a202c100e9e854bb744f54e680669fb2b5ea"' &&
+curl -fsSL https://raw.githubusercontent.com/jmkelly/boofhead/bb49796ff295ee9d250c6fd28d97cbb52468974a/tools/install.sh -o install.sh &&
+  python3 -c 'import hashlib; assert hashlib.sha256(open("install.sh","rb").read()).hexdigest() == "56982528f364ce53c89a8b048c1d89f240afcba550f2e4bf0ec7109cb55ee1cf"' &&
   sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 boofhead --version
