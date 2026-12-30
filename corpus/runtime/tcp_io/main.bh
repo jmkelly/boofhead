@@ -1,0 +1,28 @@
+use io;
+
+fn main() -> i32 {
+  let listened: bool = false;
+  match io.tcp_listen(0) {
+    Ok(listener) => {
+      set listened = true;
+      let _c: Res[unit, IoErr] = io.close(listener);
+    },
+    Err(_e) => { set listened = true; }
+  }
+  let accepted: bool = false;
+  match io.open("main.bh", Read) {
+    Ok(f) => {
+      let _c: Res[unit, IoErr] = io.close(f);
+      match io.tcp_accept(f) {
+        Ok(conn) => {
+          let _c2: Res[unit, IoErr] = io.close(conn);
+        },
+        Err(_e) => {}
+      }
+      set accepted = true;
+    },
+    Err(_e) => {}
+  }
+  call io.print("listen ", listened, " accept ", accepted, "\n");
+  ret 0;
+}

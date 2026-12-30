@@ -1,0 +1,87 @@
+use buf;
+use io;
+use os;
+use str;
+
+fn save(path: str, data: Buf) -> bool {
+  match io.open(path, Write) {
+    Ok(f) => {
+      match io.write_all(f, buf.view(data)) {
+        Ok(_w) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          ret true;
+        },
+        Err(_e) => {
+          let _c: Res[unit, IoErr] = io.close(f);
+          ret false;
+        }
+      }
+    },
+    Err(_e) => { ret false; }
+  }
+  ret false;
+}
+
+fn decompress_ok(path: str, expected: str) -> bool {
+  let build: Buf = buf.init();
+  call buf.push_str(mut build, "import gzip,sys; d=gzip.decompress(open('");
+  call buf.push_str(mut build, path);
+  call buf.push_str(mut build, "','rb').read()); sys.exit(0 if d==b'");
+  call buf.push_str(mut build, expected);
+  call buf.push_str(mut build, "' else 1)");
+  let script: str = buf.str(build);
+  let py3: [str; 3] = ["python3", "-c", script];
+  match os.spawn(py3) {
+    Ok(st) => { if st == 0 { ret true; } },
+    Err(_e) => {}
+  }
+  let py: [str; 3] = ["python", "-c", script];
+  match os.spawn(py) {
+    Ok(st) => { ret st == 0; },
+    Err(_e) => { ret false; }
+  }
+  ret false;
+}
+
+fn main() -> i32 {
+  let payload: str = "boofhead gzip payload 0123456789 abcdefghijklmnopqrstuvwxyz";
+  let input: Buf = buf.init();
+  call buf.push_str(mut input, payload);
+  match io.gzip(input) {
+    Ok(gz) => {
+      let g: str = str.from_bytes(gz);
+      call io.print("header ", g[0], " ", g[1], " ", g[2], " ", g[3], " ",
+        g[4], " ", g[5], " ", g[6], " ", g[7], " ", g[8], " ", g[9], "\n");
+      call io.print("trailer ", g[gz.len - 8], " ", g[gz.len - 7], " ",
+        g[gz.len - 6], " ", g[gz.len - 5], " ", g[gz.len - 4], " ",
+        g[gz.len - 3], " ", g[gz.len - 2], " ", g[gz.len - 1], "\n");
+      let saved: bool = save("gzip_case.gz", gz);
+      let ok: bool = false;
+      if saved {
+        set ok = decompress_ok("gzip_case.gz", payload);
+      }
+      let _rm: Res[unit, OsErr] = os.remove("gzip_case.gz");
+      call io.print("decompress ", saved, " ", ok, "\n");
+    },
+    Err(_e) => { call io.print("gzip error\n"); }
+  }
+  let empty: Buf = buf.init();
+  match io.gzip(empty) {
+    Ok(gz) => {
+      let g: str = str.from_bytes(gz);
+      call io.print("empty header ", g[0], " ", g[1], " ", g[2], "\n");
+      call io.print("empty trailer ", g[gz.len - 8], " ", g[gz.len - 7], " ",
+        g[gz.len - 6], " ", g[gz.len - 5], " ", g[gz.len - 4], " ",
+        g[gz.len - 3], " ", g[gz.len - 2], " ", g[gz.len - 1], "\n");
+      let saved: bool = save("gzip_empty.gz", gz);
+      let ok: bool = false;
+      if saved {
+        set ok = decompress_ok("gzip_empty.gz", "");
+      }
+      let _rm: Res[unit, OsErr] = os.remove("gzip_empty.gz");
+      call io.print("empty decompress ", saved, " ", ok, "\n");
+    },
+    Err(_e) => { call io.print("empty error\n"); }
+  }
+  ret 0;
+}
