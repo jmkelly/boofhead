@@ -797,9 +797,9 @@ def selftest() -> int:
     for label, result, status, trap in cases:
         got = classify_done(result)
         check(got["status"] == status, f"classify {label}",
-              f"got {got["status"]} want {status}")
+              f"got {got['status']} want {status}")
         check(got.get("trap", b"") == trap, f"classify trap {label}",
-              f"got {got.get("trap", b"")!r} want {trap!r}")
+              f"got {got.get('trap', b'')!r} want {trap!r}")
 
     if not COMPILER.exists():
         print("FAIL compiler missing: ./boofhead not found")
