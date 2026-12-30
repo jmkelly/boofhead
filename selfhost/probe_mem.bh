@@ -15,6 +15,7 @@ use vec;
 //   lex    <file>...   lex every file, keep Diags and the token arenas alive
 //   parse  <file>...   lex and parse every file into one Ast
 //   check  <root>      the full check_root path
+//   stream <root>      prepare_root with streaming body capture, as C build does
 //   emit   <root>      check, then the asm backend
 // Nothing is printed except small counters, so the probe's own output buffer is
 // not part of the peak.
@@ -163,6 +164,22 @@ fn main() -> i32 {
     call checker.check_root(mut p, args[1], mut d);
     call print_counts(p);
     call io.print("rss ", rss_kb(), "\n");
+    ret 0;
+  }
+  if str.eq(mode, "stream") {
+    let p: Program = program.program_init();
+    let d: Diags = diag.diag_init();
+    let st: Chk = checker.chk_init(checker.dir_name(args[1]));
+    set st.stream_bodies = true;
+    set st.emit_bodies = true;
+    let ok: bool = checker.prepare_root(mut st, mut p, mut d, args[1]);
+    let okv: u64 = 0;
+    if ok {
+      set okv = 1;
+    }
+    call io.print("ok ", okv, " errors ", diag.error_count(d),
+      " lit_seq ", p.lit_seq.len, " funcs ", p.funcs.len,
+      " nodes ", ast.count(p.ast), " rss ", rss_kb(), "\n");
     ret 0;
   }
   if str.eq(mode, "emit") {

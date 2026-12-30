@@ -67,10 +67,11 @@ fn toks_get(a: view Toks, i: u64) -> Tok {
   ret a.chunks[i >> tok_chunk_shift][i & tok_chunk_mask];
 }
 
-// Hand a module's token storage back once it is parsed. The AST keeps views of
-// the source text, not of tokens, so nothing reads the arena after
-// `parse_module` returns. `vec.take` moves a chunk out of the Vec, which a plain
-// index cannot do, and `vec.release` frees its backing storage.
+// Hand a module's token storage back once it is parsed. The AST copies token
+// handles whose strings are source views or region-owned decoded literals, not
+// pointers into token chunks, so nothing reads the arena after the module
+// loop finishes. `vec.take` moves a chunk out of the Vec, which a plain index
+// cannot do, and `vec.release` frees its backing storage.
 fn toks_release(a: mut Toks) -> unit {
   while a.chunks.len > 0 {
     match vec.take(mut a.chunks, 0) {

@@ -1187,6 +1187,7 @@ fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool, capture: b
             let di: u64 = d.items.len;
             let dn: u64 = d.notes.len;
             let il: u64 = items.len;
+            let ls: u64 = p.lit_seq.len;
             let pos0: u64 = state.pos;
             let last0: u64 = state.last_end;
             let ab0: bool = state.aborted;
@@ -1239,6 +1240,9 @@ fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool, capture: b
                 while items.len > il {
                   let _x: Opt[u32] = vec.pop(mut items);
                 }
+                while p.lit_seq.len > ls {
+                  let _lit: Opt[str] = vec.pop(mut p.lit_seq);
+                }
                 set state.pos = pos0;
                 set state.last_end = last0;
                 set state.aborted = ab0;
@@ -1266,6 +1270,10 @@ fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool, capture: b
             }
           }
           call ast.attach(mut p.ast, m, items);
+          // Nothing reads the module's token chunks after parsing: the AST
+          // keeps copies of token text/value handles (source views or region
+          // strings), never pointers into the chunk storage.
+          call tokens.toks_release(mut toks);
           ret m;
         },
         Err(_) => {
