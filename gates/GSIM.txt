@@ -2,12 +2,14 @@ G-SIM deterministic simulation testing (concurrency runtime)
 seed: 42
 iterations: 1
 worker counts: [1, 2, 3, 5, 8]
-programs available: 13
-programs run: 12
-passed: 12
+programs available: 14
+programs run: 8
+passed: 8
 failed: 0
 pass rate: 100.0%
 trap cases: 2
 trap-ok: 2
 determinism failures: 0
+worker variation failures: 0
+worker values observed: 1, 2, 3, 5, 8
 result: PASS

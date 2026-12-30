@@ -77,16 +77,14 @@ def concurrency_programs() -> list[str]:
             continue
         if not (d / "main.bh").exists():
             continue
-        if d.name.startswith("par_") or d.name.startswith("task_"):
+        if (d.name.startswith("par_") or d.name.startswith("task_")
+                or d.name == "sort_par"):
             out.append(d.name)
     return out
 
 
-def run_case(name: str, workers: int) -> tuple[int, bytes, bytes]:
-    case_dir = CORPUS_RUNTIME / name
+def case_env(case_dir: Path, workers: int) -> dict[str, str]:
     env = dict(os.environ)
-    env["BOOFHEAD_WORKERS"] = str(workers)
-    # env.json overrides
     env_path = case_dir / "env.json"
     if env_path.exists():
         try:
@@ -96,6 +94,19 @@ def run_case(name: str, workers: int) -> tuple[int, bytes, bytes]:
                     env[str(k)] = str(v)
         except (OSError, json.JSONDecodeError):
             pass
+    # The worker count under test wins over any env.json override, so each
+    # iteration really runs at every configured worker count.
+    env["BOOFHEAD_WORKERS"] = str(workers)
+    return env
+
+
+def run_case(name: str, workers: int) -> tuple[int, bytes, bytes, int]:
+    case_dir = CORPUS_RUNTIME / name
+    env = case_env(case_dir, workers)
+    try:
+        applied = int(env.get("BOOFHEAD_WORKERS", ""))
+    except ValueError:
+        applied = -1
     stdin_path = case_dir / "stdin"
     stdin_data = read_bytes(stdin_path) if stdin_path.exists() else None
     try:
@@ -109,8 +120,8 @@ def run_case(name: str, workers: int) -> tuple[int, bytes, bytes]:
             timeout=TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        return (124, b"", b"<timeout>")
-    return (proc.returncode, proc.stdout, proc.stderr)
+        return (124, b"", b"<timeout>", applied)
+    return (proc.returncode, proc.stdout, proc.stderr, applied)
 
 
 def expected_exit(name: str) -> int | None:
@@ -136,9 +147,14 @@ def expected_stderr(name: str) -> bytes | None:
 def check_program(name: str) -> dict:
     """Run one program across all worker counts and check invariants."""
     results = {}
+    applied_workers = []
     for w in WORKER_COUNTS:
-        rc, out, err = run_case(name, w)
+        rc, out, err, applied = run_case(name, w)
         results[w] = (rc, out, err)
+        applied_workers.append(applied)
+
+    # Worker variation invariant: every run really received its tested count.
+    worker_variation_ok = applied_workers == list(WORKER_COUNTS)
 
     # Determinism invariant: all worker counts agree byte-for-byte.
     first = results[WORKER_COUNTS[0]]
@@ -169,11 +185,14 @@ def check_program(name: str) -> dict:
     if exp_ex is not None:
         exit_ok = all(results[w][0] == exp_ex for w in WORKER_COUNTS)
 
-    ok = determinism_ok and trap_ok and stdout_ok and stderr_ok and exit_ok
+    ok = (determinism_ok and worker_variation_ok and trap_ok
+          and stdout_ok and stderr_ok and exit_ok)
     return {
         "name": name,
         "ok": ok,
         "determinism_ok": determinism_ok,
+        "worker_variation_ok": worker_variation_ok,
+        "workers": applied_workers,
         "trap_ok": trap_ok,
         "stdout_ok": stdout_ok,
         "stderr_ok": stderr_ok,
@@ -222,6 +241,8 @@ def main() -> int:
     trap_cases = 0
     trap_ok_count = 0
     det_failures = []
+    worker_variation_failures = []
+    observed_workers: set[int] = set()
     any_failure_detail = []
 
     for it in range(args.iterations):
@@ -238,8 +259,11 @@ def main() -> int:
         for name in chosen:
             total_programs += 1
             res = check_program(name)
+            observed_workers.update(res["workers"])
             status = "OK" if res["ok"] else "FAIL"
-            print(f"  {name}: {status} exit={res['exit']} det={res['determinism_ok']} trap={res['trap_ok']}")
+            workers_text = ",".join(str(w) for w in res["workers"])
+            print(f"  {name}: {status} exit={res['exit']} det={res['determinism_ok']} "
+                  f"trap={res['trap_ok']} workers={workers_text}")
             if res["ok"]:
                 total_ok += 1
             else:
@@ -251,6 +275,8 @@ def main() -> int:
                     trap_ok_count += 1
             if not res["determinism_ok"]:
                 det_failures.append(name)
+            if not res["worker_variation_ok"]:
+                worker_variation_failures.append(name)
 
     # Counting assertions (TigerBeetle idiom): bound the counts.
     # Minimum pass count: every non-swarm run must pass all selected cases.
@@ -262,8 +288,13 @@ def main() -> int:
     print(f"pass rate: {pass_rate:.1f}%")
     print(f"trap cases: {trap_cases} (trap-ok: {trap_ok_count})")
     print(f"determinism failures: {len(det_failures)} {det_failures}")
+    print(f"worker variation failures: {len(worker_variation_failures)} "
+          f"{worker_variation_failures}")
+    print(f"worker values observed: {sorted(observed_workers)}")
 
-    all_ok = (total_fail == 0)
+    worker_values_ok = observed_workers == set(WORKER_COUNTS)
+    all_ok = (total_fail == 0 and not worker_variation_failures
+              and worker_values_ok)
 
     if args.record or True:
         # Write gate only when --record; otherwise still print summary.
@@ -286,6 +317,12 @@ def main() -> int:
         lines.append(f"determinism failures: {len(det_failures)}")
         if det_failures:
             lines.append("determinism failure list: " + ", ".join(det_failures))
+        lines.append(f"worker variation failures: {len(worker_variation_failures)}")
+        if worker_variation_failures:
+            lines.append("worker variation failure list: "
+                         + ", ".join(worker_variation_failures))
+        lines.append("worker values observed: "
+                     + ", ".join(str(w) for w in sorted(observed_workers)))
         lines.append(f"result: {'PASS' if all_ok else 'FAIL'}")
         GATE_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"recorded {GATE_FILE}")
@@ -295,7 +332,8 @@ def main() -> int:
         print()
         print("REPLAY: python3 tools/gsim.py --replay " + str(args.seed), file=sys.stderr)
         for res in any_failure_detail:
-            print(f"  failing: {res['name']} det={res['determinism_ok']} trap={res['trap_ok']} "
+            print(f"  failing: {res['name']} det={res['determinism_ok']} "
+                  f"workers={res['worker_variation_ok']} trap={res['trap_ok']} "
                   f"stdout={res['stdout_ok']} stderr={res['stderr_ok']} exit={res['exit_ok']}",
                   file=sys.stderr)
 
