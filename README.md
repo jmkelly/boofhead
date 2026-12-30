@@ -18,10 +18,10 @@ the same answer every time.
 Run these commands in a terminal:
 
 ```sh
-curl -fsSLO https://github.com/jmkelly/boofhead/raw/HEAD/tools/install/install.sh &&
+curl -fsSL https://raw.githubusercontent.com/jmkelly/boofhead/a392e7b5974f081b423b868b143f19e63e664e14/tools/install.sh -o install.sh &&
+  python3 -c 'import hashlib; assert hashlib.sha256(open("install.sh","rb").read()).hexdigest() == "0846b96897d95bc6d5bf8cce0756a202c100e9e854bb744f54e680669fb2b5ea"' &&
   sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
-
 boofhead --version
 ```
 
