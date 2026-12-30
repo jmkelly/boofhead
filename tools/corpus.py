@@ -16,8 +16,11 @@ environment does not depend on the host.
 
 A case carrying `build_flags` is a host-flag rejection: `boofhead build main.bh <flags>`
 must exit 1 with a `B0003` diagnostic naming `main.bh`. Those flags have no source
-span, so the code and the file are the whole evidence. `--boofhead` and `--corpus` exist
-so the runner can be tested against a fake compiler and a synthetic corpus.
+span, so the code and the file are the whole evidence. A diagnostic case carrying
+`build_diagnostics` must also fail `boofhead build main.bh` and
+`boofhead build main.bh --emit=asm` with exit 1 and the same diagnostics as check.
+`--boofhead` and `--corpus` exist so the runner can be tested against a fake compiler
+and a synthetic corpus.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -152,6 +156,58 @@ def expect_diagnostics(
         )
     if warnings:
         problems.extend(expect_acceptance(case_dir, compiler, clean=False))
+    elif (case_dir / "build_diagnostics").exists():
+        problems.extend(expect_build_diagnostics(case_dir, compiler, actual))
+    return problems
+
+
+def plain_diagnostics(case_dir: Path, text: str) -> list[tuple[str, str, int, int, str]]:
+    """Extract the diagnostic header lines from plain-text compiler output."""
+    pattern = re.compile(
+        r"^(?:error|warning)\[([A-Z]\d{4})\] (.+?):(\d+):(\d+): (.*)$",
+        re.MULTILINE,
+    )
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [
+        (code, norm_file(case_dir, path), int(line), int(col), message)
+        for code, path, line, col, message in pattern.findall(text)
+    ]
+
+
+def expect_build_diagnostics(
+    case_dir: Path, compiler: Path, check_diags: list[dict]
+) -> list[str]:
+    """Build must emit the same diagnostics as check for both C and asm."""
+    want = Counter(
+        (
+            str(diag["code"]),
+            norm_file(case_dir, str(diag["file"])),
+            int(diag.get("line", 1)),
+            int(diag.get("col", 1)),
+            str(diag.get("message", "")),
+        )
+        for diag in check_diags
+    )
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="boofhead-build-diag-") as tmp:
+        out = str(Path(tmp) / "out")
+        for label, extra in (("build", []), ("build --emit=asm", ["--emit=asm"])):
+            argv = [str(compiler), "build", "main.bh", *extra, "-o", out]
+            done = invoke(argv, case_dir)
+            if done.returncode != 1:
+                problems.append(
+                    f"{label} exited {done.returncode}, expected 1, "
+                    f"stderr: {done.stderr.decode('utf-8', 'replace').strip()[:400]}"
+                )
+            have = Counter(
+                plain_diagnostics(
+                    case_dir, done.stderr.decode("utf-8", "replace")
+                )
+            )
+            for key, count in sorted((want - have).items()):
+                problems.append(f"{label} missing {count}x {key}")
+            for key, count in sorted((have - want).items()):
+                problems.append(f"{label} unexpected {count}x {key}")
     return problems
 
 

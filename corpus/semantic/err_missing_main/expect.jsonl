@@ -1,0 +1,1 @@
+{"code":"E0201","severity":"error","file":"main.bh","line":1,"col":1,"start":0,"end":0,"message":"the root module must define `fn main() -> i32`"}
