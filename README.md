@@ -159,7 +159,7 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 ## Numbers
 
 The compiler checks its own 26,062 lines in 0.18s and builds itself natively in 1.12s; a
-warm artifact cache makes a repeat build free. The corpus holds 187 cases through stages
+warm artifact cache makes a repeat build free. The corpus holds 218 cases through stages
 0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
 loop budget, `gates/bench.txt` seven benchmark pairs against C (0.35x to 1.27x),
 `gates/bench-native.txt` those pairs against clang -O2 (0.61x to 1.50x), `gates/rg.txt`

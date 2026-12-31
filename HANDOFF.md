@@ -51,7 +51,7 @@ root (fallback `/tmp`, or `%TEMP%` on Windows). `BOOFHEAD_CACHE` names the artif
 | Path | Role |
 | --- | --- |
 | `selfhost/`, `bootstrap/` | `boofhead-c` in Boofhead with runtime and probes; stage 0 C |
-| `corpus/`, `examples/` | conformance cases with exact traps, and nine feature programs |
+| `corpus/`, `examples/` | conformance cases with exact traps, and the feature programs |
 | `eval/` | 40 G9 tasks, hidden cases, and both reference solutions per task |
 | `tools/`, `gates/` | corpus, strict, g5 to g9, bench, rgbench, prof; recorded runs |
 | `bench/` | seven program pairs, each a Boofhead source and a C twin |
@@ -89,10 +89,10 @@ exist in both backends, and the worker count never changes output.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus has 187 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
+- The corpus has 218 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
   trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 89,294 line C text.
-- G7: every one of the 113 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 104,741 line C text.
+- G7: every one of the 133 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
 - G6: self-compile 1.12s against 2s, loop 1.44s against 3s, corpus 2.65s cold
   against 21s, 26,062 source lines against 27k. Four of four met.
