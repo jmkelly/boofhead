@@ -18,7 +18,7 @@ struct Result {
   check: i64
 }
 
-fn tree(j: Job) -> Result {
+fn tree(j: Job) -> Result provider {
   if j.hi - j.lo <= leaf {
     let sum: i64 = 0;
     let check: i64 = 0;

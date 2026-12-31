@@ -2337,20 +2337,20 @@ fn route_over(seeds: view Seeds, principal: Principal, method: str, path: str, b
 // Test harness helpers and fixtures
 // ---------------------------------------------------------------------------
 
-fn fail_with(label: str) -> unit {
+fn fail_with(label: str) -> unit provider {
   call io.eprint("FAIL: ", label, "\n");
   call test.fail(label);
   ret ();
 }
 
-fn expect_true(cond: bool, label: str) -> unit {
+fn expect_true(cond: bool, label: str) -> unit provider {
   if not cond {
     call fail_with(label);
   }
   ret ();
 }
 
-fn expect_i64(actual: i64, expected: i64, label: str) -> unit {
+fn expect_i64(actual: i64, expected: i64, label: str) -> unit provider {
   if actual != expected {
     call io.eprint("FAIL: ", label, " got ", actual, " expected ", expected, "\n");
     call test.fail(label);
@@ -2358,7 +2358,7 @@ fn expect_i64(actual: i64, expected: i64, label: str) -> unit {
   ret ();
 }
 
-fn expect_str(actual: str, expected: str, label: str) -> unit {
+fn expect_str(actual: str, expected: str, label: str) -> unit provider {
   if not str.eq(actual, expected) {
     call io.eprint("FAIL: ", label, "\n  got: ", actual, "\n  exp: ", expected, "\n");
     call test.fail(label);
@@ -2366,7 +2366,7 @@ fn expect_str(actual: str, expected: str, label: str) -> unit {
   ret ();
 }
 
-fn expect_strs(actual: []str, expected: []str, label: str) -> unit {
+fn expect_strs(actual: []str, expected: []str, label: str) -> unit provider {
   if not eq_strs(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2374,7 +2374,7 @@ fn expect_strs(actual: []str, expected: []str, label: str) -> unit {
   ret ();
 }
 
-fn expect_i64s(actual: []i64, expected: []i64, label: str) -> unit {
+fn expect_i64s(actual: []i64, expected: []i64, label: str) -> unit provider {
   if not eq_i64s(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2382,7 +2382,7 @@ fn expect_i64s(actual: []i64, expected: []i64, label: str) -> unit {
   ret ();
 }
 
-fn expect_bools(actual: []bool, expected: []bool, label: str) -> unit {
+fn expect_bools(actual: []bool, expected: []bool, label: str) -> unit provider {
   if not eq_bools(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2390,7 +2390,7 @@ fn expect_bools(actual: []bool, expected: []bool, label: str) -> unit {
   ret ();
 }
 
-fn expect_lists(actual: []TodoList, expected: []TodoList, label: str) -> unit {
+fn expect_lists(actual: []TodoList, expected: []TodoList, label: str) -> unit provider {
   if not eq_lists(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2398,7 +2398,7 @@ fn expect_lists(actual: []TodoList, expected: []TodoList, label: str) -> unit {
   ret ();
 }
 
-fn expect_items(actual: []TodoItem, expected: []TodoItem, label: str) -> unit {
+fn expect_items(actual: []TodoItem, expected: []TodoItem, label: str) -> unit provider {
   if not eq_items(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2406,7 +2406,7 @@ fn expect_items(actual: []TodoItem, expected: []TodoItem, label: str) -> unit {
   ret ();
 }
 
-fn expect_events(actual: []TodoItemCompleted, expected: []TodoItemCompleted, label: str) -> unit {
+fn expect_events(actual: []TodoItemCompleted, expected: []TodoItemCompleted, label: str) -> unit provider {
   if not eq_events(actual, expected) {
     call io.eprint("FAIL: ", label, "\n");
     call test.fail(label);
@@ -2414,7 +2414,7 @@ fn expect_events(actual: []TodoItemCompleted, expected: []TodoItemCompleted, lab
   ret ();
 }
 
-fn expect_probe3(probe: view ProbeReport, e0: str, e1: str, e2: str, label: str) -> unit {
+fn expect_probe3(probe: view ProbeReport, e0: str, e1: str, e2: str, label: str) -> unit provider {
   if probe.settled.len != 3 {
     call io.eprint("FAIL: ", label, " branch count ", probe.settled.len, "\n");
     call test.fail(label);
@@ -2434,7 +2434,7 @@ fn expect_probe3(probe: view ProbeReport, e0: str, e1: str, e2: str, label: str)
   ret ();
 }
 
-fn expect_probe4(probe: view ProbeReport, e0: str, e1: str, e2: str, e3: str, label: str) -> unit {
+fn expect_probe4(probe: view ProbeReport, e0: str, e1: str, e2: str, e3: str, label: str) -> unit provider {
   if probe.settled.len != 4 {
     call io.eprint("FAIL: ", label, " branch count ", probe.settled.len, "\n");
     call test.fail(label);
@@ -2466,7 +2466,7 @@ fn probe_labels(probe: view ProbeReport) -> Vec[str] {
   ret out;
 }
 
-fn expect_probe_labels3(probe: view ProbeReport, a: str, b: str, c: str, label: str) -> unit {
+fn expect_probe_labels3(probe: view ProbeReport, a: str, b: str, c: str, label: str) -> unit provider {
   if probe.settled.len != 3 {
     call fail_with(label);
   }
@@ -2477,7 +2477,7 @@ fn expect_probe_labels3(probe: view ProbeReport, a: str, b: str, c: str, label: 
   ret ();
 }
 
-fn expect_probe_labels4(probe: view ProbeReport, a: str, b: str, c: str, d: str, label: str) -> unit {
+fn expect_probe_labels4(probe: view ProbeReport, a: str, b: str, c: str, d: str, label: str) -> unit provider {
   if probe.settled.len != 4 {
     call fail_with(label);
   }
@@ -2670,7 +2670,7 @@ fn request_as(principal: Principal, seeds: view Seeds, req: Request) -> RunRepor
   ret run_request_full(principal, 0, seeds, req);
 }
 
-fn admin_answers(seeds: view Seeds, req: Request, expected: str) -> unit {
+fn admin_answers(seeds: view Seeds, req: Request, expected: str) -> unit provider {
   let run: RunReport = admin_request(seeds, req);
   call expect_str(run.settled.text, expected, "admin answer");
   ret ();
@@ -2699,7 +2699,7 @@ fn event_lines(events: []TodoItemCompleted) -> str {
   ret out;
 }
 
-fn one_info(label: str, report: view WitnessReport) -> unit {
+fn one_info(label: str, report: view WitnessReport) -> unit provider {
   call expect_i64(report.lines.len as i64, 1, label);
   if report.lines.len > 0 {
     call expect_true(contains(report.lines[0], "info:"), label);
@@ -2723,7 +2723,7 @@ fn event_names() -> Vec[str] {
 // Tests 1-27: lists, items, access, pipeline, edge
 // ---------------------------------------------------------------------------
 
-fn t01_create_round_trip() -> unit {
+fn t01_create_round_trip() -> unit provider {
   let e: Seeds = empty_seeds();
   call admin_answers(e, new_list_req("Shopping", ""), exp_created(1));
   let s: Seeds = shopping();
@@ -2732,7 +2732,7 @@ fn t01_create_round_trip() -> unit {
   ret ();
 }
 
-fn t02_colour_permutations() -> unit {
+fn t02_colour_permutations() -> unit provider {
   let sups: Vec[str] = supported_colours();
   for i in 0..sups.len {
     let code: str = sups[i];
@@ -2745,7 +2745,7 @@ fn t02_colour_permutations() -> unit {
   ret ();
 }
 
-fn t03_collects_every_list_problem() -> unit {
+fn t03_collects_every_list_problem() -> unit provider {
   let store: Seeds = shopping();
   let long: str = wide(201, "x");
   call admin_answers(store, new_list_req(long, "#HotPink"),
@@ -2755,7 +2755,7 @@ fn t03_collects_every_list_problem() -> unit {
   ret ();
 }
 
-fn t04_update_and_rename() -> unit {
+fn t04_update_and_rename() -> unit provider {
   let ls1: [TodoList; 1] = [seed_list(1, "Shopping", "#78909C")];
   let s1: Seeds = seeded0(ls1);
   call admin_answers(s1, edit_list_req(1, "Groceries", ""), exp_updated());
@@ -2771,14 +2771,14 @@ fn t04_update_and_rename() -> unit {
   ret ();
 }
 
-fn t05_missing_lists() -> unit {
+fn t05_missing_lists() -> unit provider {
   let e: Seeds = empty_seeds();
   call admin_answers(e, edit_list_req(9, "Ghost", ""), exp_not_found("TodoList", 9));
   call admin_answers(e, drop_list_req(9), exp_not_found("TodoList", 9));
   ret ();
 }
 
-fn t06_delete_cascades() -> unit {
+fn t06_delete_cascades() -> unit provider {
   let seeds: Seeds = milk_and_tax(false);
   let after: RunReport = rows_after(admin(), 0, seeds, drop_list_req(1));
   let exp_l: [TodoList; 1] = [seed_list(2, "Banking", "#AB47BC")];
@@ -2789,7 +2789,7 @@ fn t06_delete_cascades() -> unit {
   ret ();
 }
 
-fn t07_get_todos_orders() -> unit {
+fn t07_get_todos_orders() -> unit provider {
   let seeds: Seeds = milk_and_tax(true);
   let banking: ListView = mk_list_view1(2, "Banking", "#AB47BC", mk_item_view(2, "Tax", true));
   let shopping: ListView = mk_list_view1(1, "Shopping", "#78909C", mk_item_view(1, "Milk", false));
@@ -2797,7 +2797,7 @@ fn t07_get_todos_orders() -> unit {
   ret ();
 }
 
-fn t08_purge_clears() -> unit {
+fn t08_purge_clears() -> unit provider {
   let pl: Seeds = pair_lists();
   let its: [TodoItem; 1] = [seed_item(1, 1, "Milk", false)];
   let store: Seeds = seeded(pl.lists, its);
@@ -2807,7 +2807,7 @@ fn t08_purge_clears() -> unit {
   ret ();
 }
 
-fn t09_create_item() -> unit {
+fn t09_create_item() -> unit provider {
   let s: Seeds = shopping();
   call admin_answers(s, new_item_req(1, "Milk"), exp_created(1));
   let e: Seeds = empty_seeds();
@@ -2815,7 +2815,7 @@ fn t09_create_item() -> unit {
   ret ();
 }
 
-fn t10_completion_event() -> unit {
+fn t10_completion_event() -> unit provider {
   let ls: [TodoList; 1] = [seed_list(1, "Shopping", "#78909C")];
   let its1: [TodoItem; 1] = [seed_item(1, 1, "Milk", false)];
   let seeds1: Seeds = seeded(ls, its1);
@@ -2835,7 +2835,7 @@ fn t10_completion_event() -> unit {
   ret ();
 }
 
-fn t11_update_detail() -> unit {
+fn t11_update_detail() -> unit provider {
   let pl: Seeds = pair_lists();
   let its: [TodoItem; 1] = [seed_item(1, 1, "Milk", false)];
   let seeds: Seeds = seeded(pl.lists, its);
@@ -2846,7 +2846,7 @@ fn t11_update_detail() -> unit {
   ret ();
 }
 
-fn t12_missing_items() -> unit {
+fn t12_missing_items() -> unit provider {
   let s: Seeds = shopping();
   call admin_answers(s, edit_item_req(9, "Ghost", false), exp_not_found("TodoItem", 9));
   let e: Seeds = empty_seeds();
@@ -2855,7 +2855,7 @@ fn t12_missing_items() -> unit {
   ret ();
 }
 
-fn t13_delete_item() -> unit {
+fn t13_delete_item() -> unit provider {
   let ls: [TodoList; 1] = [seed_list(1, "Shopping", "#78909C")];
   let titles: [str; 2] = ["Milk", "Bread"];
   let done: [str; 1] = ["Milk"];
@@ -2867,7 +2867,7 @@ fn t13_delete_item() -> unit {
   ret ();
 }
 
-fn t14_pagination_edges() -> unit {
+fn t14_pagination_edges() -> unit provider {
   let seeds: Seeds = paged_seeds();
   let r1: [ItemView; 2] = [mk_item_view(1, "Apples", false), mk_item_view(2, "Bread", false)];
   call admin_answers(seeds, item_query_req(1, 1, 2), exp_page(clone_item_views(r1), 5, false, true));
@@ -2887,14 +2887,14 @@ fn t14_pagination_edges() -> unit {
   ret ();
 }
 
-fn t15_pagination_per_list() -> unit {
+fn t15_pagination_per_list() -> unit provider {
   let seeds: Seeds = milk_and_tax(true);
   call admin_answers(seeds, item_query_req(2, 1, 10),
     exp_page1(mk_item_view(2, "Tax", true), 1, false, false));
   ret ();
 }
 
-fn t16_sign_in_rule() -> unit {
+fn t16_sign_in_rule() -> unit provider {
   let e: Seeds = empty_seeds();
   let anon: RunReport = admin_request(e, GetTodos);
   // admin is signed in; anonymous is checked separately below.
@@ -2906,7 +2906,7 @@ fn t16_sign_in_rule() -> unit {
   ret ();
 }
 
-fn t17_purge_guards() -> unit {
+fn t17_purge_guards() -> unit provider {
   let ls: [TodoList; 1] = [seed_list(1, "Shopping", "#78909C")];
   let seeds: Seeds = lists_only(ls);
   let a: RunReport = request_as(anonymous(), seeds, PurgeTodoLists);
@@ -2918,7 +2918,7 @@ fn t17_purge_guards() -> unit {
   ret ();
 }
 
-fn t18_policy_rule() -> unit {
+fn t18_policy_rule() -> unit provider {
   let role_only: Principal = custom_principal("role-only@example.com", "Administrator", "", 1, "", "", 0);
   let ls: [TodoList; 1] = [seed_list(1, "Shopping", "#78909C")];
   let seeds: Seeds = lists_only(ls);
@@ -2927,7 +2927,7 @@ fn t18_policy_rule() -> unit {
   ret ();
 }
 
-fn t19_logging() -> unit {
+fn t19_logging() -> unit provider {
   let e: Seeds = empty_seeds();
   let heard: WitnessReport = logged(0, e, new_list_req("Shopping", ""));
   call expect_i64(heard.lines.len as i64, 1, "logging line count");
@@ -2939,7 +2939,7 @@ fn t19_logging() -> unit {
   ret ();
 }
 
-fn t20_rescue() -> unit {
+fn t20_rescue() -> unit provider {
   let s: Seeds = shopping();
   let clash: WitnessReport = logged(0, s, new_list_req("Shopping", ""));
   call one_info("validation faults pass quietly", clash);
@@ -2949,7 +2949,7 @@ fn t20_rescue() -> unit {
   ret ();
 }
 
-fn t21_performance() -> unit {
+fn t21_performance() -> unit provider {
   let e: Seeds = empty_seeds();
   let slow: WitnessReport = logged(600, e, GetTodos);
   call expect_i64(slow.lines.len as i64, 2, "slow lines");
@@ -2970,7 +2970,7 @@ fn t21_performance() -> unit {
   ret ();
 }
 
-fn t22_event_publication() -> unit {
+fn t22_event_publication() -> unit provider {
   let seeds: Seeds = milk_store(false);
   let heard: WitnessReport = logged(0, seeds, edit_item_req(1, "Milk", true));
   call expect_i64(heard.events.len as i64, 1, "event count");
@@ -2978,7 +2978,7 @@ fn t22_event_publication() -> unit {
   ret ();
 }
 
-fn t23_create_list_route() -> unit {
+fn t23_create_list_route() -> unit provider {
   let e: Seeds = empty_seeds();
   let made: HttpResponse = route_over(e, admin(), "POST", "/api/TodoLists", "{\"title\":\"Shopping\"}");
   call expect_i64(made.status, 201, "post status");
@@ -2988,7 +2988,7 @@ fn t23_create_list_route() -> unit {
   ret ();
 }
 
-fn t24_get_lists_route() -> unit {
+fn t24_get_lists_route() -> unit provider {
   let seeds: Seeds = milk_store(false);
   let resp: HttpResponse = route_over(seeds, admin(), "GET", "/api/TodoLists", "");
   call expect_i64(resp.status, 200, "get status");
@@ -3006,7 +3006,7 @@ fn t24_get_lists_route() -> unit {
   ret ();
 }
 
-fn t25_invalid_list_route() -> unit {
+fn t25_invalid_list_route() -> unit provider {
   let e: Seeds = empty_seeds();
   let broken: HttpResponse = route_over(e, admin(), "POST", "/api/TodoLists",
     "{\"title\":\"\",\"colour\":\"#HotPink\"}");
@@ -3017,7 +3017,7 @@ fn t25_invalid_list_route() -> unit {
   ret ();
 }
 
-fn t26_update_delete_list_route() -> unit {
+fn t26_update_delete_list_route() -> unit provider {
   let ls: [TodoList; 1] = [seed_list(2, "Savings", "#AB47BC")];
   let seeds: Seeds = lists_only(ls);
   let mismatch: HttpResponse = route_over(seeds, admin(), "PUT", "/api/TodoLists/2", "{\"id\":3,\"title\":\"Ghost\"}");
@@ -3034,7 +3034,7 @@ fn t26_update_delete_list_route() -> unit {
   ret ();
 }
 
-fn t27_item_routes() -> unit {
+fn t27_item_routes() -> unit provider {
   let e: Seeds = empty_seeds();
   let made: HttpResponse = route_over(e, admin(), "POST", "/api/TodoItems", "{\"listId\":1,\"title\":\"Milk\"}");
   call expect_i64(made.status, 201, "item post status");
@@ -3108,25 +3108,25 @@ fn item_ids_of(items: []TodoItem) -> Vec[i64] {
   ret out;
 }
 
-fn expect_titles(lists: []TodoList, expected: []str, label: str) -> unit {
+fn expect_titles(lists: []TodoList, expected: []str, label: str) -> unit provider {
   let actual: Vec[str] = titles_of(lists);
   call expect_strs(actual, expected, label);
   ret ();
 }
 
-fn expect_ids(lists: []TodoList, expected: []i64, label: str) -> unit {
+fn expect_ids(lists: []TodoList, expected: []i64, label: str) -> unit provider {
   let actual: Vec[i64] = ids_of(lists);
   call expect_i64s(actual, expected, label);
   ret ();
 }
 
-fn expect_colours(lists: []TodoList, expected: []str, label: str) -> unit {
+fn expect_colours(lists: []TodoList, expected: []str, label: str) -> unit provider {
   let actual: Vec[str] = colours_of(lists);
   call expect_strs(actual, expected, label);
   ret ();
 }
 
-fn expect_item_titles(items: []TodoItem, expected: []str, label: str) -> unit {
+fn expect_item_titles(items: []TodoItem, expected: []str, label: str) -> unit provider {
   let actual: Vec[str] = vec.with_cap(items.len);
   for i in 0..items.len {
     call vec.push(mut actual, items[i].title);
@@ -3148,7 +3148,7 @@ fn probe_fix_names() -> Vec[str] {
   ret fix_names();
 }
 
-fn expect_item_ids(items: []TodoItem, expected: []i64, label: str) -> unit {
+fn expect_item_ids(items: []TodoItem, expected: []i64, label: str) -> unit provider {
   let actual: Vec[i64] = item_ids_of(items);
   call expect_i64s(actual, expected, label);
   ret ();
@@ -3233,7 +3233,7 @@ fn conflict_why_text(run: view RunReport) -> str {
   ret run.settled.text;
 }
 
-fn t28_who_may_purge() -> unit {
+fn t28_who_may_purge() -> unit provider {
   let seeds: Seeds = pair();
   let probe: ProbeReport = probe_who(anonymous(), seeds, PurgeTodoLists);
   call expect_probe3(probe, exp_unauthorized(), exp_forbidden("not in role"), exp_purged(2), "who may purge");
@@ -3245,7 +3245,7 @@ fn t28_who_may_purge() -> unit {
   ret ();
 }
 
-fn t29_who_may_run_commands() -> unit {
+fn t29_who_may_run_commands() -> unit provider {
   let seeds: Seeds = pair();
   let reads: ProbeReport = probe_who(admin(), seeds, GetTodos);
   call expect_probe_labels3(reads, "unauthorized", "todos view", "todos view", "reads labels");
@@ -3272,7 +3272,7 @@ fn t29_who_may_run_commands() -> unit {
   ret ();
 }
 
-fn t30_which_fixes_work() -> unit {
+fn t30_which_fixes_work() -> unit provider {
   let seeds: Seeds = pair_lists();
   let long: str = wide(201, "x");
   let hopeless_req: Request = new_list_req(long, "#HotPink");
@@ -3299,7 +3299,7 @@ fn t30_which_fixes_work() -> unit {
   ret ();
 }
 
-fn t31_page_plan() -> unit {
+fn t31_page_plan() -> unit provider {
   let base: Seeds = pair();
   let items: Vec[TodoItem] = seven_items();
   let seeds: Seeds = with_items(base, items);
@@ -3318,7 +3318,7 @@ fn t31_page_plan() -> unit {
   ret ();
 }
 
-fn t32_retry_after_conflict() -> unit {
+fn t32_retry_after_conflict() -> unit provider {
   let e: Seeds = empty_seeds();
   let ask: Request = new_list_req("Mine", "");
   let r0: [str; 0] = [];
@@ -3342,7 +3342,7 @@ fn t32_retry_after_conflict() -> unit {
   ret ();
 }
 
-fn t33_retry_gives_up() -> unit {
+fn t33_retry_gives_up() -> unit provider {
   let e: Seeds = empty_seeds();
   let r3: [str; 3] = ["Rival", "Other", "Third"];
   let lost: RunReport = contested(r3, e, new_list_req("Mine", ""));
@@ -3353,7 +3353,7 @@ fn t33_retry_gives_up() -> unit {
   ret ();
 }
 
-fn t34_retry_publishes_once() -> unit {
+fn t34_retry_publishes_once() -> unit provider {
   let seeds: Seeds = milk_store(false);
   let ask: Request = edit_item_req(1, "Milk", true);
   let r1: [str; 1] = ["Rival"];
@@ -3406,7 +3406,7 @@ fn pair_expected_items() -> Vec[TodoItem] {
   ret v;
 }
 
-fn expect_probe_all(probe: view ProbeReport, expected: str, label: str) -> unit {
+fn expect_probe_all(probe: view ProbeReport, expected: str, label: str) -> unit provider {
   if probe.settled.len != 3 {
     call fail_with(label);
   }
@@ -3420,7 +3420,7 @@ fn probe_branch_text(probe: view ProbeReport, i: u64) -> str {
   ret probe.settled[i].text;
 }
 
-fn expect_probe_same_texts(a: view ProbeReport, b: view ProbeReport, label: str) -> unit {
+fn expect_probe_same_texts(a: view ProbeReport, b: view ProbeReport, label: str) -> unit provider {
   if a.settled.len != b.settled.len {
     call fail_with(label);
   }
@@ -3430,7 +3430,7 @@ fn expect_probe_same_texts(a: view ProbeReport, b: view ProbeReport, label: str)
   ret ();
 }
 
-fn expect_probe_same_labels(a: view ProbeReport, b: view ProbeReport, label: str) -> unit {
+fn expect_probe_same_labels(a: view ProbeReport, b: view ProbeReport, label: str) -> unit provider {
   if a.settled.len != b.settled.len {
     call fail_with(label);
   }
@@ -3440,7 +3440,7 @@ fn expect_probe_same_labels(a: view ProbeReport, b: view ProbeReport, label: str
   ret ();
 }
 
-fn probe_restored_pair(probe: view ProbeReport, label: str) -> unit {
+fn probe_restored_pair(probe: view ProbeReport, label: str) -> unit provider {
   let pl: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   call expect_lists(probe.lists, pl.lists, label);
@@ -3449,7 +3449,7 @@ fn probe_restored_pair(probe: view ProbeReport, label: str) -> unit {
   ret ();
 }
 
-fn probe_restored_pair_lists(probe: view ProbeReport, label: str) -> unit {
+fn probe_restored_pair_lists(probe: view ProbeReport, label: str) -> unit provider {
   let pl: Seeds = pair();
   call expect_lists(probe.lists, pl.lists, label);
   call expect_i64(probe.events.len as i64, 0, label);
@@ -3475,7 +3475,7 @@ fn all_branches_same_label(probe: view ProbeReport) -> bool {
   ret str.eq(probe.settled[0].label, probe.settled[1].label) and str.eq(probe.settled[1].label, probe.settled[2].label);
 }
 
-fn t35_who_may_create_list() -> unit {
+fn t35_who_may_create_list() -> unit provider {
   let e: Seeds = empty_seeds();
   let bare: ProbeReport = probe_who(anonymous(), e, new_list_req("Travel", "#5C6BC0"));
   call expect_probe3(bare, exp_created(1), exp_created(1), exp_created(1), "bare create list");
@@ -3514,7 +3514,7 @@ fn t35_who_may_create_list() -> unit {
   ret ();
 }
 
-fn t36_who_may_update_list() -> unit {
+fn t36_who_may_update_list() -> unit provider {
   let seeds: Seeds = pair_lists();
   let rename: ProbeReport = probe_who(anonymous(), seeds, edit_list_req(2, "Budget", "#4CAF50"));
   call expect_probe_all(rename, exp_updated(), "rename update list");
@@ -3541,7 +3541,7 @@ fn t36_who_may_update_list() -> unit {
   ret ();
 }
 
-fn t37_who_may_delete_list() -> unit {
+fn t37_who_may_delete_list() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let dropped: ProbeReport = probe_who(anonymous(), seeds, drop_list_req(1));
@@ -3572,7 +3572,7 @@ fn t37_who_may_delete_list() -> unit {
   ret ();
 }
 
-fn t38_who_may_get_todos() -> unit {
+fn t38_who_may_get_todos() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let expected: str = expected_todos_from_entities(seeds.lists, its);
@@ -3603,7 +3603,7 @@ fn t38_who_may_get_todos() -> unit {
   ret ();
 }
 
-fn t39_who_may_create_item() -> unit {
+fn t39_who_may_create_item() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let fresh: ProbeReport = probe_who(anonymous(), seeds, new_item_req(1, "Dentist"));
@@ -3639,7 +3639,7 @@ fn t39_who_may_create_item() -> unit {
   ret ();
 }
 
-fn t40_who_may_complete_item() -> unit {
+fn t40_who_may_complete_item() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let flip: ProbeReport = probe_who(anonymous(), seeds, edit_item_req(1, "Milk", true));
@@ -3675,7 +3675,7 @@ fn t40_who_may_complete_item() -> unit {
   ret ();
 }
 
-fn t41_who_may_update_detail() -> unit {
+fn t41_who_may_update_detail() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let levels: [i64; 6] = [0, 1, 2, 3, 4, -1];
@@ -3696,7 +3696,7 @@ fn t41_who_may_update_detail() -> unit {
   ret ();
 }
 
-fn t42_who_may_delete_item() -> unit {
+fn t42_who_may_delete_item() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let dropped: ProbeReport = probe_who(anonymous(), seeds, drop_item_req(2));
@@ -3736,7 +3736,7 @@ fn seven_seed_with_pair_lists() -> Seeds {
   ret with_items(pl, items);
 }
 
-fn guard_page_row(who: Principal, seeds: view Seeds, listId: i64, page: i64, size: i64) -> unit {
+fn guard_page_row(who: Principal, seeds: view Seeds, listId: i64, page: i64, size: i64) -> unit provider {
   let probe: ProbeReport = probe_who(who, seeds, item_query_req(listId, page, size));
   let expected: str = page_expected_for(listId, seeds.items, page, size);
   call expect_probe3(probe, expected, expected, expected, "guard page row");
@@ -3748,7 +3748,7 @@ fn guard_page_row(who: Principal, seeds: view Seeds, listId: i64, page: i64, siz
   ret ();
 }
 
-fn t43_who_may_paginate() -> unit {
+fn t43_who_may_paginate() -> unit provider {
   let seeds: Seeds = seven_seed_with_pair_lists();
   call guard_page_row(anonymous(), seeds, 1, 1, 5);
   call guard_page_row(user(), seeds, 1, 2, 5);
@@ -3763,7 +3763,7 @@ fn t43_who_may_paginate() -> unit {
   ret ();
 }
 
-fn t44_who_may_paginate_edges() -> unit {
+fn t44_who_may_paginate_edges() -> unit provider {
   let seeds: Seeds = seven_seed_with_pair_lists();
   call guard_page_row(anonymous(), seeds, 1, 2, 2);
   call guard_page_row(user(), seeds, 1, 4, 2);
@@ -3782,7 +3782,7 @@ fn t44_who_may_paginate_edges() -> unit {
   ret ();
 }
 
-fn t45_who_may_purge_counts() -> unit {
+fn t45_who_may_purge_counts() -> unit provider {
   let e: Seeds = empty_seeds();
   let bare: ProbeReport = probe_who(anonymous(), e, PurgeTodoLists);
   call expect_probe3(bare, exp_unauthorized(), exp_forbidden("not in role"), exp_purged(0), "purge 0");
@@ -3822,7 +3822,7 @@ fn t45_who_may_purge_counts() -> unit {
   ret ();
 }
 
-fn t46_who_may_purge_rule_ladder() -> unit {
+fn t46_who_may_purge_rule_ladder() -> unit provider {
   let pl: Seeds = pair();
   let probe: ProbeReport = probe_who(user(), pl, PurgeTodoLists);
   call expect_probe3(probe, exp_unauthorized(), exp_forbidden("not in role"), exp_purged(2), "ladder probe");
@@ -3869,7 +3869,7 @@ fn unguarded_requests() -> Vec[Request] {
   ret v;
 }
 
-fn t47_who_may_unguarded_requests() -> unit {
+fn t47_who_may_unguarded_requests() -> unit provider {
   let asks: Vec[Request] = unguarded_requests();
   call expect_i64(asks.len as i64, 8, "unguarded catalogue length");
   call expect_i64(principals().len as i64, 3, "principals length");
@@ -3888,7 +3888,7 @@ fn t47_who_may_unguarded_requests() -> unit {
   ret ();
 }
 
-fn t48_only_guarded_requests_distinguish() -> unit {
+fn t48_only_guarded_requests_distinguish() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   let reads: ProbeReport = probe_who(anonymous(), seeds, GetTodos);
@@ -3924,7 +3924,7 @@ fn t48_only_guarded_requests_distinguish() -> unit {
   ret ();
 }
 
-fn t49_start_principal_inert() -> unit {
+fn t49_start_principal_inert() -> unit provider {
   let seeds: Seeds = pair();
   let its: Vec[TodoItem] = pair_expected_items();
   // GetTodos
@@ -4009,7 +4009,7 @@ fn fix_long_store() -> Seeds {
   ret Seeds { lists: ls, items: its };
 }
 
-fn fix_expect(seeds: view Seeds, req: Request, e0: str, e1: str, e2: str, e3: str, label: str) -> ProbeReport {
+fn fix_expect(seeds: view Seeds, req: Request, e0: str, e1: str, e2: str, e3: str, label: str) -> ProbeReport provider {
   let probe: ProbeReport = probe_fix(admin(), seeds, req);
   call expect_probe4(probe, e0, e1, e2, e3, label);
   call expect_i64(probe.readings, 9, label);
@@ -4019,13 +4019,13 @@ fn fix_expect(seeds: view Seeds, req: Request, e0: str, e1: str, e2: str, e3: st
   ret probe;
 }
 
-fn fix_expect_ends(seeds: view Seeds, req: Request, e0: str, e1: str, e2: str, e3: str, label: str) -> unit {
+fn fix_expect_ends(seeds: view Seeds, req: Request, e0: str, e1: str, e2: str, e3: str, label: str) -> unit provider {
   let probe: ProbeReport = fix_expect(seeds, req, e0, e1, e2, e3, label);
   call expect_str(probe.settled[3].text, probe.settled[0].text, label);
   ret ();
 }
 
-fn t50_title_lengths() -> unit {
+fn t50_title_lengths() -> unit provider {
   let sizes: [i64; 3] = [1, 199, 200];
   for i in 0..3 {
     let seeds: Seeds = pair();
@@ -4046,7 +4046,7 @@ fn t50_title_lengths() -> unit {
   ret ();
 }
 
-fn t51_padded_title() -> unit {
+fn t51_padded_title() -> unit provider {
   let seeds: Seeds = pair();
   let unique: str = exp_validation_1("'Title' must be unique.");
   let empty: str = exp_validation_1("'Title' must not be empty.");
@@ -4063,7 +4063,7 @@ fn t51_padded_title() -> unit {
   ret ();
 }
 
-fn t52_trimmed_duplicate_list() -> unit {
+fn t52_trimmed_duplicate_list() -> unit provider {
   let seeds: Seeds = pair();
   let unique: str = exp_validation_1("'Title' must be unique.");
   call fix_expect(seeds, edit_list_req(1, "Shopping", "#AB47BC"),
@@ -4077,7 +4077,7 @@ fn t52_trimmed_duplicate_list() -> unit {
   ret ();
 }
 
-fn t53_missing_list_every_branch() -> unit {
+fn t53_missing_list_every_branch() -> unit provider {
   let seeds: Seeds = pair();
   let ids: [i64; 2] = [99, 0];
   for i in 0..2 {
@@ -4094,7 +4094,7 @@ fn t53_missing_list_every_branch() -> unit {
   ret ();
 }
 
-fn t54_every_supported_colour() -> unit {
+fn t54_every_supported_colour() -> unit provider {
   let sups: Vec[str] = supported_colours();
   for i in 0..sups.len {
     let seeds: Seeds = pair();
@@ -4107,7 +4107,7 @@ fn t54_every_supported_colour() -> unit {
   ret ();
 }
 
-fn t55_unsupported_colour() -> unit {
+fn t55_unsupported_colour() -> unit provider {
   let codes: [str; 5] = ["#e05c4d", "#12345", "Red", "#HotPink", " #AB47BC "];
   for i in 0..5 {
     let seeds: Seeds = pair();
@@ -4119,7 +4119,7 @@ fn t55_unsupported_colour() -> unit {
   ret ();
 }
 
-fn t56_blank_colour_grey() -> unit {
+fn t56_blank_colour_grey() -> unit provider {
   let blanks: [str; 4] = ["", "   ", "\t\n", " \t "];
   for i in 0..4 {
     let seeds: Seeds = pair();
@@ -4129,7 +4129,7 @@ fn t56_blank_colour_grey() -> unit {
   ret ();
 }
 
-fn t57_create_item_title_rules() -> unit {
+fn t57_create_item_title_rules() -> unit provider {
   let seeds: Seeds = pair();
   let empty: str = exp_validation_1("'Title' must not be empty.");
   let longf: str = exp_validation_1("'Title' must be at most 200 characters.");
@@ -4141,7 +4141,7 @@ fn t57_create_item_title_rules() -> unit {
   ret ();
 }
 
-fn t58_update_item_fixes() -> unit {
+fn t58_update_item_fixes() -> unit provider {
   let seeds: Seeds = pair();
   let longf: str = exp_validation_1("'Title' must be at most 200 characters.");
   let empty: str = exp_validation_1("'Title' must not be empty.");
@@ -4156,7 +4156,7 @@ fn t58_update_item_fixes() -> unit {
   ret ();
 }
 
-fn t59_collects_all_problems_in_order() -> unit {
+fn t59_collects_all_problems_in_order() -> unit provider {
   let seeds: Seeds = fix_long_store();
   let longf: str = exp_validation_1("'Title' must be at most 200 characters.");
   let uniquef: str = exp_validation_1("'Title' must be unique.");
@@ -4179,7 +4179,7 @@ fn t59_collects_all_problems_in_order() -> unit {
   ret ();
 }
 
-fn t60_fixes_principal_free() -> unit {
+fn t60_fixes_principal_free() -> unit provider {
   let seeds: Seeds = pair();
   let req: Request = new_list_req(wide(201, "x"), "#HotPink");
   let both: str = exp_validation_2("'Title' must be at most 200 characters.", "UnsupportedColour: '#HotPink' is not a supported colour");
@@ -4200,7 +4200,7 @@ fn t60_fixes_principal_free() -> unit {
   ret ();
 }
 
-fn t61_seed_count_sets_new_id() -> unit {
+fn t61_seed_count_sets_new_id() -> unit provider {
   let e: Seeds = empty_seeds();
   call fix_expect(e, new_list_req("Travel", "#D98B2B"),
     exp_created(1), exp_created(1), exp_created(1), exp_created(1), "seed count empty");
@@ -4224,7 +4224,7 @@ fn fix_names() -> Vec[str] {
   ret v;
 }
 
-fn t62_run_count_is_fixes() -> unit {
+fn t62_run_count_is_fixes() -> unit provider {
   let names: Vec[str] = fix_names();
   let exp: [str; 4] = ["as sent", "title trimmed", "title cut to 200 characters", "default colour"];
   call expect_strs(names, exp, "fixes names");
@@ -4240,7 +4240,7 @@ fn t62_run_count_is_fixes() -> unit {
   ret ();
 }
 
-fn t63_abandoned_branch_events() -> unit {
+fn t63_abandoned_branch_events() -> unit provider {
   let seeds: Seeds = pair();
   let longf: str = exp_validation_1("'Title' must be at most 200 characters.");
   call fix_expect(seeds, edit_item_req(1, "Milk", true),
@@ -4254,7 +4254,7 @@ fn t63_abandoned_branch_events() -> unit {
   ret ();
 }
 
-fn t64_cut_keeps_first_200() -> unit {
+fn t64_cut_keeps_first_200() -> unit provider {
   let ls: Vec[TodoList] = fix_prefix_seeds();
   let its: Vec[TodoItem] = pair_expected_items();
   let seeds: Seeds = Seeds { lists: ls, items: its };
@@ -4292,7 +4292,7 @@ fn plan_one_list_seeds(title: str, colour: str, items: []TodoItem) -> Seeds {
   ret seeded(ls, items);
 }
 
-fn expect_plan_pages(probe: view ProbeReport, seeds: view Seeds, e0: str, e1: str, e2: str, e3: str, label: str) -> unit {
+fn expect_plan_pages(probe: view ProbeReport, seeds: view Seeds, e0: str, e1: str, e2: str, e3: str, label: str) -> unit provider {
   call expect_probe4(probe, e0, e1, e2, e3, label);
   call expect_i64(probe.readings, 9, label);
   call expect_i64(probe.settled.len as i64, 4, label);
@@ -4302,7 +4302,7 @@ fn expect_plan_pages(probe: view ProbeReport, seeds: view Seeds, e0: str, e1: st
   ret ();
 }
 
-fn expect_branch_meta(probe: view ProbeReport, branch: u64, total: i64, count: i64, prev: bool, next: bool, label: str) -> unit {
+fn expect_branch_meta(probe: view ProbeReport, branch: u64, total: i64, count: i64, prev: bool, next: bool, label: str) -> unit provider {
   call expect_i64(probe.settled[branch].total, total, label);
   call expect_i64(probe.settled[branch].rowCount, count, label);
   call expect_true(probe.settled[branch].hasPrev == prev, label);
@@ -4334,7 +4334,7 @@ fn wide_seed_items(count: i64) -> Vec[TodoItem] {
   ret items;
 }
 
-fn t65_plan_shapes_order() -> unit {
+fn t65_plan_shapes_order() -> unit provider {
   let titles: [str; 6] = ["t", "o", "d", "s", "p", "n"];
   let done: [str; 1] = ["p"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4359,7 +4359,7 @@ fn t65_plan_shapes_order() -> unit {
   ret ();
 }
 
-fn t66_plan_empty_list() -> unit {
+fn t66_plan_empty_list() -> unit provider {
   let titles: [str; 2] = ["K1", "K2"];
   let done: [str; 0] = [];
   let items: Vec[TodoItem] = plan_rows_from_seed(2, titles, done);
@@ -4376,7 +4376,7 @@ fn t66_plan_empty_list() -> unit {
   ret ();
 }
 
-fn t67_plan_missing_list() -> unit {
+fn t67_plan_missing_list() -> unit provider {
   let ls: [TodoList; 1] = [seed_list(1, "Work", "#5C6BC0")];
   let seeds: Seeds = seeded0(ls);
   let gone: ProbeReport = probe_page(admin(), seeds, 99);
@@ -4394,7 +4394,7 @@ fn t67_plan_missing_list() -> unit {
   ret ();
 }
 
-fn t68_plan_one_item() -> unit {
+fn t68_plan_one_item() -> unit provider {
   let titles: [str; 1] = ["Q"];
   let done: [str; 1] = ["Q"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4411,7 +4411,7 @@ fn t68_plan_one_item() -> unit {
   ret ();
 }
 
-fn t69_plan_four_items() -> unit {
+fn t69_plan_four_items() -> unit provider {
   let titles: [str; 4] = ["10", "2", "1", "20"];
   let done: [str; 1] = ["2"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4434,7 +4434,7 @@ fn t69_plan_four_items() -> unit {
   ret ();
 }
 
-fn t70_plan_exactly_five() -> unit {
+fn t70_plan_exactly_five() -> unit provider {
   let titles: [str; 5] = ["m", "k", "i", "g", "e"];
   let done: [str; 0] = [];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4455,7 +4455,7 @@ fn t70_plan_exactly_five() -> unit {
   ret ();
 }
 
-fn t71_plan_nine_items() -> unit {
+fn t71_plan_nine_items() -> unit provider {
   let titles: [str; 9] = ["j", "h", "f", "b", "d", "i", "g", "c", "e"];
   let done: [str; 1] = ["f"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4475,7 +4475,7 @@ fn t71_plan_nine_items() -> unit {
   ret ();
 }
 
-fn t72_plan_exactly_ten() -> unit {
+fn t72_plan_exactly_ten() -> unit provider {
   let titles: [str; 10] = ["r", "p", "n", "l", "t", "j", "h", "f", "v", "x"];
   let done: [str; 1] = ["l"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4495,7 +4495,7 @@ fn t72_plan_exactly_ten() -> unit {
   ret ();
 }
 
-fn t73_plan_eleven_items() -> unit {
+fn t73_plan_eleven_items() -> unit provider {
   let titles: [str; 11] = ["z1", "z9", "z3", "z7", "z5", "z2", "z8", "z4", "z6", "z0", "z5x"];
   let done: [str; 1] = ["z5x"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4518,7 +4518,7 @@ fn t73_plan_eleven_items() -> unit {
   ret ();
 }
 
-fn t74_plan_sort_stress() -> unit {
+fn t74_plan_sort_stress() -> unit provider {
   let titles: [str; 9] = ["b", "A", "10", "2", "aa", "B", "1", "20", "c"];
   let done: [str; 1] = ["A"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4540,7 +4540,7 @@ fn t74_plan_sort_stress() -> unit {
   ret ();
 }
 
-fn t75_plan_multi_list() -> unit {
+fn t75_plan_multi_list() -> unit provider {
   let t1: [str; 4] = ["a1", "a3", "a2", "a4"];
   let d1: [str; 1] = ["a3"];
   let t2: [str; 5] = ["b2", "b1", "b4", "b3", "b5"];
@@ -4592,7 +4592,7 @@ fn t75_plan_multi_list() -> unit {
   ret ();
 }
 
-fn t76_plan_anonymous() -> unit {
+fn t76_plan_anonymous() -> unit provider {
   let titles: [str; 4] = ["p4", "p1", "p3", "p2"];
   let done: [str; 1] = ["p2"];
   let items: Vec[TodoItem] = plan_rows_from_seed(1, titles, done);
@@ -4613,7 +4613,7 @@ fn t76_plan_anonymous() -> unit {
   ret ();
 }
 
-fn check_wide_boundary(count: i64, last: i64, has_next: bool, colour: str, label: str) -> ProbeReport {
+fn check_wide_boundary(count: i64, last: i64, has_next: bool, colour: str, label: str) -> ProbeReport provider {
   let items: Vec[TodoItem] = wide_seed_items(count);
   let seeds: Seeds = plan_one_list_seeds("Wide", colour, items);
   let probe: ProbeReport = probe_page(admin(), seeds, 1);
@@ -4631,17 +4631,17 @@ fn check_wide_boundary(count: i64, last: i64, has_next: bool, colour: str, label
   ret probe;
 }
 
-fn t77_plan_wide_49() -> unit {
+fn t77_plan_wide_49() -> unit provider {
   let _p: ProbeReport = check_wide_boundary(49, 49, false, "#AB47BC", "wide 49");
   ret ();
 }
 
-fn t78_plan_wide_50() -> unit {
+fn t78_plan_wide_50() -> unit provider {
   let _p: ProbeReport = check_wide_boundary(50, 50, false, "#4CAF50", "wide 50");
   ret ();
 }
 
-fn t79_plan_wide_51() -> unit {
+fn t79_plan_wide_51() -> unit provider {
   let p: ProbeReport = check_wide_boundary(51, 50, true, "#78909C", "wide 51");
   // id 1 is the widest row and must be past every page.
   call expect_true(p.settled[0].rowCount == 5 and p.settled[3].rowCount == 50, "wide 51 counts");
@@ -4657,7 +4657,7 @@ fn retry_third_text() -> str {
   ret "attempt 3: store changed under transaction at 3, now 4";
 }
 
-fn expect_gave_up(run: view RunReport, label: str) -> unit {
+fn expect_gave_up(run: view RunReport, label: str) -> unit provider {
   call expect_i64(run.settled.kind, 9, label);
   call expect_str(run.settled.label, concat2("conflict ", retry_third_text()), label);
   ret ();
@@ -4698,13 +4698,13 @@ fn retry_seven_items() -> Vec[TodoItem] {
   ret items_from(1, 1, titles, none);
 }
 
-fn expect_retry_calm(run: view RunReport, label: str) -> unit {
+fn expect_retry_calm(run: view RunReport, label: str) -> unit provider {
   call expect_i64(run.readings, 3, label);
   call expect_i64(run.events.len as i64, 0, label);
   ret ();
 }
 
-fn expect_done(items: []TodoItem, id: i64, want: bool, label: str) -> unit {
+fn expect_done(items: []TodoItem, id: i64, want: bool, label: str) -> unit provider {
   match find_item(items, id) {
     Some(item) => { call expect_true(item.done == want, label); },
     None => { call fail_with(label); }
@@ -4722,18 +4722,18 @@ fn count_title(lists: []TodoList, title: str) -> i64 {
   ret n;
 }
 
-fn expect_title_count(lists: []TodoList, title: str, want: i64, label: str) -> unit {
+fn expect_title_count(lists: []TodoList, title: str, want: i64, label: str) -> unit provider {
   call expect_i64(count_title(lists, title), want, label);
   ret ();
 }
 
-fn expect_store_size(run: view RunReport, lists: i64, items: i64, label: str) -> unit {
+fn expect_store_size(run: view RunReport, lists: i64, items: i64, label: str) -> unit provider {
   call expect_i64(run.lists.len as i64, lists, label);
   call expect_i64(run.items.len as i64, items, label);
   ret ();
 }
 
-fn t80_retry_rival_counts() -> unit {
+fn t80_retry_rival_counts() -> unit provider {
   let ask: Request = new_list_req("Mine", "");
   let r0: [str; 0] = [];
   let none: RunReport = retry_bare_asked(r0, ask);
@@ -4787,7 +4787,7 @@ fn t80_retry_rival_counts() -> unit {
   ret ();
 }
 
-fn t81_retry_duplicate_rivals() -> unit {
+fn t81_retry_duplicate_rivals() -> unit provider {
   let ask: Request = new_list_req("Mine", "");
   let r0: [str; 2] = ["Rival", "Rival"];
   let pair: RunReport = retry_bare_asked(r0, ask);
@@ -4833,7 +4833,7 @@ fn t81_retry_duplicate_rivals() -> unit {
   ret ();
 }
 
-fn t82_retry_create_list_validation() -> unit {
+fn t82_retry_create_list_validation() -> unit provider {
   let ask: Request = new_list_req("Mine", "");
   let no_items: [TodoItem; 0] = [];
   let r1: [str; 1] = ["Mine"];
@@ -4881,7 +4881,7 @@ fn t82_retry_create_list_validation() -> unit {
   ret ();
 }
 
-fn t83_retry_update_list() -> unit {
+fn t83_retry_update_list() -> unit provider {
   let ask: Request = edit_list_req(1, "Chores", "");
   let r0: [str; 0] = [];
   let calm: RunReport = retry_standard(r0, ask);
@@ -4944,7 +4944,7 @@ struct DeleteRuns {
   missing: RunReport
 }
 
-fn retry_delete_runs(ask: Request, one_ask: Request, missing_ask: Request, kind: str) -> DeleteRuns {
+fn retry_delete_runs(ask: Request, one_ask: Request, missing_ask: Request, kind: str) -> DeleteRuns provider {
   let r0: [str; 0] = [];
   let calm: RunReport = retry_standard(r0, ask);
   let lone: [str; 1] = ["Rival"];
@@ -4962,7 +4962,7 @@ fn retry_delete_runs(ask: Request, one_ask: Request, missing_ask: Request, kind:
   ret DeleteRuns { calm: calm, one: one, twice: twice, lost: lost, missing: missing };
 }
 
-fn t84_retry_delete_list() -> unit {
+fn t84_retry_delete_list() -> unit provider {
   let runs: DeleteRuns = retry_delete_runs(drop_list_req(1), drop_list_req(2), drop_list_req(9), "TodoList");
   let tc: [str; 1] = ["Banking"];
   let ic: [i64; 1] = [2];
@@ -5004,7 +5004,7 @@ fn t84_retry_delete_list() -> unit {
   ret ();
 }
 
-fn t85_retry_purge() -> unit {
+fn t85_retry_purge() -> unit provider {
   let r0: [str; 0] = [];
   let calm: RunReport = retry_standard(r0, PurgeTodoLists);
   let r2: [str; 2] = ["X", "Y"];
@@ -5040,7 +5040,7 @@ fn t85_retry_purge() -> unit {
   ret ();
 }
 
-fn t86_retry_completion() -> unit {
+fn t86_retry_completion() -> unit provider {
   let ask: Request = edit_item_req(1, "Milk", true);
   let pl: Seeds = pair_lists();
   let its: Vec[TodoItem] = pair_expected_items();
@@ -5100,7 +5100,7 @@ fn t86_retry_completion() -> unit {
   ret ();
 }
 
-fn t87_retry_update_without_flip() -> unit {
+fn t87_retry_update_without_flip() -> unit provider {
   let done_seeds: [TodoItem; 3] = [
     seed_item(1, 1, "Milk", true), seed_item(2, 1, "Bread", false), seed_item(3, 2, "Tax", false)
   ];
@@ -5147,7 +5147,7 @@ fn t87_retry_update_without_flip() -> unit {
   ret ();
 }
 
-fn t88_retry_create_item() -> unit {
+fn t88_retry_create_item() -> unit provider {
   let ask: Request = new_item_req(1, "Nails");
   let pl: Seeds = pair_lists();
   let its: Vec[TodoItem] = pair_expected_items();
@@ -5204,7 +5204,7 @@ fn t88_retry_create_item() -> unit {
   ret ();
 }
 
-fn t89_retry_item_detail() -> unit {
+fn t89_retry_item_detail() -> unit provider {
   let ask: Request = item_detail_req(1, 2, 3, "weekly");
   let r0: [str; 0] = [];
   let calm: RunReport = retry_standard(r0, ask);
@@ -5259,7 +5259,7 @@ fn t89_retry_item_detail() -> unit {
   ret ();
 }
 
-fn t90_retry_delete_item() -> unit {
+fn t90_retry_delete_item() -> unit provider {
   let runs: DeleteRuns = retry_delete_runs(drop_item_req(2), drop_item_req(2), drop_item_req(9), "TodoItem");
   let ic: [i64; 2] = [1, 3];
   let seed_t: [str; 2] = ["Shopping", "Banking"];
@@ -5302,7 +5302,7 @@ fn seed_views_for_retry() -> str {
   ret exp_todos2(banking, shopping);
 }
 
-fn t91_retry_get_todos() -> unit {
+fn t91_retry_get_todos() -> unit provider {
   let r0: [str; 0] = [];
   let calm: RunReport = retry_standard(r0, GetTodos);
   let r2: [str; 2] = ["Zulu", "Alpha"];
@@ -5357,7 +5357,7 @@ fn t91_retry_get_todos() -> unit {
   ret ();
 }
 
-fn t92_retry_seed_sizes() -> unit {
+fn t92_retry_seed_sizes() -> unit provider {
   let ask: Request = new_list_req("Mine", "");
   let five_lists: Vec[TodoList] = retry_five_lists();
   let no_items: [TodoItem; 0] = [];
@@ -5421,12 +5421,12 @@ fn t92_retry_seed_sizes() -> unit {
   ret ();
 }
 
-fn never_answered(run: view RunReport, attempt: str, label: str) -> unit {
+fn never_answered(run: view RunReport, attempt: str, label: str) -> unit provider {
   call expect_true(not contains(run.settled.text, attempt), label);
   ret ();
 }
 
-fn t93_retry_conflict_text() -> unit {
+fn t93_retry_conflict_text() -> unit provider {
   let r3: [str; 3] = ["X", "Y", "Z"];
   let no_items: [TodoItem; 0] = [];
   let create: RunReport = retry_asked(r3, no_items, new_list_req("Mine", ""));
@@ -5467,7 +5467,7 @@ fn t93_retry_conflict_text() -> unit {
   ret ();
 }
 
-fn t94_retry_pagination() -> unit {
+fn t94_retry_pagination() -> unit provider {
   let ask: Request = item_query_req(1, 1, 5);
   let seven: Vec[TodoItem] = retry_seven_items();
   let base: Seeds = shopping();
@@ -5539,7 +5539,7 @@ fn tally_add(t: mut Tally, cond: bool) -> unit {
   ret ();
 }
 
-fn tally_report(t: Tally, expected: i64, label: str) -> unit {
+fn tally_report(t: Tally, expected: i64, label: str) -> unit provider {
   call expect_i64(t.count, expected, label);
   call expect_true(t.ok, label);
   ret ();
@@ -5735,7 +5735,7 @@ fn mx_alike(probe: view ProbeReport) -> bool {
   ret true;
 }
 
-fn t95_matrix_retries() -> unit {
+fn t95_matrix_retries() -> unit provider {
   let t: Tally = tally_new();
   let s: i64 = 0;
   while s < 4 {
@@ -5772,7 +5772,7 @@ fn if_commits_seeds(commits: bool, store: view Seeds, queue: []str) -> Seeds {
   ret Seeds { lists: clone_lists(store.lists), items: clone_items(store.items) };
 }
 
-fn t96_matrix_exhausted() -> unit {
+fn t96_matrix_exhausted() -> unit provider {
   let t: Tally = tally_new();
   let rivals: [str; 3] = ["R1", "R2", "R3"];
   let s: i64 = 0;
@@ -5803,7 +5803,7 @@ fn t96_matrix_exhausted() -> unit {
   ret ();
 }
 
-fn t97_matrix_authz_branches() -> unit {
+fn t97_matrix_authz_branches() -> unit provider {
   let t: Tally = tally_new();
   let ps: Vec[Principal] = principals();
   let s: i64 = 0;
@@ -5836,7 +5836,7 @@ fn t97_matrix_authz_branches() -> unit {
   ret ();
 }
 
-fn t98_matrix_authz_start() -> unit {
+fn t98_matrix_authz_start() -> unit provider {
   let t: Tally = tally_new();
   let s: i64 = 0;
   while s < 4 {
@@ -5868,7 +5868,7 @@ fn t98_matrix_authz_start() -> unit {
   ret ();
 }
 
-fn t99_matrix_authz_guards() -> unit {
+fn t99_matrix_authz_guards() -> unit provider {
   let t: Tally = tally_new();
   let s: i64 = 0;
   while s < 4 {
@@ -5905,7 +5905,7 @@ fn mx_probe_checks_tally(t: mut Tally, store: view Seeds, probe: view ProbeRepor
   ret ();
 }
 
-fn t100_matrix_list_fixes() -> unit {
+fn t100_matrix_list_fixes() -> unit provider {
   let t: Tally = tally_new();
   let titles: Vec[str] = mx_titles();
   let colours: Vec[str] = mx_colours();
@@ -5929,7 +5929,7 @@ fn t100_matrix_list_fixes() -> unit {
   ret ();
 }
 
-fn t101_matrix_item_fixes() -> unit {
+fn t101_matrix_item_fixes() -> unit provider {
   let t: Tally = tally_new();
   let titles: Vec[str] = mx_titles();
   let s: i64 = 0;
@@ -5949,7 +5949,7 @@ fn t101_matrix_item_fixes() -> unit {
   ret ();
 }
 
-fn t102_matrix_untouched() -> unit {
+fn t102_matrix_untouched() -> unit provider {
   let t: Tally = tally_new();
   let s: i64 = 0;
   while s < 4 {
@@ -5974,7 +5974,7 @@ fn t102_matrix_untouched() -> unit {
   ret ();
 }
 
-fn t103_matrix_plan_branches() -> unit {
+fn t103_matrix_plan_branches() -> unit provider {
   let t: Tally = tally_new();
   let counts: [i64; 13] = [0, 1, 2, 4, 5, 6, 9, 10, 11, 49, 50, 51, 60];
   let list_ids: [i64; 3] = [1, 2, 9];
@@ -6005,7 +6005,7 @@ fn clamp_high(value: i64, high: i64) -> i64 {
   ret value;
 }
 
-fn t104_matrix_plan_flags() -> unit {
+fn t104_matrix_plan_flags() -> unit provider {
   let t: Tally = tally_new();
   let counts: [i64; 9] = [0, 1, 4, 5, 6, 10, 11, 50, 51];
   let ci: i64 = 0;

@@ -9,7 +9,7 @@ fn check_name(name: str) -> Res[str, str] {
   ret Ok(name);
 }
 
-fn badge(name: str) -> unit {
+fn badge(name: str) -> unit provider {
   match check_name(name) {
     Ok(value) => {
       call io.print("Hello, ", value, "!\n");

@@ -27,7 +27,7 @@ fn seq_sum(t: Frozen[Vec[i64]], lo: u64, hi: u64) -> i64 pure {
   ret s;
 }
 
-fn row(t: Frozen[Vec[i64]], lo: u64, hi: u64, g: u64) -> unit {
+fn row(t: Frozen[Vec[i64]], lo: u64, hi: u64, g: u64) -> unit provider {
   let parts: Vec[i64] = par.chunks(t, lo, hi, g, chunk_sum);
   let total: i64 = 0;
   let j: u64 = 0;

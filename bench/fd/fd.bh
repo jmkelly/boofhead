@@ -28,7 +28,7 @@ fn contains(hay: str, needle: str) -> bool {
   ret false;
 }
 
-fn visit_entry(dir: str, ent: DirEnt, pat: str, path: mut Buf) -> i64 {
+fn visit_entry(dir: str, ent: DirEnt, pat: str, path: mut Buf) -> i64 provider {
   let name: str = ent.name;
   let found: i64 = 0;
   let visit: bool = ent.kind == 2 or ent.kind == 0;
@@ -65,7 +65,7 @@ fn visit_entry(dir: str, ent: DirEnt, pat: str, path: mut Buf) -> i64 {
   ret found;
 }
 
-fn walk(dir: str, pat: str, path: mut Buf) -> unit {
+fn walk(dir: str, pat: str, path: mut Buf) -> unit provider {
   match os.listdir(dir) {
     Ok(entries) => {
       let i: u64 = 0;
@@ -81,7 +81,7 @@ fn walk(dir: str, pat: str, path: mut Buf) -> unit {
 
 // The walker count is the runtime's worker budget when the environment sets it,
 // as `fd -j1` sets its own to one; twenty-four is this tool's default.
-fn worker_budget() -> u64 {
+fn worker_budget() -> u64 provider {
   match os.env("BOOFHEAD_WORKERS") {
     Some(text) => {
       let n: u64 = 0;
@@ -99,7 +99,7 @@ fn worker_budget() -> u64 {
   ret 24;
 }
 
-fn walk_slice(job: WalkJob) -> i64 {
+fn walk_slice(job: WalkJob) -> i64 provider {
   let path: Buf = buf.init();
   let found: i64 = 0;
   let i: u64 = job.start;

@@ -59,7 +59,7 @@ fn seen_before(seen: mut Seen, dev: u64, ino: u64) -> bool {
 // truncates back, so the whole walk builds paths in one reused buffer with no
 // per-entry copy. Only inodes with more than one link can be counted twice,
 // so the seen map holds only those.
-fn walk(dir_len: u64, blocks: u64, seen: mut Seen, pb: mut Buf) -> u64 {
+fn walk(dir_len: u64, blocks: u64, seen: mut Seen, pb: mut Buf) -> u64 provider {
   let total: u64 = blocks;
   let base: u64 = pb.len;
   let need_sep: bool = base == 0 or pb[base - 1] != 47;

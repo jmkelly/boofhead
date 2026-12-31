@@ -4,12 +4,12 @@
 // implementations below produce the same observed lines.
 use io;
 
-fn live_work() -> unit {
+fn live_work() -> unit provider {
   call io.print("live:job\n");
   ret ();
 }
 
-fn test_work() -> unit {
+fn test_work() -> unit provider {
   call io.print("test:job\n");
   ret ();
 }

@@ -61,27 +61,27 @@ fn parse_string(p: mut P) -> str {
     }
     set p.pos = p.pos + 1;
   }
-  let buf: Buf = buf.init();
+  let bld: Buf = buf.init();
   let src: str = p.src;
   let i: u64 = start;
   while i < src.len {
     let b: u8 = src[i];
     if b == 34 {
       set p.pos = i + 1;
-      ret buf.str(buf);
+      ret buf.str(bld);
     }
     if b == 92 and i + 1 < src.len {
       let e: u8 = src[i + 1];
       if e == 110 {
-        call buf.push(mut buf, 10);
+        call buf.push(mut bld, 10);
       } else if e == 116 {
-        call buf.push(mut buf, 9);
+        call buf.push(mut bld, 9);
       } else if e == 114 {
-        call buf.push(mut buf, 13);
+        call buf.push(mut bld, 13);
       } else if e == 98 {
-        call buf.push(mut buf, 8);
+        call buf.push(mut bld, 8);
       } else if e == 102 {
-        call buf.push(mut buf, 12);
+        call buf.push(mut bld, 12);
       } else if e == 117 and i + 5 < src.len {
         let cp: u64 = 0;
         let k: u64 = 0;
@@ -90,27 +90,27 @@ fn parse_string(p: mut P) -> str {
           set k = k + 1;
         }
         if cp < 128 {
-          call buf.push(mut buf, cp as u8);
+          call buf.push(mut bld, cp as u8);
         } else if cp < 2048 {
-          call buf.push(mut buf, ((192 as u64) + (cp >> (6 as u64))) as u8);
-          call buf.push(mut buf, ((128 as u64) + (cp & (63 as u64))) as u8);
+          call buf.push(mut bld, ((192 as u64) + (cp >> (6 as u64))) as u8);
+          call buf.push(mut bld, ((128 as u64) + (cp & (63 as u64))) as u8);
         } else {
-          call buf.push(mut buf, ((224 as u64) + (cp >> (12 as u64))) as u8);
-          call buf.push(mut buf, ((128 as u64) + ((cp >> (6 as u64)) & (63 as u64))) as u8);
-          call buf.push(mut buf, ((128 as u64) + (cp & (63 as u64))) as u8);
+          call buf.push(mut bld, ((224 as u64) + (cp >> (12 as u64))) as u8);
+          call buf.push(mut bld, ((128 as u64) + ((cp >> (6 as u64)) & (63 as u64))) as u8);
+          call buf.push(mut bld, ((128 as u64) + (cp & (63 as u64))) as u8);
         }
         set i = i + 4;
       } else {
-        call buf.push(mut buf, e);
+        call buf.push(mut bld, e);
       }
       set i = i + 2;
       cont;
     }
-    call buf.push(mut buf, b);
+    call buf.push(mut bld, b);
     set i = i + 1;
   }
   set p.pos = i;
-  ret buf.str(buf);
+  ret buf.str(bld);
 }
 
 fn parse_i64(p: mut P) -> i64 {
@@ -284,24 +284,24 @@ fn parse_record(p: mut P) -> Rec {
   ret Rec { name: name, score: score, active: active };
 }
 
-fn emit(r: Rec) -> unit {
+fn emit(r: Rec) -> unit provider {
   if r.active and r.score >= 50 {
     call io.print(r.name, " ", r.score, "\n");
   }
   ret ();
 }
 
-fn process_record(rec: view Buf) -> unit {
+fn process_record(rec: view Buf, out: Emitter) -> unit {
   region {
     let text: str = buf.str(rec);
     let p: P = P { src: text, pos: 0 };
     let r: Rec = parse_record(mut p);
-    call emit(r);
+    call out.emit(r);
   }
   ret ();
 }
 
-fn run_stream(path: str, mode: str) -> i32 {
+fn run_stream(path: str, mode: str, out: Emitter) -> i32 provider {
   match io.open(path, Read) {
     Ok(f) => {
       let chunk: Buf = buf.init();
@@ -352,7 +352,7 @@ fn run_stream(path: str, mode: str) -> i32 {
                   } else if b == 125 {
                     set depth = depth - 1;
                     if depth == 0 {
-                      call process_record(rec);
+                      call process_record(rec, out);
                       set started = false;
                     }
                   }
@@ -387,5 +387,10 @@ fn main() -> i32 {
     call io.eprint("jq: mode must be array or ndjson\n");
     ret 2;
   }
-  ret run_stream(args[1], mode);
+  let out: Emitter = Emitter { emit: emit };
+  ret run_stream(args[1], mode, out);
+}
+
+struct Emitter {
+  emit: fn(Rec) -> unit
 }

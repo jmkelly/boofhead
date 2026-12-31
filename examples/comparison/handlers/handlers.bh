@@ -13,7 +13,7 @@ fn reading(person: str) -> str {
   ret person;
 }
 
-fn greet(person: str) -> unit {
+fn greet(person: str) -> unit provider {
   call io.print("Hello, ", reading(person), "!\n");
   ret ();
 }

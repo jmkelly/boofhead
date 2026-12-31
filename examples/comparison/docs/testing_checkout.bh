@@ -17,7 +17,7 @@ fn checkout(card: str, cents: i64, mode: i64) -> Outcome {
   ret Outcome { message: "paid, receipt r-42", charges: 1 };
 }
 
-fn tap(number: i64, name: str, passed: bool) -> unit {
+fn tap(number: i64, name: str, passed: bool) -> unit provider {
   if passed {
     call io.print("ok ", number, " - ", name, "\n");
   } else {

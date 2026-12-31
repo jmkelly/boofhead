@@ -31,7 +31,7 @@ fn badge(t: Tier) -> str {
   }
 }
 
-fn real_world() -> i64 {
+fn real_world() -> i64 provider {
   call io.print("    money open account\n");
   let balance: i64 = 0;
   set balance = balance + 100;
@@ -41,7 +41,7 @@ fn real_world() -> i64 {
   ret balance;
 }
 
-fn dry_run() -> i64 {
+fn dry_run() -> i64 provider {
   call io.print("    test  [dry-run] open account\n");
   call io.print("    test  [dry-run] deposit 100  -> balance 0\n");
   call io.print("    test  [dry-run] withdraw 40  -> balance 0\n");

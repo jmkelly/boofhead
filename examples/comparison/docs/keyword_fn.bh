@@ -1,7 +1,7 @@
 use io;
 
 // Port of docs/keywords/fn.md.
-fn greet(name: str) -> unit {
+fn greet(name: str) -> unit provider {
   call io.print("Hello, ", name, "!\n");
   ret ();
 }

@@ -6,6 +6,6 @@ fn k(ctx: i64, lo: u64, hi: u64) -> i64 pure {
   ret lo as i64 + hi as i64 + ctx + y;
 }
 
-fn run() -> Vec[i64] {
+fn run() -> Vec[i64] provider {
   ret par.chunks(0, 0, 2, 1, k);
 }

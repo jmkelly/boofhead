@@ -38,7 +38,7 @@ fn balance(accounts: view Map[u64, i64], id: u64) -> i64 {
   ret value;
 }
 
-fn report(accounts: view Map[u64, i64], last: bool) -> unit {
+fn report(accounts: view Map[u64, i64], last: bool) -> unit provider {
   let ids: Vec[u64] = map.keys(accounts);
   call sort.u64(mut ids);
   let total: i64 = 0;

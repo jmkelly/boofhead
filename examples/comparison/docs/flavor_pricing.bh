@@ -5,7 +5,7 @@ fn discounted(price: f64, percent: f64) -> f64 {
   ret price - price * percent / 100.0;
 }
 
-fn print_f64_point(v: f64) -> unit {
+fn print_f64_point(v: f64) -> unit provider {
   let whole: i64 = v as i64;
   if (whole as f64) == v {
     call io.print(whole, ".0");

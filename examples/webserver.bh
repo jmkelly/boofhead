@@ -96,7 +96,7 @@ fn eq_ci(a: str, b: str) -> bool {
   ret true;
 }
 
-fn root_ok(root: str) -> bool {
+fn root_ok(root: str) -> bool provider {
   if root.len == 0 {
     ret false;
   }
@@ -175,7 +175,7 @@ fn valid_path(path: str) -> bool {
 }
 
 // 0 allowed, 1 forbidden or non-regular, 2 missing, 3 over the file limit.
-fn safe_rel(root: str, rel: str) -> u64 {
+fn safe_rel(root: str, rel: str) -> u64 provider {
   let full: Buf = buf.init();
   call buf.push_str(mut full, root);
   let start: u64 = 0;
@@ -335,7 +335,7 @@ fn push_response_head(resp: mut Buf, status: str, ctype: str, len: u64, gzip: bo
   ret ();
 }
 
-fn send_error(conn: File, status: str, body: str, head_only: bool) -> unit {
+fn send_error(conn: File, status: str, body: str, head_only: bool) -> unit provider {
   let resp: Buf = buf.init();
   call push_response_head(mut resp, status, "text/plain; charset=utf-8", body.len, false);
   if not head_only {
@@ -345,7 +345,7 @@ fn send_error(conn: File, status: str, body: str, head_only: bool) -> unit {
   ret ();
 }
 
-fn respond(conn: File, root: str, req_text: str, head_end: u64) -> unit {
+fn respond(conn: File, root: str, req_text: str, head_end: u64) -> unit provider {
   // head_end is the start of the terminating CRLFCRLF, which ends at the last
   // header line's content, so lines in [0, head_end) are CRLF separated with no
   // trailing CRLF after the final line.
@@ -575,7 +575,7 @@ fn respond(conn: File, root: str, req_text: str, head_end: u64) -> unit {
   ret ();
 }
 
-fn handle(job: Job) -> unit {
+fn handle(job: Job) -> unit provider {
   region {
     let conn: File = job.conn;
     let root: str = job.root;

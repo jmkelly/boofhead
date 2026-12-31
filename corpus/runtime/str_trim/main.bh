@@ -1,7 +1,7 @@
 use io;
 use str;
 
-fn show(tag: str, s: str) -> unit {
+fn show(tag: str, s: str) -> unit provider {
   let t: str = str.trim(s);
   call io.print(tag, " ", s.len, " ", t.len, " [", t, "]\n");
   ret ();

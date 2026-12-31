@@ -56,7 +56,7 @@ fn refresh_views(old: Frame, changed_counter: bool, changed_cursor: bool, n: i64
   ret frame;
 }
 
-fn describe(frame: Frame) -> unit {
+fn describe(frame: Frame) -> unit provider {
   call io.print("counter=", frame.counter, " cursor=", frame.cursor,
     " status=", frame.counter, "/", frame.cursor,
     " builds=", frame.counter_rev, "/", frame.cursor_rev, "/", frame.status_rev, "\n");

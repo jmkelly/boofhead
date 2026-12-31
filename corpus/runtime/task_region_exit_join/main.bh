@@ -1,7 +1,7 @@
 use io;
 use task;
 
-fn report(msg: str) -> i64 {
+fn report(msg: str) -> i64 provider {
   let i: i64 = 0;
   while i < 2000000 {
     set i = i + 1;
@@ -10,7 +10,7 @@ fn report(msg: str) -> i64 {
   ret i;
 }
 
-fn via_ret() -> i32 {
+fn via_ret() -> i32 provider {
   region {
     let _t: Task[i64] = task.spawn(report, "ret\n");
     ret 1;
