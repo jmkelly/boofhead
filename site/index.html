@@ -201,7 +201,7 @@
       </div>
       <div class="grid g2 align-start">
         <div class="prose">
-          <p class="lead">Memory is freed by scope. A <code>region</code> block frees everything allocated inside it at once, which is the only deallocation primitive in the language.</p>
+          <p class="lead">Memory is freed by scope. A <code>region</code> block frees everything allocated inside it at once, which is the only automatic deallocation primitive; <code>vec.release</code>, <code>buf.release</code>, and <code>map.release</code> consume a container to reclaim its storage early.</p>
           <p>Every binding carries its allocation depth. Entering a region bumps the depth, and storing a value of depth <code>k</code> into a place of depth <code>j</code> requires <code>k &lt;= j</code>. It is one pass, joined with max, and it needs no inference.</p>
           <p><code>Vec</code>, <code>Buf</code>, and <code>Map</code> own one heap run outside the region arena. Growth and shrink transfer to a new run and release the old one; <code>vec.release</code>, <code>buf.release</code>, and <code>map.release</code> consume the value. There is no destructor or implicit scope drop.</p>
         </div>
@@ -272,7 +272,7 @@
       </div>
       <div class="grid g2 align-start">
         <div class="prose">
-          <p class="lead">A trap writes one line on stderr, then up to sixteen call frames, and exits 101. A harness reads the code and the exit status, never the prose.</p>
+          <p class="lead">A trap writes one line on stderr, then up to 15 call frames, and exits 101. A harness reads the code and the exit status, never the prose.</p>
           <p>There is no undefined behaviour: no pointer arithmetic, no uninitialised value, no wrapping unless requested.<br>Checked arithmetic, bounds, shifts, and float casts all fail at a fixed address.</p>
         </div>
         <div>

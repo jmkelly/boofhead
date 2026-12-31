@@ -69,7 +69,7 @@ fn main() -> i32 {
 ```
 
 ## Opt and Res
-`Opt[T]` is `None | Some(T)`; `Res[T, E]` is `Ok(T) | Err(E)`. Both are ordinary enums. A constructor needs an expected type, supplied by the `let` annotation, the return type, or the parameter being pushed or passed: `let o: Opt[i64] = Some(1);` compiles, `let o = Some(1);` is E0105, `call io.print(Some(1));` is E0101. Match to read a payload, covering every variant or adding `_` (E0501). There is no `?`, no unwrap, no null, and no `if let`. There is no must-use rule: `call f();` discards any return, including `Opt` and `Res`, so ignoring an error is legal but loses it.
+`Opt[T]` is `None | Some(T)`; `Res[T, E]` is `Ok(T) | Err(E)`. Both are ordinary enums. A constructor needs an expected type, supplied by the `let` annotation, the return type, or the parameter being pushed or passed: `let o: Opt[i64] = Some(1);` compiles, `let o = Some(1);` is E0105, `call io.print(Some(1));` is E0101. Match to read a payload, covering every variant or adding `_` (E0501). There is no `?`, no unwrap, no null, and no `if let`. A `Res` or `Opt` result is E0109: bind it, match it, or bind it to a `_` name. Any other value may be discarded, so `call f();` discards only a non-`Res`, non-`Opt` return.
 
 `vec.pop(mut v)` and `vec.take(mut v, i)` return `Opt[T]`; so do `map.get(m, k)`, `str.find(h, n)` and `os.env(name)`. `str.parse_i64`, `parse_u64` and `parse_f64` return `Res[T, ParseErr]`, whose `e.kind` is 1 for malformed and 2 for out of range.
 
