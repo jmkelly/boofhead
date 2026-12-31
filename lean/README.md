@@ -44,89 +44,34 @@ translator, and must fail at the named theorem.
 
 ### `BoofheadLean/Affine.lean` — affine moves and consuming release
 
-Model: binding slots (`empty`, `owned token`, `moved token`, `released
-token`), an issued-token list for freshness, and a reference `step` for `bind`,
-`move`, `use`, `release`. `WellFormed` = issued tokens, unique ownership.
-
-Proved:
-
-- `step_preserves_wellFormed` (accepted actions keep token freshness and
-  unique ownership); `moved_slot_rejects`/`released_slot_rejects` (a moved or
-  released slot rejects `use`, `release`, `move`).
-- `use_requires_owned`, `release_requires_owned`, `move_requires_owned_empty`,
-  `move_transfers_owner`, `moved_owner_usable`, `accepted_use_owned`: use or
-  release needs ownership; a move transfers the token and leaves the source moved.
-- Concrete traces: `use_after_move_rejected`, `double_release_rejected`,
-  `use_after_release_rejected`, `move_after_release_rejected`,
-  `moved_twice_rejected`, `move_into_occupied_rejected`,
-  `duplicate_token_bind_rejected` (traces are accepted only when the guard
-  holds).
+Model: binding slots (`empty`, owned, moved or released token), issued tokens, and `step` for `bind`, `move`, `use`, `release`; `WellFormed` = issued tokens and unique ownership.
+Proved: `step_preserves_wellFormed`; `moved_slot_rejects`/`released_slot_rejects`; `use_requires_owned`, `release_requires_owned`, `move_requires_owned_empty`, `move_transfers_owner`, `moved_owner_usable`, `accepted_use_owned`; concrete traces `use_after_move_rejected`, `double_release_rejected`, `use_after_release_rejected`, `move_after_release_rejected`, `moved_twice_rejected`, `move_into_occupied_rejected`, `duplicate_token_bind_rejected`.
 
 ### `BoofheadLean/Regions.lean` — allocation depth and escape (`k <= j`)
 
-Model: current region depth, bindings with a declared capacity depth and
-optional `(allocation id, value depth)`, and live allocations with depths.
-Actions: `enter`, `exit`, `declare`, `alloc`, `store`, `escape`. The `store`
-guard is exactly `value depth <= destination capacity` and `escape` is
-`value depth <= destination depth`; `exit` frees deeper allocations and drops
-bindings declared inside. `WellFormed` includes scope, capacity and liveness.
-
-Proved:
-
-- `initial_wellFormed`, `step_preserves_wellFormed`: every accepted action preserves scope/capacity/liveness.
-- `store_enforces_cap`, `escape_rule`: accepted store/escape implies `k <= j`.
-- `no_dangling_after_exit`: after a region exit every surviving binding's
-  value refers to a live allocation at depth at most the enclosing depth.
-- Concrete/negative traces: `deep_escape_rejected` (depth 1 to 0),
-  `deep_store_rejected`, `equal_depth_escape_accepted`, `same_depth_store_accepted`,
-  `exit_drops_deep_binding`, `exit_keeps_shallow_binding`.
+Model: current depth, bindings with declared capacity and optional `(allocation id, value depth)`, and live allocations. `store` guards `value depth <= destination capacity`; `escape` guards `value depth <= destination depth`; `exit` frees deeper allocations and drops inner bindings; `WellFormed` covers scope, capacity and liveness.
+Proved: `initial_wellFormed`, `step_preserves_wellFormed`, `store_enforces_cap`, `escape_rule`, `no_dangling_after_exit`; traces `deep_escape_rejected`, `deep_store_rejected`, `equal_depth_escape_accepted`, `same_depth_store_accepted`, `exit_drops_deep_binding`, `exit_keeps_shallow_binding`.
 
 ### `BoofheadLean/Views.lean` — statement-scoped views and exclusivity
 
-Model: per-root `Summary` of statement access kinds (`copyArg`, `viewArg`,
-`mutArg`), updated by `Summary.add` and cleared at `beginStmt`/`endStmt`;
-`AllExclusive` says no summary has both a mut and a view.
+Model: per-root `Summary` (`copyArg`, `viewArg`, `mutArg`), updated by `Summary.add` and cleared at statement boundaries; `AllExclusive` forbids a mut and a view on one root.
+Proved: `empty_exclusive`, `step_preserves_exclusive`, `two_mut_same_root_rejected` (E0401), `mut_after_view_rejected` and `view_after_mut_rejected` (E0402), `store_view_rejected`, `return_view_rejected`, `end_statement_drops_views`, `two_views_same_root_accepted`, `disjoint_mut_and_view_accepted`; traces `alias_mut_trace_rejected`, `alias_mut_view_trace_rejected`, `stored_view_trace_rejected`.
 
-Proved:
+### `BoofheadLean/Capability.lean` — unconditional capability rules
 
-- `empty_exclusive`, `step_preserves_exclusive`: accepted transitions preserve
-  exclusivity for every root; `two_mut_same_root_rejected` (E0401),
-  `mut_after_view_rejected` and `view_after_mut_rejected` (E0402).
-- `store_view_rejected`, `return_view_rejected`, `end_statement_drops_views`:
-  views cannot be stored or returned and the next statement starts clean.
-- `two_views_same_root_accepted` and `disjoint_mut_and_view_accepted` show two
-  views of one root and disjoint mut/view roots are accepted; concrete
-  rejection traces are `alias_mut_trace_rejected`,
-  `alias_mut_view_trace_rejected`, `stored_view_trace_rejected`.
+Model: `DeclKind` (`ordinary`, `provider`, `main`), `Reference` targets (effectful builtin, provider call/value, root-main call/value, injected fn-pointer/callable field, ordinary call/value), `diagnostic?` for E0210/E0211/E0212, and a session transition system `step`/`run` with `Session.Safe`.
+Proved: `step_preserves_safe`, `run_preserves_safe`, `run_append`, `diagnostic_none_iff_permitted`, provider/main rights and redundant `provider` on `main` (`classify_root_main_provider`, `provider_main_rights`); concrete E0210/E0211/E0212 bad traces from ordinary/provider/main contexts; positive provider/main and injected fn-pointer/field traces; `begin_decl_clears_references`; exact diagnostic lemmas. Limits: a local reference ledger, not cross-module reachability or a proof of `selfhost/checker.bh`.
 
 ### `BoofheadLean/Concurrency.lean` — Frozen sharing, task/region join, par geometry
 
-Independent models from SPEC sections 5.7, 9.1, 10.2 and 12:
+Independent models from SPEC 5.7, 9.1, 10.2 and 12:
+1. **Frozen sharing / pure kernels.** Locations have `frozen`, optional writer and readers; `freeze` consumes mutability; shared reads and pure `kernelRead` require frozen; writes require mutable, no writer and no readers. Proved: `initial_raceFree`, `step_preserves_raceFree`, `frozen_never_written`, `kernel_read_requires_frozen`, `write_requires_mutable`, `second_write_rejected`; traces `write_after_freeze_rejected`, `frozen_shared_reads_accepted`, `kernel_read_mutable_rejected`, `read_while_writing_rejected`, `write_end_then_freeze_accepted`.
+2. **Task join and region join.** Region stack and task table; `spawn` adds a pending task, `join` consumes it once, `exitRegion` pops and joins pending tasks. Proved: `initial_taskWellFormed`, `taskStep_preserves_wellFormed`, `join_consumes_once`, `joined_task_rejected`, `exit_joins_region_tasks`; traces `exit_joins_child_then_second_join_rejected`, `root_task_survives_child_exit_accepted`, `double_join_trace_rejected`, `exit_root_region_rejected`.
+3. **Par chunk geometry.** Mirrors `boofhead_par_shape`/`boofhead_par_body` with `uint64_t` wrap: `span = hi > lo ? hi - lo : 0`, `grain = 0` rejected (T0003), wrapped start/end arithmetic and the `hi < lo || hi > job->hi` clamp. Partition/coverage/disjointness/membership take uint64 domain hypotheses; concrete traces cover the grid, near-`UINT64_MAX` clamp and wrapped arguments.
 
-1. **Frozen sharing / pure kernels.** Locations have `frozen`, an optional
-   exclusive `writer` and frozen `readers`; `freeze` consumes a mutable value,
-   shared reads and pure `kernelRead` require `frozen = true`, and mutable
-   writes require not frozen, no writer and no readers. Proved:
-   `initial_raceFree`, `step_preserves_raceFree`, `frozen_never_written`,
-   `kernel_read_requires_frozen`, `write_requires_mutable`,
-   `second_write_rejected`, plus concrete traces
-   `write_after_freeze_rejected`, `frozen_shared_reads_accepted`,
-   `kernel_read_mutable_rejected`, `read_while_writing_rejected`,
-   `write_end_then_freeze_accepted`.
-2. **Task join and region join.** A region stack and task table; `spawn` adds
-   a pending task to the current region, `join` consumes a pending handle,
-   `enterRegion` pushes and `exitRegion` pops the innermost non-root region,
-   joining its pending tasks. Proved:
-   `initial_taskWellFormed`, `taskStep_preserves_wellFormed` (pending tasks
-   belong to a live region), `join_consumes_once`, `joined_task_rejected`,
-   `exit_joins_region_tasks`, and traces `exit_joins_child_then_second_join_rejected`,
-   `root_task_survives_child_exit_accepted`, `double_join_trace_rejected`,
-   `exit_root_region_rejected`.
-3. **Par chunk geometry.** Mirrors `boofhead_par_shape`/`boofhead_par_body` with `uint64_t`
-   semantics: inputs wrap modulo `2^64`, `span = hi > lo ? hi - lo : 0`, `grain = 0` is
-   rejected (T0003), start/end arithmetic wraps, and the end uses the `hi < lo || hi > job->hi`
-   clamp. Partition/coverage/disjointness/membership take `lo, hi, grain ≤ U64Max` domain
-   hypotheses; concrete traces cover the grid, near-`UINT64_MAX` clamp and wrapped arguments.
+### `BoofheadLean/TaskStack.lean` — fixed 16 KiB task-stack byte guard
+
+Model: stack window `limit = top - 16384 <= sp <= top`, runtime `frameFits` (`need <= sp ∧ limit <= sp - need`, matching `boofhead_check_frame`), `pushFrame`, and recursive `descend` with fixed frame bytes. Proved: `frame_fits_iff_check_frame`, `pushFrame_preserves_safe`, `descend_trapped_safe`, `task_stack_bytes_value`; concrete `stack_256_traps_64`, `stack_512_traps_32` and `stack_512_trap_at_limit`. The model proves the byte-budget guard, not the scheduler, guard page or compiler frame sizes.
 
 ### `BoofheadLean/Semantics.lean` + `Interpreter.lean` - Boofhead-0 operational semantics
 
@@ -189,26 +134,11 @@ specified subset into `BoofheadEmitted.*` definitions in
 
 Omitted runtime calls and stack instrumentation are explicit no-op assumptions of the scalar model (see limits below); every generated theorem is about the reflected subset or named guard/loop model, not unreflected C helpers. The generated module's static statements are in `lean/EmittedProofs.lean.in`. A change in compiler-emitted C changes the reflected definitions and the template statements are rechecked by Lean, not by textual comparison.
 
-### `BoofheadLean/VecRuntime.lean` + generated module - the real Vec C runtime
+### `BoofheadLean/VecRuntime.lean` + `PushRuntime.lean` + generated module - the real Vec C runtime
 
-`tools/lean_check.py` extracts the actual C bodies of `boofhead_grow_cap`,
-`boofhead_bytes_for`, `boofhead_vec_reserve_inline`,
-`boofhead_vec_with_cap_inline`, `boofhead_vec_push_inline` and
-`boofhead_vec_release` from the runtime text pasted into the emitted program,
-parses that C subset into the `VecProgram` of `BoofheadLean/VecRuntime.lean`,
-and generates `emittedVecProgram`. Codegen's `_inline` macros are checked to
-name the reflected bodies, the runtime text must be byte-identical in every
-emitted program, and any construct outside the subset is a translation error.
-The semantics is the C semantics of the subset over a vector/heap state (`uint64_t`
-arithmetic, branches, returns, nested calls with copy-in/copy-out vector pointers, alloc/free,
-and `boofhead_oom` as `.oom`). Scalar literals, arithmetic, binding and the `boofhead_vec`
-`len`/`cap` fields wrap modulo `2^64` (`wrapU64`); `Vec.data` stays an abstract allocation id.
-Proved: `grow_cap` never wraps (`emitted_grow_cap_at_no_wrap`, `_oom`, `_zero`), `bytes_for`
-never overflows (`emitted_bytes_for_at_no_overflow`, `_oom`, `_mul`), `release` clears and
-frees once (`emitted_release_clears`), and concrete `push` and `with_cap` runs (`emitted_push_one`,
-`emitted_with_cap_four`). The `grow_cap`/`bytes_for` universal theorems constrain arguments to
-uint64 values (`cap`, `count`, `esize ≤ U64Max`), because binding wraps larger `Nat` inputs like
-C `uint64_t`; the no-wrap/no-overflow conclusions are the runtime's guards.
+`tools/lean_check.py` extracts the actual C bodies of `boofhead_grow_cap`, `boofhead_bytes_for`, `boofhead_vec_reserve_inline`, `boofhead_vec_with_cap_inline`, `boofhead_vec_push_inline` and `boofhead_vec_release` from the runtime text pasted into the emitted program and parses them into `VecProgram` in `BoofheadLean/VecRuntime.lean`; codegen's `_inline` macros must name the reflected bodies, the runtime text must be byte-identical in every emitted program, and unsupported constructs are translation errors. `VecRuntime.lean` defines the C-subset semantics (`uint64_t` arithmetic wraps via `wrapU64`, nested calls copy-in/copy-out vector pointers, alloc/free, `boofhead_oom` as `.oom`, `memcpy` opaque) and the canonical `verifiedVecProgram`.
+Proved in the generated module: `emitted_grow_cap_at_no_wrap`/`_oom`/`_zero`, `emitted_bytes_for_at_no_overflow`/`_oom`/`_mul`, `emitted_release_clears`, concrete `emitted_push_one` and `emitted_with_cap_four`. `BoofheadLean/PushRuntime.lean` proves the complete call-graph specs (`verified_grow_cap_run`, `verified_bytes_for_run`, `verified_reserve_run_spec`, `verified_push_run_no_grow`, `verified_push_run_grow`) and the universal `verified_push_preserves_shape`: from a well-formed heap and valid handle with `len <= cap`, a returning push has `len' = len + 1`, `len' <= cap' <= U64Max`, live data and a well-formed heap; no-growth keeps heap/data, growth strictly grows capacity, allocates fresh data and frees the old id. The generated module proves `emittedVecProgram = verifiedVecProgram` by `rfl` inside `emitted_push_preserves_shape` and instantiates it, so mutations in push/reserve/bytes/grow bodies fail at that theorem.
+Limits of the real-runtime bridge: element data and pointer contents are not modelled; `memcpy`/`boofhead_copy_elem` are opaque; allocation is assumed successful (OOM exits as `.oom`); the heap is a set of live ids without sizes or aliasing; `Vec.data` stays an abstract id; universal domain hypotheses constrain uint64 inputs; the verified AST equality rechecks changed runtime text against the canonical shapes.
 
 ## Negative mutation tests
 
@@ -229,6 +159,15 @@ Core model mutations (weakened guards / changed traces):
 | `concurrency-join-accepts-joined` | `join_consumes_once` |
 | `concurrency-exit-skips-join` | `taskStep_preserves_wellFormed` |
 | `semantics-div-skips-min-guard` | `min_div_neg_one_traps` |
+| `capability-e0210-ordinary-effectful-allowed` | `step_preserves_safe` |
+| `capability-e0211-ordinary-provider-call-allowed` | `step_preserves_safe` |
+| `capability-e0211-ordinary-provider-value-allowed` | `step_preserves_safe` |
+| `capability-e0212-root-main-call-allowed` | `step_preserves_safe` |
+| `capability-e0212-root-main-value-allowed` | `step_preserves_safe` |
+| `capability-provider-classified-ordinary` | `classify_provider` |
+| `capability-injected-field-rejected` | `ordinary_injected_callable_field_accepted` |
+| `task-stack-byte-guard-drops-lower` | `pushFrame_preserves_safe` |
+| `task-stack-byte-guard-drops-upper` | `frame_fits_iff_check_frame` |
 
 Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 
@@ -266,6 +205,8 @@ Emitted-C artifact mutations (mutated emitted C is re-reflected, then checked):
 | `vec-push-len-increment-two` | `emitted_push_one` |
 | `vec-with-cap-keeps-len` | `emitted_with_cap_four` |
 | `vec-reserve-keeps-cap` | `emitted_with_cap_four` |
+| `vec-push-universal-no-grow` | `emitted_push_preserves_shape` |
+| `vec-reserve-forgets-free` | `emitted_push_preserves_shape` |
 
 The `vec-*` mutations edit the emitted Vec runtime text itself (inside the
 named C function), so the mutated runtime is re-parsed and re-reflected before
@@ -284,9 +225,8 @@ Lean checks it.
   liveness, not element values; the container theorem proves the emitted
   `index >= len` guard against that model. The `VecRuntime.lean` one is the
   real C runtime: its six function bodies are parsed from the emitted C and
-  the theorems are about runs of those bodies. Scalar C `uint64_t` values are `Nat` reduced modulo `2^64` at literals, arithmetic, binding and vector `len`/`cap` fields; `Vec.data` is an abstract allocation id. Limits of the real-runtime bridge: element data/pointer contents are not modelled, `memcpy`/`boofhead_copy_elem` are opaque and assumed not to change the vector shape, allocation is assumed to succeed (a failing `malloc` exits through `boofhead_oom`, modelled as `.oom`, so "if the run returns then P" is unaffected), vector pointer parameters are copy-in/copy-out (valid because these functions never retain the pointer), and the heap is a set of live allocation ids without sizes or aliasing. Universal postconditions are proved for `grow_cap`, `bytes_for` and `release`, with domain hypotheses that original `cap`/`count`/`esize` arguments are uint64 values; `reserve`, `with_cap` and `push` are reflected and mutation-checked but only `push` and `with_cap` have concrete end-to-end theorems, so a universal `push` preserves `len <= cap` theorem is not yet proved.
-- The task-stack proof models the runtime's 64-call depth guard and the checked
-  u64 argument add, not the 16 KiB byte guard, the scheduler or the stack pointer.
+  the theorems are about runs of those bodies. Scalar C `uint64_t` values are `Nat` reduced modulo `2^64` at literals, arithmetic, binding and vector `len`/`cap` fields; `Vec.data` is an abstract allocation id. Limits of the real-runtime bridge: element data/pointer contents are not modelled, `memcpy`/`boofhead_copy_elem` are opaque and assumed not to change the vector shape, allocation is assumed to succeed (a failing `malloc` exits through `boofhead_oom`, modelled as `.oom`, so "if the run returns then P" is unaffected), vector pointer parameters are copy-in/copy-out (valid because these functions never retain the pointer), and the heap is a set of live allocation ids without sizes or aliasing. Universal postconditions are proved for `grow_cap`, `bytes_for`, `release` and `push` (`verified_push_preserves_shape` through `emitted_push_preserves_shape`), with domain hypotheses that original `cap`/`count`/`esize` arguments are uint64 values; `reserve`/`with_cap` concrete theorems and the full push call graph are proved in `PushRuntime.lean`.
+- The `Emitted.lean` task-stack proof models the runtime's 64-call depth guard and checked u64 argument add; `TaskStack.lean` separately models the fixed 16 KiB byte-budget guard and recursive frame descent, not the scheduler, guard page or actual compiler frame sizes.
 - Call-depth proofs are bounded: `stack` is checked at limit 3, not the
   runtime's 4000.
 - The float bridge reads a literal as its exact decimal value and accepts only
@@ -304,7 +244,7 @@ Lean checks it.
   call arguments; it does not prove the C `boofhead_str_scan` implementation.
 - The affine model is a single per-edge slot ledger: it does not model struct
   fields, `mem.swap`, control-flow joins, drop ordering or branch-sensitive
-  move states at full compiler scale. The region model uses symbolic depths
+  move states at full compiler scale. The capability model is a local reference ledger, not a proof of cross-module reachability or `selfhost/checker.bh`. The region model uses symbolic depths
   and does not model resource close order or container heap runs. The view
   model tracks roots and statement summaries, not nested place evaluation order beyond root exclusivity. The concurrency models abstract the actual thread/coroutine scheduler, memory ordering, par chunk result writes and nested task implicit-region details. The par chunk geometry matches the runtime's uint64 wrap/clamp guards for uint64 inputs, but not the worker pool's atomic counter, trap capture, allocation or region barriers.
 - The Boofhead-0 semantics is an executable model of a core, not a proved
