@@ -366,8 +366,11 @@ All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless n
   registration and seven malformed comparison-formatter sources.
 - `./boofhead new` starter checks and runs under the default rule. A `main` marked
   `provider` checks and runs, confirming the documented redundant suffix.
-- Not rerun in the full record: G5, G6 timing, cross-target X2, and Lean mutation/model
-  gates; the recorded gate files were not re-recorded.
+- Final merged verification: G5 fixpoint passed (stages 2/3 byte identical, 219/219
+  corpus through stages 0/2/3); G7 corpus 117/117 plus byte-identical native self-host
+  stages; full strict 128/128 clean; optdiff passed; full comparison including Lean
+  passed; guide/manual snippets and 39/39 eval examples passed. G6 timing, cross-target
+  X2, and recorded gate files were not re-recorded.
 
 ## Independent audit
 
