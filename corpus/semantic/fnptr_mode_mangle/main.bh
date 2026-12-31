@@ -1,0 +1,52 @@
+use io;
+use test;
+
+struct Point {
+  x: u64
+}
+
+struct Point_view {
+  y: u64
+}
+
+struct Point_mut {
+  z: u64
+}
+
+fn read_point(p: view Point) -> u64 {
+  ret p.x;
+}
+
+fn bump_point(p: mut Point) -> u64 {
+  set p.x = p.x + 1;
+  ret p.x;
+}
+
+fn read_view(q: Point_view) -> u64 {
+  ret q.y;
+}
+
+fn read_mut(m: Point_mut) -> u64 {
+  ret m.z;
+}
+
+struct Holder {
+  fv: fn(view Point) -> u64,
+  fm: fn(mut Point) -> u64,
+  fq: fn(Point_view) -> u64,
+  fz: fn(Point_mut) -> u64
+}
+
+fn main() -> i32 {
+  let p: Point = Point { x: 7 };
+  let q: Point_view = Point_view { y: 3 };
+  let m: Point_mut = Point_mut { z: 4 };
+  let h: Holder = Holder { fv: read_point, fm: bump_point, fq: read_view, fz: read_mut };
+  call test.eq_u64(h.fv(p), 7);
+  call test.eq_u64(h.fm(mut p), 8);
+  call test.eq_u64(p.x, 8);
+  call test.eq_u64(h.fq(q), 3);
+  call test.eq_u64(h.fz(m), 4);
+  call io.print("mangle ok\n");
+  ret 0;
+}

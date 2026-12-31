@@ -1,0 +1,23 @@
+use time;
+
+struct Timer {
+  other: fn() -> u64
+}
+
+fn fake() -> u64 {
+  ret 9;
+}
+
+fn module_now() -> u64 {
+  ret time.mono();
+}
+
+fn shadow_bad() -> u64 {
+  let time: Timer = Timer { other: fake };
+  ret time.mono();
+}
+
+fn main() -> i32 {
+  let _real: u64 = module_now();
+  ret 0;
+}

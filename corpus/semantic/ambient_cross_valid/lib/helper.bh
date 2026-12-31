@@ -1,0 +1,12 @@
+use time;
+
+fn secret() -> u64 provider {
+  ret time.mono();
+}
+
+fn chain(n: u64) -> u64 provider {
+  if n == 0 {
+    ret secret();
+  }
+  ret chain(n - 1);
+}

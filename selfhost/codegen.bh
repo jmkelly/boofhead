@@ -816,9 +816,9 @@ fn mang(g: mut Gen, t: u32) -> str {
   if r.kind == ty_view {
     let inner: str = mang(mut g, r.a);
     if types.is_mut_view(g.p.types, t) {
-      ret cat2(inner, "_mut");
+      ret cat2("mut_", inner);
     }
-    ret cat2(inner, "_view");
+    ret cat2("view_", inner);
   }
   if r.kind == ty_frozen {
     ret cat2("frozen_", mang(mut g, r.a));

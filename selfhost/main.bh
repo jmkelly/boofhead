@@ -1590,32 +1590,41 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str,
   }
   let a: Asm = asm.gen_begin(p, d, opt, files);
   let notes: Vec[Comment] = vec.with_cap(1);
+  let saw_error: bool = false;
   while a.io_ok {
     let job: BodyJob = checker.body_open(mut st, mut a.p, mut d, mut notes);
     if not job.ok {
       break;
     }
-    call asm.emit_body(mut a, files, job.func);
+    // A body that failed checking is not emitted: its error-recovered AST
+    // may contain calls with no target, which would set `why` and hide the
+    // diagnostics behind an internal error. Keep checking the rest.
+    if not saw_error and a.why.len == 0 and diag.error_count(d) == 0 {
+      call asm.emit_body(mut a, files, job.func);
+    }
     call checker.body_close(mut st, mut a.p, job);
+    if diag.error_count(d) > 0 {
+      set saw_error = true;
+    }
     if a.why.len > 0 or not a.io_ok {
       break;
     }
   }
   call checker.finish_root(mut st, mut a.p, mut d);
-  let diag_bad: bool = diag.error_count(d) > 0;
+  let diag_bad: bool = saw_error or diag.error_count(d) > 0;
   let gen_ok: bool = false;
   if not diag_bad and a.why.len == 0 and a.io_ok {
     set gen_ok = asm.gen_finish(mut a, files);
   }
   let closed_ok: bool = close_files(files);
-  if a.why.len > 0 {
-    call remove_dir(dir);
-    set why = a.why;
-    ret None;
-  }
   if diag_bad {
     call remove_dir(dir);
     call emit_diagnostics(d, false);
+    ret None;
+  }
+  if a.why.len > 0 {
+    call remove_dir(dir);
+    set why = a.why;
     ret None;
   }
   if not gen_ok or not a.io_ok or not closed_ok {

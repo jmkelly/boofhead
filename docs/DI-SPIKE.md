@@ -116,7 +116,7 @@ emits none of E0210, E0211, or E0212.
 
 ## Files changed
 
-Compiler source (about 293 insertions and 57 deletions across `selfhost/` from the
+Compiler source (about 311 insertions and 66 deletions across `selfhost/` from the
 branch base):
 
 | File | Work |
@@ -126,19 +126,20 @@ branch base):
 | `selfhost/parser.bh` | provider suffix; optional modes in fn-pointer parameter types |
 | `selfhost/program.bh` | `FuncRec.provider_fn`; indirect `Target.callee` node id |
 | `selfhost/checker.bh` | type-mode wrapping, indirect-call mode checks, ambient rules, E0210/E0211/E0212, callable-field resolution and probe |
-| `selfhost/codegen.bh` | pointer spelling for `ty_view` fn-pointer parameters; indirect argument modes; field-callee emission |
+| `selfhost/codegen.bh` | pointer spelling for `ty_view` fn-pointer parameters; indirect argument modes; field-callee emission; `view_`/`mut_` type mangling |
 | `selfhost/asm.bh` | indirect-call argument modes; field-callee address load |
 | `selfhost/fmt.bh` | print type modes and provider suffix |
-| `selfhost/main.bh` | `--deny=ambient` flag on check/build/run/test and checker plumbing |
+| `selfhost/main.bh` | `--deny=ambient` flag on check/build/run/test; checker plumbing; asm stream reports diagnostics before backend refusal |
 | `selfhost/grammar.bh`, `selfhost/grammar_text.bh` | new code rows and regenerated EBNF |
 
 Support and documentation: `SPEC.md` (keyword, grammar, Sections 5.5, 6.8, 9.1, 14,
 Appendix C), `grammar/boofhead.ebnf`, `README.md`, `compiler/DECISIONS.md`,
 `selfhost/PORT.md`, `tools/speclint.py`, `tools/corpus.py`, `tools/g8.py`,
 `tools/examples.py`, `tools/dibench.py`, `examples/di_clock.bh`, `examples/di_app.bh`,
-and eighteen corpus cases (six ambient, one positive fn-pointer mode case, four
-fn-pointer negative cases, two callable-field positive cases, and five callable-field
-negative cases). The speclint example check now accepts a method-style call only when
+and twenty-two corpus cases (six ambient, one positive fn-pointer mode case, four
+fn-pointer negative cases, two callable-field positive cases, five callable-field
+negative cases, one fn-pointer mangling case, one cross-module ambient positive, one
+cross-module ambient negative, and one callable-field shadow-missing case). The speclint example check now accepts a method-style call only when
 the receiver is an imported module or a name declared in the example.
 
 ## Build and run commands
@@ -206,11 +207,12 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
   `9` while another function calls `time.mono`. The negative cases reject a missing
   `mut` marker, a `mut` marker on a view parameter, a mut/view alias conflict, a pure
   call through a field, and a buffer view escaping through a field call.
-- Corpus run: 214 of 214 cases passed through the stage-1 compiler, including the new
-  ambient, fn-pointer mode, and callable-field cases. The 214 count is the existing
-  196 plus eighteen new cases. No existing case changed its diagnostics or stdout.
-- Filtered native G7 for `fnptr_modes`, the callable-field positives, the six ambient
-  cases, and `di_clock`: all agreed with the C backend and none was unsupported.
+- Corpus run: 218 of 218 cases passed through the stage-1 compiler, including the new
+  ambient, fn-pointer mode, and callable-field cases. The 218 count is the existing
+  196 plus twenty-two new cases. No existing case changed its diagnostics or stdout.
+- Filtered native G7 for `fnptr_modes`, `fnptr_mode_mangle`, the callable-field
+  positives, the eight ambient cases, and `di_clock`: all agreed with the C backend and
+  none was unsupported.
 - Filtered strict C (`-Werror`, sanitizers) with `--cc cc` passed for `fnptr_modes`,
   the callable-field positives, the six ambient cases, and `di_clock`. The first
   strict attempt caught three negative cases whose unused helper functions tripped
@@ -219,7 +221,7 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
   `corpus/semantic/ambient_valid/main.bh` are canonical after formatting.
 - Bootstrap: `tools/bootstrap.py --check` passes after two regeneration passes; the
   stage-2 and stage-3 native binaries are byte identical. The committed bootstrap grew
-  from 103,903 to 104,706 C lines, with string and binding renumbering across the
+  from 103,903 to 104,741 C lines, with string and binding renumbering across the
   emitted text.
 - `tools/g8.py` reports 54 of 54 spec codes reached, including E0210, E0211, and
   E0212, and the grammar check is stable. It stays at 6 of 8 checks because of pre-existing
@@ -343,10 +345,10 @@ from this sample.
 
 ### Compile time and source growth
 
-`git diff --numstat 1f98c36 -- selfhost` totals 293 insertions and 57 deletions across
-the branch. The `selfhost/*.bh` line count grew from 31,583 to 31,819 (+236 total: +232
+`git diff --numstat 1f98c36 -- selfhost` totals 311 insertions and 66 deletions across
+the branch. The `selfhost/*.bh` line count grew from 31,583 to 31,828 (+245 total: +241
 handwritten source, +4 generated `grammar_text.bh`), excluding `runtime_text.bh` from
-the handwritten figure. The committed C bootstrap grew from 103,903 to 104,706 lines
+the handwritten figure. The committed C bootstrap grew from 103,903 to 104,741 lines
 over the branch.
 
 Checking `selfhost/main.bh` seven times with `./boofhead check selfhost/main.bh` gave
@@ -357,18 +359,18 @@ ms on this branch. The difference is not visible above run-to-run noise.
 
 All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless noted.
 
-- `python3 tools/corpus.py`: 214 of 214 cases passed, 0 failed.
+- `python3 tools/corpus.py`: 218 of 218 cases passed, 0 failed.
 - `python3 tools/g8.py`: 54 of 54 spec codes reached, grammar stable across two runs;
   stays at 6 of 8 checks because of the pre-existing webserver registration and seven
   malformed comparison-formatter sources noted above.
 - `python3 tools/optdiff.py`: passed; the division matrix, bounds, facts, and 48 range
   cases agreed across opt 0/1/2 and the C backend.
-- `python3 tools/strict.py --cc cc -j 8`: 130 targets, 130 clean, 0 failed (286.27s).
+- `python3 tools/strict.py --cc cc -j 8`: 133 targets, 133 clean, 0 failed.
 - `python3 tools/g5.py`: passed; stages 2 and 3 are byte identical, stages 0/1/2 emit
-  the same 104,706 C lines, corpus 214/214 through stages 0/2/3, all 11 registered
+  the same 104,741 C lines, corpus 218/218 through stages 0/2/3, all 11 registered
   examples match, and fmt and grammar parity agree with stage 0.
 - `python3 tools/g7.py --require-all --self-host --opt 2 --jobs 8 --filter corpus/`:
-  119 of 119 corpus programs agreed with the C backend under native `--opt=2`, three
+  122 of 122 corpus programs agreed with the C backend under native `--opt=2`, three
   native self-host stages built, and stages 1, 2, and 3 were byte identical and ran the
   hello smoke test. The 11 registered examples each passed `--require-all --opt 2`
   individually. `examples/webserver.bh` was skipped in the example sweep because it is
@@ -377,6 +379,27 @@ All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless n
   issue, not a branch difference.
 - `python3 tools/bootstrap.py --check`: passed; `python3 tools/embed_grammar.py --check`:
   passed; `python3 tools/speclint.py` and `python3 tools/priming.py`: passed.
+
+## Independent audit
+
+A fresh verification pass built stage 0 from the committed bootstrap and stage 1 from
+`selfhost/`, then reran corpus (218 of 218), strict C (133 of 133), G7, optdiff, G5,
+bootstrap and embed grammar checks, speclint, priming, and a short dibench run. It added
+cross-module provider coverage and fixed two emitter issues:
+
+- `codegen.bh` mangled `view T` and `mut T` with suffixes, so `fn(view Point)` collided
+  with `fn(Point_view)` in C typedef names; C failed while native ran. Mangling now uses
+  `view_` and `mut_` prefixes, covered by `fnptr_mode_mangle`.
+- `main.bh` streamed assembly past bodies with checker errors, letting an
+  error-recovered call set `why` and surface as internal exit 3. It now skips emission
+  once diagnostics exist and reports diagnostics before backend refusal, covered by
+  `err_callable_field_shadow_missing`.
+
+Residual limits: E0210 is reported only for otherwise valid effectful builtin calls (a
+malformed call is already rejected, as with E0604); recursive struct types through a
+function-pointer field keep a pre-existing C declaration-order failure; `provider` is a
+new reserved keyword, breaking identifiers that used it; generated brand/site assets say
+27 keywords; there is no sealed cross-module root or Lean model.
 
 ## Recommendation
 
@@ -395,8 +418,8 @@ does not yet show a full Host-root migration: the boundary is a source-level suf
 the standard library and self-host compiler still call effectful builtins directly in
 default mode, and there is no module-level sealed root or ABI enforcement. Before
 making ambient denial a default policy or claiming full capability safety, require a
-migration gate over the Host root effectful call sites, cross-module provider/sealing
-tests, and a Lean model of the `view`/`mut` indirect-call and ambient rules.
+migration gate over the Host root effectful call sites, a sealed composition-root design,
+and a Lean model of the `view`/`mut` indirect-call and ambient rules.
 
 ## Mocked or partial, and remaining work
 
@@ -421,6 +444,7 @@ tests, and a Lean model of the `view`/`mut` indirect-call and ambient rules.
   the full native self-host and cross-architecture gates were not rerun in this spike.
 - No Lean model or mutation tests were added for the new `ty_view` fn-pointer argument
   mode or the ambient rules.
-- `tools/corpus.py` gained a `deny_ambient` marker for the six ambient cases. Full gate
+- `tools/corpus.py` gained a `deny_ambient` marker for the ambient cases. Full gate
   scripts registered the new example; stale recorded gate files were not re-recorded.
-  The callable-field cases are ordinary acceptance and diagnostic cases in the corpus.
+  The callable-field, mangling, shadow and cross-module provider cases are acceptance
+  and diagnostic cases in the corpus.

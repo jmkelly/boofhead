@@ -1,0 +1,3 @@
+{"code":"E0106","severity":"error","file":"main.bh","line":17,"col":7,"start":202,"end":213,"message":"`unit` used where a value is required","notes":[]}
+{"code":"E0107","severity":"error","file":"main.bh","line":17,"col":7,"start":202,"end":213,"message":"unit is not a function pointer","notes":[]}
+{"code":"E0201","severity":"error","file":"main.bh","line":17,"col":12,"start":207,"end":211,"message":"Timer has no field `mono`","notes":[]}

@@ -1,0 +1,9 @@
+use time;
+
+fn secret() -> u64 provider {
+  ret time.mono();
+}
+
+fn ordinary_builtin() -> u64 {
+  ret time.mono();
+}

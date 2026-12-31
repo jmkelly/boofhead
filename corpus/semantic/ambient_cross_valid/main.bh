@@ -1,0 +1,12 @@
+use lib.helper;
+
+fn root_provider() -> u64 provider {
+  ret helper.secret();
+}
+
+fn main() -> i32 {
+  let _a: u64 = helper.secret();
+  let _b: u64 = root_provider();
+  let _c: u64 = helper.chain(1);
+  ret 0;
+}
