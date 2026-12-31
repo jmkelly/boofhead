@@ -1,4 +1,5 @@
 import BoofheadLean.Affine
+import BoofheadLean.Capability
 import BoofheadLean.Regions
 import BoofheadLean.Views
 import BoofheadLean.Concurrency
@@ -9,3 +10,5 @@ import BoofheadLean.VecRuntime
 import BoofheadLean.Optimizer
 import BoofheadLean.Semantics
 import BoofheadLean.Interpreter
+import BoofheadLean.PushRuntime
+import BoofheadLean.TaskStack

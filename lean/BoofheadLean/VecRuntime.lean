@@ -109,6 +109,91 @@ def Heap.free (h : Heap) (p : Nat) : Heap :=
 def Heap.liveAt (h : Heap) (p : Nat) : Bool :=
   if p = 0 then false else decide (p ∈ h.live)
 
+/-- Heap well-formedness used by the universal push theorem: live ids are
+    unique, strictly below the next fresh id, `next` is positive, and `NULL`
+    is never in the live set. These facts hold for the empty heap and are
+    preserved by allocation and free. -/
+def Heap.WellFormed (h : Heap) : Prop :=
+  h.live.Nodup ∧ (∀ p ∈ h.live, p < h.next) ∧ 1 ≤ h.next ∧ 0 ∉ h.live
+
+theorem Heap.wellFormed_empty : Heap.empty.WellFormed := by
+  simp [Heap.WellFormed, Heap.empty]
+
+theorem Heap.alloc_wellFormed {h : Heap} (wf : h.WellFormed) :
+    h.alloc.2.WellFormed := by
+  obtain ⟨nodup, bound, pos, hzero⟩ := wf
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · show (h.next :: h.live).Nodup
+    exact List.nodup_cons.mpr ⟨by
+      intro hmem
+      have := bound h.next hmem
+      omega, nodup⟩
+  · intro p hp
+    change p ∈ h.next :: h.live at hp
+    rcases List.mem_cons.mp hp with rfl | hp
+    · change h.next < h.next + 1
+      omega
+    · have := bound p hp
+      change p < h.next + 1
+      omega
+  · change 1 ≤ h.next + 1
+    omega
+  · intro hp
+    change 0 ∈ h.next :: h.live at hp
+    rcases List.mem_cons.mp hp with h0 | hmem
+    · omega
+    · exact hzero hmem
+
+theorem Heap.free_wellFormed {h : Heap} (wf : h.WellFormed) (p : Nat) :
+    (h.free p).WellFormed := by
+  obtain ⟨nodup, bound, pos, hzero⟩ := wf
+  by_cases hp : p = 0
+  · simpa [Heap.free, hp] using (⟨nodup, bound, pos, hzero⟩ : h.WellFormed)
+  · have hnext : (h.free p).next = h.next := by simp [Heap.free, hp]
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simp only [Heap.free, hp, if_false]
+      exact nodup.erase p
+    · intro q hq
+      rw [hnext]
+      simp only [Heap.free, hp, if_false] at hq
+      exact bound q (List.mem_of_mem_erase hq)
+    · rw [hnext]
+      exact pos
+    · intro hq
+      simp only [Heap.free, hp, if_false] at hq
+      exact hzero (List.mem_of_mem_erase hq)
+
+theorem Heap.liveAt_of_mem {h : Heap} {p : Nat} (wf : h.WellFormed)
+    (hp : p ∈ h.live) : h.liveAt p = true := by
+  have h0 : p ≠ 0 := fun hp0 => wf.2.2.2 (hp0 ▸ hp)
+  simp [Heap.liveAt, hp, h0]
+
+theorem Heap.liveAt_of_not_mem {h : Heap} {p : Nat} (hp : p ∉ h.live) :
+    h.liveAt p = false := by
+  by_cases h0 : p = 0
+  · simp [Heap.liveAt, h0]
+  · simp [Heap.liveAt, hp, h0]
+
+theorem Heap.liveAt_alloc_fresh {h : Heap} (wf : h.WellFormed) :
+    h.alloc.2.liveAt h.next = true := by
+  have hpos := wf.2.2.1
+  have hne : h.next ≠ 0 := by omega
+  simp [Heap.alloc, Heap.liveAt, hne]
+
+theorem Heap.liveAt_alloc_old {h : Heap} {p : Nat} (wf : h.WellFormed)
+    (hp : p ∈ h.live) : h.alloc.2.liveAt p = true := by
+  have hwf := Heap.alloc_wellFormed wf
+  have hmem : p ∈ h.alloc.2.live := by simp [Heap.alloc, hp]
+  exact Heap.liveAt_of_mem hwf hmem
+
+theorem Heap.liveAt_free_of_ne {h : Heap} {p q : Nat} (hne : q ≠ p) :
+    (h.free p).liveAt q = h.liveAt q := by
+  by_cases hp : p = 0
+  · simp [Heap.free, hp]
+  · by_cases hq : q = 0
+    · simp [Heap.liveAt, hq]
+    · simp [Heap.free, hp, Heap.liveAt, hq, hne]
+
 theorem Heap.liveAt_zero (h : Heap) : h.liveAt 0 = false := rfl
 
 theorem Heap.free_zero (h : Heap) : h.free 0 = h := by simp [Heap.free]
@@ -116,6 +201,29 @@ theorem Heap.free_zero (h : Heap) : h.free 0 = h := by simp [Heap.free]
 theorem Heap.liveAt_free_self (h : Heap) (hnd : h.live.Nodup) {p : Nat}
     (hp : p ≠ 0) : (h.free p).liveAt p = false := by
   simp [Heap.free, Heap.liveAt, hp, hnd.not_mem_erase]
+
+theorem Heap.liveAt_free_alloc_fresh {h : Heap} (wf : h.WellFormed) (p : Nat)
+    (hp : p = 0 ∨ h.liveAt p = true) :
+    ((h.alloc.2).free p).liveAt h.next = true := by
+  have hne : h.next ≠ p := by
+    by_cases hp0 : p = 0
+    · rw [hp0]
+      have := wf.2.2.1
+      omega
+    · have hl : h.liveAt p = true := hp.resolve_left hp0
+      unfold Heap.liveAt at hl
+      simp [hp0] at hl
+      have hlt := wf.2.1 p hl
+      omega
+  rw [Heap.liveAt_free_of_ne hne]
+  exact Heap.liveAt_alloc_fresh wf
+
+theorem Heap.liveAt_free_alloc_old {h : Heap} (wf : h.WellFormed) (p : Nat) :
+    ((h.alloc.2).free p).liveAt p = false := by
+  by_cases hp0 : p = 0
+  · subst hp0
+    exact Heap.liveAt_zero _
+  · exact Heap.liveAt_free_self h.alloc.2 (Heap.alloc_wellFormed wf).1 hp0
 
 /-- Scalar locals and vector variables (by reflected id) plus the heap.
     Every scalar binding produced by the semantics is a uint64 value
@@ -244,6 +352,122 @@ def VecProgram.get : VecProgram → FnName → VFunc
   | p, .withCap => p.withCap
   | p, .push => p.push
   | p, .release => p.release
+
+def verifiedGrowCap : VFunc :=
+  { params := [{ id := 0, kind := .scalar }],
+    body := [
+      (.ite (.eq (.var 0) (.lit 0))
+        [
+          (.ret (some (.lit 8)))
+        ]
+        []),
+      (.ite (.gt (.var 0) (.div (.lit 18446744073709551615) (.lit 2)))
+        [
+          .oom
+        ]
+        []),
+      (.ret (some (.mul (.var 0) (.lit 2))))
+    ] }
+
+def verifiedBytesFor : VFunc :=
+  { params := [{ id := 0, kind := .scalar }, { id := 1, kind := .scalar }],
+    body := [
+      (.ite (.or (.eq (.var 0) (.lit 0)) (.eq (.var 1) (.lit 0)))
+        [
+          (.ret (some (.lit 0)))
+        ]
+        []),
+      (.ite (.gt (.var 0) (.div (.lit 18446744073709551615) (.var 1)))
+        [
+          .oom
+        ]
+        []),
+      (.ret (some (.mul (.var 0) (.var 1))))
+    ] }
+
+def verifiedReserve : VFunc :=
+  { params := [{ id := 0, kind := .vecRef }, { id := 1, kind := .scalar }, { id := 2, kind := .scalar }],
+    body := [
+      (.declScalar 3 none),
+      (.declScalar 4 none),
+      (.ite (.or (.not (.vecVar 0)) (.le (.var 1) (.field 0 .cap)))
+        [
+          (.ret none)
+        ]
+        []),
+      (.setScalar 3 (.call2 .bytesFor (.var 1) (.var 2))),
+      (.alloc 4 (.ternary (.var 3) (.var 3) (.lit 1))),
+      (.ite (.and (.and (.field 0 .len) (.var 2)) (.field 0 .data))
+        [
+          (.memcpy (.var 4) (.field 0 .data) (.call2 .bytesFor (.field 0 .len) (.var 2)))
+        ]
+        []),
+      (.free (.field 0 .data)),
+      (.setField 0 .data (.var 4)),
+      (.setField 0 .cap (.var 1))
+    ] }
+
+def verifiedWithCap : VFunc :=
+  { params := [{ id := 0, kind := .scalar }, { id := 1, kind := .scalar }],
+    body := [
+      (.declVec 2),
+      (.setField 2 .data (.lit 0)),
+      (.setField 2 .len (.lit 0)),
+      (.setField 2 .cap (.lit 0)),
+      (.callVoid .reserve [(.addr 2), (.var 0), (.var 1)]),
+      (.ret (some (.vecVar 2)))
+    ] }
+
+def verifiedPush : VFunc :=
+  { params := [{ id := 0, kind := .vecRef }, { id := 1, kind := .scalar }, { id := 2, kind := .scalar }],
+    body := [
+      (.declScalar 3 none),
+      (.ite (.not (.vecVar 0))
+        [
+          (.ret none)
+        ]
+        []),
+      (.ite (.eq (.field 0 .len) (.field 0 .cap))
+        [
+          (.callVoid .reserve [(.vecVar 0), (.call1 .growCap (.field 0 .cap)), (.var 2)])
+        ]
+        []),
+      (.setScalar 3 (.var 2)),
+      (.ite (.and (.var 3) (.var 1))
+        [
+          (.memcpy (.add (.field 0 .data) (.mul (.field 0 .len) (.var 2))) (.var 1) (.var 2))
+        ]
+        []),
+      (.setField 0 .len (.add (.field 0 .len) (.lit 1)))
+    ] }
+
+def verifiedRelease : VFunc :=
+  { params := [{ id := 0, kind := .vecRef }],
+    body := [
+      (.ite (.not (.vecVar 0))
+        [
+          (.ret none)
+        ]
+        []),
+      (.free (.field 0 .data)),
+      (.setField 0 .data (.lit 0)),
+      (.setField 0 .len (.lit 0)),
+      (.setField 0 .cap (.lit 0))
+    ] }
+
+/-- The canonical reflected runtime program that the universal runtime
+    theorems are proved against. `tools/lean_check.py` reflects the real
+    emitted C bodies into `BoofheadEmitted.emittedVecProgram`; the generated
+    module proves that definition is structurally equal to this program
+    (`emittedVecProgram_eq_verified`), so the theorems below apply to the
+    emitted C rather than a hand-written copy alone. -/
+def verifiedVecProgram : VecProgram :=
+  { growCap := verifiedGrowCap
+    bytesFor := verifiedBytesFor
+    reserve := verifiedReserve
+    withCap := verifiedWithCap
+    push := verifiedPush
+    release := verifiedRelease }
 
 /- Semantics -/
 

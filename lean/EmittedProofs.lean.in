@@ -303,3 +303,42 @@ theorem emitted_with_cap_four :
   unfold runWithCap
   vec_red
   simp [wrapU64]
+
+/-- Universal shape/liveness invariant for the real emitted `push` C body.
+    The generated `emittedVecProgram` is structurally equal to the canonical
+    `verifiedVecProgram` (`hprog`); the heavy component proofs live in
+    `BoofheadLean.PushRuntime`. A natural `push` from a valid vector handle
+    and well-formed heap returns a vector with `len' = len + 1`,
+    `len' <= cap' <= U64Max`, live data and a well-formed heap; no-growth
+    keeps the heap/data, growth strictly grows capacity, moves to fresh data
+    and frees the old id. -/
+def emittedRunPushAt (fuel : Nat) (v : Vec) (h : Heap) (esize : Nat) : Res :=
+  (emittedVecProgram.push).run emittedVecProgram fuel
+    [.vecRef 0 v, .num 1, .num esize] (vecState v h)
+
+theorem emitted_push_preserves_shape (fuel : Nat) (v : Vec) (h : Heap) (esize : Nat)
+    (st : VState)
+    (hlen : v.len ≤ v.cap) (hcap : v.cap ≤ U64Max)
+    (hwell : h.WellFormed)
+    (hhandle : BoofheadLean.PushRuntime.vecHandleValid h v)
+    (hres : emittedRunPushAt (fuel + 3) v h esize = .ret st (.num 0)) :
+    ∃ v', st.vecs 0 = some v' ∧
+      v'.len = v.len + 1 ∧
+      v'.len ≤ v'.cap ∧
+      v'.cap ≤ U64Max ∧
+      v.cap ≤ v'.cap ∧
+      st.heap.WellFormed ∧
+      st.heap.liveAt v'.data = true ∧
+      (v.len < v.cap →
+        v' = { v with len := v.len + 1 } ∧ st.heap = h) ∧
+      (v.len = v.cap →
+        v.cap < v'.cap ∧ v'.data = h.next ∧
+        st.heap = (h.alloc.2).free v.data ∧
+        st.heap.liveAt v.data = false) := by
+  have hprog : emittedVecProgram = verifiedVecProgram := rfl
+  have hresV : BoofheadLean.PushRuntime.runPushAt (fuel + 3) v h esize = .ret st (.num 0) := by
+    unfold emittedRunPushAt at hres
+    rw [hprog] at hres
+    simpa [BoofheadLean.PushRuntime.runPushAt, verifiedVecProgram] using hres
+  exact BoofheadLean.PushRuntime.verified_push_preserves_shape fuel v h esize st
+    hlen hcap hwell hhandle hresV
