@@ -51,10 +51,11 @@ compiler change that compiles itself.
 
 ### M5. Loop budget
 
-Done. Gate G6, `python3 tools/g6.py --record`, `gates/G6.txt`, five runs with spread
-and peak RSS. Two of four budgets were met: corpus 7.93s against 10 and 14,548 lines
-against 25k; the self-compile at 20.6s and the loop at 28.4s missed, 94 percent `cc -O2`,
-so M6 re-records it on the native path.
+Done. This paragraph is the historical M5 record from `python3 tools/g6.py --record`
+before M6 re-recorded it, not the current `gates/G6.txt`: five runs with spread and peak
+RSS. Two of four budgets were met: corpus 7.93s against 10 and 14,548 lines against 25k;
+the self-compile at 20.6s and the loop at 28.4s missed, 94 percent `cc -O2`, so M6
+re-records it on the native path.
 
 ### M6. Native backend
 
@@ -188,4 +189,4 @@ These are the G6 targets on the compiler's own source.
 
 ## Stop line
 
-M0 through M12 are implemented; M8 and M9 miss acceptance and M12 closes with the G20 refusal, as the record says; channels, `select`, and cancellation stay unscheduled.
+M0 through M12 are implemented; M8 misses acceptance and M12 closes with the G20 refusal, as the record says; channels, `select`, and cancellation stay unscheduled.

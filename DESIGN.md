@@ -75,9 +75,10 @@ Not a proof. Each claim, and where it is checked.
 - **No undefined behaviour.** No pointer arithmetic, no uninitialised value, no
   `unsafe`, no FFI, and no wrapping unless requested. Every runtime fault is a fixed
   trap.
-- **No data races.** Version 1 runs a fixed thread pool for `par` kernels and one
-  thread per `task.spawn`. A task boundary admits only moved, copied, and immutable
-  values, so no location reachable from two tasks is mutable.
+- **No data races.** Version 1 runs a fixed thread pool for `par` kernels. At worker
+  counts above one, each `task.spawn` runs on its own thread; at `W=1` a thread-local
+  scheduler runs the root and tasks on the calling thread. A task boundary admits only
+  moved, copied, and immutable values, so no location reachable from two tasks is mutable.
 
 The one implementation dependency is stack exhaustion. The runtime checks it and traps
 T0005 rather than dying from a signal.

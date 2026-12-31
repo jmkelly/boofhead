@@ -72,7 +72,7 @@ fn system_now(s: view ClockState) -> u64 provider {
 the function node and `FuncRec` carries `provider_fn`. Provider functions emit and run
 exactly like ordinary functions. The suffix has no ABI effect.
 
-The checker enforces three local rules for every declaration, with no flag:
+The checker enforces four local rules for every declaration, with no flag:
 
 1. Code outside `main` and `provider` bodies may not call the effectful library
    modules `io`, `os`, `time`, `rand`, `par`, and `task` directly. `main` is the entry
