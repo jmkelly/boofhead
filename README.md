@@ -105,7 +105,7 @@ fn main() -> i32 {
 ```
 
 Memory is freed by scope. A `region` block frees everything allocated inside it at
-once, which is the only deallocation primitive in the language. The sketch below is
+once, which is the only automatic deallocation primitive; `vec.release`, `buf.release`, and `map.release` consume a container to reclaim its storage early. The sketch below is
 illustrative. It leaves `read_request` and `handle` undefined on purpose.
 
 ```boofhead
@@ -126,7 +126,7 @@ receive capabilities as parameters or struct fields, and `provider` names are on
 visible to `main` and other providers. There is no `async`, lock, atomic, or cancellation; blocking
 I/O parks the task stack, `io.read_deadline` returns a timeout value, and `--deny=nondet`
 rejects `io`. The library adds `str.scan`, `str.trim`, `str.lines`, `str.split`, and
-`byte`, and a trap prints up to sixteen call frames. `--target` checks the C emitter's
+`byte`, and a trap prints up to 15 call frames. `--target` checks the C emitter's
 ELF artifact for `x86_64-linux`, `aarch64-linux`, or `riscv64-linux`; `--emit=asm` is
 the x86-64 Linux development backend. G20 refused the parallel authoring gate on first-attempt cost, so channels,
 `select`, and cancellation stay unscheduled.

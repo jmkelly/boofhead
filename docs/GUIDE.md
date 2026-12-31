@@ -13,7 +13,7 @@ SPEC.md wins where this guide and SPEC.md disagree. eval/manual.md is a smaller 
 - There is no `unsafe` escape hatch.
 - There are no closures and no detached tasks. `par.*` joins before returning, and
   `task.spawn` returns a handle joined by `task.join` or at region exit.
-- Every trap is specified. A trap writes its line plus up to sixteen frame lines to stderr and exits 101.
+- Every trap is specified. A trap writes its line plus up to 15 frame lines to stderr and exits 101.
 - The same source and flags give the same output.
 - `fn main() -> i32` defines the program. Its return value is the exit code.
 
@@ -48,7 +48,7 @@ Arrays, structs, enums, `Opt`, and `Res` values are copy-shaped when every compo
 | Type | Meaning |
 | --- | --- |
 | `str` | Immutable bytes with a length. Indexing gives one `u8` byte. |
-| `Vec[T]` | A growable owned run of `T` in a region. |
+| `Vec[T]` | A growable owned run of `T` in heap storage outside the region arena, linked to a region. |
 | `Map[K, V]` | An owned ordered map from `K` to `V`. Iteration uses ascending keys. |
 | `Buf` | Growable owned bytes. `buf.str` copies the bytes out as a `str`; `buf.view` lends a non-copying `str` for one statement and `buf.truncate` shortens it. |
 | `Frozen[T]` | A read-only handle over a frozen container. `mem.freeze` consumes the container and returns it. |
@@ -269,7 +269,7 @@ None means the module raises no trap of its own in this table.
 | Module | Functions | Trap |
 | --- | --- | --- |
 | `vec` | `init`, `with_cap`, `push`, `pop`, `clear`, `insert`, `remove`, `take`, `copy`, `reserve`, `shrink`, `release` | T0001 from `insert` or `remove` past the end |
-| `map` | `init`, `with_cap`, `get`, `set`, `del`, `has`, `clear`, `keys`, `shrink`, `release` | none |
+| `map` | `init`, `get`, `set`, `del`, `has`, `clear`, `keys`, `shrink`, `release` | none |
 | `buf` | `init`, `push`, `push_str`, `push_u64`, `push_i64`, `push_f64`, `clear`, `str`, `shrink`, `release`, `take_str` | none |
 | `str` | `eq`, `cmp`, `sub`, `from_bytes`, `find`, `scan`, `trim`, `lines`, `split`, `parse_i64`, `parse_u64`, `parse_f64`, `hash`, `utf8_valid` | T0001 from `sub` or `scan` past the end |
 | `byte` | `is_digit`, `is_alpha`, `is_alnum`, `is_space`, `is_upper`, `is_lower`, `to_lower`, `to_upper`, `hex_value` | none |

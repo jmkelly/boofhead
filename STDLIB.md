@@ -24,7 +24,8 @@ a line in the manual a solver must read inside its attempt.
 
 ## 2. What exists
 
-Thirteen builtin modules and 101 functions, all of them C text in
+Fifteen builtin modules and 119 functions in the SPEC.md 10.2 table on 2026-12-31 (118
+once issue #47 removes `map.with_cap`), all of them C text in
 `selfhost/runtime_text.bh` pasted into the one translation unit.
 `compiler/CONTRACT.md` holds the signatures and `selfhost/library.bh` resolves a call
 from a name table; the rest of the runtime is core allocation, traps, checked arithmetic, and number text.
@@ -36,9 +37,9 @@ cheapest tier here, and Section 4 prices the others by the step above it.
 ## 3. The measured demand
 
 Two consumers were counted. The forty reference solutions in `eval/tasks/`, which are
-3,967 lines, and the compiler's 24,810 source lines by the `tools/g6.py` count
-(excluding the runtime and grammar texts and the probes), the figure `ROADMAP.md`
-budgets.
+3,967 lines, and the compiler's 29,597 source lines by the `tools/g6.py` count
+(excluding the runtime and grammar texts and the probes), against the `ROADMAP.md`
+budget of 31k lines.
 
 Every reference solution reads all of stdin, splits text, and prints. What they call:
 
@@ -97,9 +98,9 @@ and the probes): `buf.push_str` 1,052, `str.eq` 976, `vec.push` 259, `vec.with_c
 writes small byte helpers of its own, the lexer's `is_digit` among them.
 
 The third number is the delivery surface. `eval/manual.md` is 240 lines with a hard
-budget, and its library table is 9 rows and 14 lines. The primed pilot solved 10 of 10 on
+budget, and its library table is 8 rows and 11 lines including the heading. The primed pilot solved 10 of 10 on
 the first attempt at 17,384 tokens per task, against 43,116 on the unprimed attempts that
-finished. The library's real budget is 14 lines of a 240 line document that has to be
+finished. The library's real budget is 11 lines of a 240 line document that has to be
 read inside the attempt.
 
 The A1 re-run on 2026-12-15 put the same ten tasks at three trials: 30 of 30 first
@@ -186,7 +187,7 @@ forever, on every target, in both backends, and under `strict.py`. Time buys the
 version and nothing unbuilds it.
 
 Attention is the budget that does not grow. The manual is 240 lines and the library table
-is 14 of them, and the pilot's 10 of 10 came from a document a solver could finish
+is 11 of them, and the pilot's 10 of 10 came from a document a solver could finish
 reading inside one attempt. Each new function is a line competing with the ten compile
 errors that pilot needed.
 
@@ -242,9 +243,6 @@ already links, and the front end never reads its body.
 | `SPEC.md` | 10.2 gains the rows and the `byte` module, 10.3 gains the scan and separator rules, and 10.6 loses whatever the tier rule now admits |
 | `compiler/CONTRACT.md` | the signature table gains the rows and the runtime section gains the symbols |
 | `eval/manual.md` | the library table gains the calls inside its 240 line budget, and the ten errors keep their lines |
-| `ROADMAP.md` | M9's unscheduled list names the tier rule, and A1 is recorded beside the authoring record |
-| `HANDOFF.md` | the open work names the batch as one item |
-| `DESIGN.md` | the rejected table gains the Boofhead written standard library and its reason |
 
 ## 9. The open decision
 
