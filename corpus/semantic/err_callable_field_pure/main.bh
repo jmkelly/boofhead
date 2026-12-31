@@ -1,0 +1,20 @@
+struct State {
+  x: u64
+}
+
+struct Obj {
+  state: State,
+  now: fn(view State) -> u64
+}
+
+fn read_state(s: view State) -> u64 {
+  ret s.x;
+}
+
+fn pure_read(obj: Obj) -> u64 pure {
+  ret obj.now(obj.state);
+}
+
+fn main() -> i32 {
+  ret 0;
+}

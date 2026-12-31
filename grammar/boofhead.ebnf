@@ -69,6 +69,8 @@ primary     = INT | FLOAT | STR | BYTE | "true" | "false" | "()"
             | "(" expr ")"
             | call_expr | struct_lit | variant_lit | array_lit
             | UIDENT | IDENT .
+(* `a.b(...)` is a module-qualified call unless `a` resolves to a local binding or
+   parameter, in which case it calls the function-pointer field `b` of that value. *)
 call_expr   = IDENT "." ( IDENT | "set" ) "(" arg_list ")"
             | IDENT "(" arg_list ")" .
 arg_list    = ( arg "," )* .

@@ -270,6 +270,9 @@ def check_examples(modules):
         for used in re.findall(r"^use ([a-z.]+);$", src, re.M):
             check(used in modules, f"{name} imports a declared module", used)
 
+        bindings = set(re.findall(
+            r"\b([a-z_][a-z0-9_]*)\s*:\s*(?:view\s+|mut\s+)?(?:[A-Za-z_]|\[)", src
+        ))
         for lineno, line in enumerate(src.splitlines(), 1):
             s = line.strip()
             if not s:
@@ -294,8 +297,8 @@ def check_examples(modules):
             for m in re.finditer(r"([A-Za-z_][A-Za-z0-9_]*)\.([a-z][A-Za-z0-9_]*)\s*\(", s):
                 recv = m.group(1)
                 check(
-                    recv in modules,
-                    f"{name}:{lineno} method style call",
+                    recv in modules or recv in bindings,
+                    f"{name}:{lineno} method style call on unknown receiver",
                     f"{recv}.{m.group(2)}()",
                 )
 

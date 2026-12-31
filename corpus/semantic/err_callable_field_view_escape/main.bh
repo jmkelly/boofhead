@@ -1,0 +1,17 @@
+use buf;
+
+struct Sink {
+  take: fn(view str) -> u64
+}
+
+fn length(s: view str) -> u64 {
+  ret s.len;
+}
+
+fn feed(b: mut Buf, sink: Sink) -> u64 {
+  ret sink.take(buf.view(b));
+}
+
+fn main() -> i32 {
+  ret 0;
+}

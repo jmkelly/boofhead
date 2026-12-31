@@ -14,9 +14,8 @@ fn real_now(s: view ClockState) -> u64 provider {
   ret s.base + time.mono();
 }
 
-fn read_clock(clock: Clock) -> u64 {
-  let now: fn(view ClockState) -> u64 = clock.now;
-  ret now(clock.state);
+fn read_clock(clock: view Clock) -> u64 {
+  ret clock.now(clock.state);
 }
 
 fn main() -> i32 {

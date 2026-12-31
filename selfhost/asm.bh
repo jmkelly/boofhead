@@ -4016,7 +4016,10 @@ fn gen_indirect(a: mut Asm, id: u32, t: Target) -> unit {
     call store_slot_q(mut a, slot_of_argptr(mut a, arg_key(id, i)), 0, "%rax");
     set i = i + 1;
   }
-  if program.has_binding(a.p, id as u64) {
+  if t.callee != 0 {
+    call addr(mut a, t.callee);
+    call load_ptr_q(mut a, "%rax", 0, "%r11");
+  } else if program.has_binding(a.p, id as u64) {
     let b: Bind = program.binding_of(a.p, id as u64);
     let off: u64 = slot_of_binding(mut a, b);
     if b.decl == decl_let {

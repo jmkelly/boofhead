@@ -1,0 +1,19 @@
+struct State {
+  x: u64
+}
+
+struct Obj {
+  state: State,
+  both: fn(mut State, view State) -> u64
+}
+
+fn both(a: mut State, b: view State) -> u64 {
+  set a.x = a.x + 1;
+  ret a.x + b.x;
+}
+
+fn main() -> i32 {
+  let obj: Obj = Obj { state: State { x: 1 }, both: both };
+  let r: u64 = obj.both(mut obj.state, obj.state);
+  ret r as i32;
+}

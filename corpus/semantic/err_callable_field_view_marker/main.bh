@@ -1,0 +1,18 @@
+struct State {
+  x: u64
+}
+
+struct Obj {
+  state: State,
+  now: fn(view State) -> u64
+}
+
+fn read_state(s: view State) -> u64 {
+  ret s.x;
+}
+
+fn main() -> i32 {
+  let obj: Obj = Obj { state: State { x: 1 }, now: read_state };
+  let r: u64 = obj.now(mut obj.state);
+  ret r as i32;
+}

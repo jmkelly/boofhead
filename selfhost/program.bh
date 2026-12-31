@@ -114,6 +114,7 @@ struct Target {
   name: str,
   func: u32,
   ty: u32,
+  callee: u32,
   inst: [u32; 3],
   ninst: u32,
   copies: u32

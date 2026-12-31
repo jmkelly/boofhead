@@ -33,12 +33,30 @@ emitter gives a `ty_view` parameter a `const T *` or `T *` spelling so a functio
 pointer typedef matches the actual C prototype. The native backend applies the same
 derived modes when it prepares indirect-call arguments.
 
-Callable-field syntax such as `clock.now()` was deferred. `IDENT.IDENT(...)` is
-currently the module-qualified call form in the parser and checker, and `nk_call`
-stores a module and name rather than a callee expression. Resolving it as a field
-first would need name resolution in the parser or a new call target carrying a field
-place, plus matching changes in both backends. The spike uses a local function-value
-binding (`let now: fn(view ClockState) -> u64 = clock.now; now(clock.state)`) instead.
+### Callable struct fields
+
+A struct field whose type is `fn(...) -> R` can be called directly:
+
+```boofhead
+fn read_clock(clock: view Clock) -> u64 {
+  ret clock.now(clock.state);
+}
+
+fn advance_clock(clock: mut Clock) -> u64 {
+  ret clock.tick(mut clock.state);
+}
+```
+
+The parser keeps the existing `IDENT "." IDENT "(" args ")"` shape, so the grammar
+does not change. The resolution rule is deterministic and lexical: if the first
+identifier resolves to a local binding or parameter in the current scope, the call is
+a callable field access; otherwise it is a module-qualified call as before. A variable
+in scope therefore wins over an imported module with the same prefix; if the field
+lookup fails, the checker reports a field error and does not retry as a module call.
+The checker synthesises a field-expression node for the callee and records it on the
+indirect target, so it reuses the ordinary field checker, the same mode-checked
+indirect-call path, and the ordinary C and native callee loads. Arguments are
+explicit; there is no implicit receiver injection.
 
 ### Provider marker and ambient denial
 
@@ -91,31 +109,37 @@ Exact diagnostics:
 | E0212 | root `main` call or function value | `` root `main` cannot be called or used as a function value under `--deny=ambient` `` |
 
 Mode misuse reuses existing codes: `E0101` for a marker mismatch or non-place
-argument, `E0402` for a mut/view alias conflict in one indirect call, and `E0605` for
-an indirect call inside `pure`. Default mode emits none of E0210, E0211, or E0212.
+argument, `E0402` for a mut/view alias conflict in one indirect call, `E0313` for a
+buffer view escaping, and `E0605` for an indirect call inside `pure`. These checks
+apply equally to local function-value calls and callable-field calls. Default mode
+emits none of E0210, E0211, or E0212.
 
 ## Files changed
 
-Compiler source (about 208 insertions and 49 deletions across `selfhost/`):
+Compiler source (about 293 insertions and 57 deletions across `selfhost/` from the
+branch base):
 
 | File | Work |
 | --- | --- |
 | `selfhost/ast.bh` | `flag_provider` bit and node comment |
 | `selfhost/tokens.bh` | `provider` keyword table and lexer branch |
 | `selfhost/parser.bh` | provider suffix; optional modes in fn-pointer parameter types |
-| `selfhost/program.bh` | `FuncRec.provider_fn` |
-| `selfhost/checker.bh` | type-mode wrapping, indirect-call mode checks, ambient rules, E0210/E0211/E0212 |
-| `selfhost/codegen.bh` | pointer spelling for `ty_view` fn-pointer parameters; indirect argument modes |
-| `selfhost/asm.bh` | indirect-call argument modes |
+| `selfhost/program.bh` | `FuncRec.provider_fn`; indirect `Target.callee` node id |
+| `selfhost/checker.bh` | type-mode wrapping, indirect-call mode checks, ambient rules, E0210/E0211/E0212, callable-field resolution and probe |
+| `selfhost/codegen.bh` | pointer spelling for `ty_view` fn-pointer parameters; indirect argument modes; field-callee emission |
+| `selfhost/asm.bh` | indirect-call argument modes; field-callee address load |
 | `selfhost/fmt.bh` | print type modes and provider suffix |
 | `selfhost/main.bh` | `--deny=ambient` flag on check/build/run/test and checker plumbing |
 | `selfhost/grammar.bh`, `selfhost/grammar_text.bh` | new code rows and regenerated EBNF |
 
-Support and documentation: `SPEC.md` (keyword, grammar, Sections 5.5, 9.1, 14,
+Support and documentation: `SPEC.md` (keyword, grammar, Sections 5.5, 6.8, 9.1, 14,
 Appendix C), `grammar/boofhead.ebnf`, `README.md`, `compiler/DECISIONS.md`,
 `selfhost/PORT.md`, `tools/speclint.py`, `tools/corpus.py`, `tools/g8.py`,
-`tools/examples.py`, `examples/di_clock.bh`, and eleven corpus cases (six ambient,
-one positive fn-pointer mode case, four fn-pointer negative cases).
+`tools/examples.py`, `examples/di_clock.bh`, and eighteen corpus cases (six ambient,
+one positive fn-pointer mode case, four fn-pointer negative cases, two callable-field
+positive cases, and five callable-field negative cases). The speclint example check
+now accepts a method-style call only when the receiver is an imported module or a
+name declared in the example.
 
 ## Build and run commands
 
@@ -129,6 +153,13 @@ build/boofhead-selfhost check examples/di_clock.bh
 build/boofhead-selfhost check --deny=ambient examples/di_clock.bh
 build/boofhead-selfhost run --deny=ambient examples/di_clock.bh
 build/boofhead-selfhost run --emit=asm --deny=ambient examples/di_clock.bh
+build/boofhead-selfhost run corpus/semantic/callable_field/main.bh
+build/boofhead-selfhost run corpus/semantic/callable_field_shadow/main.bh
+build/boofhead-selfhost check corpus/semantic/err_callable_field_alias/main.bh
+build/boofhead-selfhost check corpus/semantic/err_callable_field_mut_marker/main.bh
+build/boofhead-selfhost check corpus/semantic/err_callable_field_pure/main.bh
+build/boofhead-selfhost check corpus/semantic/err_callable_field_view_escape/main.bh
+build/boofhead-selfhost check corpus/semantic/err_callable_field_view_marker/main.bh
 ```
 
 Positive and negative checks with that stage-1 binary:
@@ -169,20 +200,26 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
   The negative files exit 1 through `build`, `run`, and `test` with `--deny=ambient`.
 - Positive injected capability `ambient_valid` passes check and run in both default
   and ambient mode.
-- Corpus run: 207 of 207 cases passed through the stage-1 compiler, including the new
-  ambient and fn-pointer mode cases. The 207 count is the existing 196 plus eleven new
-  cases. No existing case changed its diagnostics or stdout.
-- Filtered native G7 for `fnptr_modes`, the six ambient cases, and `di_clock`: all
-  agreed with the C backend and none was unsupported.
+- Callable-field cases: `callable_field` checks view and mut direct field calls,
+  keeps a local function-value path, and prints `fields ok`. `callable_field_shadow`
+  shadows the imported `time` module with a local `Timer` binding and still prints
+  `9` while another function calls `time.mono`. The negative cases reject a missing
+  `mut` marker, a `mut` marker on a view parameter, a mut/view alias conflict, a pure
+  call through a field, and a buffer view escaping through a field call.
+- Corpus run: 214 of 214 cases passed through the stage-1 compiler, including the new
+  ambient, fn-pointer mode, and callable-field cases. The 214 count is the existing
+  196 plus eighteen new cases. No existing case changed its diagnostics or stdout.
+- Filtered native G7 for `fnptr_modes`, the callable-field positives, the six ambient
+  cases, and `di_clock`: all agreed with the C backend and none was unsupported.
 - Filtered strict C (`-Werror`, sanitizers) with `--cc cc` passed for `fnptr_modes`,
-  the six ambient cases, and `di_clock`. The first strict attempt caught three
-  negative cases whose unused helper functions tripped `-Werror=unused-function`; the
-  cases now call their helpers from `main`.
+  the callable-field positives, the six ambient cases, and `di_clock`. The first
+  strict attempt caught three negative cases whose unused helper functions tripped
+  `-Werror=unused-function`; the cases now call their helpers from `main`.
 - `fmt` is idempotent on the new sources; `examples/di_clock.bh` and
   `corpus/semantic/ambient_valid/main.bh` are canonical after formatting.
 - Bootstrap: `tools/bootstrap.py --check` passes after two regeneration passes; the
   stage-2 and stage-3 native binaries are byte identical. The committed bootstrap grew
-  from 103,903 to 104,490 C lines, with string and binding renumbering across the
+  from 103,903 to 104,706 C lines, with string and binding renumbering across the
   emitted text.
 - `tools/g8.py` reports 54 of 54 spec codes reached, including E0210, E0211, and
   E0212, and the grammar check is stable. It stays at 6 of 8 checks because of pre-existing
@@ -195,13 +232,13 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
 
 ## Authoring cost and observations
 
-`examples/di_clock.bh` is 52 lines and about 367 tokens by the speclint tokenizer.
-A direct-call control with the same fake/production assertions but no injected struct
-is 22 lines and about 117 tokens; deleting the provider adds little, so the capability
-plumbing roughly doubles the small program. The cost is concentrated in declaring the
-state struct and capability struct, writing a production/fake pair for each operation,
-and binding the function-pointer field to a local variable before the call. There is no
-generics, trait, or implicit injection surface, which keeps each step explicit.
+`examples/di_clock.bh` is now 50 lines and about 342 tokens by the speclint
+tokenizer, down from 52 lines and 367 tokens with the local binding form. A direct-call
+control with the same fake/production assertions but no injected struct is 22 lines
+and about 117 tokens; deleting the provider adds little, so the capability plumbing
+still adds roughly 28 lines and 225 tokens. The remaining cost is the state and
+capability structs plus the production/fake function pairs; the call sites are now as
+short as direct calls.
 
 Parser and checker friction was moderate. The AST already had a mode field on
 parameter nodes, but type nodes had no mode slot, so the mode lives in `Node.flags`
@@ -209,9 +246,10 @@ for fn-pointer parameter types and `resolve_type` wraps after resolving the inne
 type. The subtle part was indirect calls: both backends had assumed `mode_none` for
 all function-pointer arguments, and the C `ty_view` spelling was a value type, so the
 C typedef did not match a function with a mode parameter. Fixing those paths was
-about 35 lines across checker, codegen, and asm. The callable-field syntax would have
-touched name resolution, the call target record, and both backends, so it was left
-out.
+about 35 lines across checker, codegen, and asm. Callable fields needed no parser
+change: the checker resolves the first name lexically, synthesises a field expression
+for the callee, stores it on the indirect target, and the two emitters load the
+function pointer from that field before the existing indirect-call sequence.
 
 Compile time for the new example is dominated by the compiler start-up and is not
 distinguishable from noise. A 20 million iteration micro-check comparing a direct
@@ -231,8 +269,10 @@ source-level suffix rather than a module/ABI boundary.
 
 ## Mocked or partial, and remaining work
 
-- Callable-field syntax (`clock.now()`) is not implemented; examples bind the field
-  to a local function value. Supporting it needs a new call form and backend work.
+- Callable fields cover `IDENT.IDENT(args)` where the first name is a local binding or
+  parameter. A chained base such as `holder.clock.now()`, an indexed base such as
+  `clocks[i].now()`, and implicit receiver shorthand are not supported. A local
+  binding always shadows an imported module name in call position.
 - No generics, traits, automatic injection, containers of capabilities, or reflection.
   Capabilities are ordinary nominal structs with function-pointer fields.
 - The ambient check is per call expression, per provider name, and per root `main`
@@ -252,3 +292,4 @@ source-level suffix rather than a module/ABI boundary.
   mode or the ambient rules.
 - `tools/corpus.py` gained a `deny_ambient` marker for the six ambient cases. Full gate
   scripts registered the new example; stale recorded gate files were not re-recorded.
+  The callable-field cases are ordinary acceptance and diagnostic cases in the corpus.

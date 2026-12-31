@@ -2125,7 +2125,10 @@ fn emit_call(g: mut Gen, id: u32) -> str {
       }
       if t.kind == target_indirect {
         let callee: str = "0";
-        if program.has_binding(g.p, id as u64) {
+        if t.callee != 0 {
+          let field: str = place_lvalue(mut g, t.callee);
+          set callee = cat3("(", field, ")");
+        } else if program.has_binding(g.p, id as u64) {
           let b: Bind = program.binding_of(g.p, id as u64);
           set callee = binding_ref(mut g, b);
         }

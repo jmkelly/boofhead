@@ -1,0 +1,1 @@
+{"code":"E0402","severity":"error","file":"main.bh","line":17,"col":40,"start":305,"end":314,"message":"a `mut` argument and a view of `obj` in one call","notes":[]}

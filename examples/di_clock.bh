@@ -30,14 +30,12 @@ fn fake_tick(s: mut ClockState) -> u64 {
   ret s.base + s.ticks;
 }
 
-fn read_clock(clock: Clock) -> u64 {
-  let now: fn(view ClockState) -> u64 = clock.now;
-  ret now(clock.state);
+fn read_clock(clock: view Clock) -> u64 {
+  ret clock.now(clock.state);
 }
 
 fn advance_clock(clock: mut Clock) -> u64 {
-  let tick: fn(mut ClockState) -> u64 = clock.tick;
-  ret tick(mut clock.state);
+  ret clock.tick(mut clock.state);
 }
 
 fn main() -> i32 {

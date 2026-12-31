@@ -1,0 +1,22 @@
+use io;
+use time;
+
+struct Timer {
+  mono: fn() -> u64
+}
+
+fn fake_mono() -> u64 {
+  ret 9;
+}
+
+fn module_now() -> u64 {
+  ret time.mono();
+}
+
+fn main() -> i32 {
+  let time: Timer = Timer { mono: fake_mono };
+  let _real: u64 = module_now();
+  let value: u64 = time.mono();
+  call io.print(value, "\n");
+  ret 0;
+}

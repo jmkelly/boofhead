@@ -1,0 +1,45 @@
+use io;
+use test;
+
+struct Op {
+  x: u64,
+  y: u64
+}
+
+struct Machine {
+  op: Op,
+  now: fn(view Op) -> u64,
+  bump: fn(mut Op, u64) -> u64
+}
+
+fn op_now(o: view Op) -> u64 {
+  ret o.x + o.y;
+}
+
+fn op_bump(o: mut Op, by: u64) -> u64 {
+  set o.x = o.x + by;
+  ret o.x;
+}
+
+fn read_direct(m: view Machine) -> u64 {
+  ret m.now(m.op);
+}
+
+fn bump_direct(m: mut Machine, by: u64) -> u64 {
+  ret m.bump(mut m.op, by);
+}
+
+fn read_via_local(m: view Machine) -> u64 {
+  let f: fn(view Op) -> u64 = m.now;
+  ret f(m.op);
+}
+
+fn main() -> i32 {
+  let m: Machine = Machine { op: Op { x: 3, y: 4 }, now: op_now, bump: op_bump };
+  call test.eq_u64(read_direct(m), 7);
+  call test.eq_u64(read_via_local(m), 7);
+  call test.eq_u64(bump_direct(mut m, 5), 8);
+  call test.eq_u64(m.op.x, 8);
+  call io.print("fields ok\n");
+  ret 0;
+}

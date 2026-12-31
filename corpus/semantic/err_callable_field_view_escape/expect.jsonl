@@ -1,0 +1,2 @@
+{"code":"E0101","severity":"error","file":"main.bh","line":12,"col":17,"start":160,"end":171,"message":"a view argument must be a place","notes":[]}
+{"code":"E0313","severity":"error","file":"main.bh","line":12,"col":17,"start":160,"end":171,"message":"a buffer view cannot escape its statement","notes":[]}

@@ -585,6 +585,14 @@ A function name used without a call is a `fn(...) -> T` value: `let cmp: fn(i64,
 -> i32 = cmp_i64;`. There are no closures. Captured state is passed as an explicit
 parameter or stored in a struct.
 
+A call written `a.b(args)` is a module-qualified call when `a` does not resolve to a
+local binding or parameter in scope. When `a` resolves to a local binding or parameter,
+it is a callable field access: `b` MUST name a function-pointer field of the struct type
+of `a`, and the call follows the indirect-call rules, including parameter modes,
+argument markers, exclusivity, view escape, and `pure` restrictions. A local binding
+shadows a module of the same name in call position, and a failed field lookup never
+falls back to a module call.
+
 ---
 
 ## 7. Statements

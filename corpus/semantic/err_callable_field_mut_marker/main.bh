@@ -1,0 +1,19 @@
+struct State {
+  x: u64
+}
+
+struct Obj {
+  state: State,
+  bump: fn(mut State, u64) -> u64
+}
+
+fn bump_state(s: mut State, by: u64) -> u64 {
+  set s.x = s.x + by;
+  ret s.x;
+}
+
+fn main() -> i32 {
+  let obj: Obj = Obj { state: State { x: 1 }, bump: bump_state };
+  let r: u64 = obj.bump(obj.state, 4);
+  ret r as i32;
+}

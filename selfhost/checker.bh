@@ -4716,11 +4716,43 @@ fn in_main_body(st: view Chk, p: view Program) -> bool {
 fn may_use_provider(st: view Chk, p: view Program) -> bool {
   ret in_main_body(st, p) or in_provider_body(st, p);
 }
+fn field_call_span(d: view Diags, n: Node) -> Sp {
+  let from: u64 = n.start + n.text.len;
+  if from > n.end or n.file as u64 >= d.sources.len {
+    ret sp(n);
+  }
+  let hit: Hit = find_sub(d.sources[n.file as u64].data, from, n.end, n.text2);
+  if hit.ok {
+    ret Sp { file: n.file, start: hit.start, end: hit.end };
+  }
+  ret sp(n);
+}
+// A method-like call on a struct field: `base.field(args)`. The base name
+// resolves to a local binding, so this is a callable field, not a module call.
+// The field expression is synthesised so the ordinary place checker, both
+// emitters, and the indirect-call checker share one path.
+fn check_field_call(
+  st: mut Chk, p: mut Program, d: mut Diags, id: u32
+) -> u32 {
+  let n: Node = ast.node(p.ast, id);
+  let bn: u32 = ast.mk(mut p.ast, nk_name, n.file, n.start,
+    n.start + n.text.len);
+  call ast.set_text(mut p.ast, bn as u64, n.text);
+  let fs: Sp = field_call_span(d, n);
+  let fnid: u32 = ast.mk(mut p.ast, nk_field_expr, n.file, fs.start, fs.end);
+  call ast.set_a(mut p.ast, fnid as u64, bn);
+  call ast.set_text(mut p.ast, fnid as u64, n.text2);
+  let fty: u32 = check_field(mut st, mut p, mut d, fnid);
+  ret check_indirect(mut st, mut p, mut d, id, fty, fnid);
+}
 fn check_call(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
   let n: Node = ast.node(p.ast, id);
   if n.text.len > 0 {
+    if lookup_binding(st, n.text).ok {
+      ret check_field_call(mut st, mut p, mut d, id);
+    }
     ret check_qualified_call(mut st, mut p, mut d, id, expected);
   }
   let name: str = n.text2;
@@ -4732,7 +4764,7 @@ fn check_call(
     }
     call add_set(mut st.used, look.b.uid);
     call map.set(mut p.bindings, id as u64, look.b);
-    ret check_indirect(mut st, mut p, mut d, id, look.b.ty);
+    ret check_indirect(mut st, mut p, mut d, id, look.b.ty, 0);
   }
   let f: CLook = func_index(p, st.cur_module, name);
   if f.ok {
@@ -4753,7 +4785,7 @@ fn direct_target(p: view Program, index: u32) -> Target {
   let f: FuncRec = program.func_at(p, index);
   ret Target {
     kind: target_direct, module: f.module, name: f.name, func: index, ty: 0,
-    inst: [0, 0, 0], ninst: 0, copies: 0,
+    callee: 0, inst: [0, 0, 0], ninst: 0, copies: 0,
   };
 }
 fn check_args_plain(st: mut Chk, p: mut Program, d: mut Diags, call_id: u32) -> unit {
@@ -4862,7 +4894,8 @@ fn check_direct(
   ret record(mut st, mut p, call_id, f.ret_ty, depth);
 }
 fn check_indirect(
-  st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, callee: u32
+  st: mut Chk, p: mut Program, d: mut Diags, call_id: u32, callee: u32,
+  callee_node: u32
 ) -> u32 {
   let n: Node = ast.node(p.ast, call_id);
   let args: u64 = ast.kid_count(p.ast, call_id);
@@ -4918,7 +4951,7 @@ fn check_indirect(
   call vec.release(roots);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_indirect, module: "", name: "", func: 0, ty: callee,
-    inst: [0, 0, 0], ninst: 0, copies: 0,
+    callee: callee_node, inst: [0, 0, 0], ninst: 0, copies: 0,
   });
   let ret_ty: u32 = types.fn_ret(p.types, callee);
   let depth: u32 = 0;
@@ -5073,7 +5106,7 @@ fn check_builtin(
   call builtin_depths(mut st, mut p, mut d, module, n.text2, call_id);
   call map.set(mut p.call_targets, call_id as u64, Target {
     kind: target_builtin, module: module, name: n.text2, func: 0, ty: 0,
-    inst: sig.inst, ninst: sig.ninst, copies: sig.copies,
+    callee: 0, inst: sig.inst, ninst: sig.ninst, copies: sig.copies,
   });
   call map.set(mut p.sig_builtin, call_id as u64, sig);
   let depth: u32 = 0;
@@ -6043,6 +6076,29 @@ fn check_store_depth(
   }
   ret ();
 }
+fn probe_callable_field(st: view Chk, p: view Program, base: str, field: str) -> Hint {
+  let look: BindLook = lookup_binding(st, base);
+  if not look.ok {
+    ret library.no_hint();
+  }
+  if not types.is_struct(p.types, look.b.ty) {
+    ret library.no_hint();
+  }
+  let name: str = types.name_of(p.types, look.b.ty);
+  let info: StructRec = program.struct_rec(p, name);
+  let i: u64 = 0;
+  while i < info.nfields as u64 {
+    let f: FieldRec = p.fields[info.fields_start as u64 + i];
+    if str.eq(f.name, field) {
+      if types.is_fnptr(p.types, f.ty) {
+        ret library.hint(types.fn_ret(p.types, f.ty));
+      }
+      ret library.no_hint();
+    }
+    set i = i + 1;
+  }
+  ret library.no_hint();
+}
 fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
   let at: u32 = ast.unparen(p.ast, id);
   let n: Node = ast.node(p.ast, at);
@@ -6175,6 +6231,9 @@ fn probe(st: mut Chk, p: mut Program, d: mut Diags, id: u32) -> Hint {
   }
   if n.kind == nk_call {
     if n.text.len > 0 {
+      if lookup_binding(st, n.text).ok {
+        ret probe_callable_field(st, p, n.text, n.text2);
+      }
       let module: str = n.text;
       if not has_import(st, st.cur_module, module) {
         ret library.no_hint();

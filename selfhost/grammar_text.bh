@@ -75,6 +75,8 @@ fn ebnf_text() -> str {
   call buf.push_str(mut out, "            | \"(\" expr \")\"\n");
   call buf.push_str(mut out, "            | call_expr | struct_lit | variant_lit | array_lit\n");
   call buf.push_str(mut out, "            | UIDENT | IDENT .\n");
+  call buf.push_str(mut out, "(* `a.b(...)` is a module-qualified call unless `a` resolves to a local binding or\n");
+  call buf.push_str(mut out, "   parameter, in which case it calls the function-pointer field `b` of that value. *)\n");
   call buf.push_str(mut out, "call_expr   = IDENT \".\" ( IDENT | \"set\" ) \"(\" arg_list \")\"\n");
   call buf.push_str(mut out, "            | IDENT \"(\" arg_list \")\" .\n");
   call buf.push_str(mut out, "arg_list    = ( arg \",\" )* .\n");

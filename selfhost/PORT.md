@@ -123,7 +123,7 @@ anything else. The fields, in contract terms:
 - `bindings`, `let_bindings`, `pattern_bindings`: `Map[u64, Bind]`, for names, `let`
   statements, and patterns.
 - `call_targets: Map[u64, Target]`. A target is `Direct` with a func index,
-  `Indirect` with a type id, or `Builtin` with module, name, and instantiation ids.
+  `Indirect` with a type id and optional field-callee node id, or `Builtin` with module, name, and instantiation ids.
 - `for_info: Map[u64, ForRec]`, `arm_info: Map[u64, ArmRec]`, and `arm_payloads`, the
   flat arena of payload type ids for match arms.
 - `fn_refs`, `const_refs`: `Map[u64, u32]`, and `bare_variants: Map[u64, u32]` for a
