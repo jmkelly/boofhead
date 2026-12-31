@@ -34,7 +34,8 @@ DOCS = [
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
     ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
     ("docs/COMPARISON.md", 130, "comparison suite, Lean gate, coverage, limits"),
-    ("docs/DI-SPIKE.md", 450, "capability-injection spike report: syntax, checks, limits"),
+    ("docs/DI-SPIKE.md", 470, "capability-injection spike report: syntax, checks, limits"),
+    ("docs/DI-DATA-MIGRATION.md", 190, "data-fixture migration report for default capabilities"),
     ("lean/README.md", 335, "Lean proof gate: models, semantics, runtime, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 172, "live implementation choices"),
@@ -43,8 +44,8 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 330
-# 5236 was the old ceiling; SPEC.md and docs/DI-SPIKE.md add the spike notes below.
-TOTAL_BUDGET = 5760
+# 5236 was the old ceiling; SPEC.md and the two DI reports add the notes below.
+TOTAL_BUDGET = 5960
 SHINGLE = 10
 
 failures = []

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     "SPEC.md", "DESIGN.md", "ROADMAP.md", "README.md", "docs/GUIDE.md", "AGENTS.md",
     "HANDOFF.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "compiler/CONTRACT.md",
-    "compiler/DECISIONS.md", "docs/DI-SPIKE.md",
+    "compiler/DECISIONS.md", "docs/DI-SPIKE.md", "docs/DI-DATA-MIGRATION.md",
 ]
 STATEMENT_KEYWORDS = {
     "let", "set", "if", "while", "for", "match", "ret",

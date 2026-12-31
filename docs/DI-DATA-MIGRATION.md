@@ -1,8 +1,8 @@
 # Capability injection data migration
 
-Branch `spike/capability-migrate-data` (based on `spike/capability-injection` at
-`d8cfc18`). This change migrates Boofhead source fixtures, examples, evaluation
-references, and benchmarks to the new default capability rule:
+Merged from branch `spike/capability-migrate-data` into `spike/capability-injection`.
+This change migrates Boofhead source fixtures, examples, evaluation references, and
+benchmarks to the new default capability rule:
 
 - Effectful builtin modules (`io`, `os`, `time`, `rand`, `par`, `task`) are called
   only inside `main` or a `provider` function.
@@ -163,25 +163,11 @@ All commands were run from the worktree root.
   agent; 0 findings in migrated files.
 - `git diff --check`: clean.
 
-## Residual files intentionally left
+## Integration status
 
-- `corpus/semantic/ambient_builtin/main.bh`,
-  `corpus/semantic/ambient_main_call/main.bh`,
-  `corpus/semantic/ambient_main_value/main.bh`,
-  `corpus/semantic/ambient_provider_call/main.bh`,
-  `corpus/semantic/ambient_provider_value/main.bh`: owned by the other agent as
-  ambient/capability fixtures; intentionally retain their old-mode negative or
-  provider examples.
-- `corpus/semantic/callable_field_shadow/main.bh`: owned by the other agent and
-  excluded from this migration. Static scan notes its `module_now` helper still
-  calls `time.mono()` outside `main` or a provider body; left untouched.
-- `corpus/semantic/fnptr*`, `corpus/semantic/err_fnptr*`,
-  `corpus/semantic/callable_field*`, `corpus/semantic/err_callable_field*`:
-  owned by the other agent; no changes made.
-- `examples/di_clock.bh` and `examples/di_app.bh`: already comply; untouched.
-- All other files under `corpus/`, `examples/`, `eval/`, and `bench/`: their
-  effectful calls already occur only in `main`, so no migration was needed.
-- `python3 tools/speclint.py`: 9553 checks, 0 failures.
-- `python3 tools/priming.py`: all document and duplication checks pass except the
-  registration check for the new `docs/DI-DATA-MIGRATION.md`. Adding that
-  registration belongs to `tools/priming.py`, which this task excludes from edits.
+After merging into `spike/capability-injection`, the capability-owned fixtures,
+including `callable_field_shadow`, `di_clock`, and `di_app`, were already updated by
+the compiler workstream. The merged default compiler passes `python3 tools/corpus.py`
+with 219 of 219 cases and `python3 tools/comparison.py --check --skip-lean` with 61
+of 61 positive ports; document registration for this report is in `tools/priming.py`
+and `tools/speclint.py`.

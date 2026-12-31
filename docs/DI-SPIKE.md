@@ -347,21 +347,12 @@ bootstrap grew from 103,903 to 104,732 lines over the branch.
 
 All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless noted.
 
-- `python3 tools/corpus.py --boofhead build/boofhead-selfhost`: 219 cases, 203 passed,
-  16 failed. Every capability-owned case (ambient, fnptr, callable field) passed. The
-  16 failures are the data-migration set: `runtime/gzip`, `runtime/os_fs`,
-  `runtime/par_trap_long`, `runtime/sort`, `runtime/str_lines`, `runtime/str_split`,
-  `runtime/str_trim`, `runtime/task_block_pipe`, `runtime/task_deadline_fire`,
-  `runtime/task_deadline_ok`, `runtime/task_print_atomic`,
-  `runtime/task_region_exit_join`, `runtime/task_region_freeze`,
-  `runtime/tcp_listen_port`, `semantic/bool_unit`, and
-  `semantic/err_task_escape_return`. Each new failure is an `E0210` or an extra `E0210`
-  on an effectful builtin in a fixture not yet migrated to the default rule.
-- `python3 tools/g7.py --require-all --opt 2 --filter ambient` and `--filter
-  callable_field`: all programs agreed with the C backend; `--filter di_` covered
-  `examples/di_clock.bh` and `examples/di_app.bh`. With `--self-host --opt 2`, three
-  native compiler stages were built, stages 1, 2, and 3 were byte identical, and every
-  stage ran the hello smoke test.
+- After merging the data migration: `python3 tools/corpus.py --boofhead ./boofhead`:
+  219 cases, 219 passed, 0 failed. `python3 tools/comparison.py --check --skip-lean`:
+  61 of 61 positive ports matched, negatives and docs passed.
+- `python3 tools/g7.py --require-all --opt 2 --filter ambient`, `--filter
+  callable_field`, and `--filter di_`: all programs agreed with the C backend, and
+  `--self-host --opt 2` built three byte-identical native compiler stages.
 - `python3 tools/strict.py --compiler <abs>/build/boofhead-selfhost --cc cc -j 8` on
   the `ambient`, `fnptr`, `callable_field`, and `di_` slices: 10 targets, 10 clean, 0
   failed under `-Werror` and sanitizers.
@@ -375,8 +366,8 @@ All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless n
   registration and seven malformed comparison-formatter sources.
 - `./boofhead new` starter checks and runs under the default rule. A `main` marked
   `provider` checks and runs, confirming the documented redundant suffix.
-- Not rerun: full G5 (blocked by the unrelated corpus failures), optdiff, G6 timing,
-  cross-target X2, and Lean mutation/model gates.
+- Not rerun in the full record: G5, G6 timing, cross-target X2, and Lean mutation/model
+  gates; the recorded gate files were not re-recorded.
 
 ## Independent audit
 
@@ -417,8 +408,8 @@ trusted adapter and driver boundary. The self-host compiler demonstrates the
 migration: `host.bh` provides an `Io` capability struct and provider wrappers, and the
 checker, codegen, assembler, grammar, and probes use injected capability values. The
 capability-owned corpus cases now are ordinary positive and expected-error cases. The
-remaining integration work is migrating the unrelated corpus, examples, eval, and
-bench data files to the default rule; that data migration is tracked separately.
+corpus, examples, comparison, eval, and bench sources are migrated to the default rule;
+`docs/DI-DATA-MIGRATION.md` records that migration.
 
 ## Mocked or partial, and remaining work
 
@@ -438,8 +429,8 @@ bench data files to the default rule; that data migration is tracked separately.
   values, as in `di_clock.bh`.
 - The self-host compiler injects `Io` from `host.bh` into checker, codegen, assembler,
   grammar, and probe file helpers, and marks its process-boundary driver helpers
-  `provider`. The unrelated corpus, examples, eval, and bench data migration is a
-  separate integration task.
+  `provider`. The corpus, examples, comparison, eval, and bench data migration is
+  merged and covered by the 219-case corpus and comparison check.
 - Native backend support covers ordinary indirect calls with `view`/`mut` modes and
   provider functions through the shared front end, verified by filtered G7 cases and
   the native self-host stages.
