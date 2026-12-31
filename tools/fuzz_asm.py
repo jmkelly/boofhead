@@ -28,6 +28,7 @@ import argparse
 import os
 import random
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -49,18 +50,47 @@ class Failure(Exception):
     """A tooling failure. Reported, then exit 3."""
 
 
-def run(argv: list, cwd: Path, stdin: bytes = b"") -> subprocess.CompletedProcess:
+def kill_process_tree(proc: subprocess.Popen) -> None:
+    """Kill a child and anything it spawned (e.g. the compiled program)."""
     try:
-        return subprocess.run(
-            [str(arg) for arg in argv],
-            cwd=str(cwd),
-            input=stdin,
-            capture_output=True,
-            timeout=TIMEOUT,
-            env={**os.environ},
-        )
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except (OSError, ProcessLookupError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def run(argv: list, cwd: Path, stdin: bytes = b"",
+        timeout: float = TIMEOUT) -> subprocess.CompletedProcess:
+    cmd = [str(arg) for arg in argv]
+    kwargs = {
+        "cwd": str(cwd),
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "env": {**os.environ},
+    }
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    else:
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = None
+    try:
+        proc = subprocess.Popen(cmd, **kwargs)
+        out, err = proc.communicate(input=stdin, timeout=timeout)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Failure(f"cannot run {argv[0]}: {exc}") from exc
+        if proc is not None:
+            kill_process_tree(proc)
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                kill_process_tree(proc)
+        raise Failure(f"cannot run {cmd[0]}: {exc}") from exc
 
 
 def classify_done(done: subprocess.CompletedProcess) -> dict:
@@ -1480,6 +1510,45 @@ def selftest() -> int:
         check(cmp_cache["status"] == "ok"
               and cmp_cache.get("c", {}).get("stdout") == b"22 11 33 44 55 66\n",
               "asm opt2 cache-drop regression", str(cmp_cache)[:240])
+
+        # A timeout must kill descendants too, not leave a compiled program running.
+        if os.name == "posix":
+            pidfile = Path(td) / "child.pid"
+            script = (
+                "import subprocess, sys, time\n"
+                "child = subprocess.Popen([sys.executable, '-c', "
+                "'import time; time.sleep(60)'])\n"
+                "open(sys.argv[1], 'w').write(str(child.pid))\n"
+                "time.sleep(60)\n"
+            )
+            timed_out = False
+            try:
+                run([sys.executable, "-c", script, str(pidfile)], ROOT,
+                    timeout=1.0)
+            except Failure:
+                timed_out = True
+            child_pid = int(pidfile.read_text()) if pidfile.exists() else 0
+            gone = child_pid > 0
+            if gone:
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    except OSError:
+                        break
+                    time.sleep(0.02)
+                else:
+                    gone = False
+                if gone:
+                    try:
+                        os.kill(child_pid, 0)
+                        gone = False
+                    except OSError:
+                        pass
+            check(timed_out, "timeout raises Failure")
+            check(gone, "timeout kills descendant process tree")
 
     verdict = "PASS" if ok else "FAIL"
     print(f"fuzz_asm selftest: {checks} checks, {verdict}")

@@ -40,9 +40,11 @@ import hashlib
 import os
 import random
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -71,12 +73,42 @@ REQUIRED_FEATURES = (
 MAX_PRINT_ARGS = 12  # keep under the asm backend's 13-argument call limit
 
 
-def run(cmd, cwd=None, timeout=TIMEOUT):
+def kill_process_tree(proc):
+    """Kill a child and anything it spawned (e.g. the compiled program)."""
     try:
-        return subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=timeout)
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except (OSError, ProcessLookupError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def run(cmd, cwd=None, timeout=TIMEOUT):
+    """Run a command, returning None on timeout after killing its process group."""
+    kwargs = {
+        "cwd": cwd,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+    }
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    else:
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = subprocess.Popen(cmd, **kwargs)
+    try:
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        kill_process_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            kill_process_tree(proc)
         return None
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def invoke(cmd, cwd=None, timeout=TIMEOUT):
@@ -1611,6 +1643,41 @@ def self_test():
           "seed+index replay RNG is deterministic")
     check(index_rng(42, 17).random() != index_rng(42, 18).random(),
           "replay sees distinct indexes")
+
+    # A timeout must kill descendants too, not leave a compiled program running.
+    if os.name == "posix":
+        with tempfile.TemporaryDirectory() as td:
+            pidfile = Path(td) / "child.pid"
+            script = (
+                "import subprocess, sys, time\n"
+                "child = subprocess.Popen([sys.executable, '-c', "
+                "'import time; time.sleep(60)'])\n"
+                "open(sys.argv[1], 'w').write(str(child.pid))\n"
+                "time.sleep(60)\n"
+            )
+            got = run([sys.executable, "-c", script, str(pidfile)],
+                      timeout=1.0)
+            child_pid = int(pidfile.read_text()) if pidfile.exists() else 0
+            gone = child_pid > 0
+            if gone:
+                for _ in range(50):
+                    try:
+                        os.kill(child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    except OSError:
+                        break
+                    time.sleep(0.02)
+                else:
+                    gone = False
+                if gone:
+                    try:
+                        os.kill(child_pid, 0)
+                        gone = False
+                    except OSError:
+                        pass
+            check(got is None, "timeout returns None")
+            check(gone, "timeout kills descendant process tree")
 
     print("self-test: ok" if not failures else f"self-test: FAILED ({len(failures)})")
     return 0 if not failures else 1
