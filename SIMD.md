@@ -158,7 +158,7 @@ refuses S2 because qemu TCG is not hardware timing and the reference CPU has no 
 
 A runtime change is part of the fixpoint, so it re-records `bootstrap/boofhead-c.c` and G5,
 and every measurement after it needs the new bootstrap. Per change that is the release
-build, the corpus (58s cold and 91 strict targets at the S1 record; 166 cases and 102
+build, the corpus (58s cold and 91 strict targets at the S1 record; 220 cases and 129
 targets now), `strict.py`, `g7 --require-all`,
 and the G8 pairs. The helper itself adds no pass, no type, and no diagnostic, so compile
 time is unchanged: the runtime text grows by 50 lines of C in a file the compiler already

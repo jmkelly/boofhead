@@ -254,10 +254,11 @@ is a value the caller must handle, not an interleaving the checker cannot see.
 Three things vary at L1, and each is reachable only through a module a program must
 import.
 
-- Output written by more than one task, in arrival order. The runtime must format one
-  `io.print` call into one buffer and write it once, because today each argument is its
-  own `fwrite` and two tasks would interleave mid line. That is one runtime change this
-  design needs, and the corpus case for it is one line of expected stdout.
+- Output written by more than one task, in arrival order. M11 landed the requirement
+  that the runtime formats one `io.print` or `io.eprint` call into one `boofhead_out`
+  buffer and flushes it once; before that change each argument was its own `fwrite` and
+  two tasks would interleave mid line. The corpus case for it is one line of expected
+  stdout.
 - Which task finishes first, when the program depends on it. `join_all` removes that
   dependency by construction.
 - A deadline that fires or does not.
@@ -271,10 +272,13 @@ subset into a compiler check rather than a convention.
 
 ## 8. The runtime
 
-One pool for the process, sized from the CPU affinity mask, with a work-stealing deque per
-worker. `W=1` runs every task on the calling thread, which is the debugging mode and the
-gate's reference. The size comes from `--workers=N`, or from `BOOFHEAD_WORKERS` for a
-binary that is already built, so a gate can vary it and a program cannot.
+One pool for the process, started lazily on the first `par` call with more than one
+worker, sized from the CPU affinity mask. Work is distributed by one atomic chunk counter
+and a mutex and condition around the job handoff, not a work-stealing deque; stealing
+remains an unimplemented proposal for the overhead gate. `W=1` runs every task on the
+calling thread, which is the debugging mode and the gate's reference. The size comes from
+`--workers=N`, or from `BOOFHEAD_WORKERS` for a binary that is already built, so a gate can
+vary it and a program cannot.
 
 Region memory comes from one arena with a per-worker slab of 64 KiB. A task therefore
 allocates at roughly the same cost as a call, and the arena is freed once, at region
@@ -292,12 +296,15 @@ The stack guard is the one code generation change, in both backends. It compares
 the current task limit rather than one process limit, which is a load from a thread-local
 slot updated on every switch. The measured switch cost is in the table below.
 
-Worker count is a runtime setting, never a build setting. One binary runs at any count,
-so the artifact cache, keyed by the generated text and the driver, is unchanged by it,
-and a gate re-runs the same cached binary at one worker and at eight. That is what makes
-G10 and G14 cheap enough to run on every change. `BOOFHEAD_WORKERS` therefore joins
-`BOOFHEAD_CACHE` and `SOURCE_DATE_EPOCH` in the environment row of `SPEC.md` Section 12,
-and the row keeps its force only if the count cannot change output.
+Worker count is a runtime setting for program results: it never changes results or traps,
+so one built binary runs at any count and a gate re-runs the same cached binary at one
+worker and at eight. That is what makes G10 and G14 cheap enough to run on every change.
+It is not entirely neutral for builds, though: the `--emit=asm` driver reads
+`BOOFHEAD_WORKERS` for its assembly part count, which changes the emitted part text and
+the native cache key. `SPEC.md` Section 12 therefore restricts the invariant to program
+results and traps, and its environment row distinguishes program determinism from the
+compiler-driver variables `BOOFHEAD_TMPDIR`, `TMPDIR`, `TEMP`, `TMP`, `OS`,
+`BOOFHEAD_CACHE`, `CC`, `BOOFHEAD_KEEP_C`, `BOOFHEAD_ASM_PARTS`, and `BOOFHEAD_WORKERS`.
 
 ## 9. Measured costs
 
@@ -374,8 +381,10 @@ that v1's two backends, its artifact cache, and its trap contract opened, becaus
 | G20 | authoring cost does not regress | twelve L0 `par` tasks under the M8 protocol, three trials, race freedom as a pass condition, accepted if the first-attempt rate is within ten points of the sequential rate |
 
 Results at M12. G10 and G18 are recorded in `gates/G10.txt` and `gates/G18.txt`; G13 and G14
-in `gates/G13.txt` and `gates/G14.txt`; G15 through the current `tools/g7.py --require-all --self-host` record; G16 and G19
-in `gates/G16.txt` and `gates/G19.txt`; G17 stays rejected by every write path case. The G12 record in `gates/G12.txt` shows all eight
+in `gates/G13.txt` and `gates/G14.txt`; G15 in `gates/G15.txt`, a hand run over 4 corpus cases
+and 7 hand programs before the morning batch re-recorded it with
+`tools/g7.py --require-all --self-host`; G16 and G19 in `gates/G16.txt` and
+`gates/G19.txt`; G17 stays rejected by every write path case. The G12 record in `gates/G12.txt` shows all eight
 kernels within 20 percent of their OpenMP twins, ratios 1.017 to 1.107. The G20 record in `gates/G20.txt` refuses the design: zero race violations across
 36 built and final runs, but only 31 of 36 first attempts (86.1%) passed, 13.9 points under sequential A1's 30 of 30 (100%) and past the ten-point allowance; M12 closes on that refusal.
 

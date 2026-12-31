@@ -837,7 +837,7 @@ inference across statements.
 
 ```
 vec   init, with_cap, push, pop, clear, insert, remove, take, copy, reserve, shrink, release
-map   init, with_cap, get, set, del, has, clear, keys, shrink, release
+map   init, get, set, del, has, clear, keys, shrink, release
 buf   init, push, push_str, push_u64, push_i64, push_f64, clear, str, shrink, release, take_str
 str   eq, cmp, sub, from_bytes, find, scan, trim, lines, split, parse_i64,
       parse_u64, parse_f64, hash, utf8_valid
@@ -981,9 +981,9 @@ which gives `0.1`, `1`, `1e300`, and `5e-324`. The values with no digits print `
 
 ### 10.6 Out of scope for version 1
 
-Networking, thread handles, signals, terminal control, decimal numbers, `i128`
-arithmetic, and regular expressions are out. Child processes are in, as `os.spawn`
-only, and `io` covers the three standard streams and whole-file reads and writes.
+Thread handles, signals, terminal control, decimal numbers, `i128` arithmetic, and
+regular expressions are out. Child processes are in, as `os.spawn` only, and `io`
+covers the three standard streams, whole-file reads and writes, loopback TCP, and gzip.
 
 ### 10.7 Recursive and graph shaped data
 
@@ -1023,7 +1023,7 @@ and none of them are expressible with owned pointers, which is the point.
 A trap ends the process. It is not recoverable and it is not an exception. Every trap
 is specified, so no trap is undefined behaviour.
 
-Format on stderr, one trap line and then up to 16 frame lines, then flush and
+Format on stderr, one trap line and then up to 15 frame lines, then flush and
 exit code 101.
 
 ```
@@ -1033,8 +1033,8 @@ frame: at src/main.bh:55:1
 ```
 
 Each function pushes its declaration file and line at entry and pops at return. The push is two stores on the existing call depth. The name is omitted.
-File and line name the declaration. The column prints as 1. Frames print innermost caller first with the trapping function excluded. One function prints no frames.
-`os.trap` and `test.fail` use the same chain. Frames are per process. A future `par` needs them per task. If the loop budget breaks, keep frames at `--opt=0`.
+File and line name the declaration. The column prints as 1. Frames print innermost caller first with the trapping function excluded. The runtime keeps up to 16 entries including the trapping function, so at most 15 caller frames are printed. One function prints no frames.
+`os.trap` and `test.fail` use the same chain. Frames are per process; a trap inside a `par` chunk reports its message line without a frame chain (10.2). If the loop budget breaks, keep frames at `--opt=0`.
 
 | Code | Cause | Message tail |
 | --- | --- | --- |
@@ -1074,10 +1074,10 @@ mechanism.
 | Stack exhaustion | Trap, not a signal |
 | Diagnostics | Sorted by file, then offset, then code |
 | Compiler output | No timestamps, no random padding, no hash order in emitted artifacts |
-| Environment | Ignored except `BOOFHEAD_CACHE`, `SOURCE_DATE_EPOCH`, and `BOOFHEAD_WORKERS` |
+| Environment | Program determinism treats the environment as a world input only through `os.env` (12); the compiler driver honors `BOOFHEAD_TMPDIR`, `TMPDIR`, `TEMP`, `TMP`, `OS`, `BOOFHEAD_CACHE`, `CC`, `BOOFHEAD_KEEP_C`, `BOOFHEAD_ASM_PARTS`, and `BOOFHEAD_WORKERS` |
 | Par chunk partition | `[lo + j*grain, min(lo + (j+1)*grain, hi))`, from source values before any worker starts |
 | Par results | Slot `j` written by chunk `j` only, read back in chunk order after a join barrier |
-| Worker count | `BOOFHEAD_WORKERS` or the CPU affinity count, clamped to 1 to 256; it never changes results, traps, or the generated text |
+| Worker count | `BOOFHEAD_WORKERS` or the CPU affinity count, clamped to 1 to 256; it never changes program results or traps. The `--emit=asm` driver also reads `BOOFHEAD_WORKERS` for the assembly part count, which changes the emitted part text and the native cache key |
 | Locale | Does not exist |
 
 A program that imports none of `io`, `os`, `time`, or `rand` is L0: `par` calls, task
@@ -1287,9 +1287,8 @@ afford.
 
 ### 16.4 What version 2 may add
 
-Only under a gate that measures the cost. Candidates are networking, a `par` construct
-with deterministic reduction, and generics as type parameters with explicit
-instantiation. Each one is rejected for version 1 in `DESIGN.md`.
+Only under a gate that measures the cost. The candidate is generics as type parameters
+with explicit instantiation, rejected for version 1 in `DESIGN.md`.
 
 ### 16.5 Self-hosting
 
