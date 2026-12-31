@@ -4551,7 +4551,10 @@ fn check_name(
   let f: CLook = func_index(p, st.cur_module, n.text);
   if f.ok {
     let fr: FuncRec = p.funcs[f.index as u64];
-    if st.deny_ambient and fr.provider_fn and not may_use_provider(st, p) {
+    if st.deny_ambient and is_root_main(p, fr) {
+      call err_at(mut d, "E0212", sp(n),
+        "root `main` cannot be called or used as a function value under `--deny=ambient`");
+    } else if st.deny_ambient and fr.provider_fn and not may_use_provider(st, p) {
       call err_at(mut d, "E0211", sp(n), cat3(bq(fr.name),
         " is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function", ""));
     }
@@ -4701,12 +4704,14 @@ fn in_provider_body(st: view Chk, p: view Program) -> bool {
   }
   ret program.func_at(p, st.cur_fn).provider_fn;
 }
+fn is_root_main(p: view Program, f: FuncRec) -> bool {
+  ret str.eq(f.name, "main") and str.eq(f.module, p.root);
+}
 fn in_main_body(st: view Chk, p: view Program) -> bool {
   if not st.has_fn {
     ret false;
   }
-  let f: FuncRec = program.func_at(p, st.cur_fn);
-  ret str.eq(f.name, "main") and str.eq(f.module, p.root);
+  ret is_root_main(p, program.func_at(p, st.cur_fn));
 }
 fn may_use_provider(st: view Chk, p: view Program) -> bool {
   ret in_main_body(st, p) or in_provider_body(st, p);
@@ -4809,7 +4814,10 @@ fn check_direct(
     call err_at(mut d, "E0604", sp(n), cat3(bq(callee),
       " is not `pure`, so a `pure` function cannot call it", ""));
   }
-  if st.deny_ambient and f.provider_fn and not may_use_provider(st, p) {
+  if st.deny_ambient and is_root_main(p, f) {
+    call err_at(mut d, "E0212", sp(n),
+      "root `main` cannot be called or used as a function value under `--deny=ambient`");
+  } else if st.deny_ambient and f.provider_fn and not may_use_provider(st, p) {
     let callee: str = f.name;
     if not str.eq(f.module, st.cur_module) {
       set callee = cat(f.module, cat(".", f.name));

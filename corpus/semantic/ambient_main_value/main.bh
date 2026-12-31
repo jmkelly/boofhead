@@ -1,0 +1,16 @@
+fn a() -> i32 {
+  let f: fn() -> i32 = main;
+  let x: i32 = 1;
+  if x == 2 {
+    ret f();
+  }
+  ret 0;
+}
+
+fn main() -> i32 {
+  let x: i32 = 1;
+  if x == 2 {
+    ret a();
+  }
+  ret 0;
+}

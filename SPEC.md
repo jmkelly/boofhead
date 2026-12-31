@@ -742,8 +742,10 @@ A function MAY instead be declared `provider` after its return type. Under the o
 or `task` is legal only inside a `provider` body (`E0210`), and a `provider` function
 name may be called or used as a function value only from `main` or another `provider`
 body (`E0211`). `main` is not implicitly a provider, and ordinary functions reach
-capabilities only through injected values such as struct fields. Without the flag the
-declaration is accepted and no ambient rule is checked.
+capabilities only through injected values such as struct fields. No function body,
+including `main`, may call the root `main` or use it as a function value while this
+flag is active (`E0212`). Without the flag the declaration is accepted and no ambient
+rule is checked.
 
 ### 9.2 Structs and enums
 
@@ -1194,7 +1196,7 @@ values, which is the whole assertion mechanism. `--deny=nondet` rejects a progra
 imports `io`, `os`, `time`, or `rand`, because those modules are the only ones that touch
 the outside world. The rejection is `E0209`, with a zero-length span on the root file.
 `--deny=ambient` enables the Section 9.1 ambient rule on `check`, `build`, `run`, and
-`test`; its diagnostics are `E0210` and `E0211` at the offending call or name.
+`test`; its diagnostics are `E0210`, `E0211`, and `E0212` at the offending call or name.
 
 `boofhead new <dir>` creates the directory and writes a starter `<dir>/main.bh` and `<dir>/main_test.bh`; an existing path is refused with exit 2 and nothing is overwritten.
 
@@ -1379,6 +1381,7 @@ change the grouping.
 | E0209 | nondeterminism rejected by `--deny=nondet` |
 | E0210 | effectful builtin called outside a `provider` function under `--deny=ambient` |
 | E0211 | `provider` function called or used outside `main` or a `provider` function under `--deny=ambient` |
+| E0212 | root `main` called or used as a function value under `--deny=ambient` |
 
 ### Memory
 

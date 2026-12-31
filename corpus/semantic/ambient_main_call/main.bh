@@ -1,0 +1,11 @@
+fn a() -> i32 {
+  ret main();
+}
+
+fn main() -> i32 {
+  let x: i32 = 1;
+  if x == 2 {
+    ret a();
+  }
+  ret 0;
+}

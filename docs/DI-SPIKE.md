@@ -54,7 +54,7 @@ fn system_now(s: view ClockState) -> u64 provider {
 the function node and `FuncRec` carries `provider_fn`. Provider functions emit and run
 exactly like ordinary functions. The suffix has no ABI effect.
 
-With `--deny=ambient` on `check`, `build`, `run`, or `test`, the checker applies two
+With `--deny=ambient` on `check`, `build`, `run`, or `test`, the checker applies three
 local rules per declaration:
 
 - An ordinary body, including `main`, may not call `io`, `os`, `time`, `rand`, `par`,
@@ -62,12 +62,24 @@ local rules per declaration:
 - An ordinary body may not directly call or take the function value of a `provider`
   function. `main` and other `provider` bodies may. This is `E0211` at the call or at
   the function-name expression.
+- Root `main` is neither callable nor nameable as a function value from any body, its
+  own included. This is `E0212` at the call or at the name expression.
 
 Ordinary functions still call pure builtins and ordinary helpers. A capability value
 reaches them as a typed parameter or struct field, and an indirect call through its
 function pointer is unrestricted because the value was injected. Provider checks
 compose with the existing `pure` checks: a `pure` function calling through a function
 pointer is still `E0605` regardless of whether its parameters use `view` or `mut`.
+
+Provider reachability has no other ordinary entry path. Local and module-qualified
+direct calls both reach `check_direct`, and provider function values reach `check_name`;
+an ordinary helper that mentions a provider is rejected where the helper is defined,
+so wrapping the call in another ordinary function does not hide it. An indirect call
+through an already injected function-pointer parameter or struct field is allowed on
+purpose: that value must have been named and wired in `main` or a provider body first.
+The root `main` rule closes the analogous entry-point route, so an ordinary function
+cannot re-enter `main` to reach providers transitively, and `main` cannot name itself
+either.
 
 Exact diagnostics:
 
@@ -76,10 +88,11 @@ Exact diagnostics:
 | E0210 | effectful builtin outside `provider` | `` `time.mono` is effectful, and `--deny=ambient` allows it only inside a `provider` function `` |
 | E0211 | provider call outside `main`/`provider` | `` `clock_value` is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function `` |
 | E0211 | provider function value outside `main`/`provider` | same message at the referenced name |
+| E0212 | root `main` call or function value | `` root `main` cannot be called or used as a function value under `--deny=ambient` `` |
 
 Mode misuse reuses existing codes: `E0101` for a marker mismatch or non-place
 argument, `E0402` for a mut/view alias conflict in one indirect call, and `E0605` for
-an indirect call inside `pure`. Default mode emits none of E0210 or E0211.
+an indirect call inside `pure`. Default mode emits none of E0210, E0211, or E0212.
 
 ## Files changed
 
@@ -91,7 +104,7 @@ Compiler source (about 208 insertions and 49 deletions across `selfhost/`):
 | `selfhost/tokens.bh` | `provider` keyword table and lexer branch |
 | `selfhost/parser.bh` | provider suffix; optional modes in fn-pointer parameter types |
 | `selfhost/program.bh` | `FuncRec.provider_fn` |
-| `selfhost/checker.bh` | type-mode wrapping, indirect-call mode checks, ambient rules, E0210/E0211 |
+| `selfhost/checker.bh` | type-mode wrapping, indirect-call mode checks, ambient rules, E0210/E0211/E0212 |
 | `selfhost/codegen.bh` | pointer spelling for `ty_view` fn-pointer parameters; indirect argument modes |
 | `selfhost/asm.bh` | indirect-call argument modes |
 | `selfhost/fmt.bh` | print type modes and provider suffix |
@@ -101,7 +114,7 @@ Compiler source (about 208 insertions and 49 deletions across `selfhost/`):
 Support and documentation: `SPEC.md` (keyword, grammar, Sections 5.5, 9.1, 14,
 Appendix C), `grammar/boofhead.ebnf`, `README.md`, `compiler/DECISIONS.md`,
 `selfhost/PORT.md`, `tools/speclint.py`, `tools/corpus.py`, `tools/g8.py`,
-`tools/examples.py`, `examples/di_clock.bh`, and nine corpus cases (four ambient,
+`tools/examples.py`, `examples/di_clock.bh`, and eleven corpus cases (six ambient,
 one positive fn-pointer mode case, four fn-pointer negative cases).
 
 ## Build and run commands
@@ -124,6 +137,8 @@ Positive and negative checks with that stage-1 binary:
 build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_builtin/main.bh
 build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_provider_call/main.bh
 build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_provider_value/main.bh
+build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_main_call/main.bh
+build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_main_value/main.bh
 build/boofhead-selfhost check --deny=ambient corpus/semantic/ambient_valid/main.bh
 build/boofhead-selfhost build --deny=ambient corpus/semantic/ambient_builtin/main.bh -o build/rejected
 build/boofhead-selfhost run --deny=ambient corpus/semantic/ambient_builtin/main.bh
@@ -148,27 +163,29 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
   108, and asserts the production clock returns at least its base value.
 - Negative ambient cases: default check clean, `--deny=ambient` rejects with E0210 for
   a direct `time.mono` call in an ordinary function, E0211 for an ordinary call to a
-  provider, and E0211 for an ordinary provider function-value reference. The same
-  negative file exits 1 through `build`, `run`, and `test` with `--deny=ambient`.
+  provider, E0211 for an ordinary provider function-value reference, and E0212 for an
+  ordinary call to root `main` and an ordinary `main` function-value reference. The
+  main-call and main-value cases both check clean in default mode and run normally.
+  The negative files exit 1 through `build`, `run`, and `test` with `--deny=ambient`.
 - Positive injected capability `ambient_valid` passes check and run in both default
   and ambient mode.
-- Corpus run: 205 of 205 cases passed through the stage-1 compiler, including the new
-  ambient and fn-pointer mode cases. The 205 count is the existing 196 plus nine new
+- Corpus run: 207 of 207 cases passed through the stage-1 compiler, including the new
+  ambient and fn-pointer mode cases. The 207 count is the existing 196 plus eleven new
   cases. No existing case changed its diagnostics or stdout.
-- Filtered native G7 for `fnptr_modes`, the four ambient cases, and `di_clock`: all
+- Filtered native G7 for `fnptr_modes`, the six ambient cases, and `di_clock`: all
   agreed with the C backend and none was unsupported.
 - Filtered strict C (`-Werror`, sanitizers) with `--cc cc` passed for `fnptr_modes`,
-  the four ambient cases, and `di_clock`. The first strict attempt caught three
+  the six ambient cases, and `di_clock`. The first strict attempt caught three
   negative cases whose unused helper functions tripped `-Werror=unused-function`; the
   cases now call their helpers from `main`.
 - `fmt` is idempotent on the new sources; `examples/di_clock.bh` and
   `corpus/semantic/ambient_valid/main.bh` are canonical after formatting.
 - Bootstrap: `tools/bootstrap.py --check` passes after two regeneration passes; the
   stage-2 and stage-3 native binaries are byte identical. The committed bootstrap grew
-  from 103,903 to 104,443 C lines, with string and binding renumbering across the
+  from 103,903 to 104,490 C lines, with string and binding renumbering across the
   emitted text.
-- `tools/g8.py` reports 53 of 53 spec codes reached, including E0210 and E0211, and
-  the grammar check is stable. It stays at 6 of 8 checks because of pre-existing
+- `tools/g8.py` reports 54 of 54 spec codes reached, including E0210, E0211, and
+  E0212, and the grammar check is stable. It stays at 6 of 8 checks because of pre-existing
   repository drift: `examples/webserver.bh` is absent from the examples table and
   seven malformed `examples/comparison/failscompilation` sources cannot be formatted.
   Neither gap is introduced by this spike.
@@ -218,10 +235,11 @@ source-level suffix rather than a module/ABI boundary.
   to a local function value. Supporting it needs a new call form and backend work.
 - No generics, traits, automatic injection, containers of capabilities, or reflection.
   Capabilities are ordinary nominal structs with function-pointer fields.
-- The ambient check is per call expression and per provider name. It does not reject
-  importing `io`/`os`/`time`/`rand`/`par`/`task`; only direct calls outside a provider
-  are rejected. Provider functions remain callable from `main` and other providers in
-  any module, and the compiler does not enforce a sealed composition-root module.
+- The ambient check is per call expression, per provider name, and per root `main`
+  name. It does not reject importing `io`/`os`/`time`/`rand`/`par`/`task`; only direct
+  calls outside a provider are rejected. Provider functions remain callable from
+  `main` and other providers in any module, and the compiler does not enforce a sealed
+  composition-root module.
 - `main` is specially exempt only for provider names, never for effectful builtins.
   A program that needs output must route it through a provider or use pure `test`
   assertions, as `di_clock.bh` does.
@@ -232,5 +250,5 @@ source-level suffix rather than a module/ABI boundary.
   the full native self-host and cross-architecture gates were not rerun in this spike.
 - No Lean model or mutation tests were added for the new `ty_view` fn-pointer argument
   mode or the ambient rules.
-- `tools/corpus.py` gained a `deny_ambient` marker for the four new cases. Full gate
+- `tools/corpus.py` gained a `deny_ambient` marker for the six ambient cases. Full gate
   scripts registered the new example; stale recorded gate files were not re-recorded.
