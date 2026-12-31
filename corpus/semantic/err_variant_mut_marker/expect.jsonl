@@ -1,0 +1,3 @@
+{"code":"E0001","severity":"error","file":"main.bh","line":3,"col":26,"start":62,"end":65,"message":"expected an expression, got `mut`"}
+{"code":"E0001","severity":"error","file":"main.bh","line":3,"col":30,"start":66,"end":67,"message":"expected `)`"}
+{"code":"E0002","severity":"error","file":"main.bh","line":3,"col":30,"start":66,"end":67,"message":"missing `;`"}

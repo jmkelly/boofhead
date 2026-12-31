@@ -75,6 +75,15 @@ fn takes_value(name: str) -> bool {
     or str.eq(name, "--opt") or str.eq(name, "--target");
 }
 
+// A following separate value is a value only when it is not itself a flag.
+fn value_follows(flags: view Vec[str], i: u64) -> bool {
+  if i + 1 >= flags.len {
+    ret false;
+  }
+  let next: str = flags[i + 1];
+  ret next.len < 2 or next[0] != char_dash;
+}
+
 fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags: mut Vec[str], tail: mut Vec[str]) -> unit {
   let i: u64 = start;
   while i < args.len {
@@ -88,7 +97,7 @@ fn split_flags(args: view Vec[str], start: u64, positional: mut Vec[str], flags:
       ret ();
     }
     if arg.len > 1 and arg[0] == char_dash {
-      if takes_value(arg) and i + 1 < args.len {
+      if takes_value(arg) and value_follows(args, i) {
         call vec.push(mut flags, arg);
         call vec.push(mut flags, args[i + 1]);
         set i = i + 2;
@@ -152,7 +161,7 @@ fn flag_value(flags: view Vec[str], name: str) -> str {
     if starts_with(flag, name) and flag.len > name.len and flag[name.len] == char_equals {
       ret str.sub(flag, name.len + 1, flag.len);
     }
-    if str.eq(flag, name) and i + 1 < flags.len {
+    if str.eq(flag, name) and value_follows(flags, i) {
       ret flags[i + 1];
     }
     set i = i + 1;
@@ -168,12 +177,17 @@ fn has_value_flag(flags: view Vec[str], name: str) -> bool {
     if starts_with(flag, name) and flag.len > name.len and flag[name.len] == char_equals {
       ret true;
     }
-    if str.eq(flag, name) and i + 1 < flags.len {
+    if str.eq(flag, name) and value_follows(flags, i) {
       ret true;
     }
     set i = i + 1;
   }
   ret false;
+}
+
+// Whether `--opt` appears at all, bare, with `=` or with a separate value.
+fn has_opt_flag(flags: view Vec[str]) -> bool {
+  ret has_flag(flags, "--opt") or has_value_flag(flags, "--opt");
 }
 
 // `--name=value` names `--name`; any other flag is its own name.
@@ -235,7 +249,7 @@ fn check_flags(command: str, root: str, flags: view Vec[str], from: u64) -> bool
       call flag_message(root, buf.take_str(m));
       ret false;
     }
-    if str.eq(name, flag) and takes_value(name) {
+    if str.eq(name, flag) and takes_value(name) and value_follows(flags, i) {
       set i = i + 1;
     }
     set i = i + 1;
@@ -572,6 +586,25 @@ fn emit_message(emit: str) -> str {
   ret buf.take_str(out);
 }
 
+// `--emit` for every command that takes it: the flag's value when present,
+// otherwise `fallback`. An unknown or valueless `--emit` is B0003 and returns
+// an empty string after the diagnostic.
+fn resolve_emit(root: str, flags: view Vec[str], fallback: str) -> str provider {
+  let emit: str = flag_value(flags, "--emit");
+  if emit.len == 0 {
+    if has_flag(flags, "--emit") or has_value_flag(flags, "--emit") {
+      call flag_message(root, emit_message(emit));
+      ret "";
+    }
+    ret fallback;
+  }
+  if str.eq(emit, "c") or str.eq(emit, "asm") or str.eq(emit, "native") {
+    ret emit;
+  }
+  call flag_message(root, emit_message(emit));
+  ret "";
+}
+
 fn flag_message(root: str, message: str) -> unit provider {
   call io.eprint("error[B0003] ", root, ":1:1: ", message, "\n");
   ret ();
@@ -750,12 +783,12 @@ fn spawn_tool(argv: Vec[str], cc: str, what: str, kept: str) -> i32 provider {
     Ok(status) => {
       if status != 0 {
         call io.eprint("boofhead ", version, ": internal error: ", what, " ", kept, "\n");
-        ret 1;
+        ret 3;
       }
     },
     Err(e) => {
       call io.eprint("boofhead ", version, ": internal error: cannot run `", cc, "` (", e.kind, ")\n");
-      ret 1;
+      ret 3;
     }
   }
   ret 0;
@@ -869,8 +902,9 @@ fn remove_dir(path: str) -> unit provider {
 
 // The C text, streamed. The body pass is interleaved with emission: each body
 // is checked, emitted, and reclaimed before the next one. `None` means the
-// diagnostics are already on stderr.
-fn compile_c(root: str, combined: bool, cap: Io) -> Opt[CEmit] provider {
+// diagnostics are already on stderr; `fail` distinguishes exit 1 diagnostics
+// from exit 3 internal errors.
+fn compile_c(root: str, combined: bool, cap: Io, fail: mut i32) -> Opt[CEmit] provider {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   let st: Chk = checker.chk_init(checker.dir_name(root), cap);
@@ -885,6 +919,7 @@ fn compile_c(root: str, combined: bool, cap: Io) -> Opt[CEmit] provider {
   let dir: str = new_temp_dir();
   if dir.len == 0 {
     call io.eprint("boofhead ", version, ": internal error: cannot create a temporary directory\n");
+    set fail = 3;
     ret None;
   }
   let path: str = temp_entry(dir, "program.c.tmp");
@@ -931,6 +966,7 @@ fn compile_c(root: str, combined: bool, cap: Io) -> Opt[CEmit] provider {
       call emit_diagnostics(d, false);
     }
     call io.eprint("boofhead ", version, ": internal error: cannot write the C body text\n");
+    set fail = 3;
     ret None;
   }
   call checker.finish_root(mut st, mut g.p, mut d);
@@ -945,6 +981,7 @@ fn compile_c(root: str, combined: bool, cap: Io) -> Opt[CEmit] provider {
   if hash == 0 {
     call remove_dir(dir);
     call io.eprint("boofhead ", version, ": internal error: cannot stream the C text\n");
+    set fail = 3;
     ret None;
   }
   ret Some(CEmit { hash: hash, path: path, dir: dir });
@@ -1544,7 +1581,7 @@ fn remove_files(paths: view Vec[str]) -> unit provider {
 // of K part files, and reclaimed before the next. Parts follow the native
 // link's span-balanced assignment, so the K files assemble in parallel and
 // link in part order. `why` is set when the backend refuses one.
-fn compile_asm_stream(root: str, opt: u32, why: mut str, cap: Io) -> Opt[AsmEmit] provider {
+fn compile_asm_stream(root: str, opt: u32, why: mut str, cap: Io, fail: mut i32) -> Opt[AsmEmit] provider {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   let st: Chk = checker.chk_init(checker.dir_name(root), cap);
@@ -1560,6 +1597,7 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str, cap: Io) -> Opt[AsmEmit
   let dir: str = new_temp_dir();
   if dir.len == 0 {
     call io.eprint("boofhead ", version, ": internal error: cannot create a temporary directory\n");
+    set fail = 3;
     ret None;
   }
   let base: str = temp_entry(dir, "asm.tmp");
@@ -1581,6 +1619,8 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str, cap: Io) -> Opt[AsmEmit
   if not opened {
     let _closed: bool = close_files(files);
     call remove_dir(dir);
+    call io.eprint("boofhead ", version, ": internal error: cannot open the assembly text\n");
+    set fail = 3;
     ret None;
   }
   let a: Asm = asm.gen_begin(p, d, opt, files, cap);
@@ -1625,6 +1665,7 @@ fn compile_asm_stream(root: str, opt: u32, why: mut str, cap: Io) -> Opt[AsmEmit
   if not gen_ok or not a.io_ok or not closed_ok {
     call remove_dir(dir);
     call io.eprint("boofhead ", version, ": internal error: cannot stream the assembly text\n");
+    set fail = 3;
     ret None;
   }
   ret Some(AsmEmit { hash: a.hash, paths: paths, dir: dir });
@@ -1782,7 +1823,7 @@ fn assemble_part(job: PartJob) -> i32 provider {
     Ok(status) => {
       if status != 0 {
         call io.eprint("boofhead ", version, ": internal error: the assembler failed, kept ", job.src, "\n");
-        ret 1;
+        ret 3;
       }
       ret install(job.tmp, job.obj);
     },
@@ -1790,7 +1831,7 @@ fn assemble_part(job: PartJob) -> i32 provider {
       call io.eprint("boofhead ", version, ": internal error: cannot run `", job.cc, "` (", e.kind, ")\n");
     }
   }
-  ret 1;
+  ret 3;
 }
 
 // Assemble and link one emitted text at `out`; `body_hash` is its FNV-1a hash
@@ -1939,7 +1980,8 @@ fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: s
 
 fn build_asm(root: str, out: str, cc: str, opt: u32, cap: Io) -> i32 provider {
   let why: str = "";
-  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, cap);
+  let fail: i32 = 1;
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, cap, mut fail);
   let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
@@ -1948,7 +1990,7 @@ fn build_asm(root: str, out: str, cc: str, opt: u32, cap: Io) -> i32 provider {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
         ret 3;
       }
-      ret 1;
+      ret fail;
     }
   }
   let body_hash: u64 = artifact.hash;
@@ -1998,20 +2040,20 @@ fn cmd_build(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
   if not check_flags("build", root, flags, 0) {
     ret 1;
   }
-  let opt_given: bool = has_value_flag(flags, "--opt");
+  let opt_given: bool = has_opt_flag(flags);
   let target: str = flag_value(flags, "--target");
   if target.len == 0 and (has_flag(flags, "--target") or has_value_flag(flags, "--target")) {
     ret reject_flag(root, "`--target` needs a name: x86_64-linux, aarch64-linux, or riscv64-linux");
   }
-  let emit: str = flag_value(flags, "--emit");
+  // A level has no meaning for the C backend, so `--opt` alone asks for the
+  // backend it does apply to.
+  let default_emit: str = "c";
+  if opt_given {
+    set default_emit = "asm";
+  }
+  let emit: str = resolve_emit(root, flags, default_emit);
   if emit.len == 0 {
-    // A level has no meaning for the C backend, so `--opt` alone asks for the
-    // backend it does apply to.
-    if opt_given {
-      set emit = "asm";
-    } else {
-      set emit = "c";
-    }
+    ret 1;
   }
   // The asm backend writes one ISA, so a target with it is a refusal rather than a
   // flag that quietly does nothing.
@@ -2034,9 +2076,6 @@ fn cmd_build(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
     }
     ret build_asm(root, native_out, native_cc, level, cap);
   }
-  if not str.eq(emit, "c") {
-    ret reject_flag(root, emit_message(emit));
-  }
   if opt_given {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
@@ -2054,11 +2093,12 @@ fn cmd_build(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
   }
   set out = with_exe(out);
   let combined: bool = keep_c();
-  let made: Opt[CEmit] = compile_c(root, combined, cap);
+  let fail: i32 = 1;
+  let made: Opt[CEmit] = compile_c(root, combined, cap, mut fail);
   let artifact: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set artifact = body; },
-    None => { ret 1; }
+    None => { ret fail; }
   }
   let c_hash: u64 = artifact.hash;
   let cpath: str = install_c(artifact);
@@ -2138,7 +2178,8 @@ fn run_binary(bin: str, tail: view Vec[str]) -> i32 provider {
 
 fn run_asm(root: str, tail: view Vec[str], opt: u32, cap: Io) -> i32 provider {
   let why: str = "";
-  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, cap);
+  let fail: i32 = 1;
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, cap, mut fail);
   let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
@@ -2147,7 +2188,7 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32, cap: Io) -> i32 provider {
         call io.eprint("boofhead ", version, ": internal error: the asm backend does not cover ", why, "\n");
         ret 3;
       }
-      ret 1;
+      ret fail;
     }
   }
   let cc: str = choose_cc("");
@@ -2197,11 +2238,12 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32, cap: Io)
     ret run_asm(root, tail, opt, cap);
   }
   let combined: bool = keep_c();
-  let made: Opt[CEmit] = compile_c(root, combined, cap);
+  let fail: i32 = 1;
+  let made: Opt[CEmit] = compile_c(root, combined, cap, mut fail);
   let emit: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set emit = body; },
-    None => { ret 1; }
+    None => { ret fail; }
   }
   let cc: str = choose_cc("");
   let c_hash: u64 = emit.hash;
@@ -2258,11 +2300,6 @@ fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32, cap: Io)
   ret rc;
 }
 
-fn uses_native_backend(flags: view Vec[str]) -> bool {
-  ret has_flag(flags, "--emit=asm") or has_flag(flags, "--emit=native")
-    or has_value_flag(flags, "--opt");
-}
-
 fn cmd_run(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
   let positional: Vec[str] = vec.with_cap(2);
   let flags: Vec[str] = vec.with_cap(4);
@@ -2278,8 +2315,16 @@ fn cmd_run(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
   if has_flag(flags, "--target") or has_value_flag(flags, "--target") {
     ret reject_flag(root, "`--target` is a build flag: `run` executes on this machine");
   }
-  let emit: str = flag_value(flags, "--emit");
-  if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
+  let opt_given: bool = has_opt_flag(flags);
+  let default_emit: str = "c";
+  if opt_given {
+    set default_emit = "asm";
+  }
+  let emit: str = resolve_emit(root, flags, default_emit);
+  if emit.len == 0 {
+    ret 1;
+  }
+  if opt_given and str.eq(emit, "c") {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
   let level: Opt[u32] = opt_level(flags, root);
@@ -2288,7 +2333,8 @@ fn cmd_run(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
     Some(value) => { set opt = value; },
     None => { ret 1; }
   }
-  ret run_program(root, tail, uses_native_backend(flags), opt, cap);
+  let use_asm: bool = str.eq(emit, "asm") or str.eq(emit, "native");
+  ret run_program(root, tail, use_asm, opt, cap);
 }
 
 // Every `*_test.bh` below `dir`, depth first and unsorted. `dir` is empty at the
@@ -2323,14 +2369,11 @@ fn collect_tests(dir: str, out: mut Vec[str]) -> unit provider {
 
 // One discovered file goes through the same build and run path as a named root.
 fn run_test_file(root: str, deny: bool, tail: view Vec[str],
-                 use_asm: bool, opt: u32, cap: Io) -> bool provider {
+                 use_asm: bool, opt: u32, cap: Io) -> i32 provider {
   if deny and not deny_check(root, cap) {
-    ret false;
+    ret 1;
   }
-  if run_program(root, tail, use_asm, opt, cap) == 0 {
-    ret true;
-  }
-  ret false;
+  ret run_program(root, tail, use_asm, opt, cap);
 }
 
 // No root file means discovery: run every `*_test.bh` below the current
@@ -2346,18 +2389,26 @@ fn test_discover(deny: bool, tail: view Vec[str],
   call sort.str(mut tests);
   let passed: u64 = 0;
   let failed: u64 = 0;
+  let internal: bool = false;
   let i: u64 = 0;
   while i < tests.len {
-    if run_test_file(tests[i], deny, tail, use_asm, opt, cap) {
+    let rc: i32 = run_test_file(tests[i], deny, tail, use_asm, opt, cap);
+    if rc == 0 {
       call io.print("ok ", tests[i], "\n");
       set passed = passed + 1;
     } else {
+      if rc == 3 {
+        set internal = true;
+      }
       call io.print("FAIL ", tests[i], "\n");
       set failed = failed + 1;
     }
     set i = i + 1;
   }
   call io.print(passed, " passed, ", failed, " failed\n");
+  if internal {
+    ret 3;
+  }
   if failed > 0 {
     ret 1;
   }
@@ -2388,8 +2439,16 @@ fn cmd_test(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
   if has_flag(flags, "--target") or has_value_flag(flags, "--target") {
     ret reject_flag(where, "`--target` is a build flag: `test` executes on this machine");
   }
-  let emit: str = flag_value(flags, "--emit");
-  if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
+  let opt_given: bool = has_opt_flag(flags);
+  let default_emit: str = "c";
+  if opt_given {
+    set default_emit = "asm";
+  }
+  let emit: str = resolve_emit(where, flags, default_emit);
+  if emit.len == 0 {
+    ret 1;
+  }
+  if opt_given and str.eq(emit, "c") {
     ret reject_flag(where, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
   let deny: bool = has_flag(flags, "--deny=nondet");
@@ -2404,7 +2463,7 @@ fn cmd_test(argv: view Vec[str], start: u64, cap: Io) -> i32 provider {
     Some(value) => { set opt = value; },
     None => { ret 1; }
   }
-  let use_asm: bool = uses_native_backend(flags);
+  let use_asm: bool = str.eq(emit, "asm") or str.eq(emit, "native");
   if positional.len == 0 {
     ret test_discover(deny, tail, use_asm, opt, cap);
   }

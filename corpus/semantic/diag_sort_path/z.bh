@@ -1,0 +1,3 @@
+fn zfun() -> i64 {
+  ret missing_z;
+}

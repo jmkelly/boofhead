@@ -5278,11 +5278,9 @@ fn check_argument(
   } else if mode != mode_mut and marker == mode_mut {
     call err_at(mut d, "E0101", sp(n),
       "`mut` marker on an argument that is not a `mut` parameter");
-  } else if marker == mode_view and mode != mode_view
-    and not types.is_slice(p.types, param)
-  {
+  } else if marker == mode_view and mode != mode_view {
     call err_at(mut d, "E0101", sp(n),
-      "`view` marker on an argument that is not a view or slice");
+      "`view` marker on an argument that is not a `view` parameter");
   }
   let place: u32 = place_of(p.ast, arg);
   if mode == mode_mut {

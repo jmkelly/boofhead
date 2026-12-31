@@ -1,0 +1,3 @@
+fn afun() -> i64 {
+  ret missing_a;
+}

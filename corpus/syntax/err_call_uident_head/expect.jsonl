@@ -1,0 +1,3 @@
+{"code":"E0001","severity":"error","file":"main.bh","line":2,"col":8,"start":26,"end":29,"message":"expected function name"}
+{"code":"E0001","severity":"error","file":"main.bh","line":2,"col":8,"start":26,"end":29,"message":"expected `(`"}
+{"code":"E0001","severity":"error","file":"main.bh","line":2,"col":14,"start":32,"end":33,"message":"expected `)`"}

@@ -16,8 +16,9 @@ the selected cross target's result, then compares them:
 - diagnostic rejections compare `check --format=json` as a multiset of
   `(code, file, start, end)`, and also the target build's refusal output.
 - warning cases compare their diagnostic tuples before running as acceptance.
-- `deny_nondet` and `build_flags` are target-independent rejections, so their
-  command output and exit status are compared byte for byte.
+- `deny_nondet`, `build_flags`, `run_flags`, and `test_flags` are
+  target-independent rejections, so their command output and exit status are
+  compared byte for byte.
 
 `strict.py` stays a host gate. The cross gcc 15.2 build fails `-Werror` on a
 false stringop-overflow warning in the runtime, which is recorded in TARGETS.md.
@@ -233,6 +234,10 @@ def discover(filter_text: str) -> list[Case]:
             continue
         if (case_dir / "build_flags").exists():
             kind = "build_flags"
+        elif (case_dir / "run_flags").exists():
+            kind = "run_flags"
+        elif (case_dir / "test_flags").exists():
+            kind = "test_flags"
         elif (case_dir / "deny_nondet").exists():
             kind = "deny_nondet"
         elif (case_dir / "expect.jsonl").exists():
@@ -254,8 +259,8 @@ def discover(filter_text: str) -> list[Case]:
                 raise Failure(f"{name}: args.json must be an array of strings")
             args = raw
         flags = []
-        if kind == "build_flags":
-            flags = (case_dir / "build_flags").read_text(encoding="utf-8").split()
+        if kind in ("build_flags", "run_flags", "test_flags"):
+            flags = (case_dir / kind).read_text(encoding="utf-8").split()
         cases.append(Case(
             name=name,
             cwd=case_dir,
@@ -340,6 +345,16 @@ def observe(case: Case, target: str, compiler: Path, cache: Path,
                        "-o", str(out_path)],
                       cwd=case.cwd, env=env, timeout=120)
         out.build = (done.returncode, done.stdout, done.stderr)
+
+    if case.kind == "run_flags":
+        done = invoke([compiler, "run", case.arg, *case.flags],
+                      cwd=case.cwd, env=env, timeout=120)
+        out.run = (done.returncode, done.stdout, done.stderr)
+
+    if case.kind == "test_flags":
+        done = invoke([compiler, "test", case.arg, *case.flags],
+                      cwd=case.cwd, env=env, timeout=120)
+        out.test = (done.returncode, done.stdout, done.stderr)
 
     return out
 
@@ -500,6 +515,8 @@ def main(argv: list[str]) -> int:
             f"{counts.get('diag_reject', 0)} diagnostic, "
             f"{counts.get('deny_nondet', 0)} deny_nondet, "
             f"{counts.get('build_flags', 0)} build_flags, "
+            f"{counts.get('run_flags', 0)} run_flags, "
+            f"{counts.get('test_flags', 0)} test_flags, "
             f"{counts.get('example', 0)} example",
             f"elapsed: {elapsed:.2f}s (j={jobs})",
         ]

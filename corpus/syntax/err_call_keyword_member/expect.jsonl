@@ -1,0 +1,5 @@
+{"code":"E0001","severity":"error","file":"main.bh","line":6,"col":12,"start":104,"end":108,"message":"expected a member name"}
+{"code":"E0001","severity":"error","file":"main.bh","line":6,"col":12,"start":104,"end":108,"message":"expected `(`"}
+{"code":"E0001","severity":"error","file":"main.bh","line":6,"col":12,"start":104,"end":108,"message":"expected an expression, got `pure`"}
+{"code":"E0001","severity":"error","file":"main.bh","line":6,"col":16,"start":108,"end":109,"message":"expected `)`"}
+{"code":"E0002","severity":"error","file":"main.bh","line":6,"col":16,"start":108,"end":109,"message":"missing `;`"}

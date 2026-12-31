@@ -144,11 +144,16 @@ def case_codes() -> dict[str, set[str]]:
             path = case / extra
             if path.is_file():
                 texts.append(path.read_text(encoding="utf-8", errors="replace"))
-        if (case / "build_flags").exists():
-            flags = (case / "build_flags").read_text(encoding="utf-8").split()
-            done = run([BOOFHEAD, "build", "main.bh", *flags], cwd=case)
-            texts.append(done.stdout.decode("utf-8", "replace"))
-            texts.append(done.stderr.decode("utf-8", "replace"))
+        for marker, command in (
+            ("build_flags", "build"),
+            ("run_flags", "run"),
+            ("test_flags", "test"),
+        ):
+            if (case / marker).exists():
+                flags = (case / marker).read_text(encoding="utf-8").split()
+                done = run([BOOFHEAD, command, "main.bh", *flags], cwd=case)
+                texts.append(done.stdout.decode("utf-8", "replace"))
+                texts.append(done.stderr.decode("utf-8", "replace"))
         if (case / "deny_nondet").exists():
             done = run([BOOFHEAD, "test", "main.bh", "--deny=nondet"], cwd=case)
             texts.append(done.stdout.decode("utf-8", "replace"))
@@ -229,7 +234,7 @@ def check_exclusions(lines: list[str], listed: set[str],
 
 
 def rejected_sources() -> set[Path]:
-    """Corpus roots that the compiler is expected to reject with an error."""
+    """Corpus and comparison-negative roots the compiler is expected to reject."""
     rejected: set[Path] = set()
     for expect in CORPUS.rglob("expect.jsonl"):
         text = expect.read_text(encoding="utf-8")
@@ -240,6 +245,11 @@ def rejected_sources() -> set[Path]:
             if str(item.get("severity", "error")) == "error":
                 rejected.add((expect.parent / "main.bh").resolve())
                 break
+    negatives = ROOT / "examples" / "comparison" / "failscompilation" / "cases"
+    if negatives.is_dir():
+        for source in negatives.glob("*.bh"):
+            if source.with_suffix(".expected").exists():
+                rejected.add(source.resolve())
     return rejected
 
 
@@ -304,7 +314,10 @@ def check_examples(lines: list[str]) -> bool:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     table = set(module.EXAMPLES)
-    files = {p.name for p in EXAMPLES.glob("*.bh")}
+    # examples/webserver.bh is a long-running server with no terminating mode;
+    # g7 excludes it the same way by walking the shared table.
+    excluded = {"webserver.bh"}
+    files = {p.name for p in EXAMPLES.glob("*.bh")} - excluded
     missing = sorted(files - table)
     stale = sorted(table - files)
     lines.append(

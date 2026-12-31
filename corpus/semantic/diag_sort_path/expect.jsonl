@@ -1,0 +1,4 @@
+{"code":"E0106","severity":"error","file":"a.bh","line":2,"col":7,"start":25,"end":34,"message":"`unit` used where a value is required"}
+{"code":"E0201","severity":"error","file":"a.bh","line":2,"col":7,"start":25,"end":34,"message":"unresolved name `missing_a`"}
+{"code":"E0106","severity":"error","file":"z.bh","line":2,"col":7,"start":25,"end":34,"message":"`unit` used where a value is required"}
+{"code":"E0201","severity":"error","file":"z.bh","line":2,"col":7,"start":25,"end":34,"message":"unresolved name `missing_z`"}

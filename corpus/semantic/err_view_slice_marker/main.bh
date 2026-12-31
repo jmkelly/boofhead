@@ -1,0 +1,15 @@
+use vec;
+
+fn sum(xs: []i64) -> i64 {
+  let t: i64 = 0;
+  for x in xs {
+    set t = t + x;
+  }
+  ret t;
+}
+
+fn main() -> i32 {
+  let v: Vec[i64] = vec.with_cap(2);
+  call vec.push(mut v, 1);
+  ret sum(view v) as i32;
+}

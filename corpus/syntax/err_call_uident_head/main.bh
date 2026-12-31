@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  call Foo(1);
+  ret 0;
+}
