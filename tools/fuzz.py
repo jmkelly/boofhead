@@ -1982,11 +1982,12 @@ def main():
         lines = [
             "FUZZ seeded compiler robustness fuzzer",
         ]
+        seed_text = ",".join(str(s) for s in seeds)
+        lines.append(f"seed: {seed_text}")
         if len(seeds) == 1 and not replay_mode:
-            lines.append(f"seed: {seeds[0]}")
             lines.append(f"count: {args.count}")
         else:
-            lines.append("seeds: " + ",".join(str(s) for s in seeds))
+            lines.append("seeds: " + seed_text)
             lines.append(f"count: {len(work)}")
         lines.extend([
             f"generated: {generated}",
