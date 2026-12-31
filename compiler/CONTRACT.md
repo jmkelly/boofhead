@@ -2,11 +2,8 @@
 
 `SPEC.md` is normative and wins over this file. This file fixes the command line, the library signatures the spec leaves open, the C ABI, and the corpus format. The compiler's own modules and data model are `selfhost/PORT.md`'s.
 
-Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends.
-`--emit=c` is the release path and the default. `--emit=asm` writes x86-64 Linux assembly
-and is the development path; `--emit=native` names the same one, and the MSVC shim has no
-assembly path. `--opt` names the native optimiser level; an unknown flag or `--emit`/`--opt`
-value is `B0003`, as is `--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
+Scope. The compiler implements the Boofhead-0 subset in `ROADMAP.md` with two backends. `--emit=c` is the release path and the default. `--emit=asm` writes x86-64 Linux assembly and is the development path; `--emit=native` names the same one, and the MSVC shim has no assembly path.
+`--opt` names the native optimiser level; an unknown flag or `--emit`/`--opt` value is `B0003`, as is `--opt` with `--emit=c`. Floats, `math`, `time`, `rand`, and the fixed sorts are in.
 
 ## Driver and command line
 
@@ -33,14 +30,15 @@ prints one diagnostic object per line to stdout; text diagnostics go to stderr.
 line and exits 1. `boofhead grammar` prints one JSON object to stdout.
 
 `boofhead build` writes program C keyed by its text, compiles it to its own object, and
-links a cached runtime object keyed by runtime text and driver. `BOOFHEAD_KEEP_C=1` instead
-writes the combined single-TU C, invokes `cc -std=gnu11 -O2 -fno-strict-aliasing -pthread -o <output> <c> -lm`, and prints the C path.
+links a cached runtime object keyed by runtime text and driver. On `build`, `BOOFHEAD_KEEP_C=1`
+instead writes the combined single-TU C, invokes `cc -std=gnu11 -O2 -fno-strict-aliasing -pthread -o <output> <c> -lm`, and prints the C path.
 On Windows, `win32/cc_win` translates those flags for MSVC. Content addressed artifacts live under
 `$BOOFHEAD_TMPDIR`, then `$TMPDIR` (on both platforms), then on Windows `%TEMP%`, `%TMP%`, then `.`, or `/tmp` on POSIX, with a `boofhead-<hash><suffix>` name; each build claims a private staging directory with an exclusive `mkdir` and removes it after use or failure.
 `--emit=asm` writes assembly keyed the same way, assembles it to its own object, and links
-the runtime object. A large program is split into up to four parts assembled through the
-task pool (`BOOFHEAD_WORKERS` bounds concurrency; one worker is serial; `BOOFHEAD_ASM_PARTS`
-overrides), then linked in part order. The default output is `<stem>` beside the root file. `boofhead run`
+the runtime object. A large program is split into up to four parts through the task pool:
+`BOOFHEAD_WORKERS` bounds concurrency, and its split part count changes emitted part text
+and the native cache key; one worker is serial; `BOOFHEAD_ASM_PARTS` overrides; then parts
+link in part order. The default output is `<stem>` beside the root file. `boofhead run`
 builds to a temporary directory, runs the binary with the remaining arguments, and returns
 the child's exit code. `boofhead test` is `boofhead run` with `--deny=nondet` checking that
 the program imports none of `io`, `os`, `time`, `rand`. With no root it discovers
@@ -59,15 +57,13 @@ split part objects are cached there by emitted text hash, part index, and driver
 Windows to `boofhead-cache` under the temp root above, so `BOOFHEAD_TMPDIR` and `TMPDIR`
 win before `%TEMP%`. A hit copies the entry to `-o` (or execs it, for `run`) and never
 invokes the toolchain; a miss builds as above and stores the result atomically by writing
-beside the entry and renaming, so a concurrent build never reads a partial file. `BOOFHEAD_KEEP_C=1` bypasses the cache, because it asks for the emitted text. The key covers the generated program, not the toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
+beside the entry and renaming, so a concurrent build never reads a partial file. On `build`, `BOOFHEAD_KEEP_C=1` skips the cache because it asks for the emitted text; `run` still uses the cache. The key covers the generated program, not the toolchain's version, so a different `cc` at the same path is not detected; point `BOOFHEAD_CACHE` at a fresh directory to force a rebuild.
 
 Module display paths. Are the path as opened, normalized relative to the current working directory when possible; `Span.file` is that string. Sort diagnostics by `(file, start, code)`.
 
 ## Front end phases
 
-Four phases, one entry point each: lex, parse, format, check. `selfhost/PORT.md` names
-the modules and signatures, and `compiler/DECISIONS.md` records the soundness choices.
-The parser recovers at `;`, `}`, or the next item keyword, so the checker sees no syntax error.
+Four phases, one entry point each: lex, parse, format, check. `selfhost/PORT.md` names the modules and signatures, and `compiler/DECISIONS.md` records the soundness choices. The parser recovers at `;`, `}`, or the next item keyword, so the checker sees no syntax error.
 
 ## Library surface and signatures
 
@@ -150,6 +146,9 @@ io.read_deadline(f: File, deadline: u64) -> Res[Buf, IoErr]
 io.read_chunk(f: File, mut b: Buf, cap: u64) -> Res[u64, IoErr]
 io.write_all(f: File, view []u8) -> Res[unit, IoErr]
 io.stdin_bytes() -> Buf
+io.tcp_listen(port: u64) -> Res[File, IoErr]
+io.tcp_accept(listener: File) -> Res[File, IoErr]
+io.gzip(in: Buf) -> Res[Buf, IoErr]
 os.args() -> Vec[str]
 os.env(name: str) -> Opt[str]; os.cpus() -> u64
 os.exit(code: i32) -> unit
@@ -196,9 +195,7 @@ test.eq_str(a: str, b: str) -> unit
 test.eq_bytes(a: []u8, b: []u8) -> unit
 test.fail(msg: str) -> unit
 
-Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and OsErr
-= struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state, inc: u64 },
-DirEnt = struct { name: str, kind: u8 }, DirStat = struct { name: str, blocks, dev, ino, nlink: u64, is_file, is_dir: bool }, Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino, nlink: u64 }.
+Reserved builtin types: File = i32, OpenMode = enum { Read, Write }, IoErr and OsErr = struct { kind: i32 }, ParseErr = struct { kind: i32 }, Rng = struct { state, inc: u64 }, DirEnt = struct { name: str, kind: u8 }, DirStat = struct { name: str, blocks, dev, ino, nlink: u64, is_file, is_dir: bool }, Stat = struct { is_file, is_dir: bool, blocks, size, dev, ino, nlink: u64 }.
 ```
 
 `io.print` accepts `str`, every integer width, `bool`, and the two float types. It
@@ -229,6 +226,7 @@ typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_buf;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_out;
 typedef struct { uint8_t *data; uint64_t len; uint64_t cap; } boofhead_vec;
 typedef struct { const void *data; uint64_t len; } boofhead_slice;
+typedef struct { const void *data; uint64_t len; } boofhead_frozen;
 typedef struct { void *root; uint64_t len; } boofhead_map;
 typedef struct { uint64_t state; uint64_t inc; } boofhead_rng;
 typedef struct { void *state; } boofhead_task;
@@ -258,7 +256,7 @@ Par. One pool per process, started lazily on the first call with more than one w
 and never torn down. The calling thread is participant 0, so `W=1` starts nothing and
 runs every chunk inline, which is the reference. The count is `BOOFHEAD_WORKERS`, else
 the CPU affinity count, clamped to 1 to 256; it is read on the calling thread before any
-worker starts and never reaches the generated text. Chunk `j`'s range and the chunk count are the ones
+worker starts and never changes program results or traps. Chunk `j`'s range and the chunk count are the ones
 `SPEC.md` 10.2 defines. A worker enters a region from the one arena
 for its scratch and exits it at the chunk boundary, so kernel scratch is one 64 KiB slab
 at a time. The result vector is allocated on the calling thread before workers start, so
@@ -378,8 +376,7 @@ void boofhead_vec_copy(boofhead_vec *dst, const boofhead_vec *src, uint64_t esiz
 `vec.init()` is `(boofhead_vec){0}`. `pop` returns 1 when an element was copied to `out`.
 `take` swap-removes and returns 1 when found. `remove` shifts later elements down. `copy` replaces `dst` with copies of `src` elements.
 
-Map. Values are copied in and out. Keys are compared by the given function and stored
-inline in owned nodes. Iteration order is ascending key order.
+Map. Values are copied in and out. Keys are compared by the given function and stored inline in owned nodes. Iteration order is ascending key order.
 
 ```c
 void boofhead_map_set(boofhead_map *m, const void *key, const void *value,
@@ -432,8 +429,7 @@ int boofhead_byte_is_digit(uint8_t b); int boofhead_byte_is_alpha(uint8_t b); in
 uint8_t boofhead_byte_to_lower(uint8_t b); uint8_t boofhead_byte_to_upper(uint8_t b); int boofhead_byte_hex_value(uint8_t b, uint8_t *out);
 ```
 
-Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` returns
-1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or `end > s.len`.
+Parse functions return 0 on success, 1 malformed, 2 out of range. `str.find` returns 1 and writes `at` on success, else 0. `str.sub` traps T0001 when `start > end` or `end > s.len`.
 
 Printing. `io.print` and `io.eprint` format all arguments into one `boofhead_out`
 buffer and flush it once. `boofhead_out_i64` and `boofhead_out_u64` print canonical
@@ -459,6 +455,9 @@ int boofhead_io_read_deadline(int32_t fd, uint64_t deadline, boofhead_buf *out);
 int boofhead_io_read_chunk(int32_t fd, boofhead_buf *out, uint64_t cap, uint64_t *got);
 int boofhead_io_write_all(int32_t fd, boofhead_slice data);
 void boofhead_io_stdin_bytes(boofhead_buf *out);
+int boofhead_io_tcp_listen(uint64_t port, int32_t *fd);
+int boofhead_io_tcp_accept(int32_t listener, int32_t *fd);
+int boofhead_io_gzip(const boofhead_buf *in, boofhead_buf *out);
 
 void boofhead_os_args(boofhead_vec *out);
 int boofhead_os_env(boofhead_str name, boofhead_str *out);
@@ -472,6 +471,7 @@ void boofhead_mem_swap(void *a, void *b, uint64_t size);
 void boofhead_mem_copy(boofhead_slice dst, boofhead_slice src, uint64_t esize, const char *f, int l, int c);
 void boofhead_mem_fill(boofhead_slice dst, const void *value, uint64_t esize);
 int boofhead_mem_eq_bytes(boofhead_slice a, boofhead_slice b);
+boofhead_frozen boofhead_mem_freeze(boofhead_vec v);
 
 uint64_t boofhead_time_mono(void);
 uint64_t boofhead_time_wall(void);
@@ -534,25 +534,25 @@ One directory per case under `corpus/`, either directly or grouped one level und
 <case>/args.json        optional array of program arguments
 <case>/cflags           optional extra C flags for `tools/strict.py`
 <case>/deny_nondet      optional marker for `boofhead test --deny=nondet`
+<case>/build_flags      optional whitespace-separated flags for a `B0003` build rejection
+<case>/build_diagnostics optional C and asm build diagnostics check
+<case>/run_flags        optional whitespace-separated flags for a `B0003` run rejection
+<case>/test_flags       optional whitespace-separated flags for a `B0003` test rejection
 ```
 
-The runner compares diagnostics by `(code, file, start, end)` only; messages may
-change. It requires the exact stdout and exit code on a run, and the exact stderr when
-a `stderr` file exists. Program stdin is the `stdin` file or empty, never the
-terminal, so a case that reads it cannot hang. `env.json` exists so a case that reads
-the environment does not depend on the host; the run still inherits the host
-environment, because `boofhead run` builds with `cc` and needs `PATH`. `cflags` exists for
-the one case whose behaviour is a warning the strict build must otherwise reject,
-which is `-Wno-infinite-recursion` on the stack exhaustion case. `tools/strict.py`
-builds every example and every accepting case with `-Wall -Wextra -Werror` and
+The runner compares diagnostics by `(code, file, start, end)` only; messages may change. It requires the exact stdout and exit code on a run, and the exact
+stderr when a `stderr` file exists. Program stdin is the `stdin` file or empty, never the terminal, so a case that reads it cannot hang. `env.json` exists so a case
+that reads the environment does not depend on the host; the run still inherits the host environment, because `boofhead run` builds with `cc` and needs `PATH`. `cflags` exists
+for cases whose behaviour is a warning the strict build must otherwise reject, `-Wno-infinite-recursion` on the stack exhaustion cases `corpus/traps/stack` and
+`corpus/traps/task_stack`. `tools/strict.py` builds every example and every accepting case without a `deny_nondet` marker with `-Wall -Wextra -Werror` and
 `-fsanitize=address,undefined`, runs the binary, and compares the same recorded stdout, stderr, and exit code the corpus uses.
 
-A case with an `expect.jsonl` must match it exactly, in both directions, and the
-expected codes decide what the case asks of `boofhead check`. Any `E` or `B` code makes the
-case a rejection, so check must exit 1 and the program is not run. A case whose codes
-are all warnings accepts, so check must exit 0, the warnings must match exactly, and
-the program then runs like an acceptance case, with `stdout`, `stderr`, and `exit`
-compared the same way. That is how the corpus asserts a warning, and the absence of a
-warning for a `_` prefixed name, without a second expectation file. A case without
-`expect.jsonl` must check with no diagnostics at all and then run. The runner resolves
-`file` in `expect.jsonl` relative to the case directory, accepting the same display path the compiler prints.
+`build_flags` holds whitespace-separated flags that make `boofhead build main.bh <flags>` exit 1 with `B0003` naming `main.bh`; `run_flags` and `test_flags` do the
+same for `boofhead run main.bh <flags>` and `boofhead test main.bh <flags>`. All three are exclusive with `expect.jsonl`. A rejection case carrying `build_diagnostics` requires both C and asm
+builds to exit 1 with diagnostics matching check, comparing code, file, line, col, and message, stricter than the `(code, file, start, end)` check comparison.
+
+A case with an `expect.jsonl` must match it exactly, in both directions, and the expected codes decide what the case asks of `boofhead check`. Any `E` or `B` code makes
+the case a rejection, so check must exit 1 and the program is not run. A case whose codes are all warnings accepts, so check must exit 0, the warnings must match exactly,
+and the program then runs like an acceptance case, with `stdout`, `stderr`, and `exit` compared the same way. That is how the corpus asserts a warning, and the absence
+of a warning for a `_` prefixed name, without a second expectation file. A case without `expect.jsonl` must check with no diagnostics at all and then run. The runner
+resolves `file` in `expect.jsonl` relative to the case directory, accepting the same display path the compiler prints.

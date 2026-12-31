@@ -58,7 +58,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | a `par` trap's report | a trap inside a chunk records `(chunk index, formatted line)` in the trapping participant's own slot and the loop continues, so the lowest index is found after the join. The line has no frame chain: the calling thread's chain does not describe a worker's, and printing one would make the output depend on the count |
 | `par` worker scratch | a worker enters a region from the one arena per chunk and exits it at the chunk boundary, so scratch is bounded and freed per chunk. Kernel scratch cannot escape, because the result must carry no pointer (`E0607`), so only a prim, an array of prims, or a struct of prims comes back |
 | `par` work distribution | one atomic chunk counter and a mutex and condition around the job handoff, not a work-stealing deque. The output does not depend on it either way, and `hcf.9`'s overhead gate decides whether stealing earns its place |
-| the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it, so it cannot reach the compiler or the cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
+| the worker count | `--workers=N` is a launcher flag: `boofhead` translates it to `BOOFHEAD_WORKERS` for the driver and the program and drops it; it never changes program stdout, stderr, or traps, nor program C text. The `--emit=asm` driver also reads `BOOFHEAD_WORKERS` for the split part count, which changes emitted part text and the native cache key. The runtime reads `BOOFHEAD_WORKERS`, else the affinity count, and clamps to 1 to 256 |
 | `par` in the native backend | covered: one assembly thunk per call site with the C signature the runtime expects, which copies the context and the element into its own frame and calls the kernel with the backend's convention. Copying by size is what removes the SysV aggregate classes from the boundary, so a kernel may take and return any type the checker allows, including a struct of prims over sixteen bytes and an `f64` |
 | `Task[T]` and `task` calls | An affine, pointer-carrying, pointer-sized handle. `task.spawn` takes a one-argument function value and copies a copy-shaped argument (else `E0412`); the result may be any type. `task.join` consumes the handle and adopts the task region into its spawn region so pointer-carrying results stay valid; `task.join_all` consumes `Vec[Task[U]]` and joins in index order. A depth-0 handle or container of handles left abandoned rather than joined or moved is `E0412`; inside a region, region exit joins any handle still live. |
 | task execution | Stackful coroutines with a fixed guard-limited 16 KiB stack and the hand-written `boofhead_switch` (the measured six-register rsp swap, inlined per target; no state machine or function colour). At `BOOFHEAD_WORKERS` 1 a thread-local scheduler runs root and tasks on the calling thread; at more workers one native thread per spawn runs its own scheduler. A blocking `io.open` on a FIFO, `io.read_all`, `io.read_deadline`, `io.write_all`, or `io.stdin_bytes` tries the descriptor nonblocking, retries a FIFO writer via the scheduler, and on `EAGAIN` parks only the calling frame with its region, call depth, frame chain, task stack limit, and optional monotonic deadline saved, then resumes it when `poll` reports the descriptor ready or the deadline expires with `Err(IoErr { kind: 110 })` returned as a value, so another task stays runnable at every count. A second join is `E0410` through the ordinary move rule. Each task is listed in its spawn region, whose exit joins every remaining task before closing resources and freeing the arena. A task's implicit region joins its nested tasks before the parent joins it, so no task outlives its region. Spawn and join are the only ordering handoffs: plain on x86-64 TSO at one worker via the switch and pthread_create/join above one, with release/acquire fences needed on a weaker target. |
@@ -70,7 +70,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 - A `mut` scalar argument inside a region is rejected; the rule ignores the type.
 - A shallow container copied from inside a region is rejected even when its element
   type has no pointers. The checker uses the container depth.
-- The parser accepts any keyword after `.`, and the checker rejects all but `set`. Nesting beyond 96 constructs or 128 operators is `E0001`.
+- Nesting beyond 96 constructs or 128 operators is `E0001`.
 
 ## The Boofhead compiler
 
@@ -92,7 +92,8 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
   hit copies the binary instead of running `cc`, so a repeated `run` costs 0.003s and the
   warm corpus 0.2s. The runtime object uses runtime text and driver as its key. The entry is
   renamed into place, so a racing build sees no partial file, and nothing is evicted;
-  `BOOFHEAD_KEEP_C` bypasses the cache and asks for the emitted text.
+  `BOOFHEAD_KEEP_C` on `build` bypasses the cache and asks for the emitted text; `run`
+  always uses the cache.
 - **Map is 64-entry sorted blocks.** A single sorted array moved the whole tail per
   insert, 36.25 GB of nodes and 93 percent of the front end's time; blocks cap the move
   at one block, keep key order, and reuse a cleared node from a per-map free list. The

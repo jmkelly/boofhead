@@ -33,9 +33,10 @@ python3 tools/lean_check.py --check                          # Lean models + emi
 `compiler/CONTRACT.md` owns the launcher, the commands, and the exit codes.
 
 Loop facts that cost time to rediscover. `build` and `run` cache by the hash of the
-generated text, so a repeat build costs the front end; `BOOFHEAD_KEEP_C=1` bypasses the cache
-and prints the text's path. A compiler carries the runtime text of the compiler that built
-it, so a runtime change shows up in stage 2: re-record the bootstrap before believing it.
+generated text, so a repeat build costs the front end; on `build`, `BOOFHEAD_KEEP_C=1`
+bypasses the cache and prints the text's path, while `run` still uses the cache. A
+compiler carries the runtime text of the compiler that built it, so a runtime change
+shows up in stage 2: re-record the bootstrap before believing it.
 G6 reuses `build/boofhead-c.s3` when it exists, so remove the stage binaries after a bootstrap
 from another tree or it measures the wrong compiler. A bootstrap pass lies twice when the
 emitter changed: `tools/bootstrap.py` runs the compiler with `CC=true`, so the launcher cannot
@@ -85,7 +86,7 @@ The issue tracker owns the backlog, the order, and the acceptance criteria.
 
 M0 through M12 are in; M8 misses acceptance, while M12 ended with G20's refusal.
 The host is gone, so `boofhead-c` is the only compiler. `pure`, `Frozen`, `par`, and `task`
-exist in both backends, and the worker count never changes output.
+exist in both backends, the worker count never changes program results or traps; `--emit=asm` part splitting also reads it.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
@@ -98,7 +99,7 @@ exist in both backends, and the worker count never changes output.
   against 21s, 29,597 source lines against 31k. Four of four met.
 - The compiler checks its own source in about 0.3s and holds 17.6 MiB; G6's peak child RSS was
   350.4 MiB over every process in the run, cc at -O2 on the generated C included.
-- X2: the cross run agrees on every corpus case and example under qemu, diagnostics included.
+- X2: the cross run at `gates/X2.txt` agrees on 187 corpus cases and 9 examples under qemu, diagnostics included.
 - `strict.py` builds 129 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 0.61x to 1.50x `clang -O2` on the seven pairs (median 1.13x); the C path is 0.35x to 1.27x.
 - Recorded runs: `G5.txt`, `G6.txt`, `G7.txt`, `G8.txt`, `G9.txt`, `G10.txt`, `G11.txt`,
