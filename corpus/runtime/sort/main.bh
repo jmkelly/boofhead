@@ -2,7 +2,7 @@ use io;
 use vec;
 use sort;
 
-fn show_u(label: str, v: view Vec[u64]) -> unit {
+fn show_u(label: str, v: view Vec[u64]) -> unit provider {
   call io.print(label, ":");
   let i: u64 = 0;
   while i < v.len {

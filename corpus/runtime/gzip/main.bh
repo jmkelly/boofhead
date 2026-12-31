@@ -3,7 +3,7 @@ use io;
 use os;
 use str;
 
-fn save(path: str, data: Buf) -> bool {
+fn save(path: str, data: Buf) -> bool provider {
   match io.open(path, Write) {
     Ok(f) => {
       match io.write_all(f, buf.view(data)) {
@@ -22,7 +22,7 @@ fn save(path: str, data: Buf) -> bool {
   ret false;
 }
 
-fn decompress_ok(path: str, expected: str) -> bool {
+fn decompress_ok(path: str, expected: str) -> bool provider {
   let build: Buf = buf.init();
   call buf.push_str(mut build, "import gzip,sys; d=gzip.decompress(open('");
   call buf.push_str(mut build, path);

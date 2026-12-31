@@ -1,6 +1,6 @@
 use io;
 
-fn rejects(port: u64) -> bool {
+fn rejects(port: u64) -> bool provider {
   match io.tcp_listen(port) {
     Ok(f) => {
       let _closed: Res[unit, IoErr] = io.close(f);

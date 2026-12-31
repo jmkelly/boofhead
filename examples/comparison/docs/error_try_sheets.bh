@@ -8,7 +8,7 @@ fn sheets(size: i64) -> Res[i64, str] {
   ret Ok(12 / size);
 }
 
-fn show(size: i64) -> unit {
+fn show(size: i64) -> unit provider {
   let result: Res[i64, str] = sheets(size);
   call io.print("Count finished\n");
   match result {

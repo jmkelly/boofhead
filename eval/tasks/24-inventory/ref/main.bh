@@ -20,7 +20,7 @@ fn field_end(s: str, from: u64, end: u64) -> u64 {
   ret i;
 }
 
-fn report(stock: view Map[str, i64], final_block: bool) -> unit {
+fn report(stock: view Map[str, i64], final_block: bool) -> unit provider {
   let keys: Vec[str] = map.keys(stock);
   call sort.str(mut keys);
   let total: i64 = 0;

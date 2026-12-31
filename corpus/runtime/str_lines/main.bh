@@ -1,7 +1,7 @@
 use io;
 use str;
 
-fn dump(tag: str, s: str) -> unit {
+fn dump(tag: str, s: str) -> unit provider {
   let v: Vec[str] = str.lines(s);
   call io.print(tag, " src=", s.len, " n=", v.len);
   let i: u64 = 0;

@@ -56,7 +56,7 @@ fn charge(id: i64, amount: i64) -> Res[str, str] {
   }
 }
 
-fn describe(result: Res[str, str]) -> unit {
+fn describe(result: Res[str, str]) -> unit provider {
   match result {
     Ok(value) => {
       call io.print(value, "\n");

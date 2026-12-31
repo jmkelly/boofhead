@@ -2,7 +2,7 @@ use io;
 use vec;
 
 // Port of docs/memory.md ownership example: direct computation of both lists.
-fn print_list(v: []i64) -> unit {
+fn print_list(v: []i64) -> unit provider {
   call io.print("[");
   for i in 0..v.len {
     if i > 0 {

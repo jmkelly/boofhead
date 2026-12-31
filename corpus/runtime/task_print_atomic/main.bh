@@ -3,7 +3,7 @@ use task;
 
 const chunk: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789abcdefghijklmnopqrstuvwxyz";
 
-fn work(seed: i64) -> i64 {
+fn work(seed: i64) -> i64 provider {
   let big: i64 = 1234567890123;
   let x: f64 = 1.25;
   let y: f64 = -3.5;

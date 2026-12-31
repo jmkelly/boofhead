@@ -16,7 +16,7 @@ fn quarter(total: i64) -> Res[i64, str] {
   ret scale(25, total);
 }
 
-fn show(label: str, result: Res[i64, str]) -> unit {
+fn show(label: str, result: Res[i64, str]) -> unit provider {
   call io.print(label);
   match result {
     Ok(value) => {

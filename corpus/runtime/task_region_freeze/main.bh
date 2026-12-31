@@ -3,7 +3,7 @@ use mem;
 use task;
 use vec;
 
-fn scan(f: Frozen[Vec[i64]]) -> i64 {
+fn scan(f: Frozen[Vec[i64]]) -> i64 provider {
   let s: i64 = 0;
   let i: i64 = 0;
   let scratch: Vec[i64] = vec.with_cap(4);

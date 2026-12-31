@@ -8,7 +8,7 @@ fn nothing() -> unit {
   ret ();
 }
 
-fn bomb() -> bool {
+fn bomb() -> bool provider {
   call io.print("bomb\n");
   ret true;
 }

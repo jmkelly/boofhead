@@ -4,7 +4,7 @@ use sort;
 use str;
 use vec;
 
-fn show(path: str) -> unit {
+fn show(path: str) -> unit provider {
   match os.lstat(path) {
     Ok(st) => {
       call io.print(path, " file=", st.is_file, " dir=", st.is_dir);

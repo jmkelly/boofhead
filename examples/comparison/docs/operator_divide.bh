@@ -1,7 +1,7 @@
 use io;
 
 // Port of docs/operators/divide.md; source division is float, formatted as 5.0.
-fn print_f64_point(v: f64) -> unit {
+fn print_f64_point(v: f64) -> unit provider {
   let whole: i64 = v as i64;
   if (whole as f64) == v {
     call io.print(whole, ".0");

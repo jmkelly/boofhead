@@ -5,7 +5,7 @@ use str;
 use task;
 use time;
 
-fn is_windows() -> bool {
+fn is_windows() -> bool provider {
   match os.env("OS") {
     Some(v) => { ret str.eq(v, "Windows_NT"); },
     None => {}
@@ -13,7 +13,7 @@ fn is_windows() -> bool {
   ret false;
 }
 
-fn file_exists(path: str) -> bool {
+fn file_exists(path: str) -> bool provider {
   match os.lstat(path) {
     Ok(_st) => { ret true; },
     Err(_e) => { ret false; }
@@ -21,7 +21,7 @@ fn file_exists(path: str) -> bool {
   ret false;
 }
 
-fn write_text_file(path: str, text: str) -> unit {
+fn write_text_file(path: str, text: str) -> unit provider {
   match io.open(path, Write) {
     Ok(f) => {
       let _w: Res[unit, IoErr] = io.write_all(f, text);
@@ -32,7 +32,7 @@ fn write_text_file(path: str, text: str) -> unit {
   ret ();
 }
 
-fn reader(path: str) -> i64 {
+fn reader(path: str) -> i64 provider {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -52,7 +52,7 @@ fn reader(path: str) -> i64 {
   }
 }
 
-fn worker(marker: str) -> i64 {
+fn worker(marker: str) -> i64 provider {
   call io.print("worker\n");
   match io.open(marker, Write) {
     Ok(f) => { let _c: Res[unit, IoErr] = io.close(f); ret 7; },
