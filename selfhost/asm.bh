@@ -1169,16 +1169,45 @@ fn c_edge_clear(a: mut Asm) -> unit {
   ret ();
 }
 
-// The index a slot would occupy in the cache, or one past the end for a new
-// entry, or -1 when every register is pinned for a loop.
+// True when a register already backs a live cache entry.
+fn cache_reg_used(a: view Asm, reg: str) -> bool {
+  let i: u64 = 0;
+  while i < a.c_reg.len {
+    if str.eq(a.c_reg[i], reg) { ret true; }
+    set i = i + 1;
+  }
+  ret false;
+}
+
+// The first register not currently in the cache, or "" when all five are taken.
+fn cache_free_reg(a: view Asm) -> str {
+  let i: u64 = 0;
+  while i < 5 {
+    let reg: str = cache_reg(i);
+    if not cache_reg_used(a, reg) { ret reg; }
+    set i = i + 1;
+  }
+  ret "";
+}
+
+// The c_used bit index for a cache register, for save/restore around calls.
+fn cache_reg_index(reg: str) -> u64 {
+  if str.eq(reg, "%r12") { ret 1; }
+  if str.eq(reg, "%r13") { ret 2; }
+  if str.eq(reg, "%r14") { ret 3; }
+  if str.eq(reg, "%r15") { ret 4; }
+  ret 0;
+}
+
+// Reuse the slot of an unprotected entry when the cache is full, or -1 when
+// every entry is pinned for a loop. The entry keeps its register, so dropping
+// and refilling leaves no duplicate register and no lost carried value.
 fn c_alloc(a: mut Asm, off: u64, t: u32) -> i64 {
-  if a.c_off.len < 5 { ret a.c_off.len as i64; }
   let i: u64 = 0;
   while i < a.c_off.len {
     if not c_protected(a, a.c_off[i]) {
       call c_flush_slot(mut a, a.c_off[i]);
       set a.c_off[i] = off;
-      set a.c_reg[i] = cache_reg(i);
       set a.c_ty[i] = t;
       set a.c_dirty[i] = false;
       ret i as i64;
@@ -1193,19 +1222,25 @@ fn c_alloc(a: mut Asm, off: u64, t: u32) -> i64 {
 fn c_set(a: mut Asm, off: u64, t: u32) -> unit {
   let i: i64 = c_find(a, off);
   if i < 0 {
+    if a.c_off.len < 5 {
+      let reg: str = cache_free_reg(a);
+      if reg.len == 0 {
+        call store_slot_scalar(mut a, off, t);
+        ret ();
+      }
+      call vec.push(mut a.c_off, off);
+      call vec.push(mut a.c_reg, reg);
+      call vec.push(mut a.c_ty, t);
+      call vec.push(mut a.c_dirty, true);
+      set a.c_used = a.c_used | (1 as u64 << cache_reg_index(reg));
+      call ins(mut a, "movq", codegen.cat3("%rax, ", reg, ""));
+      ret ();
+    }
     set i = c_alloc(mut a, off, t);
     if i < 0 {
       call store_slot_scalar(mut a, off, t);
       ret ();
     }
-    let n: u64 = i as u64;
-    if n == a.c_off.len {
-      call vec.push(mut a.c_off, off);
-      call vec.push(mut a.c_reg, cache_reg(n));
-      call vec.push(mut a.c_ty, t);
-      call vec.push(mut a.c_dirty, true);
-    }
-    set a.c_used = a.c_used | (1 as u64 << n);
   }
   let k: u64 = i as u64;
   call ins(mut a, "movq", codegen.cat3("%rax, ", a.c_reg[k], ""));

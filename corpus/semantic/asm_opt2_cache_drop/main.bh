@@ -1,0 +1,16 @@
+use io;
+use mem;
+
+// Taking a mut place drops a cached scalar in the asm opt=2 register cache.
+// Refilling the cache must not duplicate a register still holding another local.
+fn main() -> i32 {
+  let a: i64 = 11 as i64;
+  let b: i64 = 22 as i64;
+  let c: i64 = 33 as i64;
+  let d: i64 = 44 as i64;
+  let e: i64 = 55 as i64;
+  call mem.swap(mut a, mut b);
+  let f: i64 = 66 as i64;
+  call io.print(a, " ", b, " ", c, " ", d, " ", e, " ", f, "\n");
+  ret 0;
+}
