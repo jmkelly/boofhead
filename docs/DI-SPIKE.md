@@ -135,11 +135,11 @@ branch base):
 Support and documentation: `SPEC.md` (keyword, grammar, Sections 5.5, 6.8, 9.1, 14,
 Appendix C), `grammar/boofhead.ebnf`, `README.md`, `compiler/DECISIONS.md`,
 `selfhost/PORT.md`, `tools/speclint.py`, `tools/corpus.py`, `tools/g8.py`,
-`tools/examples.py`, `examples/di_clock.bh`, and eighteen corpus cases (six ambient,
-one positive fn-pointer mode case, four fn-pointer negative cases, two callable-field
-positive cases, and five callable-field negative cases). The speclint example check
-now accepts a method-style call only when the receiver is an imported module or a
-name declared in the example.
+`tools/examples.py`, `tools/dibench.py`, `examples/di_clock.bh`, `examples/di_app.bh`,
+and eighteen corpus cases (six ambient, one positive fn-pointer mode case, four
+fn-pointer negative cases, two callable-field positive cases, and five callable-field
+negative cases). The speclint example check now accepts a method-style call only when
+the receiver is an imported module or a name declared in the example.
 
 ## Build and run commands
 
@@ -226,9 +226,8 @@ All measurements used the stage-1 compiler and `BOOFHEAD_CACHE=/tmp/opencode/bhc
   repository drift: `examples/webserver.bh` is absent from the examples table and
   seven malformed `examples/comparison/failscompilation` sources cannot be formatted.
   Neither gap is introduced by this spike.
-- Not run or not yet applicable: full G7 sweep and self-host native build after the
-  final bootstrap, G5 fixpoint script, G6 timing, strict full suite, cross-target X2,
-  and Lean mutation/model gates.
+- Gate evidence below records the final full corpus, strict, G7, optdiff, G5, and
+  bootstrap checks. Not run: G6 timing, cross-target X2, and Lean mutation/model gates.
 
 ## Authoring cost and observations
 
@@ -239,6 +238,21 @@ and about 117 tokens; deleting the provider adds little, so the capability plumb
 still adds roughly 28 lines and 225 tokens. The remaining cost is the state and
 capability structs plus the production/fake function pairs; the call sites are now as
 short as direct calls.
+
+The representative slice `examples/di_app.bh` compares as follows against a direct
+control with the same report behavior that calls `os.args`, `time.mono`, and `io.print`
+directly and uses no capability structs or provider/fake functions:
+
+| Source | Lines | Tokens | Structs | Fn declarations | Providers | Fakes | Consumer call sites |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `di_app.bh` | 138 | 900 | 7 | 10 | 3 | 3 | 3 |
+| direct control | 63 | 362 | 2 | 4 | 0 | 0 | 3 |
+| delta | +75 | +538 | +5 | +6 | +3 | +3 | 0 |
+
+The three consumer call sites are `args.get()`, `clock.now(clock.state)`, and
+`out.write(mut out.state, str)`; the application logic is unchanged by the form. The
+overhead is concentrated in the capability/state structs and the three production plus
+three fake implementations, and `main` wires both sets explicitly.
 
 Parser and checker friction was moderate. The AST already had a mode field on
 parameter nodes, but type nodes had no mode slot, so the mode lives in `Node.flags`
@@ -258,14 +272,131 @@ loops at roughly 0.08 to 0.12 seconds in C at `-O2`; the indirect version was no
 slower outside run-to-run noise. That is a sanity check only, not a benchmark gate,
 and a small whole-program C buffer could let the C compiler devirtualize the pointer.
 
-## Promotion recommendation
+## Gate evidence
 
-Promote the syntax and rules in this slice to the specification as opt-in experimental
-material only after a migration gate proves the authoring and performance cost on the
-compiler and examples. The parameter-mode extension is self-contained and should be
-promoted; provider plus `--deny=ambient` is useful as an opt-in lint/checking mode and
-reads cleanly, but it is not yet a sealed capability system because the boundary is a
-source-level suffix rather than a module/ABI boundary.
+### Representative multi-capability slice
+
+`examples/di_app.bh` is a small report application wired from three injected
+capabilities:
+
+- `Args { get: fn() -> Vec[str] }`: production `real_args` wraps `os.args`.
+- `Clock { state, now: fn(view ClockState) -> u64 }`: production `real_now` wraps
+  `time.mono`.
+- `Output { state, write: fn(mut OutputState, str) -> unit }`: production `real_write`
+  wraps `io.print` and counts lines.
+
+The fake implementations `fake_args`, `fake_now`, and `fake_write` use only pure
+language code: a literal two-element `Vec`, a fixed tick value, and a `Buf` sink. The
+shared application functions `read_request` and `run_report` call the capability fields
+directly, with no provider names in their bodies. `main` is the composition root: it
+runs the fake path and checks the exact captured report text, timestamp, readiness, and
+line count, then runs the production path with the real providers. The production path
+prints `report tenant=demo items=5 ready=yes\n` when run with no CLI arguments, which
+is the example's recorded stdout. The fake path executes before the production path
+and its functions contain no `io`, `os`, or `time` calls, so it touches neither the real
+clock nor real output.
+
+Commands:
+
+```sh
+./boofhead check examples/di_app.bh
+./boofhead check --deny=ambient examples/di_app.bh
+./boofhead run --deny=ambient examples/di_app.bh
+./boofhead run --emit=asm --deny=ambient examples/di_app.bh
+```
+
+All four succeed, and the ambient check enforces that only `real_now`, `real_args`,
+and `real_write` touch effectful builtins while the consumer functions and fakes stay
+ordinary.
+
+### Authoring cost
+
+The table in Authoring cost above is the gate measurement: 138 lines and 900 tokens
+for three capabilities versus 63 lines and 362 tokens for the direct control, with five
+extra structs, six provider/fake function declarations, and the same three consumer
+call sites. `examples/di_clock.bh` remains 50 lines and 342 tokens versus the 22-line,
+117-token direct control. Call sites are as short as direct calls; the boilerplate is
+the declaration and wiring layer, which is the cost a full Host-root migration would
+have to pay once per capability.
+
+### Performance
+
+`python3 tools/dibench.py --runs 9` builds one small loop both ways: a direct call to
+`step_a` and an indirect call through an `Op { f: fn(u64) -> u64 }` field whose target
+is chosen from a runtime condition based on `os.args`, so the C compiler cannot fold
+the target to a constant. Each process runs 50,000,000 iterations and prints its own
+monotonic nanoseconds; both paths produce the same checksum. Median milliseconds:
+
+| Build | Direct | Indirect | Ratio |
+| --- | --- | --- | --- |
+| C emitter, gcc -O2 | 207.394 | 199.743 | 0.963 |
+| C emitter, clang -O2 | 184.793 | 253.178 | 1.370 |
+| Native `--opt=2`, gcc assemble/link | 541.760 | 542.975 | 1.002 |
+
+The C -O2 direct side can be inlined, especially under clang, so the clang ratio
+includes losing inlining plus the call; gcc's near-parity is within loop noise and
+code-shape effects. The native backend emits a direct call on the direct side, and its
+median difference is about 0.2 percent, so the checked call itself is cheap in that
+path. These are single-host loop measurements with run-to-run noise, not a recorded
+gate; they support keeping the syntax but argue against claiming an overhead guarantee
+from this sample.
+
+### Compile time and source growth
+
+`git diff --numstat 1f98c36 -- selfhost` totals 293 insertions and 57 deletions across
+the branch. The `selfhost/*.bh` line count grew from 31,583 to 31,819 (+236 total: +232
+handwritten source, +4 generated `grammar_text.bh`), excluding `runtime_text.bh` from
+the handwritten figure. The committed C bootstrap grew from 103,903 to 104,706 lines
+over the branch.
+
+Checking `selfhost/main.bh` seven times with `./boofhead check selfhost/main.bh` gave
+a median of 323.9 ms on the base tree (`1f98c36` built in a temporary copy) and 323.0
+ms on this branch. The difference is not visible above run-to-run noise.
+
+### Regression results
+
+All commands below ran with `BOOFHEAD_CACHE=/tmp/opencode/bhc-capspike` unless noted.
+
+- `python3 tools/corpus.py`: 214 of 214 cases passed, 0 failed.
+- `python3 tools/g8.py`: 54 of 54 spec codes reached, grammar stable across two runs;
+  stays at 6 of 8 checks because of the pre-existing webserver registration and seven
+  malformed comparison-formatter sources noted above.
+- `python3 tools/optdiff.py`: passed; the division matrix, bounds, facts, and 48 range
+  cases agreed across opt 0/1/2 and the C backend.
+- `python3 tools/strict.py --cc cc -j 8`: 130 targets, 130 clean, 0 failed (286.27s).
+- `python3 tools/g5.py`: passed; stages 2 and 3 are byte identical, stages 0/1/2 emit
+  the same 104,706 C lines, corpus 214/214 through stages 0/2/3, all 11 registered
+  examples match, and fmt and grammar parity agree with stage 0.
+- `python3 tools/g7.py --require-all --self-host --opt 2 --jobs 8 --filter corpus/`:
+  119 of 119 corpus programs agreed with the C backend under native `--opt=2`, three
+  native self-host stages built, and stages 1, 2, and 3 were byte identical and ran the
+  hello smoke test. The 11 registered examples each passed `--require-all --opt 2`
+  individually. `examples/webserver.bh` was skipped in the example sweep because it is
+  an HTTP server that does not terminate under the default no-argument invocation; an
+  unfiltered full G7 run timed out on it at 300 seconds. This is a pre-existing example
+  issue, not a branch difference.
+- `python3 tools/bootstrap.py --check`: passed; `python3 tools/embed_grammar.py --check`:
+  passed; `python3 tools/speclint.py` and `python3 tools/priming.py`: passed.
+
+## Recommendation
+
+Promote the language enablers to the stable language surface: `view`/`mut` in
+function-pointer parameter types and callable `IDENT.IDENT(args)` struct fields with
+the lexical local-binding rule. They are local to the parser/checker/emitters, pay for
+themselves in authoring cost (the example call sites shrink to direct-call length), and
+the measured indirect-call overhead is small in the native path and dominated by
+inlining choices in C -O2.
+
+Keep `provider` and `--deny=ambient` opt-in for now, with the note that they are an
+experimental checking mode rather than a sealed authority boundary. The spike shows
+that the rule is enforceable locally, that a three-capability application can be
+written and tested with fakes deterministically, and that regression cost is low. It
+does not yet show a full Host-root migration: the boundary is a source-level suffix,
+the standard library and self-host compiler still call effectful builtins directly in
+default mode, and there is no module-level sealed root or ABI enforcement. Before
+making ambient denial a default policy or claiming full capability safety, require a
+migration gate over the Host root effectful call sites, cross-module provider/sealing
+tests, and a Lean model of the `view`/`mut` indirect-call and ambient rules.
 
 ## Mocked or partial, and remaining work
 
