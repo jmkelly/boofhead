@@ -120,7 +120,10 @@ while running {
 Concurrency is deterministic. `par.map`, `par.update`, and `par.chunks` spread a `pure`
 kernel over a fixed source partition, with `Frozen[T]` and `mem.freeze` for read-only
 sharing. `task.spawn` returns a `Task[T]` that `task.join`, `task.join_all`, or the
-enclosing region consumes. There is no `async`, lock, atomic, or cancellation; blocking
+enclosing region consumes. Effectful builtins (`io`, `os`, `time`, `rand`, `par`, and
+`task`) may be called directly only from `main` or a `provider` function; other functions
+receive capabilities as parameters or struct fields, and `provider` names are only
+visible to `main` and other providers. There is no `async`, lock, atomic, or cancellation; blocking
 I/O parks the task stack, `io.read_deadline` returns a timeout value, and `--deny=nondet`
 rejects `io`. The library adds `str.scan`, `str.trim`, `str.lines`, `str.split`, and
 `byte`, and a trap prints up to sixteen call frames. `--target` checks the C emitter's
@@ -159,8 +162,9 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 ## Numbers
 
 The compiler checks its own 26,062 lines in 0.18s and builds itself natively in 1.12s; a
-warm artifact cache makes a repeat build free. The corpus holds 218 cases through stages
-0, 2, and 3, and `strict.py` builds 102 targets under sanitizers. `gates/G6.txt` holds the
+warm artifact cache makes a repeat build free. The corpus holds 219 cases; the
+capability-owned cases pass through stages 0, 2, and 3, with the remaining effectful
+fixture data migration in progress, and `strict.py` builds 129 targets under sanitizers. `gates/G6.txt` holds the
 loop budget, `gates/bench.txt` seven benchmark pairs against C (0.35x to 1.27x),
 `gates/bench-native.txt` those pairs against clang -O2 (0.61x to 1.50x), `gates/rg.txt`
 a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`

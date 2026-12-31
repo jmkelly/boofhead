@@ -19,7 +19,7 @@ DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
     ("CHANGELOG.md", 104, "version history and release record"),
     ("HANDOFF.md", 112, "current state, commands, loop traps"),
-    ("README.md", 167, "overview for a newcomer"),
+    ("README.md", 172, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 192, "milestones, gates, Boofhead-0 subset"),
@@ -37,12 +37,12 @@ DOCS = [
     ("docs/DI-SPIKE.md", 450, "capability-injection spike report: syntax, checks, limits"),
     ("lean/README.md", 335, "Lean proof gate: models, semantics, runtime, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
-    ("compiler/DECISIONS.md", 160, "live implementation choices"),
-    ("selfhost/PORT.md", 222, "boofhead-c interfaces and data model"),
+    ("compiler/DECISIONS.md", 172, "live implementation choices"),
+    ("selfhost/PORT.md", 235, "boofhead-c interfaces and data model"),
 ]
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
-START_BUDGET = 320
+START_BUDGET = 330
 # 5236 was the old ceiling; SPEC.md and docs/DI-SPIKE.md add the spike notes below.
 TOTAL_BUDGET = 5760
 SHINGLE = 10

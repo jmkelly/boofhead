@@ -89,9 +89,10 @@ exist in both backends, and the worker count never changes output.
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus has 218 cases and passes through stages 0, 2 and 3. Trap cases pin the exact
-  trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 104,741 line C text.
+- The corpus has 219 cases; the capability-owned set passes stages 0, 2 and 3, while 16
+  effectful fixtures await the data-migration merge. Trap cases pin the exact trap
+  line and frames, not just the code.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 104,732 line C text.
 - G7: every one of the 133 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
 - G6: self-compile 1.12s against 2s, loop 1.44s against 3s, corpus 2.65s cold

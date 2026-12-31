@@ -745,15 +745,17 @@ a function value is `E0605`. The callee's declaration settles recursion, so a `p
 function may call itself and no fixpoint is needed. A `pure` function that is never
 called is still checked.
 
-A function MAY instead be declared `provider` after its return type. Under the opt-in
-`--deny=ambient` flag, a direct call to a builtin in `io`, `os`, `time`, `rand`, `par`,
-or `task` is legal only inside a `provider` body (`E0210`), and a `provider` function
-name may be called or used as a function value only from `main` or another `provider`
-body (`E0211`). `main` is not implicitly a provider, and ordinary functions reach
-capabilities only through injected values such as struct fields. No function body,
-including `main`, may call the root `main` or use it as a function value while this
-flag is active (`E0212`). Without the flag the declaration is accepted and no ambient
-rule is checked.
+A function MAY instead be declared `provider` after its return type. A `provider`
+function is a trusted adapter boundary. A direct call to a builtin in `io`, `os`,
+`time`, `rand`, `par`, or `task` is legal only inside `main` or a `provider` body
+(`E0210`). A `provider` function name may be called or used as a function value only
+from `main` or another `provider` body (`E0211`). Root `main` is the composition root
+and may use host effects directly; ordinary functions reach capabilities only through
+injected values such as parameters or struct fields. No function body, including
+`main`, may call the root `main` or use it as a function value (`E0212`). `provider`
+on root `main` is accepted and redundant, because `main` already has the provider
+rights. `provider` and `pure` are alternative suffixes; a declaration has at most one.
+These checks are always active.
 
 ### 9.2 Structs and enums
 
@@ -1164,11 +1166,11 @@ is the fallback for hot modules.
 ## 14. Command line
 
 ```
-boofhead check <root.bh> [--format=json] [--format] [--deny=ambient]
+boofhead check <root.bh> [--format=json] [--format]
 boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC]
-                [--target=<arch>-<os>] [--deny=ambient]
-boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [--deny=ambient] [-- ARGS...]
-boofhead test  [<root.bh>] [--deny=nondet|ambient] [--emit=c|asm|native] [--opt=0|1|2]
+                [--target=<arch>-<os>]
+boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]
+boofhead test  [<root.bh>] [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]
 boofhead fmt   <root.bh> [--check]
 boofhead new   <dir>
 boofhead grammar
@@ -1203,8 +1205,8 @@ no test framework. `test.eq_i64` and its siblings trap with the file, line, and 
 values, which is the whole assertion mechanism. `--deny=nondet` rejects a program if it
 imports `io`, `os`, `time`, or `rand`, because those modules are the only ones that touch
 the outside world. The rejection is `E0209`, with a zero-length span on the root file.
-`--deny=ambient` enables the Section 9.1 ambient rule on `check`, `build`, `run`, and
-`test`; its diagnostics are `E0210`, `E0211`, and `E0212` at the offending call or name.
+The Section 9.1 provider and capability rules are always checked, with no flag; their
+diagnostics are `E0210`, `E0211`, and `E0212` at the offending call or name.
 
 `boofhead new <dir>` creates the directory and writes a starter `<dir>/main.bh` and `<dir>/main_test.bh`; an existing path is refused with exit 2 and nothing is overwritten.
 
@@ -1387,9 +1389,9 @@ change the grouping.
 | E0207 | duplicate definition in one scope |
 | E0208 | case rule violated |
 | E0209 | nondeterminism rejected by `--deny=nondet` |
-| E0210 | effectful builtin called outside a `provider` function under `--deny=ambient` |
-| E0211 | `provider` function called or used outside `main` or a `provider` function under `--deny=ambient` |
-| E0212 | root `main` called or used as a function value under `--deny=ambient` |
+| E0210 | effectful builtin called outside `main` or a `provider` function |
+| E0211 | `provider` function called or used outside `main` or a `provider` function |
+| E0212 | root `main` called or used as a function value |
 
 ### Memory
 

@@ -36,7 +36,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | layout | struct fields sort by nonincreasing alignment with declaration-order ties; variant payload fields keep declaration order; only `Opt[bool]` (byte 2 `None`) and `Opt[str]` (null `data` `None`) use niches |
 | `io.read_chunk` | clears the `Buf`, reads at most `cap` bytes once into it, returns the count, and keeps capacity for the next call; `0` means EOF |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
-| `--deny=ambient` | opt-in spike rule, local per declaration: `E0210` at an effectful builtin call outside `provider`, `E0211` at a `provider` name outside `main` or `provider`; default mode unchanged |
+| provider rules | always checked, local per declaration: `E0210` at a direct `io`/`os`/`time`/`rand`/`par`/`task` call outside `main` or `provider`; `E0211` at a `provider` name outside `main` or `provider`; `E0212` at any root `main` call or function value; `provider` on root `main` is accepted as redundant |
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |
@@ -150,6 +150,14 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
   fails on a stale copy, and G5 runs the corpus through stage 0.
 - **`fmt --check` shows one hunk.** The first line that differs, under a two-line
   header. G5 compares the verdicts.
+- **The compiler injects its host I/O capability.** `host.bh` defines `Io` with
+  function-pointer fields and `provider` wrappers for the effectful `io` builtins, plus
+  `io_default()` for the composition root. `main` constructs `Io` once and passes it
+  through `checker` (`Chk.io` and `load_module`), `codegen` (`Gen.io`), `asm` (`Asm.io`),
+  and `grammar.print_grammar`. Those reusable modules call fields and never name an
+  effectful builtin directly. `main.bh` process-driver helpers that wrap `os`, `time`,
+  `task`, or direct CLI output are `provider`; probes inject `Io` where they reuse
+  file helpers and use `provider` for diagnostic output adapters.
 
 ## Evidence
 

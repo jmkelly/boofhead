@@ -60,9 +60,18 @@ grammar copy still matches the file.
 | `grammar.bh` | the `grammar` JSON, from the tables and the embedded EBNF |
 | `runtime_text.bh` | generated runtime C chunks |
 | `grammar_text.bh` | generated EBNF chunks |
+| `host.bh` | `Io` capability struct, provider wrappers, and `io_default` |
 
 Dependencies point down this list only. `program.bh` defines `Program`; the shared
 `analysis.bh`, `layout.bh`, and `plan.bh` modules feed both printers. `main.bh` owns process boundaries and nothing else.
+
+`host.bh` holds the compiler's injection boundary. Its `Io` struct carries function
+pointers for open, close, read, write, and one-string print, and its `provider` wrappers
+are the only Boofhead code that calls `io` effectful builtins for library modules.
+`main.bh` builds `Io` with `host.io_default()` in `main` and passes it into the checker,
+codegen, assembler, and grammar printer, so those modules never call effectful builtins
+or `provider` names directly. `main.bh` driver helpers and probe output adapters that
+wrap `os`, `time`, `task`, or CLI streams carry `provider`; no global state is used.
 
 ## Data model
 
