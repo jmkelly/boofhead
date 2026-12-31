@@ -1,4 +1,4 @@
-# Boofhead 0.1.0
+# Boofhead 0.2.0
 
 > **Experimental.** Boofhead is a research language and compiler, not a supported
 > product. Syntax, semantics, libraries, and tooling change without notice, and some
@@ -161,11 +161,11 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 
 ## Numbers
 
-The compiler checks its own 26,062 lines in 0.18s and builds itself natively in 1.12s; a
-warm artifact cache makes a repeat build free. The corpus holds 219 cases; the
-capability-owned cases pass through stages 0, 2, and 3, with the remaining effectful
-fixture data migration in progress, and `strict.py` builds 129 targets under sanitizers. `gates/G6.txt` holds the
-loop budget, `gates/bench.txt` seven benchmark pairs against C (0.35x to 1.27x),
-`gates/bench-native.txt` those pairs against clang -O2 (0.61x to 1.50x), `gates/rg.txt`
-a search tool against ripgrep, `gates/G9.txt` the authoring evaluation, and `gates/G8.txt`
-the v1 surface check.
+The compiler checks its own 29,597 lines in about 0.3s and builds itself natively in
+1.12s; a warm artifact cache makes a repeat build free. The 220-case corpus runs through
+stages 0, 2, and 3; `strict.py` builds 129 targets under sanitizers, and the Lean gate
+proves 494 theorems across 14 modules with 56 rejected mutants.
+`gates/G6.txt` holds the loop budget, `gates/bench.txt` seven benchmark pairs against C
+(0.35x to 1.27x), `gates/bench-native.txt` those pairs against clang -O2 (0.61x to
+1.50x), `gates/rg.txt` a search tool against ripgrep, `gates/G9.txt` the authoring
+evaluation, and `gates/G8.txt` the v1 surface check.

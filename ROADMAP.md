@@ -184,7 +184,7 @@ These are the G6 targets on the compiler's own source.
 | `boofhead-c` compiles `boofhead-c` | under 2 seconds | 1.12s |
 | edit one function, rebuild, run the corpus | under 3 seconds | 1.44s |
 | full corpus | under 21 seconds | 2.65s cold, 0.34s warm |
-| compiler source, excluding the library | under 27k lines | 26,062 |
+| compiler source, excluding the library | under 31k lines | 29,597 |
 
 ## Stop line
 

@@ -1,6 +1,6 @@
 Lean verification gate
 toolchain: Lean (version 4.25.0, x86_64-unknown-linux-gnu, commit cdd38ac5115bdeec5f609e9126cce00f51ae88b3, Release); Lake version 5.0.0-src+cdd38ac (Lean version 4.25.0); python 3.14.10
-compiler stage0 sha256: a4521d62033d949b178b6b2ba1d512a1f3a0ad4b8c2e391791971ff4ff0b5718
+compiler stage0 sha256: 33d1b1fbeb36ee82ee9cb1e006d0d6a1a360526bcd04b3ab157551e758ad55f2
 core build: ok (14 modules, 494 theorems incl. helpers)
 core modules: Affine, Capability, Concurrency, Emitted, EmittedFloat, FloatCast, Interpreter, Optimizer, PushRuntime, Regions, Semantics, TaskStack, VecRuntime, Views
 core kernel check: ok (warningAsError)

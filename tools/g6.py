@@ -62,10 +62,12 @@ TIMEOUT = 1800
 # (shared analysis, layout and plan modules, memory ownership phases, the
 # native optimiser, soundness fixes and the Windows port) took the counted
 # source to 26,043 lines measured by the G6 run that first recorded the miss.
-# 27,000 keeps roughly 4 percent of headroom over that count. The corpus
-# budget above shows the pattern to follow when it moves again: name the
-# measured count, name what grew it, and keep the margin explicit.
-SOURCE_BUDGET = 27000
+# 27,000 kept roughly 4 percent of headroom over that count. The capability
+# injection migration and its verifier changes brought the counted source to
+# 29,597 lines, so 31,000 keeps a comparable margin. The corpus budget above
+# shows the pattern to follow when it moves again: name the measured count,
+# name what grew it, and keep the margin explicit.
+SOURCE_BUDGET = 31000
 BUDGET = {
     "self-compile": 2.0,
     "edit rebuild corpus": 3.0,

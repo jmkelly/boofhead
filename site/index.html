@@ -44,7 +44,7 @@
           </g>
         </svg>
         <span>Boofhead</span>
-        <span class="nav-ver">0.1.0</span>
+        <span class="nav-ver">0.2.0</span>
       </a>
       <ul class="nav-links">
         <li><a href="#language">Language</a></li>
@@ -61,7 +61,7 @@
 <main id="main">
   <section class="hero" id="top" aria-labelledby="site-title">
     <div class="wrap">
-      <div class="label">Boofhead · v0.1.0 · experimental</div>
+      <div class="label">Boofhead · v0.2.0 · experimental</div>
       <h1 class="wordmark" id="site-title">Boofhead</h1>
       <p class="tagline">A systems language for language models.</p>
       <p class="lead">Static safety, no garbage collector, deterministic parallel tasks, fast compiles, near C performance, few semantics, and the same answer every time.</p>
@@ -72,7 +72,7 @@
       </div>
 
       <dl class="facts" aria-label="Boofhead at a glance">
-        <div class="fact"><dt>Keywords</dt><dd>27</dd></div>
+        <div class="fact"><dt>Keywords</dt><dd>28</dd></div>
         <div class="fact"><dt>Statement forms</dt><dd>11</dd></div>
         <div class="fact"><dt>Runtime traps</dt><dd>7</dd></div>
         <div class="fact"><dt>Unsafe</dt><dd>0</dd></div>
@@ -91,13 +91,14 @@
       </div>
       <div class="grid g2 align-start">
         <div class="prose">
-          <p class="lead">A whole language in 27 keywords and 11 statement forms. Every binding carries its type; nothing is inferred across statements.</p>
+          <p class="lead">A whole language in 28 keywords and 11 statement forms. Every binding carries its type; nothing is inferred across statements.</p>
           <p>There is no null, no exceptions, no <code>unsafe</code>, no macros, no closures, no detached tasks, no generics, and no package manager. <code>Opt[T]</code> and <code>Res[T, E]</code> carry absence and failure. The source is the program.</p>
           <ul class="checks">
             <li>Scalars are <code>i8</code> to <code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f32</code>, <code>f64</code>, <code>bool</code>, and <code>unit</code>.</li>
             <li>Builtin containers include <code>Vec[T]</code>, <code>Map[K, V]</code>, <code>Buf</code>, and <code>Frozen[T]</code>.</li>
             <li>Memory is owned by values and freed by scope. A <code>region</code> frees everything allocated inside it at once.</li>
             <li>Deterministic <code>pure</code> kernels and tasks give the same result at every worker count.</li>
+            <li>Effectful modules are reached through injected capabilities; only <code>main</code> and <code>provider</code> functions call them directly.</li>
             <li>Two backends: an x86-64 Linux native backend for development, and a C emitter for release and cross targets.</li>
           </ul>
         </div>
@@ -313,19 +314,19 @@
         <h2 id="measured-title">Measured</h2>
       </div>
       <div class="prose">
-        <p class="lead">The compiler checks its own 26,062 lines in 0.18s and builds itself natively in 1.12s; a warm artifact cache makes a repeat build free. The corpus holds 187 cases through stages 0, 2, and 3.</p>
+        <p class="lead">The compiler checks its own 29,597 lines in about 0.3s and builds itself natively in 1.12s; a warm artifact cache makes a repeat build free. The corpus holds 220 cases through stages 0, 2, and 3.</p>
       </div>
       <div class="metrics">
         <div class="metric">
-          <span class="value">0.18s</span>
-          <span class="what">to check its own 26,062 lines</span>
+          <span class="value">0.3s</span>
+          <span class="what">to check its own 29,597 lines</span>
         </div>
         <div class="metric">
           <span class="value">1.12s</span>
           <span class="what">native self-compile against a 2.0s budget</span>
         </div>
         <div class="metric">
-          <span class="value">187</span>
+          <span class="value">220</span>
           <span class="what">corpus cases through stages 0, 2, and 3</span>
         </div>
         <div class="metric">
@@ -438,7 +439,7 @@ export PATH="$HOME/.local/bin:$PATH"</code></pre>
             </g>
           </svg>
           <strong>Boofhead</strong>
-          <span>0.1.0</span>
+          <span>0.2.0</span>
         </div>
         <p class="footer-note">An experimental research language and compiler. Software is MIT-licensed; bundled fonts are under the SIL Open Font License 1.1. The name and logo are identifying material for this project.</p>
       </div>

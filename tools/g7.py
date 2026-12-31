@@ -45,6 +45,9 @@ GATE = ROOT / "gates" / "G7.txt"
 COMPILER = ROOT / "boofhead"
 EXAMPLES = ROOT / "examples"
 CORPUS = ROOT / "corpus"
+
+sys.path.insert(0, str(TOOLS))
+from examples import EXAMPLES as EXAMPLE_TABLE  # noqa: E402
 TIMEOUT = 300
 TRAP = re.compile(rb"T[0-9]{4}")
 UNSUPPORTED = b"the asm backend does not cover"
@@ -84,8 +87,11 @@ def case_env(case: Path) -> dict:
 def targets(needle: str) -> list[dict]:
     """The examples, then every corpus case that is not a diagnostic or a flag case."""
     found: list[dict] = []
-    for path in sorted(EXAMPLES.glob("*.bh")):
-        name = f"examples/{path.name}"
+    # Use the shared terminating example table; examples/webserver.bh is a
+    # long-running server and has no non-interactive terminating mode.
+    for filename in sorted(EXAMPLE_TABLE):
+        path = EXAMPLES / filename
+        name = f"examples/{filename}"
         if needle and needle not in name:
             continue
         found.append({"name": name, "root": path, "cwd": ROOT, "args": [],

@@ -374,7 +374,7 @@ def selftest():
         ("STDLIB.md", "# Boofhead library study", "# Cairn library study", "Cairn"),
         ("STDLIB.md", "the lexer's `is_digit`", "the lexer's `is_digit.crn`", ".crn"),
         ("docs/GUIDE.md", "`read_deadline`, ", "", "guide io functions"),
-        ("SPEC.md", "Version 0.1.0\n", "Version 0.1.0-draft\n", "spec version"),
+        ("SPEC.md", "Version 0.2.0\n", "Version 0.2.0-draft\n", "spec version"),
     ]
     missed = 0
     for path, old, new, needle in cases:

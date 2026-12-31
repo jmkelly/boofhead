@@ -24,7 +24,7 @@ use vec;
 // The one home of the compiler's version. `--version`, the exit 3 identity, and the
 // `version` key of `boofhead grammar` all read it, and SPEC.md Section 16.2 ties
 // stability to the major number.
-const version: str = "0.1.0";
+const version: str = "0.2.0";
 
 // boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations.

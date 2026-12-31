@@ -35,24 +35,27 @@ The `lean/` directory is a standalone Lean 4 Lake project using only Lean core,
 pinned to `leanprover/lean4:v4.25.0` without Mathlib. Its proof layout has two
 layers:
 
-- `lean/BoofheadLean/*.lean` formalizes affine ownership, region depth and
-  escape, statement-scoped views and root exclusivity, `Frozen`/pure-kernel
-  isolation, and task/region join. It has **5 modules and 78 theorems**
-  including helpers, checked with warnings as errors and no `sorry`, `admit`
-  or `axiom`.
-- `tools/lean_check.py` compiles three checked-in Boofhead programs with the
-  real `./boofhead` compiler, reflects a defined subset of the emitted C into
-  `build/lean/generated/GeneratedEmitted.lean`, and checks generated theorems
-  through `lean/EmittedProofs.lean.in`. The three cases cover an overflow trap
-  in `corpus/traps/overflow/main.bh`, an explicit bounds guard in
-  `corpus/traps/bounds/main.bh`, and the loop in `examples/sum.bh`. The sum
-  theorem proves exact summation when inputs fit `i64` and the slice length is
-  below `2^64`.
+- `lean/BoofheadLean/*.lean` formalizes affine ownership, unconditional
+  capability rules, region depth and escape, statement-scoped views and root
+  exclusivity, `Frozen`/pure-kernel isolation, task and region joins, par chunk
+  geometry, the 16 KiB task-stack byte guard, Boofhead-0 semantics with an
+  interpreter, optimizer facts, float casts, and real emitted-C runtime
+  reflection including universal Vec `push`. It has **14 modules and 494
+  theorems** including helpers, checked with warnings as errors and no `sorry`,
+  `admit` or `axiom`.
+- `tools/lean_check.py` compiles 16 checked-in programs with the real
+  `./boofhead` compiler, reflects a defined subset of the emitted C into
+  `build/lean/generated/GeneratedEmitted.lean`, checks generated theorems
+  through `lean/EmittedProofs.lean.in`, and checks the real Vec runtime C
+  bodies. The cases cover traps, bounds guards, the `examples/sum.bh` loop,
+  floats, call depth, tasks, and container shapes; the sum theorem proves exact
+  summation when inputs fit `i64` and the slice length is below `2^64`.
 
-The gate also applies **19 negative mutations** (9 weakened kernel guards or
-traces and 10 mutated emitted-C artifacts). Lean must reject every mutant at
-the named theorem. See `lean/README.md` for theorem names, the reflected C
-slice, assumptions and limits. The recorded run is `gates/LEAN.txt`.
+The gate also applies **56 negative mutations** (weakened kernel guards or
+traces, mutated emitted-C artifacts, capability rules, task-stack byte guards,
+and Vec runtime bodies). Lean must reject every mutant at the named theorem.
+See `lean/README.md` for theorem names, the reflected C slice, assumptions and
+limits. The recorded run is `gates/LEAN.txt`.
 
 ## Commands
 

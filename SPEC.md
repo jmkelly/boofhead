@@ -1,6 +1,6 @@
 # Boofhead Language Specification
 
-Version 0.1.0
+Version 0.2.0
 Status: normative. `boofhead-c`, the compiler written in Boofhead, is the only compiler
 Editor: James
 

@@ -1,13 +1,13 @@
 G7 native backend
-programs: 114
-agreement: 114 clean, 0 differ in stderr text only
+programs: 129
+agreement: 129 clean, 0 differ in stderr text only
 unsupported: 0
 difference: 0
 broken: 0
-coverage: 114 of 114 programs
+coverage: 129 of 129 programs
 native optimiser level: 2
 self-host: 3 native stages built
 self-host: stages 1, 2 and 3 are byte identical
 self-host: every stage runs examples/hello.bh
-elapsed 7.37s
+elapsed 6.14s
 verdict: agreement

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # path, line budget, role
 DOCS = [
     ("AGENTS.md", 60, "agent rules and the document map"),
-    ("CHANGELOG.md", 104, "version history and release record"),
+    ("CHANGELOG.md", 220, "version history and release record"),
     ("HANDOFF.md", 112, "current state, commands, loop traps"),
     ("README.md", 172, "overview for a newcomer"),
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
@@ -44,8 +44,9 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 330
-# 5236 was the old ceiling; SPEC.md and the two DI reports add the notes below.
-TOTAL_BUDGET = 5960
+# 5236 was the old ceiling; SPEC.md, the two DI reports, and the v0.2.0 release
+# notes add the notes below.
+TOTAL_BUDGET = 6100
 SHINGLE = 10
 
 failures = []
