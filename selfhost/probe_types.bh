@@ -27,7 +27,7 @@ fn dash(s: str) -> str {
   ret s;
 }
 
-fn show(t: view Types, id: u32) -> unit {
+fn show(t: view Types, id: u32) -> unit provider {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "ty ");
   call buf.push_u64(mut out, id as u64);
@@ -37,7 +37,7 @@ fn show(t: view Types, id: u32) -> unit {
   ret ();
 }
 
-fn same_id(t: view Types, a: u32, b: u32) -> unit {
+fn same_id(t: view Types, a: u32, b: u32) -> unit provider {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "same ");
   call buf.push_u64(mut out, a as u64);
@@ -51,7 +51,7 @@ fn same_id(t: view Types, a: u32, b: u32) -> unit {
   ret ();
 }
 
-fn pred(t: view Types, id: u32) -> unit {
+fn pred(t: view Types, id: u32) -> unit provider {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "pred ");
   call buf.push_str(mut out, types.display(t, id));
@@ -109,7 +109,7 @@ fn h4(a: Hint, b: Hint, c: Hint, d: Hint) -> Vec[Hint] {
   ret v;
 }
 
-fn print_call(t: view Types, label: str, args: []Hint, exp: Hint, s: Sig) -> unit {
+fn print_call(t: view Types, label: str, args: []Hint, exp: Hint, s: Sig) -> unit provider {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "call ");
   call buf.push_str(mut out, label);
@@ -203,7 +203,7 @@ fn print_call(t: view Types, label: str, args: []Hint, exp: Hint, s: Sig) -> uni
   ret ();
 }
 
-fn scenario(t: mut Types, label: str, module: str, name: str, args: Vec[Hint], exp: Hint) -> unit {
+fn scenario(t: mut Types, label: str, module: str, name: str, args: Vec[Hint], exp: Hint) -> unit provider {
   let s: Sig = library.resolve(mut t, module, name, args, exp);
   call print_call(t, label, args, exp, s);
   ret ();
@@ -220,7 +220,7 @@ fn flag_row(out: mut Buf, name: str, v: bool) -> unit {
 
 // The builtin module sets, the excluded module codes, and the two reserved
 // type-name sets.
-fn set_rows() -> unit {
+fn set_rows() -> unit provider {
   let out: Buf = buf.init();
   call buf.push_str(mut out, "mod");
   call flag_row(mut out, "vec", library.is_builtin_module("vec"));
@@ -290,7 +290,7 @@ fn set_rows() -> unit {
 }
 
 // Builtin struct and enum tables, by name and field type.
-fn type_rows(t: mut Types) -> unit {
+fn type_rows(t: mut Types) -> unit provider {
   let out: Buf = buf.init();
   let i: u64 = 0;
   while i < library.builtin_struct_count() {

@@ -9,7 +9,7 @@ fn fake_mono() -> u64 {
   ret 9;
 }
 
-fn module_now() -> u64 {
+fn module_now() -> u64 provider {
   ret time.mono();
 }
 

@@ -1,1 +1,0 @@
-{"code":"E0212","severity":"error","file":"main.bh","line":2,"col":7,"start":22,"end":28,"message":"root `main` cannot be called or used as a function value under `--deny=ambient`","notes":[]}

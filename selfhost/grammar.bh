@@ -1,7 +1,7 @@
 use buf;
 use diag;
 use grammar_text;
-use io;
+use host;
 use tokens;
 use vec;
 
@@ -53,9 +53,9 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0207", "duplicate definition in one scope");
   call rows_push(mut codes, "E0208", "case rule violated");
   call rows_push(mut codes, "E0209", "nondeterminism rejected by `--deny=nondet`");
-  call rows_push(mut codes, "E0210", "effectful builtin called outside a `provider` function under `--deny=ambient`");
-  call rows_push(mut codes, "E0211", "`provider` function called or used outside `main` or a `provider` function under `--deny=ambient`");
-  call rows_push(mut codes, "E0212", "root `main` called or used as a function value under `--deny=ambient`");
+  call rows_push(mut codes, "E0210", "effectful builtin called outside `main` or a `provider` function");
+  call rows_push(mut codes, "E0211", "`provider` function called or used outside `main` or a `provider` function");
+  call rows_push(mut codes, "E0212", "root `main` called or used as a function value");
   call rows_push(mut codes, "E0301", "value escapes its region");
   call rows_push(mut codes, "E0302", "value at a deeper depth stored into a shallower place");
   call rows_push(mut codes, "E0311", "assignment to a read-only place");
@@ -190,7 +190,10 @@ fn grammar_json(version: str) -> str {
   ret buf.take_str(out);
 }
 
-fn print_grammar(version: str) -> unit {
-  call io.print(grammar_json(version), "\n");
+fn print_grammar(version: str, io: Io) -> unit {
+  let out: Buf = buf.init();
+  call buf.push_str(mut out, grammar_json(version));
+  call buf.push_str(mut out, "\n");
+  call io.print(buf.take_str(out));
   ret ();
 }

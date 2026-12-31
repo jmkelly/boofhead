@@ -1,5 +1,6 @@
 use checker;
 use diag;
+use host;
 use io;
 use os;
 use program;
@@ -16,7 +17,8 @@ fn main() -> i32 {
   }
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root(mut p, args[0], mut d);
+  let cap: Io = host.io_default();
+  call checker.check_root(mut p, args[0], mut d, cap);
   let text: str = diag.jsonl(d);
   if text.len > 0 {
     call io.print(text, "\n");

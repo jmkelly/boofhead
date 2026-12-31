@@ -2,7 +2,7 @@ use ast;
 use buf;
 use byte;
 use diag;
-use io;
+use host;
 use lexer;
 use library;
 use map;
@@ -149,7 +149,7 @@ struct Chk {
   cur_module: str,
   cur_fn: u32,
   has_fn: bool,
-  deny_ambient: bool,
+  io: Io,
   sizes_ready: bool,
   depth: u32,
   loop_depth: u32,
@@ -179,13 +179,13 @@ struct Chk {
   body_mi: u64,
   body_i: u64
 }
-fn chk_init(root_dir: str) -> Chk {
+fn chk_init(root_dir: str, io: Io) -> Chk {
   ret Chk {
     root_dir: root_dir,
     cur_module: "",
     cur_fn: 0,
     has_fn: false,
-    deny_ambient: false,
+    io: io,
     sizes_ready: false,
     depth: 0,
     loop_depth: 0,
@@ -1143,7 +1143,7 @@ fn window_fill(
 // reaches the window's EOF is rolled back (AST, diagnostics, item list, cursor)
 // and retried against a doubled window; a successful item always has a token
 // past it, or the real file end, which keeps today's recovery context.
-fn load_module(p: mut Program, d: mut Diags, path: str, stream: bool, capture: bool) -> u32 {
+fn load_module(p: mut Program, d: mut Diags, io: Io, path: str, stream: bool, capture: bool) -> u32 {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -1430,7 +1430,7 @@ fn visit_module(
         set i = i + 1;
         cont;
       }
-      let child: u32 = load_module(mut p, mut d, path, st.stream_bodies, st.emit_bodies);
+      let child: u32 = load_module(mut p, mut d, st.io, path, st.stream_bodies, st.emit_bodies);
       if child == 0 {
         call err_at(mut d, "E0201", site, cat3(
           "cannot open module ", bq(target), ""
@@ -4551,12 +4551,12 @@ fn check_name(
   let f: CLook = func_index(p, st.cur_module, n.text);
   if f.ok {
     let fr: FuncRec = p.funcs[f.index as u64];
-    if st.deny_ambient and is_root_main(p, fr) {
+    if is_root_main(p, fr) {
       call err_at(mut d, "E0212", sp(n),
-        "root `main` cannot be called or used as a function value under `--deny=ambient`");
-    } else if st.deny_ambient and fr.provider_fn and not may_use_provider(st, p) {
+        "root `main` cannot be called or used as a function value");
+    } else if fr.provider_fn and not may_use_provider(st, p) {
       call err_at(mut d, "E0211", sp(n), cat3(bq(fr.name),
-        " is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function", ""));
+        " is a `provider` function, and only `main` or another `provider` function may call or use it", ""));
     }
     call map.set(mut p.fn_refs, id as u64, f.index);
     ret record(mut st, mut p, id, fnptr_of(mut p, fr), 0);
@@ -4691,9 +4691,11 @@ fn in_pure_body(st: view Chk, p: view Program) -> bool {
   }
   ret program.func_at(p, st.cur_fn).pure_fn;
 }
-// The spike's `--deny=ambient` rule is local to the enclosing declaration:
-// effectful builtins need a `provider` body, and provider names need `main`
-// or a `provider` body.
+// The capability rule is local to the enclosing declaration: effectful
+// builtins need `main` or a `provider` body, and provider names need `main`
+// or a `provider` body. `main` is the composition root and may use host
+// effects directly; ordinary reusable functions receive capabilities as
+// values.
 fn is_effectful_module(name: str) -> bool {
   ret str.eq(name, "io") or str.eq(name, "os") or str.eq(name, "time")
     or str.eq(name, "rand") or str.eq(name, "par") or str.eq(name, "task");
@@ -4714,6 +4716,9 @@ fn in_main_body(st: view Chk, p: view Program) -> bool {
   ret is_root_main(p, program.func_at(p, st.cur_fn));
 }
 fn may_use_provider(st: view Chk, p: view Program) -> bool {
+  ret in_main_body(st, p) or in_provider_body(st, p);
+}
+fn may_use_effect(st: view Chk, p: view Program) -> bool {
   ret in_main_body(st, p) or in_provider_body(st, p);
 }
 fn field_call_span(d: view Diags, n: Node) -> Sp {
@@ -4846,16 +4851,16 @@ fn check_direct(
     call err_at(mut d, "E0604", sp(n), cat3(bq(callee),
       " is not `pure`, so a `pure` function cannot call it", ""));
   }
-  if st.deny_ambient and is_root_main(p, f) {
+  if is_root_main(p, f) {
     call err_at(mut d, "E0212", sp(n),
-      "root `main` cannot be called or used as a function value under `--deny=ambient`");
-  } else if st.deny_ambient and f.provider_fn and not may_use_provider(st, p) {
+      "root `main` cannot be called or used as a function value");
+  } else if f.provider_fn and not may_use_provider(st, p) {
     let callee: str = f.name;
     if not str.eq(f.module, st.cur_module) {
       set callee = cat(f.module, cat(".", f.name));
     }
     call err_at(mut d, "E0211", sp(n), cat3(bq(callee),
-      " is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function", ""));
+      " is a `provider` function, and only `main` or another `provider` function may call or use it", ""));
   }
   let nparams: u64 = f.nparams as u64;
   let args: u64 = ast.kid_count(p.ast, call_id);
@@ -5008,11 +5013,10 @@ fn check_builtin(
     call err_at(mut d, "E0604", sp(n), cat3(bq(cat(module, cat(".", n.text2))),
       " is not `pure`, so a `pure` function cannot call it", ""));
   }
-  if st.deny_ambient and not in_provider_body(st, p)
-    and is_effectful_module(module)
+  if not may_use_effect(st, p) and is_effectful_module(module)
   {
     call err_at(mut d, "E0210", sp(n), cat3(bq(cat(module, cat(".", n.text2))),
-      " is effectful, and `--deny=ambient` allows it only inside a `provider` function", ""));
+      " is effectful, and only `main` or a `provider` function may call it directly", ""));
   }
   if sig.has_copies and not copy_shaped(p, sig.copies) {
     let key: str = cat(module, cat(".", n.text2));
@@ -6463,7 +6467,7 @@ fn prepare_loaded(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> bool 
 }
 
 fn prepare_root(st: mut Chk, p: mut Program, d: mut Diags, root_path: str) -> bool {
-  let root: u32 = load_module(mut p, mut d, root_path, st.stream_bodies, st.emit_bodies);
+  let root: u32 = load_module(mut p, mut d, st.io, root_path, st.stream_bodies, st.emit_bodies);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0, cat("cannot open ", bq(root_path)));
@@ -6486,9 +6490,9 @@ fn run_checker(st: mut Chk, p: mut Program, d: mut Diags, root: u32) -> unit {
   call finish_root(mut st, mut p, mut d);
   ret ();
 }
-fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
-  let st: Chk = chk_init(dir_name(root_path));
-  let root: u32 = load_module(mut p, mut d, root_path, false, false);
+fn check_root(p: mut Program, root_path: str, d: mut Diags, io: Io) -> unit {
+  let st: Chk = chk_init(dir_name(root_path), io);
+  let root: u32 = load_module(mut p, mut d, io, root_path, false, false);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0,
@@ -6502,12 +6506,10 @@ fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
 // `check` only: bodies are checked one at a time and their phase-local state
 // is handed back after each one. The build paths keep check_root because
 // codegen reads what this clears.
-fn check_root_stream(p: mut Program, root_path: str, d: mut Diags,
-                     deny_ambient: bool) -> unit {
-  let st: Chk = chk_init(dir_name(root_path));
+fn check_root_stream(p: mut Program, root_path: str, d: mut Diags, io: Io) -> unit {
+  let st: Chk = chk_init(dir_name(root_path), io);
   set st.stream_bodies = true;
-  set st.deny_ambient = deny_ambient;
-  let root: u32 = load_module(mut p, mut d, root_path, true, false);
+  let root: u32 = load_module(mut p, mut d, io, root_path, true, false);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);
     call diag.error(mut d, "E0201", file, 0, 0,

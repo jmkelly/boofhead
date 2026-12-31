@@ -1,6 +1,7 @@
 use checker;
 use codegen;
 use diag;
+use host;
 use io;
 use os;
 use program;
@@ -19,11 +20,12 @@ fn main() -> i32 {
   }
   let d: Diags = diag.diag_init();
   let p: Program = program.program_init();
-  call checker.check_root(mut p, args[0], mut d);
+  let cap: Io = host.io_default();
+  call checker.check_root(mut p, args[0], mut d, cap);
   if diag.error_count(d) > 0 {
     call io.eprint(diag.text(d));
     ret 1;
   }
-  call io.print(codegen.generate(p, d));
+  call io.print(codegen.generate(p, d, cap));
   ret 0;
 }

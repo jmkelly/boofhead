@@ -3,7 +3,7 @@ use ast;
 use buf;
 use codegen;
 use diag;
-use io;
+use host;
 use layout;
 use map;
 use plan;
@@ -52,6 +52,7 @@ struct Counter {
 
 struct Asm {
   p: Program,
+  io: Io,
   srcs: Vec[FileRef],
   marks: Vec[u64],
   parts: Vec[Buf],
@@ -111,7 +112,7 @@ struct Asm {
   thunk_n: u64
 }
 
-fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32, want_parts: u64) -> Asm {
+fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32, want_parts: u64, io: Io) -> Asm {
   let q: Program = p;
   let part_count: u64 = split_count(want_parts, q.funcs.len);
   let part_bufs: Vec[Buf] = vec.with_cap(part_count);
@@ -130,6 +131,7 @@ fn asm_init(p: Program, srcs: Vec[FileRef], marks: Vec[u64], opt: u32, want_part
   let str_ty: u32 = types.str_ty(mut q.types);
   ret Asm {
     p: q,
+    io: io,
     srcs: srcs,
     marks: marks,
     parts: part_bufs,
@@ -6899,11 +6901,11 @@ fn is_entry_label(line: str) -> bool {
 }
 
 // The whole text as parts, for the probes and the non-streamed path.
-fn generate(p: Program, d: view Diags, why: mut str, opt: u32, want_parts: u64) -> Vec[str] {
+fn generate(p: Program, d: view Diags, why: mut str, opt: u32, want_parts: u64, io: Io) -> Vec[str] {
   let srcs: Vec[FileRef] = diag.snapshot_sources(d);
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
-  let a: Asm = asm_init(q, srcs, marks, opt, want_parts);
+  let a: Asm = asm_init(q, srcs, marks, opt, want_parts, io);
   call write_head(mut a);
   set a.part = 0;
   let nfuncs: u64 = a.p.funcs.len;
@@ -6955,11 +6957,11 @@ fn generate(p: Program, d: view Diags, why: mut str, opt: u32, want_parts: u64) 
 // Begin a streamed asm emit: the head goes into each part file, and each body
 // is written by emit_body as it is checked. `outs` holds one open file per
 // part, in part order.
-fn gen_begin(p: Program, d: view Diags, opt: u32, outs: view Vec[File]) -> Asm {
+fn gen_begin(p: Program, d: view Diags, opt: u32, outs: view Vec[File], io: Io) -> Asm {
   let srcs: Vec[FileRef] = diag.snapshot_sources(d);
   let marks: Vec[u64] = diag.snapshot_lines(d);
   let q: Program = p;
-  let a: Asm = asm_init(q, srcs, marks, opt, outs.len);
+  let a: Asm = asm_init(q, srcs, marks, opt, outs.len, io);
   // The same source span total generate balances against.
   let nfuncs: u64 = a.p.funcs.len;
   let total: u64 = 0;
@@ -6981,6 +6983,7 @@ fn gen_begin(p: Program, d: view Diags, opt: u32, outs: view Vec[File]) -> Asm {
 // Write one part's pending text and fold it into that part's running FNV-1a
 // hash, which is exactly str.hash of the text written to the part so far.
 fn drain(a: mut Asm, out: File, index: u64) -> unit {
+  let io: Io = a.io;
   if a.parts[index].len == 0 {
     ret ();
   }

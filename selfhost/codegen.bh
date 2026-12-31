@@ -2,7 +2,7 @@ use analysis;
 use ast;
 use buf;
 use diag;
-use io;
+use host;
 use layout;
 use map;
 use mem;
@@ -43,6 +43,7 @@ struct Thunk {
 // `piece` is the reusable buffer for small composed names and numbers.
 struct Gen {
   p: Program,
+  io: Io,
   srcs: Vec[FileRef],
   marks: Vec[u64],
   stage: Buf,
@@ -147,9 +148,9 @@ fn amp(text: str) -> str {
 
 // -------------------------------------------------------------------- driver
 
-fn gen_new(p: Program, d: view Diags) -> Gen {
+fn gen_new(p: Program, d: view Diags, io: Io) -> Gen {
   ret Gen {
-    p: p, srcs: diag.snapshot_sources(d), marks: diag.snapshot_lines(d),
+    p: p, io: io, srcs: diag.snapshot_sources(d), marks: diag.snapshot_lines(d),
     stage: buf.init(), strings: map.init(), string_data: vec.with_cap(16),
     type_decls: vec.with_cap(16), declared: map.init(), thunks: map.init(),
     thunk_decls: vec.with_cap(4), thunk_bodies: vec.with_cap(4),
@@ -160,15 +161,15 @@ fn gen_new(p: Program, d: view Diags) -> Gen {
   };
 }
 
-fn generate(p: Program, d: view Diags) -> str {
-  let g: Gen = gen_new(p, d);
+fn generate(p: Program, d: view Diags, io: Io) -> str {
+  let g: Gen = gen_new(p, d, io);
   ret run(mut g, false);
 }
 
 // The program object for separate compilation: the runtime header declarations
 // and inline helpers replace the pasted runtime text.
-fn generate_program(p: Program, d: view Diags) -> str {
-  let g: Gen = gen_new(p, d);
+fn generate_program(p: Program, d: view Diags, io: Io) -> str {
+  let g: Gen = gen_new(p, d, io);
   ret run(mut g, true);
 }
 
@@ -319,6 +320,7 @@ fn fnv_text(h: u64, text: str) -> u64 {
 
 // Write every function body to `path` as it is produced.
 fn write_bodies(g: mut Gen, path: str) -> bool {
+  let io: Io = g.io;
   match io.open(path, Write) {
     Ok(f) => {
       let ok: bool = true;
@@ -346,8 +348,9 @@ fn write_bodies(g: mut Gen, path: str) -> bool {
 // `path + ".body"`; the prelude is written after them, and the body file is
 // appended while the hash runs over the bytes in file order. The result is the
 // same bytes, and therefore the same hash, as hashing the assembled text.
-fn generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64 {
-  let g: Gen = gen_new(p, d);
+fn generate_file(p: Program, d: view Diags, path: str, split: bool, io: Io) -> u64 {
+  let g: Gen = gen_new(p, d, io);
+  let io: Io = g.io;
   call intern_strings(mut g);
   let order: Vec[Need] = type_order(mut g);
   let i: u64 = 0;
@@ -431,8 +434,8 @@ fn generate_file(p: Program, d: view Diags, path: str, split: bool) -> u64 {
 // Begin a streamed emit. Bodies arrive one at a time from emit_body, and the
 // type block is deferred until gen_finish because its order needs every type
 // the bodies used.
-fn gen_begin(p: Program, d: view Diags, body_path: str) -> Gen {
-  let g: Gen = gen_new(p, d);
+fn gen_begin(p: Program, d: view Diags, body_path: str, io: Io) -> Gen {
+  let g: Gen = gen_new(p, d, io);
   set g.deferring = true;
   set g.body_path = body_path;
   call number_strings(mut g);
@@ -521,6 +524,7 @@ fn intern_consts_upto(g: mut Gen, from_mi: u64, to_mi: u64) -> unit {
 // the prelude to `path`, append the body file, and return the FNV-1a hash of
 // the bytes in file order.
 fn gen_finish(g: mut Gen, split: bool, path: str) -> u64 {
+  let io: Io = g.io;
   set g.deferring = false;
   let order: Vec[Need] = type_order(mut g);
   let i: u64 = 0;
@@ -4210,6 +4214,7 @@ fn function(g: mut Gen, out: mut Buf, f: FuncRec) -> unit {
 
 // One function straight to the body file: the text is never copied.
 fn function_file(g: mut Gen, out: File, f: FuncRec) -> bool {
+  let io: Io = g.io;
   call emit_fn(mut g, f);
   match io.write_all(out, prototype(mut g, f)) {
     Ok(_w) => {},

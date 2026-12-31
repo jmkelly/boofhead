@@ -1,1 +1,0 @@
-{"code":"E0210","severity":"error","file":"main.bh","line":4,"col":7,"start":39,"end":50,"message":"`time.mono` is effectful, and `--deny=ambient` allows it only inside a `provider` function","notes":[]}

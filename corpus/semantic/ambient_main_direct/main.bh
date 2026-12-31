@@ -1,0 +1,8 @@
+use io;
+use time;
+
+fn main() -> i32 {
+  let _t: u64 = time.mono();
+  call io.print("main effects ok\n");
+  ret 0;
+}

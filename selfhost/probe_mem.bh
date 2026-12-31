@@ -2,6 +2,7 @@ use ast;
 use asm;
 use checker;
 use diag;
+use host;
 use io;
 use lexer;
 use os;
@@ -20,7 +21,7 @@ use vec;
 // Nothing is printed except small counters, so the probe's own output buffer is
 // not part of the peak.
 
-fn read_text(path: str) -> str {
+fn read_text(io: Io, path: str) -> str {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -39,7 +40,7 @@ fn read_text(path: str) -> str {
 }
 
 // Resident set in KiB, read from /proc/self/statm (field 2 is resident pages).
-fn rss_kb() -> u64 {
+fn rss_kb(io: Io) -> u64 {
   match io.open("/proc/self/statm", Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -89,7 +90,7 @@ fn base_name(path: str) -> str {
   ret base;
 }
 
-fn print_counts(p: view Program) -> unit {
+fn print_counts(p: view Program) -> unit provider {
   call io.print("nodes ", ast.count(p.ast), " ids ", p.ast.ids.len, "\n");
   call io.print("types ", p.types.recs.len, " intern ", p.types.intern.len,
     " fnparams ", p.types.fnparams.len, "\n");
@@ -110,12 +111,13 @@ fn main() -> i32 {
     ret 2;
   }
   let mode: str = args[0];
+  let cap: Io = host.io_default();
   if str.eq(mode, "lex") {
     let d: Diags = diag.diag_init();
     let seen: u64 = 0;
     let i: u64 = 1;
     while i < args.len {
-      let text: str = read_text(args[i]);
+      let text: str = read_text(cap, args[i]);
       let file: u32 = diag.add_source(mut d, args[i], text);
       let toks: Toks = tokens.toks_init();
       let notes: Vec[Comment] = vec.with_cap(1);
@@ -123,7 +125,7 @@ fn main() -> i32 {
       set seen = seen + tokens.toks_len(toks);
       set i = i + 1;
     }
-    call io.print("tokens ", seen, " lines ", d.lines.len, " rss ", rss_kb(), "\n");
+    call io.print("tokens ", seen, " lines ", d.lines.len, " rss ", rss_kb(cap), "\n");
     ret 0;
   }
   if str.eq(mode, "parse") {
@@ -131,7 +133,7 @@ fn main() -> i32 {
     let a: Ast = ast.ast_init();
     let i: u64 = 1;
     while i < args.len {
-      let text: str = read_text(args[i]);
+      let text: str = read_text(cap, args[i]);
       let file: u32 = diag.add_source(mut d, args[i], text);
       let toks: Toks = tokens.toks_init();
       let notes: Vec[Comment] = vec.with_cap(1);
@@ -140,7 +142,7 @@ fn main() -> i32 {
       set i = i + 1;
     }
     call io.print("nodes ", ast.count(a), " ids ", a.ids.len, " lines ", d.lines.len,
-      " rss ", rss_kb(), "\n");
+      " rss ", rss_kb(cap), "\n");
     ret 0;
   }
   if str.eq(mode, "nodes") {
@@ -152,7 +154,7 @@ fn main() -> i32 {
           let _id: u32 = ast.mk(mut a, 0, 0, 0, 0);
           set i = i + 1;
         }
-        call io.print("nodes ", ast.count(a), " rss ", rss_kb(), "\n");
+        call io.print("nodes ", ast.count(a), " rss ", rss_kb(cap), "\n");
       },
       Err(_e) => { ret 2; }
     }
@@ -161,15 +163,15 @@ fn main() -> i32 {
   if str.eq(mode, "check") {
     let p: Program = program.program_init();
     let d: Diags = diag.diag_init();
-    call checker.check_root(mut p, args[1], mut d);
+    call checker.check_root(mut p, args[1], mut d, cap);
     call print_counts(p);
-    call io.print("rss ", rss_kb(), "\n");
+    call io.print("rss ", rss_kb(cap), "\n");
     ret 0;
   }
   if str.eq(mode, "stream") {
     let p: Program = program.program_init();
     let d: Diags = diag.diag_init();
-    let st: Chk = checker.chk_init(checker.dir_name(args[1]));
+    let st: Chk = checker.chk_init(checker.dir_name(args[1]), cap);
     set st.stream_bodies = true;
     set st.emit_bodies = true;
     let ok: bool = checker.prepare_root(mut st, mut p, mut d, args[1]);
@@ -179,15 +181,15 @@ fn main() -> i32 {
     }
     call io.print("ok ", okv, " errors ", diag.error_count(d),
       " lit_seq ", p.lit_seq.len, " funcs ", p.funcs.len,
-      " nodes ", ast.count(p.ast), " rss ", rss_kb(), "\n");
+      " nodes ", ast.count(p.ast), " rss ", rss_kb(cap), "\n");
     ret 0;
   }
   if str.eq(mode, "emit") {
     let p: Program = program.program_init();
     let d: Diags = diag.diag_init();
-    call checker.check_root(mut p, args[1], mut d);
+    call checker.check_root(mut p, args[1], mut d, cap);
     let why: str = "";
-    let parts: Vec[str] = asm.generate(p, d, mut why, 0, 1);
+    let parts: Vec[str] = asm.generate(p, d, mut why, 0, 1, cap);
     let n: u64 = 0;
     let i: u64 = 0;
     while i < parts.len {

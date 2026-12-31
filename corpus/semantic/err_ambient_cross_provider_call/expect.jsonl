@@ -1,0 +1,2 @@
+{"code":"E0211","severity":"error","file":"main.bh","line":4,"col":7,"start":46,"end":61,"message":"`helper.secret` is a `provider` function, and only `main` or another `provider` function may call or use it","notes":[]}
+{"code":"E0210","severity":"error","file":"lib/helper.bh","line":8,"col":7,"start":100,"end":111,"message":"`time.mono` is effectful, and only `main` or a `provider` function may call it directly","notes":[]}

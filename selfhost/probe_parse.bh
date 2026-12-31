@@ -1,6 +1,7 @@
 use ast;
 use buf;
 use diag;
+use host;
 use io;
 use lexer;
 use os;
@@ -29,7 +30,7 @@ fn base_name(path: str) -> str {
 }
 
 // Parse one file into the shared arena and diagnostic list. 0 on a read error.
-fn parse_file(d: mut Diags, path: str, a: mut Ast) -> bool {
+fn parse_file(io: Io, d: mut Diags, path: str, a: mut Ast) -> bool {
   match io.open(path, Read) {
     Ok(f) => {
       match io.read_all(f) {
@@ -45,12 +46,27 @@ fn parse_file(d: mut Diags, path: str, a: mut Ast) -> bool {
         },
         Err(e) => {
           let _closed: Res[unit, IoErr] = io.close(f);
-          call io.eprint("read error ", path, " ", e.kind, "\n");
+          let m: Buf = buf.init();
+          call buf.push_str(mut m, "read error ");
+          call buf.push_str(mut m, path);
+          call buf.push_str(mut m, " ");
+          call buf.push_i64(mut m, e.kind as i64);
+          call buf.push_str(mut m, "\n");
+          call io.eprint(buf.take_str(m));
           ret false;
         }
       }
     },
-    Err(e) => { call io.eprint("open error ", path, " ", e.kind, "\n"); ret false; }
+    Err(e) => {
+      let m: Buf = buf.init();
+      call buf.push_str(mut m, "open error ");
+      call buf.push_str(mut m, path);
+      call buf.push_str(mut m, " ");
+      call buf.push_i64(mut m, e.kind as i64);
+      call buf.push_str(mut m, "\n");
+      call io.eprint(buf.take_str(m));
+      ret false;
+    }
   }
 }
 
@@ -58,10 +74,11 @@ fn main() -> i32 {
   let args: Vec[str] = os.args();
   let d: Diags = diag.diag_init();
   let a: Ast = ast.ast_init();
+  let cap: Io = host.io_default();
   let files: u64 = 0;
   let i: u64 = 0;
   while i < args.len {
-    if parse_file(mut d, args[i], mut a) {
+    if parse_file(cap, mut d, args[i], mut a) {
       set files = files + 1;
     }
     set i = i + 1;

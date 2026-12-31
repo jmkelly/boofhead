@@ -1,0 +1,49 @@
+use io;
+
+// The host I/O capability. Reusable compiler modules take this value as a
+// parameter or context field and call its function-pointer fields; only the
+// trusted `provider` wrappers here name the effectful builtins. `io_default`
+// builds the production capability for the composition root.
+struct Io {
+  open: fn(str, OpenMode) -> Res[File, IoErr],
+  close: fn(File) -> Res[unit, IoErr],
+  read_all: fn(File) -> Res[Buf, IoErr],
+  read_chunk: fn(File, mut Buf, u64) -> Res[u64, IoErr],
+  write_all: fn(File, []u8) -> Res[unit, IoErr],
+  print: fn(str) -> unit,
+  eprint: fn(str) -> unit
+}
+
+fn h_open(path: str, mode: OpenMode) -> Res[File, IoErr] provider {
+  ret io.open(path, mode);
+}
+
+fn h_close(f: File) -> Res[unit, IoErr] provider {
+  ret io.close(f);
+}
+
+fn h_read_all(f: File) -> Res[Buf, IoErr] provider {
+  ret io.read_all(f);
+}
+
+fn h_read_chunk(f: File, b: mut Buf, cap: u64) -> Res[u64, IoErr] provider {
+  ret io.read_chunk(f, mut b, cap);
+}
+
+fn h_write_all(f: File, data: []u8) -> Res[unit, IoErr] provider {
+  ret io.write_all(f, data);
+}
+
+fn h_print(s: str) -> unit provider {
+  call io.print(s);
+  ret ();
+}
+
+fn h_eprint(s: str) -> unit provider {
+  call io.eprint(s);
+  ret ();
+}
+
+fn io_default() -> Io provider {
+  ret Io { open: h_open, close: h_close, read_all: h_read_all, read_chunk: h_read_chunk, write_all: h_write_all, print: h_print, eprint: h_eprint };
+}

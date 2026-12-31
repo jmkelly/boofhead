@@ -296,47 +296,6 @@ def expect_nondet_denied(case_dir: Path, compiler: Path) -> list[str]:
     return problems
 
 
-def expect_ambient_check(case_dir: Path, compiler: Path) -> list[str]:
-    """Default check stays clean; --deny=ambient matches expect_ambient.jsonl."""
-    problems: list[str] = []
-    plain = invoke([str(compiler), "check", "--format=json", "main.bh"], case_dir)
-    if plain.returncode != 0 or plain.stdout.strip():
-        problems.append(
-            f"default check on a deny_ambient case exited {plain.returncode} "
-            f"with diagnostics, expected a clean check: "
-            f"{plain.stdout.decode('utf-8', 'replace').strip()[:300]}"
-        )
-        return problems
-    done = invoke(
-        [str(compiler), "check", "--format=json", "--deny=ambient", "main.bh"],
-        case_dir,
-    )
-    actual = read_jsonl(done.stdout.decode("utf-8", "replace"), "check output")
-    expect_path = case_dir / "expect_ambient.jsonl"
-    if not expect_path.exists():
-        if done.returncode != 0:
-            problems.append(
-                f"check --deny=ambient exited {done.returncode}, expected 0: "
-                f"{done.stdout.decode('utf-8', 'replace').strip()[:300]}"
-            )
-        if actual:
-            problems.append(f"unexpected ambient diagnostics: {actual[:2]}")
-        return problems
-    expected = read_jsonl(expect_path.read_text(encoding="utf-8"), "expect_ambient.jsonl")
-    want_exit = 0 if expected and all(
-        str(item["code"]).startswith("W") for item in expected
-    ) else 1
-    if done.returncode != want_exit:
-        problems.append(f"check --deny=ambient exited {done.returncode}, expected {want_exit}")
-    want = Counter(diagnostic_key(case_dir, item) for item in expected)
-    have = Counter(diagnostic_key(case_dir, item) for item in actual)
-    for key, count in sorted((want - have).items()):
-        problems.append(f"missing ambient {count}x {key[0]} {key[1]} {key[2]}..{key[3]}")
-    for key, count in sorted((have - want).items()):
-        problems.append(f"unexpected ambient {count}x {key[0]} {key[1]} {key[2]}..{key[3]}")
-    return problems
-
-
 def expect_build_rejected(case_dir: Path, compiler: Path) -> list[str]:
     """A host flag outside Boofhead-0 is B0003. The span is the root file, not source."""
     flags = (case_dir / "build_flags").read_text(encoding="utf-8").split()
@@ -359,8 +318,6 @@ def expect_build_rejected(case_dir: Path, compiler: Path) -> list[str]:
 def run_case(case_dir: Path, compiler: Path) -> list[str]:
     if (case_dir / "deny_nondet").exists():
         return expect_nondet_denied(case_dir, compiler)
-    if (case_dir / "deny_ambient").exists():
-        return expect_ambient_check(case_dir, compiler)
     if (case_dir / "build_flags").exists():
         return expect_build_rejected(case_dir, compiler)
     expect_path = case_dir / "expect.jsonl"
@@ -390,8 +347,6 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
     """Rewrite a case from the compiler. Prints the diagnostics it records."""
     if (case_dir / "deny_nondet").exists():
         return ["skipped (deny_nondet)"]
-    if (case_dir / "deny_ambient").exists():
-        return ["skipped (deny_ambient)"]
     if (case_dir / "build_flags").exists():
         return ["skipped (build_flags)"]
     notes: list[str] = []
