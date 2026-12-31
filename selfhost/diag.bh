@@ -21,6 +21,7 @@ struct FileRef {
 struct DiagRec {
   code: str,
   file: u32,
+  path: str,
   start: u64,
   end: u64,
   message: str,
@@ -94,8 +95,9 @@ fn add_phantom_source(d: mut Diags, path: str) -> u32 {
 }
 
 fn add(d: mut Diags, code: str, file: u32, start: u64, end: u64, message: str) -> unit {
+  let path: str = d.sources[file as u64].path;
   call vec.push(mut d.items, DiagRec {
-    code: code, file: file, start: start, end: end, message: message,
+    code: code, file: file, path: path, start: start, end: end, message: message,
     notes_start: 0, notes_len: 0, fix: "",
   });
   ret ();
@@ -187,11 +189,9 @@ fn line_col_from(sources: []FileRef, lines: []u64, file: u32, offset: u64) -> Po
 }
 
 fn diag_cmp(a: DiagRec, b: DiagRec) -> i32 {
-  if a.file != b.file {
-    if a.file < b.file {
-      ret -1;
-    }
-    ret 1;
+  let by_path: i32 = str.cmp(a.path, b.path);
+  if by_path != 0 {
+    ret by_path;
   }
   if a.start != b.start {
     if a.start < b.start {

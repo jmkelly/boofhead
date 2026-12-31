@@ -1,0 +1,9 @@
+fn bump(x: mut i64) -> i64 {
+  set x = x + 1;
+  ret x;
+}
+
+fn main() -> i32 {
+  let x: i64 = 1;
+  ret bump(mut x + 1) as i32;
+}

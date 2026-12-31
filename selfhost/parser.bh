@@ -286,10 +286,35 @@ fn expect_name(p: mut ParseState, toks: view Toks, d: mut Diags, what: str) -> T
   ret t;
 }
 
-// A name after `.`. Keywords are legal members, which is how `map.set` reads.
+// An IDENT-only name: call heads, places, and fields after `.` are lowercase.
+fn expect_ident(p: mut ParseState, toks: view Toks, d: mut Diags, what: str) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if t.kind == tk_ident {
+    ret advance(mut p, toks);
+  }
+  call err_tok(p, mut d, "E0001", t, want(what));
+  ret t;
+}
+
+// A member after `.` in an expression or place: IDENT only.
 fn expect_member(p: mut ParseState, toks: view Toks, d: mut Diags) -> Tok {
   let t: Tok = peek(p, toks, 0);
-  if (t.kind == tk_ident or t.kind == tk_uident) or t.kind == tk_keyword {
+  if t.kind == tk_ident {
+    ret advance(mut p, toks);
+  }
+  call err_tok(p, mut d, "E0001", t, "expected a member name");
+  ret t;
+}
+
+// A member after `.` in call_expr: IDENT or the keyword `set`. `buf.view` is
+// the library's keyword-named view builtin, so that one module spelling keeps it.
+fn expect_call_member(
+  p: mut ParseState, toks: view Toks, d: mut Diags, module: str
+) -> Tok {
+  let t: Tok = peek(p, toks, 0);
+  if t.kind == tk_ident or (t.kind == tk_keyword and str.eq(t.text, "set"))
+    or (t.kind == tk_keyword and str.eq(t.text, "view") and str.eq(module, "buf"))
+  {
     ret advance(mut p, toks);
   }
   call err_tok(p, mut d, "E0001", t, "expected a member name");
@@ -888,7 +913,7 @@ fn parse_set(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u3
 }
 
 fn parse_place(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
-  let t: Tok = expect_name(mut p, toks, mut d, "place");
+  let t: Tok = expect_ident(mut p, toks, mut d, "place");
   let root: u64 = t.start;
   let at: u32 = mk_tok(mut a, nk_name, t);
   call ast.set_text(mut a, at as u64, t.text);
@@ -1437,9 +1462,11 @@ fn parse_primary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
     if is_punct_at(p, toks, 1, "(") {
       ret parse_call(mut p, toks, mut a, mut d);
     }
-    let third_kind: u32 = peek_kind(p, toks, 2);
-    let member_ok: bool = third_kind == tk_ident or third_kind == tk_uident
-      or third_kind == tk_keyword;
+    let third: Tok = peek(p, toks, 2);
+    let member_ok: bool = third.kind == tk_ident
+      or (third.kind == tk_keyword and str.eq(third.text, "set"))
+      or (third.kind == tk_keyword and str.eq(third.text, "view")
+        and str.eq(t.text, "buf"));
     if is_punct_at(p, toks, 1, ".") and member_ok
       and is_punct_at(p, toks, 3, "(")
     {
@@ -1472,13 +1499,13 @@ fn parse_primary(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
 }
 
 fn parse_call(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
-  let first: Tok = expect_name(mut p, toks, mut d, "function name");
+  let first: Tok = expect_ident(mut p, toks, mut d, "function name");
   let start: u64 = first.start;
   let module: str = "";
   let name: str = first.text;
   if eat_punct(mut p, toks, ".") {
     set module = first.text;
-    let member: Tok = expect_member(mut p, toks, mut d);
+    let member: Tok = expect_call_member(mut p, toks, mut d, module);
     set name = member.text;
   }
   call expect_punct(mut p, toks, mut d, "(");
@@ -1498,7 +1525,7 @@ fn args_into(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags, out: 
   while not at_punct(p, toks, ")") and not at_eof(p, toks) {
     if at_kw(p, toks, "mut") or at_kw(p, toks, "view") {
       let marker: Tok = advance(mut p, toks);
-      let arg: u32 = parse_unary(mut p, toks, mut a, mut d);
+      let arg: u32 = parse_expr(mut p, toks, mut a, mut d);
       let mode: u32 = mode_view;
       if str.eq(marker.text, "mut") {
         set mode = mode_mut;
@@ -1590,12 +1617,28 @@ fn node_span(a: mut Ast, kind: u32, from: u32) -> u32 {
     ast.node_end(a, from));
 }
 
+// A variant's payload is an expr_list without argument mode markers.
+fn expr_list_into(
+  p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags,
+  out: mut Vec[u32]
+) -> unit {
+  while not at_punct(p, toks, ")") and not at_eof(p, toks) {
+    let arg: u32 = parse_expr(mut p, toks, mut a, mut d);
+    call vec.push(mut out, arg);
+    if eat_punct(mut p, toks, ",") {
+      cont;
+    }
+    break;
+  }
+  ret ();
+}
+
 fn parse_variant_lit(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -> u32 {
   let name: Tok = advance(mut p, toks);
   let start: u64 = name.start;
   call expect_punct(mut p, toks, mut d, "(");
   let args: Vec[u32] = vec.with_cap(2);
-  call args_into(mut p, toks, mut a, mut d, mut args);
+  call expr_list_into(mut p, toks, mut a, mut d, mut args);
   call expect_punct(mut p, toks, mut d, ")");
   let n: u32 = ast.mk(mut a, nk_variant_lit, p.file, start, p.last_end);
   call ast.set_text(mut a, n as u64, name.text);

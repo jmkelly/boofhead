@@ -15,10 +15,14 @@ object of variables added to the run environment, so a case that reads the
 environment does not depend on the host.
 
 A case carrying `build_flags` is a host-flag rejection: `boofhead build main.bh <flags>`
-must exit 1 with a `B0003` diagnostic naming `main.bh`. Those flags have no source
-span, so the code and the file are the whole evidence. A diagnostic case carrying
+must exit 1 with a `B0003` diagnostic naming `main.bh`. A case carrying `run_flags`
+or `test_flags` is the same rejection through `boofhead run main.bh <flags>` or
+`boofhead test main.bh <flags>`. Each of those flag markers is exclusive with
+`expect.jsonl` and skipped by `--record`. Those flags have no source span, so the
+code and the file are the whole evidence. A diagnostic case carrying
 `build_diagnostics` must also fail `boofhead build main.bh` and
-`boofhead build main.bh --emit=asm` with exit 1 and the same diagnostics as check.
+`boofhead build main.bh --emit=asm` with exit 1 and the same diagnostics as check,
+compared strictly on code, file, line, column, and message.
 `--boofhead` and `--corpus` exist so the runner can be tested against a fake compiler
 and a synthetic corpus.
 """
@@ -296,17 +300,19 @@ def expect_nondet_denied(case_dir: Path, compiler: Path) -> list[str]:
     return problems
 
 
-def expect_build_rejected(case_dir: Path, compiler: Path) -> list[str]:
+def expect_flags_rejected(
+    case_dir: Path, compiler: Path, marker: str, command: str
+) -> list[str]:
     """A host flag outside Boofhead-0 is B0003. The span is the root file, not source."""
-    flags = (case_dir / "build_flags").read_text(encoding="utf-8").split()
+    flags = (case_dir / marker).read_text(encoding="utf-8").split()
     if (case_dir / "expect.jsonl").exists():
-        return ["build_flags and expect.jsonl are exclusive"]
-    argv = [str(compiler), "build", "main.bh", *flags]
+        return [f"{marker} and expect.jsonl are exclusive"]
+    argv = [str(compiler), command, "main.bh", *flags]
     done = invoke(argv, case_dir)
     output = (done.stdout + done.stderr).decode("utf-8", "replace")
     problems: list[str] = []
     if done.returncode != 1:
-        problems.append(f"build exited {done.returncode}, expected 1")
+        problems.append(f"{command} exited {done.returncode}, expected 1")
     codes = re.findall(r"\b([A-Z]\d{4})\b", output)
     if "B0003" not in codes:
         problems.append(f"expected B0003, got: {output.strip()[:200]!r}")
@@ -319,7 +325,11 @@ def run_case(case_dir: Path, compiler: Path) -> list[str]:
     if (case_dir / "deny_nondet").exists():
         return expect_nondet_denied(case_dir, compiler)
     if (case_dir / "build_flags").exists():
-        return expect_build_rejected(case_dir, compiler)
+        return expect_flags_rejected(case_dir, compiler, "build_flags", "build")
+    if (case_dir / "run_flags").exists():
+        return expect_flags_rejected(case_dir, compiler, "run_flags", "run")
+    if (case_dir / "test_flags").exists():
+        return expect_flags_rejected(case_dir, compiler, "test_flags", "test")
     expect_path = case_dir / "expect.jsonl"
     if expect_path.exists():
         expected = read_jsonl(expect_path.read_text(encoding="utf-8"), "expect.jsonl")
@@ -349,6 +359,10 @@ def record(case_dir: Path, compiler: Path) -> list[str]:
         return ["skipped (deny_nondet)"]
     if (case_dir / "build_flags").exists():
         return ["skipped (build_flags)"]
+    if (case_dir / "run_flags").exists():
+        return ["skipped (run_flags)"]
+    if (case_dir / "test_flags").exists():
+        return ["skipped (test_flags)"]
     notes: list[str] = []
     diags = check_json(case_dir, compiler)
     expect_path = case_dir / "expect.jsonl"

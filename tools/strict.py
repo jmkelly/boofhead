@@ -100,7 +100,10 @@ def targets() -> list[Target]:
         )
     for path in sorted(CORPUS.glob("**/main.bh")):
         case = path.parent
-        if (case / "expect.jsonl").exists() or (case / "build_flags").exists():
+        if any(
+            (case / marker).exists()
+            for marker in ("expect.jsonl", "build_flags", "run_flags", "test_flags")
+        ):
             continue
         if (case / "deny_nondet").exists():
             continue

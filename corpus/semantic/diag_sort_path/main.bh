@@ -1,0 +1,8 @@
+use z;
+use a;
+
+fn main() -> i32 {
+  let _x: i64 = z.zfun();
+  let _y: i64 = a.afun();
+  ret 0;
+}

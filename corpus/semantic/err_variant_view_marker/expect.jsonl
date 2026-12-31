@@ -1,0 +1,3 @@
+{"code":"E0001","severity":"error","file":"main.bh","line":3,"col":26,"start":62,"end":66,"message":"expected an expression, got `view`"}
+{"code":"E0001","severity":"error","file":"main.bh","line":3,"col":31,"start":67,"end":68,"message":"expected `)`"}
+{"code":"E0002","severity":"error","file":"main.bh","line":3,"col":31,"start":67,"end":68,"message":"missing `;`"}

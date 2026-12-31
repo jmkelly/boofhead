@@ -1,0 +1,1 @@
+{"code":"E0101","severity":"error","file":"main.bh","line":14,"col":16,"start":204,"end":205,"message":"`view` marker on an argument that is not a `view` parameter"}

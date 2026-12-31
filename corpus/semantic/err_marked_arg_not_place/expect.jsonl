@@ -1,0 +1,1 @@
+{"code":"E0101","severity":"error","file":"main.bh","line":8,"col":16,"start":110,"end":115,"message":"a `mut` argument must be a place"}
