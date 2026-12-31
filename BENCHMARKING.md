@@ -66,12 +66,12 @@ from `tools/toolbench.py` at a smaller size.
 
 | Row | Quick change | Lever | Quick C ratio | Full C ratio | Cost per round |
 | --- | --- | --- | ---: | ---: | ---: |
-| `arith` | outer 10M, inner 500k | checked integer ops, trap branches, div/mod strength reduction, register carry | 1.235 | 1.27 | 68 ms |
-| `array_access` | passes 16, n 3M | bounds checks, struct field walk, memory bound loop | 1.458 | 1.35 | 160 ms |
-| `map_ops` | n 25k, sweeps 12 | ordered map inserts and lookups, runtime calls in generated code | 1.518 | 1.46 | 84 ms |
-| `map_random` | n 25k, sweeps 12 | block split and bounded move property of the map runtime | 1.252 | 1.18 | 95 ms |
-| `small_regions` | iterations 500k | region enter and exit, first allocation in a region | 1.240 | 1.21 | 69 ms |
-| `string_scan` | 4 MiB | byte loop, `Buf` growth, `str.find`, constant modulo strength reduction | 1.097 | 1.04 | 58 ms |
+| `arith` | outer 10M, inner 500k | checked integer ops, trap branches, div/mod strength reduction, register carry | 1.235 | 1.19 | 68 ms |
+| `array_access` | passes 16, n 3M | bounds checks, struct field walk, memory bound loop | 1.458 | 1.07 | 160 ms |
+| `map_ops` | n 25k, sweeps 12 | ordered map inserts and lookups, runtime calls in generated code | 1.518 | 1.27 | 84 ms |
+| `map_random` | n 25k, sweeps 12 | block split and bounded move property of the map runtime | 1.252 | 0.98 | 95 ms |
+| `small_regions` | iterations 500k | region enter and exit, first allocation in a region | 1.240 | 0.41 | 69 ms |
+| `string_scan` | 4 MiB | byte loop, `Buf` growth, `str.find`, constant modulo strength reduction | 1.097 | 1.03 | 58 ms |
 | `fd` | `/usr/include`, pattern `struct` | directory walk, dirent kinds, lstat fallback, worker tasks | 4.44x | 4.21x | 73 ms |
 | `jq-array` | 20k records | file read and copy, JSON array parse, filter, output | 5.67x | 6.99x | 151 ms |
 | `awk` | 100k lines | file read, CSV fields, ordered map aggregate, output | 4.96x | 5.00x | 220 ms |
@@ -93,8 +93,8 @@ release-path record.
 
 Rows left out of the fast suite and their owner:
 
-- `region_churn` has little C-path headroom (1.07x), costs 0.21s per round even
-  scaled, and stays in the full `bench.py` record for large growth and free.
+- `region_churn` is already far ahead on the C path (0.35x), costs 0.21s per round
+  even scaled, and stays in the full `bench.py` record for large growth and free.
 - `du` costs 0.24s per round for 1.17x headroom and overlaps the file walk and map
   rows; it stays in `toolbench.py`.
 - `jq-ndjson` overlaps the JSON parser path of `jq-array`; both stay in `toolbench.py`.
