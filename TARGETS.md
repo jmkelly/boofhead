@@ -97,9 +97,9 @@ no answer when it fails.
 | Gate | Claim | Method |
 | --- | --- | --- |
 | X1 | the label is honest | `tools/targets.py` builds `hello.bh` for every table target and asserts EI_CLASS, EI_DATA, and e_machine; a mismatched pair exits 1 with `B0003`; `--emit=asm --target=...` is `B0003`; targets in one cache directory keep separate entries |
-| X2 | the program is the same | `tools/x2.py` builds and runs all corpus cases and the nine examples (187 corpus cases and nine examples at the `gates/X2.txt` record; the current tree holds 220 cases and 12 example files) on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
+| X2 | the program is the same | `tools/x2.py` builds and runs all corpus cases and the nine examples (187 corpus cases and nine examples at the `gates/X2.txt` record; the current tree holds 233 cases and 12 example files) on aarch64 under qemu, diagnostics by `(code, file, start, end)`, and stdout, stderr, and exit byte exact against x86_64 |
 | X3 | the compiler is the same | the committed stage 0 C cross-builds `boofhead-c`; that binary checks its own source and emits C for it byte identical to the x86_64 stage 0 emit |
-| X4 | a third target is a table row | `riscv64-linux` lands as a table row plus two target-name messages, 0 emitter/runtime lines, Alpine riscv64 gcc/musl under qemu-riscv64, and all corpus and example programs agree in `tools/x2.py --target=riscv64-linux` (187 corpus cases and nine examples at the `gates/X4.txt` record; the current tree holds 220 cases and 12 example files); `armv7-linux` stays unclaimed |
+| X4 | a third target is a table row | `riscv64-linux` lands as a table row plus two target-name messages, 0 emitter/runtime lines, Alpine riscv64 gcc/musl under qemu-riscv64, and all corpus and example programs agree in `tools/x2.py --target=riscv64-linux` (187 corpus cases and nine examples at the `gates/X4.txt` record; the current tree holds 233 cases and 12 example files); `armv7-linux` stays unclaimed |
 
 Sequence. X1 is one flag, one check, one corpus case, and the documents, so it lands
 alone and first. X2 follows because it needs a cross runner and it holds a promise the

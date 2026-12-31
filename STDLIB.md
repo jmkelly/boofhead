@@ -24,8 +24,7 @@ a line in the manual a solver must read inside its attempt.
 
 ## 2. What exists
 
-Fifteen builtin modules and 119 functions in the SPEC.md 10.2 table on 2026-12-31 (118
-once issue #47 removes `map.with_cap`), all of them C text in
+Fifteen builtin modules and 118 functions in the SPEC.md 10.2 table, all of them C text in
 `selfhost/runtime_text.bh` pasted into the one translation unit.
 `compiler/CONTRACT.md` holds the signatures and `selfhost/library.bh` resolves a call
 from a name table; the rest of the runtime is core allocation, traps, checked arithmetic, and number text.
@@ -37,7 +36,7 @@ cheapest tier here, and Section 4 prices the others by the step above it.
 ## 3. The measured demand
 
 Two consumers were counted. The forty reference solutions in `eval/tasks/`, which are
-3,967 lines, and the compiler's 29,597 source lines by the `tools/g6.py` count
+3,967 lines, and the compiler's 29,697 source lines by the `tools/g6.py` count
 (excluding the runtime and grammar texts and the probes), against the `ROADMAP.md`
 budget of 31k lines.
 

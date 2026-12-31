@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build every example and every accepting corpus case under strict C flags.
+"""Build every example and every accepting corpus case without a `deny_nondet` marker
+under strict C flags.
 
 Run from the repository root: python3 tools/strict.py [--filter SUBSTR]
 

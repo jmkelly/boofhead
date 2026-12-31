@@ -64,7 +64,7 @@ TIMEOUT = 1800
 # source to 26,043 lines measured by the G6 run that first recorded the miss.
 # 27,000 kept roughly 4 percent of headroom over that count. The capability
 # injection migration and its verifier changes brought the counted source to
-# 29,597 lines, so 31,000 keeps a comparable margin. The corpus budget above
+# 29,697 lines, so 31,000 keeps a comparable margin. The corpus budget above
 # shows the pattern to follow when it moves again: name the measured count,
 # name what grew it, and keep the margin explicit.
 SOURCE_BUDGET = 31000
@@ -127,6 +127,30 @@ def fresh_cache(label: str, index: int) -> str:
     path = BUILD / "g6-cache" / f"{slug}-{index}"
     shutil.rmtree(path, ignore_errors=True)
     return str(path)
+
+
+def noop_cc() -> Path:
+    """A `cc` that succeeds and touches each `-o` output without doing work.
+
+    The asm emit sample sets BOOFHEAD_KEEP_C=1 and wants only the front end and
+    asm text generation, no assembler or linker. The asm path still compiles
+    the runtime object through `cc` and requires the object to exist, which
+    `true` never creates, so the stub creates empty outputs and exits 0.
+    """
+    path = BUILD / "g6-no-cc"
+    path.write_text(
+        "#!/bin/sh\n"
+        "out=\"\"\n"
+        "while [ $# -gt 0 ]; do\n"
+        "  if [ \"$1\" = \"-o\" ]; then out=$2; shift; fi\n"
+        "  shift\n"
+        "done\n"
+        "if [ -n \"$out\" ]; then : > \"$out\"; fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+    return path
 
 
 def samples(label: str, runs: int, argv: list[str], extra: dict | None = None,
@@ -248,11 +272,12 @@ def measure(lines: list[str], runs: int, compiler: Path) -> list[bool]:
     lines.append(line_for(release, 1))
 
     front = samples("front end", runs, [compiler, "check", SOURCE])
+    stub = noop_cc()
     emit = samples(
         "front end and asm emit, no toolchain",
         runs,
         [compiler, "build", SOURCE, "--emit=asm", "-o", BUILD / "g6-unused"],
-        {"BOOFHEAD_KEEP_C": "1", "CC": "true"},
+        {"BOOFHEAD_KEEP_C": "1", "CC": str(stub)},
     )
     lines.append(line_for(front, runs))
     lines.append(line_for(emit, runs))

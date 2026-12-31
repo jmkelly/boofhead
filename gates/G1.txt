@@ -1,5 +1,5 @@
 G1 document consistency (speclint)
-recorded: 2026-12-31T12:41:10Z
+recorded: 2026-12-31T13:26:32Z
 $ python3 tools/speclint.py
 speclint: 9554 checks, 0 failures
   keywords: 28
@@ -10,17 +10,18 @@ speclint: 9554 checks, 0 failures
   verdict: documents agree
 
 $ python3 tools/speclint.py --selftest
-  CAUGHT examples/hello.bh: canonical
-  CAUGHT SPEC.md: cited code
-  CAUGHT grammar/boofhead.ebnf: keyword table
-  CAUGHT examples/hello.bh: declared module
-  CAUGHT examples/shapes.bh: return type
-  CAUGHT examples/sum.bh: annotated
-  CAUGHT examples/sum.bh: statement starts
-  CAUGHT README.md: em dash
-  CAUGHT ROADMAP.md: subset code
-  CAUGHT STDLIB.md: Cairn
-  CAUGHT STDLIB.md: .crn
-  CAUGHT docs/GUIDE.md: guide io functions
-  CAUGHT SPEC.md: spec version
-  restored: 9554 checks, 0 failures
+  speclint selftest: each mutation must be caught
+    CAUGHT examples/hello.bh: canonical
+    CAUGHT SPEC.md: cited code
+    CAUGHT grammar/boofhead.ebnf: keyword table
+    CAUGHT examples/hello.bh: declared module
+    CAUGHT examples/shapes.bh: return type
+    CAUGHT examples/sum.bh: annotated
+    CAUGHT examples/sum.bh: statement starts
+    CAUGHT README.md: em dash
+    CAUGHT ROADMAP.md: subset code
+    CAUGHT STDLIB.md: Cairn
+    CAUGHT STDLIB.md: .crn
+    CAUGHT docs/GUIDE.md: guide io functions
+    CAUGHT SPEC.md: spec version
+    restored: 9554 checks, 0 failures

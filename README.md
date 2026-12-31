@@ -161,8 +161,8 @@ Speedup and RAM are original / Boofhead medians (wall time and peak RSS), record
 
 ## Numbers
 
-The compiler checks its own 29,597 lines in about 0.3s and builds itself natively in
-1.12s; a warm artifact cache makes a repeat build free. The 220-case corpus runs through
+The compiler checks its own 29,697 lines in about 0.4s and builds itself natively in
+1.30s; a warm artifact cache makes a repeat build free. The 233-case corpus runs through
 stages 0, 2, and 3; `strict.py` builds 129 targets under sanitizers, and the Lean gate
 proves 494 theorems across 14 modules with 56 rejected mutants.
 `gates/G6.txt` holds the loop budget, `gates/bench.txt` seven benchmark pairs against C

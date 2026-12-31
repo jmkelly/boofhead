@@ -90,15 +90,15 @@ exist in both backends, the worker count never changes program results or traps;
 - M12: blocking `io` calls park and resume task stacks; `io.read_deadline` returns `Timeout`; `--deny=nondet` rejects `io`. G12 matched all 8 OpenMP twins within 20 percent;
   G20 turned down the design on first-attempt cost (31/36, 86.1%, against sequential 30/30, 100%, -13.9 points), though race freedom passed 36/36 built and final runs with 0 violations.
 
-- The corpus holds 220 cases, all green through stages 0, 2 and 3. Trap cases pin
+- The corpus holds 233 cases, all green through stages 0, 2 and 3. Trap cases pin
   the exact trap line and frames, not just the code.
-- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 104,836 line C text.
+- G5: the fixpoint holds; stages 2 and 3 are identical and stages 0 to 2 emit one 105,139 line C text.
 - G7: every one of the 129 programs matches the C backend at opt 2, with no unsupported construct, and the native stages are byte identical.
 - G8: eight checks green; `B0003` is reached by the corpus flag check.
-- G6: self-compile 1.12s against 2s, loop 1.44s against 3s, corpus 2.65s cold
-  against 21s, 29,597 source lines against 31k. Four of four met.
-- The compiler checks its own source in about 0.3s and holds 17.6 MiB; G6's peak child RSS was
-  350.4 MiB over every process in the run, cc at -O2 on the generated C included.
+- G6: self-compile 1.30s against 2s, loop 1.99s against 3s, corpus 10.07s cold
+  against 21s, 29,697 source lines against 31k. Four of four met.
+- The compiler checks its own source in about 0.4s and holds 17.6 MiB; G6's peak child RSS was
+  383.2 MiB over every process in the run, cc at -O2 on the generated C included.
 - X2: the cross run at `gates/X2.txt` agrees on 187 corpus cases and 9 examples under qemu, diagnostics included.
 - `strict.py` builds 129 targets at `-Werror` with `-fsanitize=address,undefined`.
 - Native is 0.61x to 1.50x `clang -O2` on the seven pairs (median 1.13x); the C path is 0.35x to 1.27x.
