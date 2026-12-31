@@ -161,6 +161,7 @@ jobs:
       - name: Attach archives to the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           archives=$(ls dist/*.tar.gz dist/*.zip 2>/dev/null || true)
