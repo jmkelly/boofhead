@@ -1,11 +1,61 @@
 FUZZ seeded compiler robustness fuzzer
-seed: 42
-count: 500
-generated: 500
-accepted: 500
+seeds: 501,502,503
+count: 1005
+generated: 1005
+accepted: 1005
 rejected: 0
 crashed: 0
 miscompiled: 0
 timeouts: 0
 internal_errors: 0
+build_errors: 0
+compared_c: 1005
+compared_asm0: 1005
+compared_asm1: 1005
+compared_asm2: 1005
+unsupported: 0
+unsupported_asm0: 0
+unsupported_asm1: 0
+unsupported_asm2: 0
+acceptance: PASS
+coverage: PASS
+comparison_rate: PASS
+seed_stats: seed=501 generated=335 accepted=335 rejected=0 crashed=0 miscompiled=0 timeouts=0 internal_errors=0
+seed_stats: seed=502 generated=335 accepted=335 rejected=0 crashed=0 miscompiled=0 timeouts=0 internal_errors=0
+seed_stats: seed=503 generated=335 accepted=335 rejected=0 crashed=0 miscompiled=0 timeouts=0 internal_errors=0
+coverage_features:
+  int_widths: 1005
+  wrapping_ops: 1005
+  checked_ops: 1005
+  arrays: 638
+  structs: 391
+  enums_match: 367
+  bounded_loops: 1005
+  regions: 338
+  views: 1005
+  fnptr_modes: 1005
+  callable_fields: 1005
+  provider_fn: 1005
+  effect_in_provider: 1005
+  capability_injection: 1005
+  vec: 918
+  map: 369
+  str_buf: 595
+  floats: 1005
+  casts: 1005
+  helpers: 1005
+  bool_ops: 1005
+  traps: 103
+  break_cont: 302
+  frozen_mem: 315
+  sort_builtin: 299
+  moves: 282
+  width_i8: 368
+  width_u8: 365
+  width_i16: 387
+  width_u16: 375
+  width_i32: 406
+  width_u32: 380
+  width_i64: 391
+  width_u64: 343
 result: PASS
