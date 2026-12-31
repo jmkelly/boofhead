@@ -1,0 +1,26 @@
+use test;
+use time;
+
+struct ClockState {
+  base: u64
+}
+
+struct Clock {
+  state: ClockState,
+  now: fn(view ClockState) -> u64
+}
+
+fn real_now(s: view ClockState) -> u64 provider {
+  ret s.base + time.mono();
+}
+
+fn read_clock(clock: Clock) -> u64 {
+  let now: fn(view ClockState) -> u64 = clock.now;
+  ret now(clock.state);
+}
+
+fn main() -> i32 {
+  let clock: Clock = Clock { state: ClockState { base: 42 }, now: real_now };
+  call test.assert(read_clock(clock) >= 42, "injected capability");
+  ret 0;
+}

@@ -1,0 +1,10 @@
+use time;
+
+fn elapsed() -> u64 {
+  ret time.mono();
+}
+
+fn main() -> i32 {
+  let _t: u64 = elapsed();
+  ret 0;
+}

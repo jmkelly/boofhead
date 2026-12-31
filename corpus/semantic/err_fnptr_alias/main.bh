@@ -1,0 +1,14 @@
+struct Point {
+  x: i64
+}
+
+fn both(a: mut Point, b: view Point) -> i64 {
+  ret a.x + b.x;
+}
+
+fn main() -> i32 {
+  let f: fn(mut Point, view Point) -> i64 = both;
+  let p: Point = Point { x: 1 };
+  let r: i64 = f(mut p, p);
+  ret r as i32;
+}

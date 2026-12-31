@@ -1,0 +1,12 @@
+fn clock_value() -> u64 provider {
+  ret 7;
+}
+
+fn ordinary() -> u64 {
+  ret clock_value();
+}
+
+fn main() -> i32 {
+  let _t: u64 = ordinary();
+  ret 0;
+}

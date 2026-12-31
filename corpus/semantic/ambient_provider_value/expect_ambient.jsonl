@@ -1,0 +1,1 @@
+{"code":"E0211","severity":"error","file":"main.bh","line":6,"col":24,"start":93,"end":104,"message":"`clock_value` is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function","notes":[]}

@@ -1,4 +1,4 @@
-"""The nine example programs and the stdout and exit status each one records.
+"""The example programs and the stdout and exit status each one records.
 
 `tools/g5.py` and `tools/strict.py` both build and run them, so the table lives here
 and neither tool owns a copy. `examples/` holds one program per feature; SPEC.md and
@@ -22,4 +22,5 @@ EXAMPLES = {
         "nan nan inf inf\n",
         0,
     ),
+    "di_clock.bh": ("", 0),
 }

@@ -1,0 +1,1 @@
+{"code":"E0101","severity":"error","file":"main.bh","line":13,"col":18,"start":212,"end":213,"message":"a `mut` parameter needs a `mut` argument marker","notes":[]}

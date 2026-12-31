@@ -1,0 +1,15 @@
+struct Point {
+  x: i64
+}
+
+fn bump_point(p: mut Point) -> i64 {
+  set p.x = p.x + 1;
+  ret p.x;
+}
+
+fn main() -> i32 {
+  let f: fn(mut Point) -> i64 = bump_point;
+  let p: Point = Point { x: 1 };
+  let r: i64 = f(p);
+  ret r as i32;
+}

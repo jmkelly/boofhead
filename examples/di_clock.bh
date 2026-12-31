@@ -1,0 +1,52 @@
+use test;
+use time;
+
+struct ClockState {
+  base: u64,
+  ticks: u64
+}
+
+struct Clock {
+  state: ClockState,
+  now: fn(view ClockState) -> u64,
+  tick: fn(mut ClockState) -> u64
+}
+
+fn system_now(s: view ClockState) -> u64 provider {
+  ret s.base + time.mono();
+}
+
+fn system_tick(s: mut ClockState) -> u64 provider {
+  set s.ticks = s.ticks + 1;
+  ret s.base + time.mono();
+}
+
+fn fake_now(s: view ClockState) -> u64 {
+  ret s.base + s.ticks;
+}
+
+fn fake_tick(s: mut ClockState) -> u64 {
+  set s.ticks = s.ticks + 1;
+  ret s.base + s.ticks;
+}
+
+fn read_clock(clock: Clock) -> u64 {
+  let now: fn(view ClockState) -> u64 = clock.now;
+  ret now(clock.state);
+}
+
+fn advance_clock(clock: mut Clock) -> u64 {
+  let tick: fn(mut ClockState) -> u64 = clock.tick;
+  ret tick(mut clock.state);
+}
+
+fn main() -> i32 {
+  let fake: Clock = Clock { state: ClockState { base: 100, ticks: 7 }, now: fake_now, tick: fake_tick };
+  call test.eq_u64(read_clock(fake), 107);
+  call test.eq_u64(advance_clock(mut fake), 108);
+  call test.eq_u64(fake.state.ticks, 8);
+  let prod: Clock = Clock { state: ClockState { base: 100, ticks: 0 }, now: system_now, tick: system_tick };
+  call test.assert(read_clock(prod) >= 100, "production clock reads");
+  call test.assert(advance_clock(mut prod) >= 100, "production clock advances");
+  ret 0;
+}

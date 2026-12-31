@@ -153,6 +153,13 @@ def case_codes() -> dict[str, set[str]]:
             done = run([BOOFHEAD, "test", "main.bh", "--deny=nondet"], cwd=case)
             texts.append(done.stdout.decode("utf-8", "replace"))
             texts.append(done.stderr.decode("utf-8", "replace"))
+        if (case / "deny_ambient").exists():
+            done = run(
+                [BOOFHEAD, "check", "--format=json", "--deny=ambient", "main.bh"],
+                cwd=case,
+            )
+            texts.append(done.stdout.decode("utf-8", "replace"))
+            texts.append(done.stderr.decode("utf-8", "replace"))
         for text in texts:
             for code in CODE.findall(text):
                 found.setdefault(code, set()).add(name)

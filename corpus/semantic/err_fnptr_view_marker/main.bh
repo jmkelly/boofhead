@@ -1,0 +1,15 @@
+struct Point {
+  x: i64
+}
+
+fn read_point(p: view Point) -> i64 {
+  ret p.x;
+}
+
+fn apply(f: fn(view Point) -> i64, p: Point) -> i64 {
+  ret f(mut p);
+}
+
+fn main() -> i32 {
+  ret 0;
+}

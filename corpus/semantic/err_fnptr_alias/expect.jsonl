@@ -1,0 +1,1 @@
+{"code":"E0402","severity":"error","file":"main.bh","line":12,"col":25,"start":219,"end":220,"message":"a `mut` argument and a view of `p` in one call","notes":[]}

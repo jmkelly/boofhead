@@ -1,0 +1,33 @@
+use io;
+use test;
+
+struct Point {
+  x: i64,
+  y: i64
+}
+
+fn read_point(p: view Point) -> i64 {
+  ret p.x + p.y;
+}
+
+fn bump_point(p: mut Point) -> i64 {
+  set p.x = p.x + 1;
+  ret p.x;
+}
+
+fn use_view(f: fn(view Point) -> i64, p: Point) -> i64 {
+  ret f(p);
+}
+
+fn main() -> i32 {
+  let p: Point = Point { x: 3, y: 4 };
+  let rf: fn(view Point) -> i64 = read_point;
+  let bf: fn(mut Point) -> i64 = bump_point;
+  call test.eq_u64(use_view(rf, p) as u64, 7);
+  let v: i64 = bf(mut p);
+  call test.eq_u64(v as u64, 4);
+  call test.eq_u64(p.x as u64, 4);
+  call test.eq_u64(read_point(p) as u64, 8);
+  call io.print("modes ok\n");
+  ret 0;
+}
