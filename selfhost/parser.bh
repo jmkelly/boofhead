@@ -621,6 +621,9 @@ fn parse_fn_decl(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags) -
   if at_kw(p, toks, "pure") {
     call bump(mut p, toks);
     set flags = flag_pure;
+  } else if at_kw(p, toks, "provider") {
+    call bump(mut p, toks);
+    set flags = flag_provider;
   }
   let n: u32 = ast.mk(mut a, nk_fn, p.file, start, p.last_end);
   call ast.set_text(mut a, n as u64, name.text);
@@ -701,7 +704,26 @@ fn parse_type_inner(p: mut ParseState, toks: view Toks, a: mut Ast, d: mut Diags
   if eat_kw(mut p, toks, "fn") {
     call expect_punct(mut p, toks, mut d, "(");
     let params: Vec[u32] = vec.with_cap(2);
-    call type_list(mut p, toks, mut a, mut d, ")", mut params);
+    while not at_punct(p, toks, ")") and not at_eof(p, toks) {
+      let pmode: u32 = mode_none;
+      if at_kw(p, toks, "view") {
+        call bump(mut p, toks);
+        set pmode = mode_view;
+      } else if at_kw(p, toks, "mut") {
+        call bump(mut p, toks);
+        set pmode = mode_mut;
+      }
+      let pt: u32 = parse_type(mut p, toks, mut a, mut d);
+      if pmode != mode_none {
+        let pf: u32 = ast.node_flags(a, pt);
+        call ast.set_flags(mut a, pt as u64, (pf & ~mode_mask) | pmode);
+      }
+      call vec.push(mut params, pt);
+      if eat_punct(mut p, toks, ",") {
+        cont;
+      }
+      break;
+    }
     call expect_punct(mut p, toks, mut d, ")");
     call expect_punct(mut p, toks, mut d, "->");
     let ret_type: u32 = parse_type(mut p, toks, mut a, mut d);

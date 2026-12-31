@@ -27,7 +27,7 @@ const version: str = "0.1.0";
 
 // boofhead command line. SPEC.md Section 14 owns the commands, the exit codes, and
 // the two diagnostic destinations.
-const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [-- ARGS...]\n  boofhead test  [<root.bh>] [--deny=nondet] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead new   <dir>\n  boofhead grammar\n  boofhead --version\n";
+const usage_text: str = "usage:\n  boofhead check <root.bh> [--format=json] [--format] [--deny=ambient]\n  boofhead build <root.bh> [-o PATH] [--emit=c|asm|native] [--opt=0|1|2] [--cc CC] [--target=<arch>-<os>] [--deny=ambient]\n  boofhead run   <root.bh> [--emit=c|asm|native] [--opt=0|1|2] [--deny=ambient] [-- ARGS...]\n  boofhead test  [<root.bh>] [--deny=nondet|ambient] [--emit=c|asm|native] [--opt=0|1|2]\n  boofhead fmt   <root.bh> [--check]\n  boofhead new   <dir>\n  boofhead grammar\n  boofhead --version\n";
 
 // The starter `boofhead new` writes. The `\n` inside the printed text is an escape
 // in the written program, so it is a doubled backslash in this source.
@@ -190,22 +190,26 @@ fn flag_name(flag: str) -> str {
 // The flags each command takes. A name outside this list is the same typo hole that
 // dropping `--target` is, so it is `B0003` rather than a flag that quietly does
 // nothing. The top level owns `-h` and `--help`; they stay accepted here.
-fn flag_allowed(command: str, name: str) -> bool {
+fn flag_allowed(command: str, flag: str) -> bool {
+  let name: str = flag_name(flag);
   if str.eq(name, "-h") or str.eq(name, "--help") {
     ret true;
   }
   if str.eq(command, "check") {
-    ret str.eq(name, "--format");
+    ret str.eq(name, "--format") or str.eq(flag, "--deny=ambient");
   }
   if str.eq(command, "build") {
     ret str.eq(name, "-o") or str.eq(name, "--cc") or str.eq(name, "--emit")
-      or str.eq(name, "--opt") or str.eq(name, "--target");
+      or str.eq(name, "--opt") or str.eq(name, "--target")
+      or str.eq(flag, "--deny=ambient");
   }
   if str.eq(command, "run") {
-    ret str.eq(name, "--emit") or str.eq(name, "--opt") or str.eq(name, "--target");
+    ret str.eq(name, "--emit") or str.eq(name, "--opt")
+      or str.eq(name, "--target") or str.eq(flag, "--deny=ambient");
   }
   if str.eq(command, "test") {
-    ret str.eq(name, "--emit") or str.eq(name, "--opt") or str.eq(name, "--deny")
+    ret str.eq(name, "--emit") or str.eq(name, "--opt")
+      or str.eq(flag, "--deny=nondet") or str.eq(flag, "--deny=ambient")
       or str.eq(name, "--target");
   }
   if str.eq(command, "fmt") {
@@ -222,7 +226,7 @@ fn check_flags(command: str, root: str, flags: view Vec[str], from: u64) -> bool
   while i < flags.len {
     let flag: str = flags[i];
     let name: str = flag_name(flag);
-    if not flag_allowed(command, name) {
+    if not flag_allowed(command, flag) {
       let m: Buf = buf.init();
       call buf.push_str(mut m, "`");
       call buf.push_str(mut m, flag);
@@ -867,12 +871,13 @@ fn remove_dir(path: str) -> unit {
 // The C text, streamed. The body pass is interleaved with emission: each body
 // is checked, emitted, and reclaimed before the next one. `None` means the
 // diagnostics are already on stderr.
-fn compile_c(root: str, combined: bool) -> Opt[CEmit] {
+fn compile_c(root: str, combined: bool, deny_ambient: bool) -> Opt[CEmit] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   let st: Chk = checker.chk_init(checker.dir_name(root));
   set st.stream_bodies = true;
   set st.emit_bodies = true;
+  set st.deny_ambient = deny_ambient;
   if not checker.prepare_root(mut st, mut p, mut d, root) {
     if diag.error_count(d) > 0 {
       call emit_diagnostics(d, false);
@@ -1254,9 +1259,10 @@ fn cmd_check(argv: view Vec[str], start: u64) -> i32 {
     ret 1;
   }
   let as_json: bool = has_flag(flags, "--format=json");
+  let deny_ambient: bool = has_flag(flags, "--deny=ambient");
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
-  call checker.check_root_stream(mut p, positional[0], mut d);
+  call checker.check_root_stream(mut p, positional[0], mut d, deny_ambient);
   call emit_diagnostics(d, as_json);
   if diag.error_count(d) > 0 {
     ret 1;
@@ -1541,11 +1547,13 @@ fn remove_files(paths: view Vec[str]) -> unit {
 // of K part files, and reclaimed before the next. Parts follow the native
 // link's span-balanced assignment, so the K files assemble in parallel and
 // link in part order. `why` is set when the backend refuses one.
-fn compile_asm_stream(root: str, opt: u32, why: mut str) -> Opt[AsmEmit] {
+fn compile_asm_stream(root: str, opt: u32, why: mut str,
+                      deny_ambient: bool) -> Opt[AsmEmit] {
   let p: Program = program.program_init();
   let d: Diags = diag.diag_init();
   let st: Chk = checker.chk_init(checker.dir_name(root));
   set st.stream_bodies = true;
+  set st.deny_ambient = deny_ambient;
   if not checker.prepare_root(mut st, mut p, mut d, root) {
     if diag.error_count(d) > 0 {
       call emit_diagnostics(d, false);
@@ -1925,9 +1933,9 @@ fn split_build(cpath: str, c_hash: u64, rt_text: str, rt_h: u64, out: str, cc: s
   ret 0;
 }
 
-fn build_asm(root: str, out: str, cc: str, opt: u32) -> i32 {
+fn build_asm(root: str, out: str, cc: str, opt: u32, deny_ambient: bool) -> i32 {
   let why: str = "";
-  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, deny_ambient);
   let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
@@ -1987,6 +1995,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     ret 1;
   }
   let opt_given: bool = has_value_flag(flags, "--opt");
+  let deny_ambient: bool = has_flag(flags, "--deny=ambient");
   let target: str = flag_value(flags, "--target");
   if target.len == 0 and (has_flag(flags, "--target") or has_value_flag(flags, "--target")) {
     ret reject_flag(root, "`--target` needs a name: x86_64-linux, aarch64-linux, or riscv64-linux");
@@ -2020,7 +2029,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
     if native_out.len == 0 {
       set native_out = default_out(root);
     }
-    ret build_asm(root, native_out, native_cc, level);
+    ret build_asm(root, native_out, native_cc, level, deny_ambient);
   }
   if not str.eq(emit, "c") {
     ret reject_flag(root, emit_message(emit));
@@ -2042,7 +2051,7 @@ fn cmd_build(argv: view Vec[str], start: u64) -> i32 {
   }
   set out = with_exe(out);
   let combined: bool = keep_c();
-  let made: Opt[CEmit] = compile_c(root, combined);
+  let made: Opt[CEmit] = compile_c(root, combined, deny_ambient);
   let artifact: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set artifact = body; },
@@ -2124,9 +2133,9 @@ fn run_binary(bin: str, tail: view Vec[str]) -> i32 {
   ret 3;
 }
 
-fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
+fn run_asm(root: str, tail: view Vec[str], opt: u32, deny_ambient: bool) -> i32 {
   let why: str = "";
-  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why);
+  let made: Opt[AsmEmit] = compile_asm_stream(root, opt, mut why, deny_ambient);
   let artifact: AsmEmit = AsmEmit { hash: 0, paths: vec.with_cap(0), dir: "" };
   match made {
     Some(value) => { set artifact = value; },
@@ -2180,12 +2189,13 @@ fn run_asm(root: str, tail: view Vec[str], opt: u32) -> i32 {
   ret rc;
 }
 
-fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
+fn run_program(root: str, tail: view Vec[str], use_asm: bool, opt: u32,
+               deny_ambient: bool) -> i32 {
   if use_asm {
-    ret run_asm(root, tail, opt);
+    ret run_asm(root, tail, opt, deny_ambient);
   }
   let combined: bool = keep_c();
-  let made: Opt[CEmit] = compile_c(root, combined);
+  let made: Opt[CEmit] = compile_c(root, combined, deny_ambient);
   let emit: CEmit = CEmit { hash: 0, path: "", dir: "" };
   match made {
     Some(body) => { set emit = body; },
@@ -2270,13 +2280,14 @@ fn cmd_run(argv: view Vec[str], start: u64) -> i32 {
   if has_value_flag(flags, "--opt") and str.eq(emit, "c") {
     ret reject_flag(root, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
+  let deny_ambient: bool = has_flag(flags, "--deny=ambient");
   let level: Opt[u32] = opt_level(flags, root);
   let opt: u32 = 0;
   match level {
     Some(value) => { set opt = value; },
     None => { ret 1; }
   }
-  ret run_program(root, tail, uses_native_backend(flags), opt);
+  ret run_program(root, tail, uses_native_backend(flags), opt, deny_ambient);
 }
 
 // Every `*_test.bh` below `dir`, depth first and unsorted. `dir` is empty at the
@@ -2310,11 +2321,12 @@ fn collect_tests(dir: str, out: mut Vec[str]) -> unit {
 }
 
 // One discovered file goes through the same build and run path as a named root.
-fn run_test_file(root: str, deny: bool, tail: view Vec[str], use_asm: bool, opt: u32) -> bool {
+fn run_test_file(root: str, deny: bool, deny_ambient: bool, tail: view Vec[str],
+                 use_asm: bool, opt: u32) -> bool {
   if deny and not deny_check(root) {
     ret false;
   }
-  if run_program(root, tail, use_asm, opt) == 0 {
+  if run_program(root, tail, use_asm, opt, deny_ambient) == 0 {
     ret true;
   }
   ret false;
@@ -2322,7 +2334,8 @@ fn run_test_file(root: str, deny: bool, tail: view Vec[str], use_asm: bool, opt:
 
 // No root file means discovery: run every `*_test.bh` below the current
 // directory, report one line per file, and fail when any file fails.
-fn test_discover(deny: bool, tail: view Vec[str], use_asm: bool, opt: u32) -> i32 {
+fn test_discover(deny: bool, deny_ambient: bool, tail: view Vec[str],
+                 use_asm: bool, opt: u32) -> i32 {
   let tests: Vec[str] = vec.with_cap(16);
   call collect_tests("", mut tests);
   if tests.len == 0 {
@@ -2334,7 +2347,7 @@ fn test_discover(deny: bool, tail: view Vec[str], use_asm: bool, opt: u32) -> i3
   let failed: u64 = 0;
   let i: u64 = 0;
   while i < tests.len {
-    if run_test_file(tests[i], deny, tail, use_asm, opt) {
+    if run_test_file(tests[i], deny, deny_ambient, tail, use_asm, opt) {
       call io.print("ok ", tests[i], "\n");
       set passed = passed + 1;
     } else {
@@ -2379,6 +2392,7 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
     ret reject_flag(where, "`--opt` is the native optimiser; `--emit=c` is the C compiler's -O2");
   }
   let deny: bool = has_flag(flags, "--deny=nondet");
+  let deny_ambient: bool = has_flag(flags, "--deny=ambient");
   if positional.len == 1 and deny {
     if not deny_check(root) {
       ret 1;
@@ -2392,9 +2406,9 @@ fn cmd_test(argv: view Vec[str], start: u64) -> i32 {
   }
   let use_asm: bool = uses_native_backend(flags);
   if positional.len == 0 {
-    ret test_discover(deny, tail, use_asm, opt);
+    ret test_discover(deny, deny_ambient, tail, use_asm, opt);
   }
-  ret run_program(root, tail, use_asm, opt);
+  ret run_program(root, tail, use_asm, opt, deny_ambient);
 }
 
 fn main() -> i32 {

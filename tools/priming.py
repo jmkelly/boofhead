@@ -23,7 +23,7 @@ DOCS = [
     ("docs/GUIDE.md", 300, "teaching guide for a first writer"),
     ("DESIGN.md", 130, "why the language is shaped this way"),
     ("ROADMAP.md", 192, "milestones, gates, Boofhead-0 subset"),
-    ("SPEC.md", 1417, "normative language specification"),
+    ("SPEC.md", 1450, "normative language specification"),
     ("CONCURRENCY.md", 440, "concurrency and async study, gates G10 to G20"),
     ("SIMD.md", 200, "vector study, baseline ISA rule, gates S1 to S4"),
     ("TARGETS.md", 170, "target axis, checked artifact, gates X1 to X4"),
@@ -34,6 +34,7 @@ DOCS = [
     ("docs/OPTIMIZATION-RULES.md", 50, "shared toolbench optimization contract"),
     ("BENCHMARKING.md", 153, "benchmark methods, fast suite, gate cadence"),
     ("docs/COMPARISON.md", 130, "comparison suite, Lean gate, coverage, limits"),
+    ("docs/DI-SPIKE.md", 240, "capability-injection spike report: syntax, checks, limits"),
     ("lean/README.md", 335, "Lean proof gate: models, semantics, runtime, limits"),
     ("compiler/CONTRACT.md", 558, "compiler interfaces, library, C ABI"),
     ("compiler/DECISIONS.md", 160, "live implementation choices"),
@@ -42,9 +43,8 @@ DOCS = [
 
 START = ["AGENTS.md", "HANDOFF.md", "compiler/DECISIONS.md"]
 START_BUDGET = 320
-# 5200 was exact before CONTRACT.md documented the parallel assembly split;
-# 5210 is that 3-line note plus the same small margin.
-TOTAL_BUDGET = 5236
+# 5236 was the old ceiling; SPEC.md and docs/DI-SPIKE.md add the spike notes below.
+TOTAL_BUDGET = 5520
 SHINGLE = 10
 
 failures = []

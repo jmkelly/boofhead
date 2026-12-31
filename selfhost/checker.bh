@@ -149,6 +149,7 @@ struct Chk {
   cur_module: str,
   cur_fn: u32,
   has_fn: bool,
+  deny_ambient: bool,
   sizes_ready: bool,
   depth: u32,
   loop_depth: u32,
@@ -184,6 +185,7 @@ fn chk_init(root_dir: str) -> Chk {
     cur_module: "",
     cur_fn: 0,
     has_fn: false,
+    deny_ambient: false,
     sizes_ready: false,
     depth: 0,
     loop_depth: 0,
@@ -1552,6 +1554,19 @@ fn check_case(
 fn resolve_type(
   st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str, pos: u32
 ) -> u32 {
+  let base: u32 = resolve_type_body(mut st, mut p, mut d, node, leaf, pos);
+  let flags: u32 = ast.node_flags(p.ast, node) & mode_mask;
+  if flags == mode_mut {
+    ret types.view_ty(mut p.types, base, true);
+  }
+  if flags == mode_view {
+    ret types.view_ty(mut p.types, base, false);
+  }
+  ret base;
+}
+fn resolve_type_body(
+  st: mut Chk, p: mut Program, d: mut Diags, node: u32, leaf: str, pos: u32
+) -> u32 {
   let n: Node = ast.node(p.ast, node);
   if n.kind == nk_tname {
     ret named_type(mut st, mut p, mut d, n.text, sp(n), leaf);
@@ -2111,7 +2126,8 @@ fn collect_functions(_st: mut Chk, p: mut Program, d: mut Diags) -> unit {
         call vec.push(mut p.funcs, FuncRec {
           module: leaf, name: n.text, params_start: ps,
           nparams: (p.params.len as u32 - ps), ret_ty: unit_id,
-          pure_fn: n.flags & flag_pure != 0, decl: item,
+          pure_fn: n.flags & flag_pure != 0,
+          provider_fn: n.flags & flag_provider != 0, decl: item,
         });
       }
       set i = i + 1;
@@ -4535,6 +4551,10 @@ fn check_name(
   let f: CLook = func_index(p, st.cur_module, n.text);
   if f.ok {
     let fr: FuncRec = p.funcs[f.index as u64];
+    if st.deny_ambient and fr.provider_fn and not may_use_provider(st, p) {
+      call err_at(mut d, "E0211", sp(n), cat3(bq(fr.name),
+        " is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function", ""));
+    }
     call map.set(mut p.fn_refs, id as u64, f.index);
     ret record(mut st, mut p, id, fnptr_of(mut p, fr), 0);
   }
@@ -4668,6 +4688,29 @@ fn in_pure_body(st: view Chk, p: view Program) -> bool {
   }
   ret program.func_at(p, st.cur_fn).pure_fn;
 }
+// The spike's `--deny=ambient` rule is local to the enclosing declaration:
+// effectful builtins need a `provider` body, and provider names need `main`
+// or a `provider` body.
+fn is_effectful_module(name: str) -> bool {
+  ret str.eq(name, "io") or str.eq(name, "os") or str.eq(name, "time")
+    or str.eq(name, "rand") or str.eq(name, "par") or str.eq(name, "task");
+}
+fn in_provider_body(st: view Chk, p: view Program) -> bool {
+  if not st.has_fn {
+    ret false;
+  }
+  ret program.func_at(p, st.cur_fn).provider_fn;
+}
+fn in_main_body(st: view Chk, p: view Program) -> bool {
+  if not st.has_fn {
+    ret false;
+  }
+  let f: FuncRec = program.func_at(p, st.cur_fn);
+  ret str.eq(f.name, "main") and str.eq(f.module, p.root);
+}
+fn may_use_provider(st: view Chk, p: view Program) -> bool {
+  ret in_main_body(st, p) or in_provider_body(st, p);
+}
 fn check_call(
   st: mut Chk, p: mut Program, d: mut Diags, id: u32, expected: Hint
 ) -> u32 {
@@ -4766,6 +4809,14 @@ fn check_direct(
     call err_at(mut d, "E0604", sp(n), cat3(bq(callee),
       " is not `pure`, so a `pure` function cannot call it", ""));
   }
+  if st.deny_ambient and f.provider_fn and not may_use_provider(st, p) {
+    let callee: str = f.name;
+    if not str.eq(f.module, st.cur_module) {
+      set callee = cat(f.module, cat(".", f.name));
+    }
+    call err_at(mut d, "E0211", sp(n), cat3(bq(callee),
+      " is a `provider` function, and `--deny=ambient` allows it only from `main` or another `provider` function", ""));
+  }
   let nparams: u64 = f.nparams as u64;
   let args: u64 = ast.kid_count(p.ast, call_id);
   if args != nparams {
@@ -4830,8 +4881,18 @@ fn check_indirect(
     let arg: u32 = ast.kid(p.ast, call_id, i);
     if i < nparams {
       call reject_view_escape(mut st, p, mut d, arg);
-      call check_argument(mut st, mut p, mut d, arg,
-        types.fn_param(p.types, callee, i), mode_none, mut roots, true);
+      let raw: u32 = types.fn_param(p.types, callee, i);
+      let ptype: u32 = raw;
+      let pmode: u32 = mode_none;
+      if types.is_view(p.types, raw) {
+        set ptype = types.view_inner(p.types, raw);
+        if types.is_mut_view(p.types, raw) {
+          set pmode = mode_mut;
+        } else {
+          set pmode = mode_view;
+        }
+      }
+      call check_argument(mut st, mut p, mut d, arg, ptype, pmode, mut roots, true);
     } else {
       call reject_view_escape(mut st, p, mut d, arg);
       let _t: u32 = check_expr(mut st, mut p, mut d, arg, library.no_hint());
@@ -4905,6 +4966,12 @@ fn check_builtin(
   if in_pure_body(st, p) and not library.is_pure_module(module) {
     call err_at(mut d, "E0604", sp(n), cat3(bq(cat(module, cat(".", n.text2))),
       " is not `pure`, so a `pure` function cannot call it", ""));
+  }
+  if st.deny_ambient and not in_provider_body(st, p)
+    and is_effectful_module(module)
+  {
+    call err_at(mut d, "E0210", sp(n), cat3(bq(cat(module, cat(".", n.text2))),
+      " is effectful, and `--deny=ambient` allows it only inside a `provider` function", ""));
   }
   if sig.has_copies and not copy_shaped(p, sig.copies) {
     let key: str = cat(module, cat(".", n.text2));
@@ -5086,9 +5153,9 @@ fn check_par_kernel(
   ret ();
 }
 // A direct task function is run by value through its function value, so its one
-// parameter must be an ordinary value parameter. A function value already has
-// that shape; this catches the direct reference whose declaration used `mut` or
-// `view`, which a function-pointer type does not spell.
+// parameter must be an ordinary value parameter. This catches a direct reference
+// whose declaration used `mut` or `view`, even though a function-pointer type can
+// spell those modes for ordinary indirect calls.
 fn check_task_spawn(
   p: mut Program, d: mut Diags, call_id: u32, name: str, args: u64,
   ret_ty: u32
@@ -6368,9 +6435,11 @@ fn check_root(p: mut Program, root_path: str, d: mut Diags) -> unit {
 // `check` only: bodies are checked one at a time and their phase-local state
 // is handed back after each one. The build paths keep check_root because
 // codegen reads what this clears.
-fn check_root_stream(p: mut Program, root_path: str, d: mut Diags) -> unit {
+fn check_root_stream(p: mut Program, root_path: str, d: mut Diags,
+                     deny_ambient: bool) -> unit {
   let st: Chk = chk_init(dir_name(root_path));
   set st.stream_bodies = true;
+  set st.deny_ambient = deny_ambient;
   let root: u32 = load_module(mut p, mut d, root_path, true, false);
   if root == 0 {
     let file: u32 = diag.add_phantom_source(mut d, root_path);

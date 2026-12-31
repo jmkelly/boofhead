@@ -28,7 +28,7 @@ fn rows_push(rows: mut Vec[Row], key: str, value: str) -> unit {
 // ------------------------------------------------------------------- tables
 
 fn code_rows() -> Vec[Row] {
-  let codes: Vec[Row] = vec.with_cap(45);
+  let codes: Vec[Row] = vec.with_cap(47);
   call rows_push(mut codes, "E0001", "unexpected token");
   call rows_push(mut codes, "E0002", "missing semicolon");
   call rows_push(mut codes, "E0003", "unterminated string");
@@ -53,6 +53,8 @@ fn code_rows() -> Vec[Row] {
   call rows_push(mut codes, "E0207", "duplicate definition in one scope");
   call rows_push(mut codes, "E0208", "case rule violated");
   call rows_push(mut codes, "E0209", "nondeterminism rejected by `--deny=nondet`");
+  call rows_push(mut codes, "E0210", "effectful builtin called outside a `provider` function under `--deny=ambient`");
+  call rows_push(mut codes, "E0211", "`provider` function called or used outside `main` or a `provider` function under `--deny=ambient`");
   call rows_push(mut codes, "E0301", "value escapes its region");
   call rows_push(mut codes, "E0302", "value at a deeper depth stored into a shallower place");
   call rows_push(mut codes, "E0311", "assignment to a read-only place");

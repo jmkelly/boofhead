@@ -77,7 +77,7 @@ worker count.
 
 ## The language
 
-27 keywords. 11 statement forms. No null, no exceptions, no `unsafe`, no macros, no
+28 keywords. 11 statement forms. No null, no exceptions, no `unsafe`, no macros, no
 closures, no detached tasks, no generics, no package manager, and no undefined behaviour.
 The scalars are `i8` to `i64`, `u8` to `u64`, `f32`, `f64`, `bool`, and `unit`.
 

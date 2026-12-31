@@ -15,15 +15,17 @@ enum_item   = "enum" IDENT "{" variant_list "}" .
 variant_list= ( variant "," )* .
 variant     = IDENT | IDENT "(" type_list ")" .
 type_list   = ( type "," )* .
-fn_item     = "fn" IDENT "(" param_list ")" "->" type "pure"? block .
+fn_item     = "fn" IDENT "(" param_list ")" "->" type ( "pure" | "provider" )? block .
 param_list  = ( param "," )* .
 param       = IDENT ":" mode? type .
 mode        = "view" | "mut" .
 type        = "[" type ";" const_int "]"
             | "[" "]" type
-            | "fn" "(" type_list ")" "->" type
+            | "fn" "(" fn_param_list ")" "->" type
             | IDENT
             | IDENT "[" type_list "]" .
+fn_param_list = ( fn_param "," )* .
+fn_param    = mode? type .
 const_int   = INT | IDENT .
 
 block       = "{" stmt* "}" .

@@ -279,6 +279,18 @@ fn emit_type_list(a: view Ast, owner: u32, out: mut Buf) -> unit {
 
 fn emit_type(a: view Ast, id: u32, out: mut Buf) -> unit {
   let n: Node = ast.node(a, id);
+  let mode: u32 = n.flags & mode_mask;
+  if mode == mode_view {
+    call buf.push_str(mut out, "view ");
+  } else if mode == mode_mut {
+    call buf.push_str(mut out, "mut ");
+  }
+  call emit_type_body(a, id, mut out);
+  ret ();
+}
+
+fn emit_type_body(a: view Ast, id: u32, out: mut Buf) -> unit {
+  let n: Node = ast.node(a, id);
   if n.kind == nk_tname {
     call buf.push_str(mut out, n.text);
     ret ();
@@ -983,6 +995,8 @@ fn emit_item(f: mut Fmt, a: view Ast, notes: view Vec[Comment], id: u32) -> unit
     call buf.push_str(mut out, type_text(a, n.a));
     if n.flags & flag_pure != 0 {
       call buf.push_str(mut out, " pure");
+    } else if n.flags & flag_provider != 0 {
+      call buf.push_str(mut out, " provider");
     }
     call buf.push_str(mut out, " {");
     call put_line(mut f, 0, buf.str(out));

@@ -4001,8 +4001,18 @@ fn gen_indirect(a: mut Asm, id: u32, t: Target) -> unit {
   let i: u64 = 0;
   while i < count {
     let arg: u32 = ast.kid(a.p.ast, id, i);
-    let ptype: u32 = types.fn_param(a.p.types, t.ty, i);
-    call prepare_arg(mut a, id, i, arg, ptype, mode_none);
+    let raw: u32 = types.fn_param(a.p.types, t.ty, i);
+    let ptype: u32 = raw;
+    let mode: u32 = mode_none;
+    if types.is_view(a.p.types, raw) {
+      set ptype = types.view_inner(a.p.types, raw);
+      if types.is_mut_view(a.p.types, raw) {
+        set mode = mode_mut;
+      } else {
+        set mode = mode_view;
+      }
+    }
+    call prepare_arg(mut a, id, i, arg, ptype, mode);
     call store_slot_q(mut a, slot_of_argptr(mut a, arg_key(id, i)), 0, "%rax");
     set i = i + 1;
   }

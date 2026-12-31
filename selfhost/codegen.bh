@@ -853,7 +853,11 @@ fn ctype(g: mut Gen, t: u32) -> str {
     ret "boofhead_slice";
   }
   if r.kind == ty_view {
-    ret ctype(mut g, r.a);
+    let inner: str = ctype(mut g, r.a);
+    if types.is_mut_view(g.p.types, t) {
+      ret cat2(inner, " *");
+    }
+    ret cat3("const ", inner, " *");
   }
   if r.kind == ty_frozen {
     ret "boofhead_frozen";
@@ -893,6 +897,10 @@ fn need(g: mut Gen, t: u32) -> unit {
   }
   let r: TypeRec = types.rec(g.p.types, t);
   let k: u32 = r.kind;
+  if k == ty_view {
+    call need(mut g, r.a);
+    ret ();
+  }
   if k != ty_struct and k != ty_enum and k != ty_opt and k != ty_res
     and k != ty_array and k != ty_fnptr {
     ret ();
@@ -2161,9 +2169,19 @@ fn indirect_args(g: mut Gen, call_id: u32, fn_ty: u32) -> str {
     if i > 0 {
       call buf.push_str(mut out, ", ");
     }
-    let ptype: u32 = types.fn_param(g.p.types, fn_ty, i);
+    let raw: u32 = types.fn_param(g.p.types, fn_ty, i);
+    let ptype: u32 = raw;
+    let mode: u32 = mode_none;
+    if types.is_view(g.p.types, raw) {
+      set ptype = types.view_inner(g.p.types, raw);
+      if types.is_mut_view(g.p.types, raw) {
+        set mode = mode_mut;
+      } else {
+        set mode = mode_view;
+      }
+    }
     let arg: u32 = arg_at(mut g, call_id, i);
-    let text: str = arg_text(mut g, arg, ptype, mode_none);
+    let text: str = arg_text(mut g, arg, ptype, mode);
     call buf.push_str(mut out, text);
     set i = i + 1;
   }

@@ -36,6 +36,7 @@ interfaces. This file holds the live interpretation choices; the corpus is the e
 | layout | struct fields sort by nonincreasing alignment with declaration-order ties; variant payload fields keep declaration order; only `Opt[bool]` (byte 2 `None`) and `Opt[str]` (null `data` `None`) use niches |
 | `io.read_chunk` | clears the `Buf`, reads at most `cap` bytes once into it, returns the count, and keeps capacity for the next call; `0` means EOF |
 | `--deny=nondet` | `E0209` with a zero span on the root file; the message names the import or call |
+| `--deny=ambient` | opt-in spike rule, local per declaration: `E0210` at an effectful builtin call outside `provider`, `E0211` at a `provider` name outside `main` or `provider`; default mode unchanged |
 | `--target` | a label on the C path, never a backend selector; the header must match before `-o`, else `B0003` |
 | warnings | `W0001` and `W0002` are diagnostics; check exits 0 and an accepting case stays clean |
 | emitted C | `(void)vN;` after an unused binding, and declared temps are zeroed, so `-Werror` stays clean |

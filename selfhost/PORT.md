@@ -78,7 +78,7 @@ Nested data is an index or a `(start, len)` pair into a flat arena.
 - `Node.text` is a name or literal text. `Node.text2` is a second name or the raw
   source text of a literal.
 - `Node.flags` carries the argument and parameter mode, `0`, `1` for `view`, `2` for
-  `mut`, bit 2 for an array repeat literal, and bit 3 for a `pure` function item.
+  `mut`, bit 2 for an array repeat literal, bit 3 for `pure`, bit 4 for `provider`.
 - `Node.start` and `Node.end` are byte offsets; `Node.file` indexes `Diags.sources`.
 - Node ids are program wide and start at 1. `0` is "no node".
 - Type ids are program wide. `0` is `unit`. Type equality is id equality.
