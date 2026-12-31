@@ -23,4 +23,5 @@ EXAMPLES = {
         0,
     ),
     "di_clock.bh": ("", 0),
+    "di_app.bh": ("report tenant=demo items=5 ready=yes\n", 0),
 }

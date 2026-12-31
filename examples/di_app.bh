@@ -1,0 +1,138 @@
+// A small report application wired from three injected capabilities: CLI
+// arguments, a monotonic clock, and output. The production providers wrap
+// os.args, time.mono, and io.print; the fakes use a literal argument list, a
+// fixed tick value, and a Buf sink, so the fake path never touches the real
+// clock or output. The example is run with no CLI arguments, so the production
+// path prints the default report line.
+use buf;
+use io;
+use os;
+use str;
+use test;
+use time;
+use vec;
+
+struct ClockState {
+  base: u64,
+  ticks: u64
+}
+
+struct Clock {
+  state: ClockState,
+  now: fn(view ClockState) -> u64
+}
+
+fn real_now(s: view ClockState) -> u64 provider {
+  ret s.base + time.mono();
+}
+
+fn fake_now(s: view ClockState) -> u64 {
+  ret s.base + s.ticks;
+}
+
+struct Args {
+  get: fn() -> Vec[str]
+}
+
+fn real_args() -> Vec[str] provider {
+  ret os.args();
+}
+
+fn fake_args() -> Vec[str] {
+  let args: Vec[str] = vec.with_cap(2);
+  call vec.push(mut args, "acme");
+  call vec.push(mut args, "3");
+  ret args;
+}
+
+struct OutputState {
+  text: Buf,
+  lines: u64
+}
+
+struct Output {
+  state: OutputState,
+  write: fn(mut OutputState, str) -> unit
+}
+
+fn real_write(s: mut OutputState, text: str) -> unit provider {
+  set s.lines = s.lines + 1;
+  call io.print(text);
+  ret ();
+}
+
+fn fake_write(s: mut OutputState, text: str) -> unit {
+  set s.lines = s.lines + 1;
+  call buf.push_str(mut s.text, text);
+  ret ();
+}
+
+struct Request {
+  tenant: str,
+  items: u64
+}
+
+struct Report {
+  stamp: u64,
+  ready: bool
+}
+
+fn parse_items(text: str) -> u64 {
+  match str.parse_u64(text) {
+    Ok(n) => { ret n; },
+    Err(_e) => { ret 1; }
+  }
+  ret 1;
+}
+
+fn read_request(args: Args) -> Request {
+  let items: Vec[str] = args.get();
+  let tenant: str = "demo";
+  let count: u64 = 5;
+  if items.len > 0 {
+    set tenant = items[0];
+  }
+  if items.len > 1 {
+    set count = parse_items(items[1]);
+  }
+  let req: Request = Request { tenant: tenant, items: count };
+  call vec.release(items);
+  ret req;
+}
+
+fn run_report(args: Args, clock: Clock, out: mut Output) -> Report {
+  let req: Request = read_request(args);
+  let stamp: u64 = clock.now(clock.state);
+  let ready: bool = stamp >= clock.state.base;
+  let line: Buf = buf.init();
+  call buf.push_str(mut line, "report tenant=");
+  call buf.push_str(mut line, req.tenant);
+  call buf.push_str(mut line, " items=");
+  call buf.push_u64(mut line, req.items);
+  if ready {
+    call buf.push_str(mut line, " ready=yes\n");
+  } else {
+    call buf.push_str(mut line, " ready=no\n");
+  }
+  call out.write(mut out.state, buf.str(line));
+  call buf.release(line);
+  ret Report { stamp: stamp, ready: ready };
+}
+
+fn main() -> i32 {
+  let fake_args_cap: Args = Args { get: fake_args };
+  let fake_clock: Clock = Clock { state: ClockState { base: 100, ticks: 7 }, now: fake_now };
+  let fake_output: Output = Output { state: OutputState { text: buf.init(), lines: 0 }, write: fake_write };
+  let fake: Report = run_report(fake_args_cap, fake_clock, mut fake_output);
+  call test.eq_u64(fake.stamp, 107);
+  call test.assert(fake.ready, "fake report ready");
+  call test.eq_u64(fake_output.state.lines, 1);
+  call test.eq_str(buf.str(fake_output.state.text), "report tenant=acme items=3 ready=yes\n");
+  let real_args_cap: Args = Args { get: real_args };
+  let real_clock: Clock = Clock { state: ClockState { base: 0, ticks: 0 }, now: real_now };
+  let real_output: Output = Output { state: OutputState { text: buf.init(), lines: 0 }, write: real_write };
+  let real: Report = run_report(real_args_cap, real_clock, mut real_output);
+  call test.assert(real.ready, "real report ready");
+  call test.eq_u64(real_output.state.lines, 1);
+  ret 0;
+}
